@@ -1,0 +1,21 @@
+[package]
+name = "ticketing-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# HARD ISOLATION RULE:
+# ticketing-gateway MUST NEVER depend on ediscovery-engine.
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+shared-models = { path = "../shared-models" }
+tokio = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }

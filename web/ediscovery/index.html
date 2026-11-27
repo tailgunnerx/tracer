@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tracer Discovery — Evidence Vault &amp; Review</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="login-view" class="login-shell">
+    <div class="login-card">
+      <div class="brand-row">
+        <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img" />
+        <span class="pill pill-discovery">Discovery</span>
+      </div>
+      <p class="subtitle">Evidence Vault, Native Rust Ingestion &amp; Review</p>
+      <p class="lead">Search indexed case documents, run ticket-locked ingestions, and execute deterministic 1-click metadata rollbacks.</p>
+
+      <div class="security-callout">
+        <span aria-hidden="true">🔒</span>
+        <div>
+          <strong>Vault Scope Enforcement:</strong> Requires <code>data:*</code> JWT scopes. Desk-only accounts receive HTTP 403 Forbidden. All mutations require an open Desk Ticket ID.
+        </div>
+      </div>
+
+      <form id="login-form" class="login-form">
+        <label>
+          <span>Work email</span>
+          <input id="email" type="email" value="litsupport@tracerlegal.com" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="password" type="password" value="tracer-demo" required />
+        </label>
+        <div id="login-error" class="alert-error hidden"></div>
+        <button type="submit" class="btn-primary full-width">Sign in to Tracer Discovery</button>
+      </form>
+
+      <div class="sample-section">
+        <div class="sample-label">Sample workspace accounts</div>
+        <div class="sample-grid">
+          <button type="button" class="sample-card sample-blocked" data-email="pm@ops.local">
+            <strong>Maya Lin</strong>
+            <span class="text-danger">Desk only · 403 Blocked here</span>
+          </button>
+          <button type="button" class="sample-card" data-email="litsupport@tracerlegal.com">
+            <strong>Alex Rivera</strong>
+            <span>LitSupport · Desk + Discovery</span>
+          </button>
+          <button type="button" class="sample-card" data-email="reviewer@vault.local">
+            <strong>Jordan Brooks</strong>
+            <span>Reviewer · Discovery only</span>
+          </button>
+          <button type="button" class="sample-card" data-email="admin@tracerlegal.com">
+            <strong>Sam Patel</strong>
+            <span>Administrator · Full access</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="app-view" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-row">
+          <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+          <span class="pill pill-discovery">Discovery</span>
+        </div>
+        <div class="sidebar-sub">Evidence Vault</div>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-heading">Workspace</div>
+        <button class="nav-item active" data-tab="search">
+          <span>Document Search</span>
+          <span id="badge-docs" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="ingest">
+          <span>Ingestion &amp; Jobs</span>
+          <span id="badge-batches" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="overlays">
+          <span>Metadata Overlays</span>
+          <span id="badge-overlays" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="exceptions">
+          <span>Quarantine Exceptions</span>
+          <span id="badge-exceptions" class="nav-badge">0</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-heading">Smart Filters</div>
+        <div id="smart-filters" class="facet-box"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="user-meta">
+          <div id="user-name" class="user-name"></div>
+          <div id="user-role" class="user-role"></div>
+        </div>
+        <button id="logout-btn" class="btn-ghost-sm">Sign out</button>
+      </div>
+    </aside>
+
+    <main class="main-canvas">
+      <!-- Document Search Tab -->
+      <section id="tab-search" class="tab-panel">
+        <div class="page-header">
+          <div>
+            <h1>Evidence Search &amp; Review</h1>
+            <p class="muted">Tantivy full-text index with Recommind-style Smart Filters and immutable SHA-256 lineage.</p>
+          </div>
+          <form id="search-form" class="search-bar">
+            <input id="search-q" type="text" placeholder="Full-text search (e.g., settlement, privilege, meridian)..." />
+            <button type="submit" class="btn-primary">Search</button>
+            <button type="button" id="clear-filters" class="btn-secondary">Reset</button>
+          </form>
+        </div>
+
+        <div class="review-split">
+          <div class="card table-card">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Doc ID</th>
+                  <th>Subject / File</th>
+                  <th>Custodian</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Privilege</th>
+                </tr>
+              </thead>
+              <tbody id="docs-tbody"></tbody>
+            </table>
+          </div>
+          <div id="doc-viewer" class="card viewer-panel">
+            <div class="empty-box">Select a document to inspect full text, SHA-256 hash, family lineage, and coding.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Ingestion & Jobs Tab -->
+      <section id="tab-ingest" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h1>Native Rust Ingestion</h1>
+            <p class="muted">Every batch validates an open Desk Ticket ID, deduplicates via SHA-256, quarantines corrupt/zero-byte/unsupported files, and pushes a Zero-PII receipt back to Desk.</p>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:20px;">
+          <form id="ingest-form" class="ingest-grid">
+            <label>
+              <span>Open Desk Ticket ID</span>
+              <input id="ing-ticket" type="text" value="TKT-1001" required />
+            </label>
+            <label>
+              <span>Matter Code</span>
+              <input id="ing-matter" type="text" value="MAT-2026-ALPHA" required />
+            </label>
+            <label>
+              <span>Default Custodian</span>
+              <input id="ing-custodian" type="text" value="Elena Vance" required />
+            </label>
+            <label>
+              <span>Evidence Files (.zip, .eml, .txt, .csv, .json)</span>
+              <input id="ing-files" type="file" multiple required />
+            </label>
+            <div style="display:flex;align-items:flex-end;">
+              <button type="submit" class="btn-primary full-width">Run Ticket-Locked Ingestion</button>
+            </div>
+          </form>
+          <div id="ingest-status" class="status-banner hidden"></div>
+        </div>
+
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Batch ID</th>
+                <th>Ticket</th>
+                <th>Matter</th>
+                <th>Operator</th>
+                <th>Status</th>
+                <th>Processed</th>
+                <th>Deduped</th>
+                <th>Quarantined</th>
+              </tr>
+            </thead>
+            <tbody id="batches-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Metadata Overlays & Lineage Tab -->
+      <section id="tab-overlays" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h1>Atomic Metadata Overlays &amp; 1-Click Rollback</h1>
+            <p class="muted">Every overlay records exact field-level <code>old_value → new_value</code> diffs so any bad overlay can be reverted deterministically.</p>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:20px;">
+          <form id="overlay-form" class="ingest-grid">
+            <label>
+              <span>Open Desk Ticket ID</span>
+              <input id="ov-ticket" type="text" value="TKT-1002" required />
+            </label>
+            <label>
+              <span>Document ID</span>
+              <input id="ov-doc" type="text" placeholder="DOC-..." required />
+            </label>
+            <label>
+              <span>Metadata Field</span>
+              <select id="ov-field">
+                <option value="custodian">custodian</option>
+                <option value="privilege_tag">privilege_tag</option>
+                <option value="review_status">review_status</option>
+                <option value="responsiveness">responsiveness</option>
+                <option value="subject">subject</option>
+              </select>
+            </label>
+            <label>
+              <span>New Value</span>
+              <input id="ov-val" type="text" placeholder="e.g., Attorney-Client Privileged" required />
+            </label>
+            <label>
+              <span>Overlay Description</span>
+              <input id="ov-desc" type="text" value="Counsel metadata update" required />
+            </label>
+            <div style="display:flex;align-items:flex-end;">
+              <button type="submit" class="btn-primary full-width">Apply Atomic Overlay</button>
+            </div>
+          </form>
+          <div id="overlay-status" class="status-banner hidden"></div>
+        </div>
+
+        <div id="overlays-list" class="stack"></div>
+      </section>
+
+      <!-- Quarantine Exceptions Tab -->
+      <section id="tab-exceptions" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h1>Quarantine Exceptions</h1>
+            <p class="muted">Corrupt archives, zero-byte files, and unsupported formats isolated cleanly without crashing ingestion.</p>
+          </div>
+        </div>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Exception ID</th>
+                <th>Batch</th>
+                <th>Ticket</th>
+                <th>Error Code</th>
+                <th>Source Item</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody id="exceptions-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

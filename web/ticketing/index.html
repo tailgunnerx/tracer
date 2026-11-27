@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tracer Desk — Legal Operations &amp; Service Management</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="login-view" class="login-shell">
+    <div class="login-card">
+      <div class="brand-row">
+        <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img" />
+        <span class="pill pill-desk">Desk</span>
+      </div>
+      <p class="subtitle">Legal Operations &amp; Service Management</p>
+      <p class="lead">Coordinate litigation support requests, ingestion tracking, and verified operational receipts.</p>
+
+      <div class="security-callout">
+        <span class="shield-icon" aria-hidden="true">🛡️</span>
+        <div>
+          <strong>Strict Evidence Separation:</strong> Tracer Desk operates on an isolated operations database. Case documents, filenames, and custodian PII cannot be queried from this portal.
+        </div>
+      </div>
+
+      <form id="login-form" class="login-form">
+        <label>
+          <span>Work email</span>
+          <input id="email" type="email" value="pm@ops.local" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="password" type="password" value="tracer-demo" required />
+        </label>
+        <div id="login-error" class="alert-error hidden"></div>
+        <button type="submit" class="btn-primary full-width">Sign in to Tracer Desk</button>
+      </form>
+
+      <div class="sample-section">
+        <div class="sample-label">Sample workspace accounts</div>
+        <div class="sample-grid">
+          <button type="button" class="sample-card" data-email="pm@ops.local">
+            <strong>Maya Lin</strong>
+            <span>Project Manager · Desk only</span>
+          </button>
+          <button type="button" class="sample-card" data-email="litsupport@tracerlegal.com">
+            <strong>Alex Rivera</strong>
+            <span>LitSupport · Desk + Discovery</span>
+          </button>
+          <button type="button" class="sample-card sample-blocked" data-email="reviewer@vault.local">
+            <strong>Jordan Brooks</strong>
+            <span class="text-danger">Discovery only · Blocked here</span>
+          </button>
+          <button type="button" class="sample-card" data-email="admin@tracerlegal.com">
+            <strong>Sam Patel</strong>
+            <span>Administrator · Full access</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="app-view" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-row">
+          <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+          <span class="pill pill-desk">Desk</span>
+        </div>
+        <div class="sidebar-sub">Legal Operations</div>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-heading">Workspace</div>
+        <button class="nav-item active" data-tab="requests">
+          <span>Service Requests</span>
+          <span id="badge-requests" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="receipts">
+          <span>Processing Receipts</span>
+          <span id="badge-receipts" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="directory">
+          <span>Access Directory</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-heading">Active Matters</div>
+        <div id="matters-rail" class="matters-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="user-meta">
+          <div id="user-name" class="user-name"></div>
+          <div id="user-role" class="user-role"></div>
+        </div>
+        <button id="logout-btn" class="btn-ghost-sm">Sign out</button>
+      </div>
+    </aside>
+
+    <main class="main-canvas">
+      <!-- Service Requests Tab -->
+      <section id="tab-requests" class="tab-panel">
+        <div class="page-header">
+          <div>
+            <h1>Service Requests</h1>
+            <p class="muted">Every ingestion batch, metadata overlay, and rollback in Tracer Discovery is tied to an authorized request ID.</p>
+          </div>
+          <button id="open-new-ticket" class="btn-primary">+ New Request</button>
+        </div>
+
+        <div class="split-layout">
+          <div id="ticket-list" class="ticket-list"></div>
+          <div id="ticket-detail" class="card detail-panel">
+            <div class="empty-state">Select a service request to inspect verified Zero-PII receipts and activity notes.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Processing Receipts Tab -->
+      <section id="tab-receipts" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h1>Verified Processing Receipts</h1>
+            <p class="muted">One-way Zero-PII operational telemetry pushed from Tracer Discovery. No filenames, document text, or custodian PII.</p>
+          </div>
+          <button id="refresh-receipts" class="btn-secondary">Refresh</button>
+        </div>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Receipt ID</th>
+                <th>Type</th>
+                <th>Ticket</th>
+                <th>Cross-Ref Ticket</th>
+                <th>Matter</th>
+                <th>Operator</th>
+                <th>Status</th>
+                <th>Counts</th>
+              </tr>
+            </thead>
+            <tbody id="receipts-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Access Directory Tab -->
+      <section id="tab-directory" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h1>Access Directory</h1>
+            <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault).</p>
+          </div>
+        </div>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Work Email</th>
+                <th>Role</th>
+                <th>tracer Desk</th>
+                <th>tracer Discovery</th>
+              </tr>
+            </thead>
+            <tbody id="directory-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- New Ticket Modal -->
+  <div id="ticket-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>New Service Request</h2>
+        <button id="close-modal" class="btn-ghost-sm">✕</button>
+      </div>
+      <form id="new-ticket-form" class="modal-form">
+        <label>
+          <span>Matter</span>
+          <select id="nt-matter"></select>
+        </label>
+        <label>
+          <span>Category</span>
+          <select id="nt-category">
+            <option value="Ingestion">Ingestion</option>
+            <option value="Metadata Overlay">Metadata Overlay</option>
+            <option value="Rollback">Rollback</option>
+            <option value="Production Export">Production Export</option>
+          </select>
+        </label>
+        <label>
+          <span>Title</span>
+          <input id="nt-title" type="text" placeholder="e.g., Ingest Custodian Drop #2" required />
+        </label>
+        <label>
+          <span>Instructions</span>
+          <textarea id="nt-desc" rows="3" placeholder="Scope and operational notes (no sensitive PII required)" required></textarea>
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="cancel-modal" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Create Request</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

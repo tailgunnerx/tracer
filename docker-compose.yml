@@ -1,0 +1,68 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DESK_DOMAIN: ${DESK_DOMAIN:-desk.tracerlegal.com}
+      DISCOVERY_DOMAIN: ${DISCOVERY_DOMAIN:-discovery.tracerlegal.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - ticketing-gateway
+      - ediscovery-gateway
+    networks:
+      - tracer_net
+
+  ticketing-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["ticketing-gateway"]
+    restart: unless-stopped
+    environment:
+      TICKETING_PORT: 4001
+      TICKETING_DATA_DIR: /data/ticketing
+      TRACER_JWT_SECRET: ${TRACER_JWT_SECRET}
+      TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY}
+      WEB_ROOT: /app/web/ticketing
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ticketing_data:/data/ticketing
+    networks:
+      - tracer_net
+
+  ediscovery-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["ediscovery-gateway"]
+    restart: unless-stopped
+    environment:
+      EDISCOVERY_PORT: 4002
+      EDISCOVERY_DATA_DIR: /data/ediscovery
+      DESK_INTERNAL_URL: http://ticketing-gateway:4001
+      TRACER_JWT_SECRET: ${TRACER_JWT_SECRET}
+      TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY}
+      WEB_ROOT: /app/web/ediscovery
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ediscovery_data:/data/ediscovery
+    depends_on:
+      - ticketing-gateway
+    networks:
+      - tracer_net
+
+volumes:
+  caddy_data:
+  caddy_config:
+  ticketing_data:
+  ediscovery_data:
+
+networks:
+  tracer_net:
+    driver: bridge

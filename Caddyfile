@@ -1,0 +1,9 @@
+{$DESK_DOMAIN:desk.tracerlegal.com} {
+    encode zstd gzip
+    reverse_proxy ticketing-gateway:4001
+}
+
+{$DISCOVERY_DOMAIN:discovery.tracerlegal.com} {
+    encode zstd gzip
+    reverse_proxy ediscovery-gateway:4002
+}

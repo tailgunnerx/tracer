@@ -1,0 +1,689 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::Result;
+use axum::extract::{Multipart, Path as AxumPath, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use ediscovery_engine::{OverlayRowInput, SearchQuery, VaultEngine};
+use serde::{Deserialize, Serialize};
+use shared_models::{
+    demo_users, sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload,
+    TicketValidationResponse, INTERNAL_SERVICE_KEY_HEADER,
+};
+use tower_http::cors::CorsLayer;
+use tower_http::services::ServeDir;
+use tracing_subscriber::EnvFilter;
+
+#[derive(Clone)]
+pub struct DiscoveryState {
+    pub engine: Arc<VaultEngine>,
+    pub jwt_secret: String,
+    pub internal_service_key: String,
+    pub desk_internal_url: String,
+    pub http: reqwest::Client,
+}
+
+#[derive(Debug, Deserialize)]
+struct LoginRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Debug, Serialize)]
+struct UserView {
+    email: String,
+    display_name: String,
+    role: String,
+    scopes: Vec<shared_models::Scope>,
+}
+
+#[derive(Debug, Serialize)]
+struct LoginResponse {
+    token: String,
+    user: UserView,
+}
+
+#[derive(Debug, Deserialize)]
+struct FilterParams {
+    matter_code: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApplyOverlayRequest {
+    ticket_id: String,
+    matter_code: String,
+    description: String,
+    rows: Vec<OverlayRowInput>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RollbackOverlayRequest {
+    remediation_ticket_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonIngestFile {
+    filename: String,
+    content_utf8: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonIngestRequest {
+    ticket_id: String,
+    matter_code: String,
+    custodian: String,
+    files: Vec<JsonIngestFile>,
+}
+
+pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) -> Router {
+    let api = Router::new()
+        .route("/health", get(health))
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/me", get(me))
+        .route("/api/documents", get(list_documents))
+        .route("/api/documents/:doc_id", get(get_document))
+        .route("/api/filters", get(get_filters))
+        .route("/api/batches", get(list_batches))
+        .route("/api/exceptions", get(list_exceptions))
+        .route("/api/ingest", post(ingest_multipart))
+        .route("/api/ingest/json", post(ingest_json))
+        .route("/api/jobs", get(list_jobs))
+        .route("/api/jobs/:job_id", get(get_job))
+        .route("/api/overlays", get(list_overlays).post(apply_overlay))
+        .route("/api/overlays/:overlay_id/rollback", post(rollback_overlay))
+        .layer(CorsLayer::permissive())
+        .with_state(state);
+
+    if let Some(dir) = web_root {
+        if dir.exists() {
+            return api.fallback_service(ServeDir::new(dir));
+        }
+    }
+    api
+}
+
+fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(serde_json::json!({ "error": msg.into() }))).into_response()
+}
+
+fn extract_discovery_claims(headers: &HeaderMap, secret: &str) -> Result<Claims, Response> {
+    let auth = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Missing Bearer token"))?;
+
+    let claims = verify_jwt(secret, auth)
+        .map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired JWT"))?;
+
+    if !claims.has_discovery_access() {
+        return Err(json_error(
+            StatusCode::FORBIDDEN,
+            "Access denied: Ticketing-only JWT lacks data:* scope for tracer Discovery (403 Forbidden).",
+        ));
+    }
+    Ok(claims)
+}
+
+async fn validate_open_ticket(
+    state: &DiscoveryState,
+    ticket_id: &str,
+) -> Result<TicketValidationResponse, Response> {
+    if ticket_id.trim().is_empty() {
+        return Err(json_error(
+            StatusCode::BAD_REQUEST,
+            "An open Ticket ID from tracer Desk is required for all Vault mutations.",
+        ));
+    }
+    let url = format!(
+        "{}/internal/tickets/{}/validate",
+        state.desk_internal_url.trim_end_matches('/'),
+        ticket_id.trim()
+    );
+    let resp = state
+        .http
+        .get(&url)
+        .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
+        .send()
+        .await
+        .map_err(|e| {
+            json_error(
+                StatusCode::BAD_GATEWAY,
+                format!("Could not reach tracer Desk to validate ticket {ticket_id}: {e}"),
+            )
+        })?;
+
+    if !resp.status().is_success() {
+        return Err(json_error(
+            StatusCode::BAD_GATEWAY,
+            format!("tracer Desk rejected ticket validation with HTTP {}", resp.status()),
+        ));
+    }
+
+    let body: TicketValidationResponse = resp.json().await.map_err(|e| {
+        json_error(
+            StatusCode::BAD_GATEWAY,
+            format!("Invalid ticket validation response: {e}"),
+        )
+    })?;
+
+    if !body.valid {
+        return Err(json_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            body.reason
+                .unwrap_or_else(|| format!("Ticket {ticket_id} is not valid or not open.")),
+        ));
+    }
+    Ok(body)
+}
+
+async fn push_receipt_to_desk(state: &DiscoveryState, receipt: &OperationalReceiptPayload) {
+    let url = format!(
+        "{}/internal/receipts",
+        state.desk_internal_url.trim_end_matches('/')
+    );
+    match state
+        .http
+        .post(&url)
+        .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
+        .json(receipt)
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => {
+            tracing::info!(receipt_id = %receipt.receipt_id, ticket_id = %receipt.ticket_id, "Pushed Zero-PII receipt to tracer Desk");
+        }
+        Ok(r) => {
+            tracing::warn!(status = %r.status(), receipt_id = %receipt.receipt_id, "tracer Desk returned non-2xx for receipt push");
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, receipt_id = %receipt.receipt_id, "Failed pushing Zero-PII receipt to tracer Desk");
+        }
+    }
+}
+
+async fn health() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "service": "ediscovery-gateway",
+        "app": "tracer Discovery",
+        "engine": "rust-sqlite-tantivy",
+        "status": "ok"
+    }))
+}
+
+async fn login(State(state): State<DiscoveryState>, Json(req): Json<LoginRequest>) -> Response {
+    let user = demo_users()
+        .into_iter()
+        .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
+
+    let Some(user) = user else {
+        return json_error(StatusCode::UNAUTHORIZED, "Invalid work email or password");
+    };
+
+    if !user.scopes.iter().any(|s| s.is_data_scope()) {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "Account is Desk-only (lacks data:* scope) and blocked from tracer Discovery (403 Forbidden).",
+        );
+    }
+
+    match sign_jwt(
+        &state.jwt_secret,
+        &user.email,
+        &user.display_name,
+        &user.role,
+        user.scopes.clone(),
+        GatewayKind::Discovery,
+        12,
+    ) {
+        Ok(token) => Json(LoginResponse {
+            token,
+            user: UserView {
+                email: user.email,
+                display_name: user.display_name,
+                role: user.role,
+                scopes: user.scopes,
+            },
+        })
+        .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn me(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => Json(UserView {
+            email: c.email,
+            display_name: c.display_name,
+            role: c.role,
+            scopes: c.scopes,
+        })
+        .into_response(),
+        Err(resp) => resp,
+    }
+}
+
+async fn list_documents(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(q): Query<SearchQuery>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.search_documents(&q) {
+        Ok(docs) => Json(docs).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_document(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.get_document(&doc_id) {
+        Ok(Some((doc, full_text))) => {
+            Json(serde_json::json!({ "document": doc, "full_text": full_text })).into_response()
+        }
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Document not found"),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_filters(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(p): Query<FilterParams>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.smart_filters(p.matter_code.as_deref()) {
+        Ok(f) => Json(f).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn list_batches(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.list_batches() {
+        Ok(b) => Json(b).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn list_exceptions(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.list_exceptions() {
+        Ok(e) => Json(e).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn list_jobs(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    Json(state.engine.list_jobs()).into_response()
+}
+
+async fn get_job(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(job_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.get_job(&job_id) {
+        Some(job) => Json(job).into_response(),
+        None => json_error(StatusCode::NOT_FOUND, "Job not found"),
+    }
+}
+
+async fn ingest_multipart(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+
+    let mut ticket_id = String::new();
+    let mut matter_code = String::new();
+    let mut custodian = String::from("Unassigned Custodian");
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        match name.as_str() {
+            "ticket_id" => {
+                ticket_id = field.text().await.unwrap_or_default().trim().to_string();
+            }
+            "matter_code" => {
+                matter_code = field.text().await.unwrap_or_default().trim().to_string();
+            }
+            "custodian" => {
+                let c = field.text().await.unwrap_or_default().trim().to_string();
+                if !c.is_empty() {
+                    custodian = c;
+                }
+            }
+            "file" | "files" => {
+                let fname = field
+                    .file_name()
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "upload.txt".into());
+                if let Ok(bytes) = field.bytes().await {
+                    files.push((fname, bytes.to_vec()));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if files.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "At least one file is required.");
+    }
+
+    let validated = match validate_open_ticket(&state, &ticket_id).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if matter_code.is_empty() {
+        matter_code = validated
+            .matter_code
+            .unwrap_or_else(|| "MAT-2026-ALPHA".into());
+    }
+
+    let job = state.engine.register_job(&ticket_id, &matter_code);
+    let job_clone = job.clone();
+    let state_bg = state.clone();
+    let operator_email = claims.email.clone();
+
+    tokio::spawn(async move {
+        let mut running = job_clone.clone();
+        running.status = "RUNNING".into();
+        running.progress_pct = 35;
+        running.message = format!("Hashing & indexing {} item(s)...", files.len());
+        state_bg.engine.update_job(running.clone());
+
+        let engine_ref = state_bg.engine.clone();
+        let t_id = ticket_id.clone();
+        let m_code = matter_code.clone();
+        let op = operator_email.clone();
+        let cust = custodian.clone();
+
+        let result = tokio::task::spawn_blocking(move || {
+            engine_ref.ingest_files(&t_id, &m_code, &op, &cust, files)
+        })
+        .await;
+
+        match result {
+            Ok(Ok(outcome)) => {
+                push_receipt_to_desk(&state_bg, &outcome.receipt).await;
+                let mut done = running;
+                done.batch_id = Some(outcome.batch.batch_id.clone());
+                done.status = outcome.batch.status.clone();
+                done.progress_pct = 100;
+                done.message = format!(
+                    "Processed {}, deduped {}, quarantined {}",
+                    outcome.batch.documents_processed,
+                    outcome.batch.documents_deduplicated,
+                    outcome.batch.exceptions_quarantined
+                );
+                done.receipt = Some(outcome.receipt);
+                state_bg.engine.update_job(done);
+            }
+            Ok(Err(e)) => {
+                let mut failed = running;
+                failed.status = "FAILED".into();
+                failed.progress_pct = 100;
+                failed.message = format!("Ingestion error: {e}");
+                state_bg.engine.update_job(failed);
+            }
+            Err(e) => {
+                let mut failed = running;
+                failed.status = "FAILED".into();
+                failed.progress_pct = 100;
+                failed.message = format!("Worker panic: {e}");
+                state_bg.engine.update_job(failed);
+            }
+        }
+    });
+
+    (StatusCode::ACCEPTED, Json(job)).into_response()
+}
+
+async fn ingest_json(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(req): Json<JsonIngestRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let validated = match validate_open_ticket(&state, &req.ticket_id).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let matter_code = if req.matter_code.trim().is_empty() {
+        validated
+            .matter_code
+            .unwrap_or_else(|| "MAT-2026-ALPHA".into())
+    } else {
+        req.matter_code
+    };
+    let files: Vec<(String, Vec<u8>)> = req
+        .files
+        .into_iter()
+        .map(|f| (f.filename, f.content_utf8.into_bytes()))
+        .collect();
+
+    match state.engine.ingest_files(
+        &req.ticket_id,
+        &matter_code,
+        &claims.email,
+        &req.custodian,
+        files,
+    ) {
+        Ok(outcome) => {
+            push_receipt_to_desk(&state, &outcome.receipt).await;
+            (StatusCode::CREATED, Json(outcome)).into_response()
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn list_overlays(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.list_overlays() {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn apply_overlay(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(req): Json<ApplyOverlayRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let validated = match validate_open_ticket(&state, &req.ticket_id).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let matter_code = if req.matter_code.trim().is_empty() {
+        validated
+            .matter_code
+            .unwrap_or_else(|| "MAT-2026-ALPHA".into())
+    } else {
+        req.matter_code
+    };
+
+    match state.engine.apply_overlay(
+        &req.ticket_id,
+        &matter_code,
+        &claims.email,
+        &req.description,
+        req.rows,
+    ) {
+        Ok(outcome) => {
+            push_receipt_to_desk(&state, &outcome.receipt).await;
+            (StatusCode::CREATED, Json(outcome)).into_response()
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn rollback_overlay(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(overlay_id): AxumPath<String>,
+    Json(req): Json<RollbackOverlayRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = validate_open_ticket(&state, &req.remediation_ticket_id).await {
+        return resp;
+    }
+    match state
+        .engine
+        .rollback_overlay(&overlay_id, &req.remediation_ticket_id, &claims.email)
+    {
+        Ok(outcome) => {
+            push_receipt_to_desk(&state, &outcome.receipt).await;
+            Json(outcome).into_response()
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse()?))
+        .init();
+
+    let port: u16 = std::env::var("EDISCOVERY_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4002);
+    let data_dir =
+        std::env::var("EDISCOVERY_DATA_DIR").unwrap_or_else(|_| "./data/ediscovery".into());
+    let desk_url = std::env::var("DESK_INTERNAL_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:4001".into());
+    let jwt_secret = std::env::var("TRACER_JWT_SECRET")
+        .unwrap_or_else(|_| "tracer-dev-jwt-secret-change-in-prod".into());
+    let internal_key = std::env::var("TRACER_INTERNAL_SERVICE_KEY")
+        .unwrap_or_else(|_| "tracer-dev-internal-key-change-in-prod".into());
+    let web_root = PathBuf::from(
+        std::env::var("WEB_ROOT").unwrap_or_else(|_| "./web/ediscovery".into()),
+    );
+
+    let engine = Arc::new(VaultEngine::open(&data_dir)?);
+    engine.seed_demo_if_empty()?;
+
+    let state = DiscoveryState {
+        engine,
+        jwt_secret,
+        internal_service_key: internal_key,
+        desk_internal_url: desk_url,
+        http: reqwest::Client::new(),
+    };
+
+    let app = build_discovery_router(state, Some(web_root));
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    tracing::info!("tracer Discovery (ediscovery-gateway) listening on http://{addr}");
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use shared_models::Scope;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn ticketing_only_user_and_desk_jwt_blocked_with_403_on_discovery() {
+        let dir =
+            std::env::temp_dir().join(format!("tracer-disc-test-{}", uuid::Uuid::new_v4()));
+        let engine = Arc::new(VaultEngine::open(&dir).unwrap());
+        let state = DiscoveryState {
+            engine,
+            jwt_secret: "secret".into(),
+            internal_service_key: "svc-key".into(),
+            desk_internal_url: "http://127.0.0.1:4001".into(),
+            http: reqwest::Client::new(),
+        };
+        let app = build_discovery_router(state.clone(), None);
+
+        // 1. Login as pm@ops.local (Desk-only) -> 403
+        let login_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"email":"pm@ops.local","password":"tracer-demo"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_resp.status(), StatusCode::FORBIDDEN);
+
+        // 2. Replay a valid Desk JWT against Discovery /api/documents -> 403
+        let desk_jwt = sign_jwt(
+            "secret",
+            "pm@ops.local",
+            "Maya Lin",
+            "Project Manager",
+            vec![Scope::TicketsRead, Scope::TicketsWrite],
+            GatewayKind::Desk,
+            2,
+        )
+        .unwrap();
+
+        let replay_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/documents")
+                    .header("authorization", format!("Bearer {desk_jwt}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(replay_resp.status(), StatusCode::FORBIDDEN);
+    }
+}
