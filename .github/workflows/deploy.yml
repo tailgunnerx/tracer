@@ -20,9 +20,12 @@ jobs:
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    env:
+      ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+      ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
     steps:
       - name: Deploy to Oracle Cloud ARM64 VM
-        if: ${{ secrets.ORACLE_HOST != '' && secrets.ORACLE_SSH_KEY != '' }}
+        if: env.ORACLE_HOST != '' && env.ORACLE_SSH_KEY != ''
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.ORACLE_HOST }}
