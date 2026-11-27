@@ -24,7 +24,34 @@ jobs:
       ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
       ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
     steps:
-      - name: Deploy to Oracle Cloud ARM64 VM
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binaries
+        if: env.ORACLE_HOST != '' && env.ORACLE_SSH_KEY != ''
+        run: cargo build --release --bin ticketing-gateway --bin ediscovery-gateway
+
+      - name: Stage release bundle
+        if: env.ORACLE_HOST != '' && env.ORACLE_SSH_KEY != ''
+        run: |
+          mkdir -p dist/bin
+          cp target/release/ticketing-gateway dist/bin/
+          cp target/release/ediscovery-gateway dist/bin/
+          cp -r web dist/web
+
+      - name: Upload bundle to Oracle Cloud VM
+        if: env.ORACLE_HOST != '' && env.ORACLE_SSH_KEY != ''
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.ORACLE_HOST }}
+          username: ${{ secrets.ORACLE_USER }}
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          source: "dist/*"
+          strip_components: 1
+          target: "/home/ubuntu/tracer-deploy"
+
+      - name: Install binaries and restart Tracer services
         if: env.ORACLE_HOST != '' && env.ORACLE_SSH_KEY != ''
         uses: appleboy/ssh-action@v1.2.0
         with:
@@ -32,6 +59,14 @@ jobs:
           username: ${{ secrets.ORACLE_USER }}
           key: ${{ secrets.ORACLE_SSH_KEY }}
           script: |
-            cd ~/tracer
-            git pull origin main
-            docker compose up -d --build
+            set -e
+            sudo install -m 755 /home/ubuntu/tracer-deploy/bin/ticketing-gateway /usr/local/bin/ticketing-gateway
+            sudo install -m 755 /home/ubuntu/tracer-deploy/bin/ediscovery-gateway /usr/local/bin/ediscovery-gateway
+            sudo mkdir -p /opt/tracer
+            sudo rm -rf /opt/tracer/web
+            sudo cp -r /home/ubuntu/tracer-deploy/web /opt/tracer/web
+            sudo chown -R tracer:tracer /opt/tracer
+            sudo systemctl restart tracer-desk tracer-discovery
+            sleep 1
+            curl -sf http://127.0.0.1:4001/health
+            curl -sf http://127.0.0.1:4002/health

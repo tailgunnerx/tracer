@@ -13,7 +13,7 @@ use shared_models::{OperationalReceiptPayload, ReceiptKind, ReceiptStatus};
 use tantivy::collector::TopDocs;
 use tantivy::query::QueryParser;
 use tantivy::schema::{
-    Field, Schema, Value, FAST, INDEXED, STORED, STRING, TEXT,
+    Field, Schema, Value, FAST, STORED, STRING, TEXT,
 };
 use tantivy::{doc, Index, IndexWriter, ReloadPolicy, TantivyDocument};
 use uuid::Uuid;
@@ -279,7 +279,7 @@ impl VaultEngine {
         let custodian = schema_builder.add_text_field("custodian", TEXT | STORED);
         let filename = schema_builder.add_text_field("filename", TEXT | STORED);
         let subject = schema_builder.add_text_field("subject", TEXT | STORED);
-        let body = schema_builder.add_text_field("body", TEXT | INDEXED);
+        let body = schema_builder.add_text_field("body", TEXT);
         let schema = schema_builder.build();
 
         let index = if index_dir.join("meta.json").exists() {
@@ -654,7 +654,7 @@ impl VaultEngine {
         let mut subject = filename.to_string();
         let mut sent_date = Utc::now().format("%Y-%m-%d").to_string();
         let mut mime_type = mime_for_ext(&ext).to_string();
-        let mut body_text = String::new();
+        let body_text;
         let mut child_attachments: Vec<(String, Vec<u8>)> = Vec::new();
 
         if ext == "eml" {
