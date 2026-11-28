@@ -2,7 +2,10 @@ const state = {
   token: localStorage.getItem('tracer_discovery_token'),
   user: null,
   docs: [],
+  allDocs: [],
   filters: null,
+  activeMatterCode: '',
+  activeMatterName: 'All Matters',
   activeCustodian: '',
   activeFileExt: '',
   activePrivilege: '',
@@ -10,6 +13,54 @@ const state = {
   overlays: [],
   exceptions: [],
 };
+
+const MATTER_CATALOG = [
+  {
+    matter_code: 'MTR-2026-001',
+    name: 'Apex Logistics v. Meridian',
+    client: 'Apex Logistics Inc.',
+    matter_type: 'Commercial Litigation',
+    status: 'Active Review',
+    created_at: '2026-10-14',
+    lead_counsel: 'E. Vance, Esq.',
+    custodian_count: 6,
+    bates_prefix: 'APEX-000001',
+    image_files: 412,
+    text_files: 1284,
+    email_files: 3910,
+    vault_size: '14.6 GB',
+  },
+  {
+    matter_code: 'MAT-2026-ALPHA',
+    name: 'Apex Logistics — Custodian Drop Alpha',
+    client: 'Apex Logistics Inc.',
+    matter_type: 'Contract Dispute',
+    status: 'Ingestion Open',
+    created_at: '2026-11-08',
+    lead_counsel: 'M. Hale, Esq.',
+    custodian_count: 4,
+    bates_prefix: 'ALPH-000001',
+    image_files: 186,
+    text_files: 642,
+    email_files: 1420,
+    vault_size: '6.2 GB',
+  },
+  {
+    matter_code: 'MAT-2026-SEC',
+    name: 'SEC Inquiry — Q3 Revenue Recognition',
+    client: 'Meridian Holdings',
+    matter_type: 'Regulatory / SEC',
+    status: 'Production Ready',
+    created_at: '2026-09-22',
+    lead_counsel: 'S. Patel, Esq.',
+    custodian_count: 11,
+    bates_prefix: 'MSEC-000001',
+    image_files: 924,
+    text_files: 2815,
+    email_files: 8430,
+    vault_size: '38.4 GB',
+  },
+];
 
 const $ = (id) => document.getElementById(id);
 
@@ -216,6 +267,7 @@ async function loadDocuments() {
   const params = new URLSearchParams();
   const q = $('search-q').value.trim();
   if (q) params.set('q', q);
+  if (state.activeMatterCode) params.set('matter_code', state.activeMatterCode);
   if (state.activeCustodian) params.set('custodian', state.activeCustodian);
   if (state.activeFileExt) params.set('file_ext', state.activeFileExt);
   if (state.activePrivilege) params.set('privilege_tag', state.activePrivilege);
@@ -224,17 +276,143 @@ async function loadDocuments() {
   renderSmartFilters();
 }
 
+function buildMattersList() {
+  const byCode = new Map();
+  for (const m of MATTER_CATALOG) {
+    byCode.set(m.matter_code, Object.assign({}, m, { live_docs: 0, live_emails: 0, live_text: 0, live_images: 0, live_bytes: 0 }));
+  }
+  for (const d of state.allDocs) {
+    if (!byCode.has(d.matter_code)) {
+      byCode.set(d.matter_code, {
+        matter_code: d.matter_code,
+        name: d.matter_code,
+        client: 'Client Vault',
+        matter_type: 'eDiscovery Matter',
+        status: 'Active Review',
+        created_at: (d.ingested_at || '').slice(0, 10) || '2026-11-27',
+        lead_counsel: 'Assigned Counsel',
+        custodian_count: 1,
+        bates_prefix: 'TRCR-000001',
+        image_files: 0,
+        text_files: 0,
+        email_files: 0,
+        vault_size: '—',
+        live_docs: 0,
+        live_emails: 0,
+        live_text: 0,
+        live_images: 0,
+        live_bytes: 0,
+      });
+    }
+    const entry = byCode.get(d.matter_code);
+    entry.live_docs += 1;
+    entry.live_bytes += d.byte_size || 0;
+    const ext = (d.file_ext || '').toLowerCase();
+    if (ext === 'eml' || ext === 'msg') entry.live_emails += 1;
+    else if (['png', 'jpg', 'jpeg', 'tif', 'tiff', 'gif', 'bmp'].includes(ext)) entry.live_images += 1;
+    else entry.live_text += 1;
+  }
+  return Array.from(byCode.values());
+}
+
+function renderMattersDirectory() {
+  const matters = buildMattersList();
+  const grid = $('matters-grid');
+  grid.innerHTML = matters
+    .map((m) => {
+      const totalDocs = m.live_docs > 0 ? m.live_docs : m.email_files + m.text_files + m.image_files;
+      const emails = m.live_docs > 0 ? m.live_emails : m.email_files;
+      const texts = m.live_docs > 0 ? m.live_text : m.text_files;
+      const images = m.live_docs > 0 ? m.live_images : m.image_files;
+      const liveTag = m.live_docs > 0 ? `${m.live_docs} live indexed` : 'Vault seeded';
+      return `
+        <div class="matter-card" data-code="${m.matter_code}" data-name="${m.name}">
+          <div class="matter-card-head">
+            <div>
+              <div class="matter-code">${m.matter_code} · ${m.matter_type}</div>
+              <div class="matter-title">${m.name}</div>
+              <div class="matter-client">${m.client}</div>
+            </div>
+            <span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>
+          </div>
+
+          <div class="matter-metrics">
+            <div class="metric-box">
+              <div class="metric-val">${totalDocs.toLocaleString()}</div>
+              <div class="metric-lbl">Documents</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-val">${emails.toLocaleString()}</div>
+              <div class="metric-lbl">Emails</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-val">${texts.toLocaleString()}</div>
+              <div class="metric-lbl">Text / Docs</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-val">${images.toLocaleString()}</div>
+              <div class="metric-lbl">Image Files</div>
+            </div>
+          </div>
+
+          <div class="matter-meta-grid">
+            <div><strong>Date Created:</strong> ${m.created_at}</div>
+            <div><strong>Vault Size:</strong> ${m.vault_size}</div>
+            <div><strong>Custodians:</strong> ${m.custodian_count}</div>
+            <div><strong>Bates Prefix:</strong> <code>${m.bates_prefix}</code></div>
+          </div>
+
+          <div class="matter-card-foot">
+            <span>Lead: ${m.lead_counsel} · ${liveTag}</span>
+            <strong style="color:var(--emerald);">Open Vault →</strong>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  grid.querySelectorAll('.matter-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      openMatterWorkspace(card.dataset.code, card.dataset.name);
+    });
+  });
+}
+
+async function openMatterWorkspace(matterCode, matterName) {
+  state.activeMatterCode = matterCode || '';
+  state.activeMatterName = matterName || 'All Matters';
+  $('active-matter-name').textContent = state.activeMatterCode
+    ? `${state.activeMatterCode} — ${state.activeMatterName}`
+    : 'All Matters';
+  if (state.activeMatterCode) {
+    $('ing-matter').value = state.activeMatterCode;
+  }
+  state.filters = await api(
+    state.activeMatterCode
+      ? `/api/filters?matter_code=${encodeURIComponent(state.activeMatterCode)}`
+      : '/api/filters'
+  );
+  await loadDocuments();
+  showWorkspace();
+}
+
 async function refreshAll() {
-  const [filters, batches, overlays, exceptions] = await Promise.all([
-    api('/api/filters'),
+  const [allDocs, filters, batches, overlays, exceptions] = await Promise.all([
+    api('/api/documents'),
+    api(
+      state.activeMatterCode
+        ? `/api/filters?matter_code=${encodeURIComponent(state.activeMatterCode)}`
+        : '/api/filters'
+    ),
     api('/api/batches'),
     api('/api/overlays'),
     api('/api/exceptions'),
   ]);
+  state.allDocs = allDocs;
   state.filters = filters;
   state.batches = batches;
   state.overlays = overlays;
   state.exceptions = exceptions;
+  renderMattersDirectory();
   await loadDocuments();
   renderBatches();
   renderOverlays();
@@ -260,11 +438,12 @@ function userHasDeskScope(user) {
 
 function showHome() {
   $('login-view').classList.add('hidden');
+  $('matters-view').classList.add('hidden');
   $('app-view').classList.add('hidden');
   $('home-view').classList.remove('hidden');
   $('home-greeting').textContent = `Welcome back, ${state.user.display_name}`;
   $('home-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
-  $('hub-discovery-stats').innerHTML = `<strong>${state.docs.length}</strong> indexed documents · <strong>${state.batches.length}</strong> batches · <strong>${state.overlays.length}</strong> metadata overlays`;
+  $('hub-discovery-stats').innerHTML = `<strong>${buildMattersList().length}</strong> matters · <strong>${state.allDocs.length}</strong> live indexed docs · <strong>${state.overlays.length}</strong> overlays`;
 
   const hasDesk = userHasDeskScope(state.user);
   const deskCard = $('hub-desk-card');
@@ -285,20 +464,30 @@ function showHome() {
   }
 }
 
+function showMattersDirectory() {
+  $('login-view').classList.add('hidden');
+  $('home-view').classList.add('hidden');
+  $('app-view').classList.add('hidden');
+  $('matters-view').classList.remove('hidden');
+  $('matters-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
+  renderMattersDirectory();
+}
+
 function showWorkspace() {
   $('login-view').classList.add('hidden');
   $('home-view').classList.add('hidden');
+  $('matters-view').classList.add('hidden');
   $('app-view').classList.remove('hidden');
 }
 
-async function bootAuthenticated(goDirectlyToWorkspace = false) {
+async function bootAuthenticated(goDirectlyToMatters = false) {
   try {
     state.user = await api('/api/auth/me');
     $('user-name').textContent = state.user.display_name;
     $('user-role').textContent = state.user.role;
     await refreshAll();
-    if (goDirectlyToWorkspace) {
-      showWorkspace();
+    if (goDirectlyToMatters) {
+      showMattersDirectory();
     } else {
       showHome();
     }
@@ -307,6 +496,7 @@ async function bootAuthenticated(goDirectlyToWorkspace = false) {
     state.token = null;
     $('login-view').classList.remove('hidden');
     $('home-view').classList.add('hidden');
+    $('matters-view').classList.add('hidden');
     $('app-view').classList.add('hidden');
   }
 }
@@ -366,7 +556,28 @@ $('home-logout-btn').addEventListener('click', () => {
 });
 $('sidebar-home-btn').addEventListener('click', showHome);
 $('home-brand-btn').addEventListener('click', showHome);
-$('enter-discovery-btn').addEventListener('click', showWorkspace);
+$('matters-brand-btn').addEventListener('click', showHome);
+$('matters-back-hub').addEventListener('click', showHome);
+$('matters-logout-btn').addEventListener('click', () => {
+  localStorage.removeItem('tracer_discovery_token');
+  state.token = null;
+  location.reload();
+});
+$('enter-discovery-btn').addEventListener('click', showMattersDirectory);
+$('switch-matter-btn').addEventListener('click', showMattersDirectory);
+$('open-new-matter').addEventListener('click', () => {
+  $('nm-mockup-banner').classList.add('hidden');
+  $('new-matter-modal').classList.remove('hidden');
+});
+$('close-matter-modal').addEventListener('click', () => $('new-matter-modal').classList.add('hidden'));
+$('cancel-matter-modal').addEventListener('click', () => $('new-matter-modal').classList.add('hidden'));
+$('submit-matter-mockup').addEventListener('click', () => {
+  const name = $('nm-name').value.trim() || 'Untitled Matter';
+  const code = $('nm-code').value.trim() || 'MAT-2026-NEW';
+  const banner = $('nm-mockup-banner');
+  banner.textContent = `Mockup Preview: "${name}" (${code}) validated — backend matter provisioning & isolated volume setup will be wired up next.`;
+  banner.classList.remove('hidden', 'err');
+});
 $('open-desk-btn').addEventListener('click', () => {
   if (!userHasDeskScope(state.user)) return;
   window.open(siblingUrl('desk'), 'tracer_desk');

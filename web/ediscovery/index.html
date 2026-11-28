@@ -116,6 +116,118 @@
     </main>
   </div>
 
+  <div id="matters-view" class="home-shell hidden">
+    <header class="home-topbar">
+      <div class="brand-row">
+        <button type="button" id="matters-brand-btn" class="brand-btn" title="Back to Tracer Home">
+          <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+          <span class="pill pill-discovery">Discovery</span>
+        </button>
+        <span class="topbar-sep">/</span>
+        <span class="topbar-crumb">Matters Directory</span>
+      </div>
+      <div class="home-user-bar">
+        <span id="matters-user-label" class="muted"></span>
+        <button id="matters-logout-btn" class="btn-ghost-sm">Sign out</button>
+      </div>
+    </header>
+
+    <main class="matters-container">
+      <div class="page-header">
+        <div>
+          <h1>Evidence Vault Matters</h1>
+          <p class="muted">Select a matter to open Tantivy full-text search, Smart Filters, native ingestion, and metadata lineage — or configure a new matter vault.</p>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <button type="button" id="matters-back-hub" class="btn-secondary">← Workspace Hub</button>
+          <button type="button" id="open-new-matter" class="btn-discovery">+ New Matter Setup</button>
+        </div>
+      </div>
+
+      <div id="matters-grid" class="matters-grid"></div>
+    </main>
+  </div>
+
+  <!-- New Matter Setup Modal (Mockup) -->
+  <div id="new-matter-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div class="brand-row">
+          <h2>New Matter Setup</h2>
+          <span class="badge badge-warn">Mockup Preview</span>
+        </div>
+        <button type="button" id="close-matter-modal" class="btn-ghost-sm">✕</button>
+      </div>
+      <p class="muted" style="margin-bottom:16px;">Configure isolated vault storage, deduplication scope, Bates numbering, and processing defaults for a new eDiscovery matter.</p>
+
+      <div class="setup-grid">
+        <label>
+          <span>Matter Name</span>
+          <input id="nm-name" type="text" placeholder="e.g., Horizon Biotech v. Northstar Labs" />
+        </label>
+        <label>
+          <span>Matter Code</span>
+          <input id="nm-code" type="text" placeholder="e.g., MAT-2026-HZN" />
+        </label>
+        <label>
+          <span>Client Organization</span>
+          <input id="nm-client" type="text" placeholder="e.g., Horizon Biotech Inc." />
+        </label>
+        <label>
+          <span>Matter Type</span>
+          <select id="nm-type">
+            <option>Commercial Litigation</option>
+            <option>Regulatory / SEC Inquiry</option>
+            <option>Patent &amp; IP Dispute</option>
+            <option>Internal Investigation</option>
+            <option>Antitrust / Second Request</option>
+          </select>
+        </label>
+        <label>
+          <span>Deduplication Scope</span>
+          <select id="nm-dedup">
+            <option>Matter-Wide Global (SHA-256)</option>
+            <option>Custodian-Level (SHA-256)</option>
+            <option>No Deduplication (Preserve All)</option>
+          </select>
+        </label>
+        <label>
+          <span>Default Timezone</span>
+          <select id="nm-tz">
+            <option>UTC (Recommended)</option>
+            <option>America/New_York (EST/EDT)</option>
+            <option>America/Chicago (CST/CDT)</option>
+            <option>America/Los_Angeles (PST/PDT)</option>
+          </select>
+        </label>
+        <label>
+          <span>Bates Prefix &amp; Start</span>
+          <input id="nm-bates" type="text" value="TRCR-000001" />
+        </label>
+        <label>
+          <span>OCR &amp; Image Indexing</span>
+          <select id="nm-ocr">
+            <option>Auto-OCR Images &amp; Scanned PDFs</option>
+            <option>Native Text Only (Skip OCR)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="setup-toggles">
+        <label class="toggle-row"><input type="checkbox" checked /> <span>Quarantine corrupt archives &amp; zero-byte files without halting batch</span></label>
+        <label class="toggle-row"><input type="checkbox" checked /> <span>Enforce open Tracer Desk Ticket ID for all ingestions &amp; metadata overlays</span></label>
+        <label class="toggle-row"><input type="checkbox" checked /> <span>Preserve parent-child email &amp; attachment family groups</span></label>
+      </div>
+
+      <div id="nm-mockup-banner" class="status-banner hidden"></div>
+
+      <div class="modal-actions">
+        <button type="button" id="cancel-matter-modal" class="btn-secondary">Close</button>
+        <button type="button" id="submit-matter-mockup" class="btn-discovery">Provision Matter Vault (Mockup)</button>
+      </div>
+    </div>
+  </div>
+
   <div id="app-view" class="app-shell hidden">
     <aside class="sidebar">
       <div class="sidebar-header">
@@ -124,6 +236,11 @@
           <span class="pill pill-discovery">Discovery</span>
         </button>
         <div class="sidebar-sub">Evidence Vault</div>
+        <div id="active-matter-box" class="active-matter-box">
+          <div class="active-matter-label">Active Matter</div>
+          <div id="active-matter-name" class="active-matter-name">All Matters</div>
+          <button type="button" id="switch-matter-btn" class="link-btn">← Switch Matter</button>
+        </div>
       </div>
 
       <div class="nav-section">
