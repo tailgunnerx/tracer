@@ -303,6 +303,23 @@ pub struct ProductionRunOutcome {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GridView {
+    pub view_id: String,
+    pub name: String,
+    pub columns_json: String,
+    pub is_global: bool,
+    pub owner_email: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateGridViewInput {
+    pub name: String,
+    pub columns_json: String,
+    pub is_global: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchQuery {
     pub q: Option<String>,
     pub matter_code: Option<String>,
@@ -574,6 +591,15 @@ impl VaultEngine {
                 slipsheet_reason TEXT NOT NULL DEFAULT '',
                 page_count INTEGER NOT NULL DEFAULT 1,
                 FOREIGN KEY (prod_id) REFERENCES production_sets(prod_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS grid_views (
+                view_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                columns_json TEXT NOT NULL,
+                is_global INTEGER NOT NULL DEFAULT 0,
+                owner_email TEXT NOT NULL,
+                created_at TEXT NOT NULL
             );
             "#,
         )?;
@@ -2679,6 +2705,62 @@ impl VaultEngine {
         })?;
         let lines = rows.collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(lines.join("\r\n") + "\r\n")
+    }
+
+    pub fn list_grid_views(&self, user_email: &str) -> Result<Vec<GridView>> {
+        let conn = self.db.lock().unwrap();
+        let mut stmt = conn.prepare(
+            r#"SELECT view_id, name, columns_json, is_global, owner_email, created_at
+               FROM grid_views
+               WHERE is_global = 1 OR lower(owner_email) = lower(?1)
+               ORDER BY is_global DESC, created_at DESC"#,
+        )?;
+        let rows = stmt.query_map(params![user_email], |r| {
+            Ok(GridView {
+                view_id: r.get(0)?,
+                name: r.get(1)?,
+                columns_json: r.get(2)?,
+                is_global: r.get::<_, i64>(3)? != 0,
+                owner_email: r.get(4)?,
+                created_at: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn create_grid_view(
+        &self,
+        owner_email: &str,
+        input: CreateGridViewInput,
+    ) -> Result<GridView> {
+        let conn = self.db.lock().unwrap();
+        let view_id = format!("VIEW-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO grid_views (view_id, name, columns_json, is_global, owner_email, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                view_id,
+                input.name.trim(),
+                input.columns_json,
+                if input.is_global { 1 } else { 0 },
+                owner_email,
+                now
+            ],
+        )?;
+        Ok(GridView {
+            view_id,
+            name: input.name.trim().to_string(),
+            columns_json: input.columns_json,
+            is_global: input.is_global,
+            owner_email: owner_email.to_string(),
+            created_at: now,
+        })
+    }
+
+    pub fn delete_grid_view(&self, view_id: &str) -> Result<bool> {
+        let conn = self.db.lock().unwrap();
+        let n = conn.execute("DELETE FROM grid_views WHERE view_id = ?1", params![view_id])?;
+        Ok(n > 0)
     }
 }
 

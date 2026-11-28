@@ -427,14 +427,20 @@
         <div id="center-top" class="wb-center-top">
           <div class="center-toolbar">
             <form id="search-form" class="wb-search-form">
-              <input id="search-q" type="text" placeholder="Full-text Tantivy search (e.g., settlement, privilege, meridian)..." />
+              <input id="search-q" type="text" placeholder="Full-text Tantivy search (e.g., settlement, privilege)..." />
               <button type="submit" class="btn-primary btn-sm">Search</button>
             </form>
-            <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 documents</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <select id="grid-view-select" title="Switch Metadata Column View" style="width:auto;max-width:190px;padding:5px 8px;font-size:12px;">
+                <option value="default">Default EDRM View</option>
+              </select>
+              <button type="button" id="open-cols-modal" class="btn-secondary btn-sm">Columns / Views</button>
+              <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 docs</span>
+            </div>
           </div>
           <div class="doc-grid-scroll">
-            <table class="data-table compact-table">
-              <thead>
+            <table class="data-table compact-table review-grid-table">
+              <thead id="docs-thead">
                 <tr>
                   <th>Control #</th>
                   <th>Doc ID</th>
@@ -849,6 +855,31 @@
         </table>
       </div>
     </section>
+  </div>
+
+  <!-- Configure Metadata Columns & Save Global/Personal View Modal -->
+  <div id="cols-modal" class="cols-modal-backdrop hidden">
+    <div class="cols-modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 style="margin:0;font-size:16px;">Configure Metadata Columns &amp; Saved Views</h2>
+        <button type="button" id="close-cols-modal" class="btn-ghost-sm">Close</button>
+      </div>
+      <p class="muted" style="font-size:12px;margin:0 0 10px;">Select and reorder metadata fields for the Document Review grid. Save as a personal view or share globally for all team members.</p>
+      <div id="cols-checklist" class="cols-checklist"></div>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input id="view-save-name" type="text" placeholder="View name (e.g., Privilege QC View)" style="flex:1;" />
+          <label style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12.5px;margin:0;">
+            <input id="view-save-global" type="checkbox" style="width:auto;" />
+            <span>Save Globally (Shared)</span>
+          </label>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;">
+          <button type="button" id="cols-apply-btn" class="btn-secondary">Apply to Current Session</button>
+          <button type="button" id="cols-save-view-btn" class="btn-discovery">Save &amp; Apply View</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Right-Click Context Menu for Document Review Grid -->

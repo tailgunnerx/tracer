@@ -1,9 +1,38 @@
+const ALL_METADATA_COLS = [
+  { key: 'control_number', label: 'Control #', render: (d) => `<code>${d.control_number || d.doc_id}</code>` },
+  { key: 'doc_id', label: 'Doc ID', render: (d) => `<code>${d.doc_id}</code>` },
+  { key: 'subject', label: 'Subject / File', render: (d) => `<strong>${d.subject}</strong><div class="muted" style="font-size:11px;">${d.filename}</div>` },
+  { key: 'custodian', label: 'Custodian', render: (d) => d.custodian || '—' },
+  { key: 'author', label: 'Author', render: (d) => d.author || '—' },
+  { key: 'sent_date', label: 'Sent Date', render: (d) => d.sent_date || '—' },
+  { key: 'magic_file_type', label: 'Magic Type', render: (d) => d.magic_file_type || '—' },
+  { key: 'file_ext', label: 'File Ext', render: (d) => `<code>.${d.file_ext || ''}</code>` },
+  { key: 'byte_size', label: 'Size (Bytes)', render: (d) => (d.byte_size || 0).toLocaleString() },
+  { key: 'ocr_status', label: 'OCR', render: (d) => `<span class="badge ${d.ocr_status === 'QUEUED_FOR_OCR' ? 'badge-warn' : 'badge-ok'}">${d.ocr_status}</span>` },
+  { key: 'review_status', label: 'Status', render: (d) => `<span class="badge ${d.review_status === 'Reviewed' ? 'badge-ok' : 'badge-warn'}">${d.review_status}</span>` },
+  { key: 'privilege_tag', label: 'Privilege', render: (d) => d.privilege_tag || 'None' },
+  { key: 'responsiveness', label: 'Responsive', render: (d) => d.responsiveness || 'Unreviewed' },
+  { key: 'family_id', label: 'Family ID', render: (d) => `<code>${d.family_id || '—'}</code>` },
+  { key: 'batch_id', label: 'Batch ID', render: (d) => `<code>${d.batch_id || '—'}</code>` },
+  { key: 'ticket_id', label: 'Ticket ID', render: (d) => `<code>${d.ticket_id || '—'}</code>` },
+  { key: 'md5', label: 'MD5', render: (d) => `<code>${(d.md5 || '').slice(0, 10)}</code>` },
+  { key: 'sha256', label: 'SHA-256', render: (d) => `<code>${(d.sha256 || '').slice(0, 12)}</code>` },
+];
+
+const DEFAULT_COLS = [
+  'control_number', 'doc_id', 'subject', 'custodian', 'magic_file_type',
+  'ocr_status', 'review_status', 'privilege_tag', 'responsiveness', 'md5',
+];
+
 const state = {
   token: localStorage.getItem('tracer_discovery_token'),
   user: null,
   matters: [],
   docs: [],
   allDocs: [],
+  gridViews: [],
+  activeColumns: JSON.parse(localStorage.getItem('tracer_active_cols') || 'null') || [...DEFAULT_COLS],
+  draftColumns: [...DEFAULT_COLS],
   filters: null,
   mattersViewMode: 'active',
   mattersSortKey: 'matter_id',
@@ -155,27 +184,24 @@ function saveCurrentSearch() {
 function renderDocs() {
   $('badge-docs').textContent = state.docs.length;
   if ($('review-hit-count')) {
-    $('review-hit-count').textContent = `${state.docs.length} document${state.docs.length === 1 ? '' : 's'}`;
+    $('review-hit-count').textContent = `${state.docs.length} doc${state.docs.length === 1 ? '' : 's'}`;
+  }
+  const cols = state.activeColumns
+    .map((k) => ALL_METADATA_COLS.find((c) => c.key === k))
+    .filter(Boolean);
+  const thead = $('docs-thead');
+  if (thead) {
+    thead.innerHTML = `<tr>${cols.map((c) => `<th>${c.label}</th>`).join('')}</tr>`;
   }
   const tbody = $('docs-tbody');
   if (!state.docs.length) {
-    tbody.innerHTML = `<tr><td colspan="10" class="muted">No documents match the current search/metadata filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${cols.length}" class="muted">No documents match the current search/metadata filters.</td></tr>`;
     return;
   }
   tbody.innerHTML = state.docs
     .map(
-      (d) => `
-      <tr data-id="${d.doc_id}" class="${state.selectedDoc?.doc_id === d.doc_id ? 'selected' : ''}">
-        <td><code>${d.control_number || d.doc_id}</code></td>
-        <td><strong>${d.doc_id}</strong></td>
-        <td title="${d.filename}">${d.subject}${d.parent_doc_id ? ` <span class="muted">(Att)</span>` : ''}</td>
-        <td>${d.custodian}</td>
-        <td>${d.magic_file_type || d.file_ext}</td>
-        <td><span class="badge ${d.ocr_status === 'QUEUED' ? 'badge-warn' : 'badge-ok'}">${d.ocr_status || 'N/A'}</span></td>
-        <td><span class="badge badge-ok">${d.review_status}</span></td>
-        <td><span class="badge ${d.privilege_tag === 'None' ? 'badge-ok' : 'badge-warn'}">${d.privilege_tag}</span></td>
-        <td>${d.responsiveness}</td>
-        <td><code>${(d.md5 || '').slice(0, 8)}</code></td>
+      (d) => `<tr data-id="${d.doc_id}" class="${state.selectedDoc?.doc_id === d.doc_id ? 'selected' : ''}">
+        ${cols.map((c) => `<td>${c.render(d)}</td>`).join('')}
       </tr>`
     )
     .join('');
@@ -762,7 +788,126 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
   if (targetTabBtn) targetTabBtn.click();
 }
 
+async function loadGridViews() {
+  try {
+    state.gridViews = await api('/api/views');
+    const sel = $('grid-view-select');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML =
+      `<option value="default">Default EDRM View</option>` +
+      state.gridViews
+        .map((v) => `<option value="${v.view_id}">${v.name} ${v.is_global ? '(Global)' : '(Personal)'}</option>`)
+        .join('');
+    if (prev && (prev === 'default' || state.gridViews.some((v) => v.view_id === prev))) sel.value = prev;
+  } catch (err) {
+    console.error('loadGridViews failed', err);
+  }
+}
+
+function renderColsChecklist() {
+  const box = $('cols-checklist');
+  if (!box) return;
+  const activeSet = new Set(state.draftColumns);
+  const ordered = [
+    ...state.draftColumns.map((k) => ALL_METADATA_COLS.find((c) => c.key === k)).filter(Boolean),
+    ...ALL_METADATA_COLS.filter((c) => !activeSet.has(c.key)),
+  ];
+  box.innerHTML = ordered
+    .map((c, idx) => {
+      const checked = activeSet.has(c.key);
+      return `<div class="col-cfg-row">
+        <label><input type="checkbox" data-col-key="${c.key}" ${checked ? 'checked' : ''} /> <span>${c.label}</span></label>
+        <div style="display:flex;gap:4px;">
+          <button type="button" class="btn-ghost-sm" data-col-up="${c.key}" ${!checked || idx === 0 ? 'disabled' : ''}>Up</button>
+          <button type="button" class="btn-ghost-sm" data-col-dn="${c.key}" ${!checked || idx >= state.draftColumns.length - 1 ? 'disabled' : ''}>Down</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  box.querySelectorAll('input[data-col-key]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const k = cb.dataset.colKey;
+      if (cb.checked) {
+        if (!state.draftColumns.includes(k)) state.draftColumns.push(k);
+      } else {
+        state.draftColumns = state.draftColumns.filter((x) => x !== k);
+      }
+      renderColsChecklist();
+    });
+  });
+  box.querySelectorAll('button[data-col-up]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = state.draftColumns.indexOf(btn.dataset.colUp);
+      if (i > 0) {
+        [state.draftColumns[i - 1], state.draftColumns[i]] = [state.draftColumns[i], state.draftColumns[i - 1]];
+        renderColsChecklist();
+      }
+    });
+  });
+  box.querySelectorAll('button[data-col-dn]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = state.draftColumns.indexOf(btn.dataset.colDn);
+      if (i >= 0 && i < state.draftColumns.length - 1) {
+        [state.draftColumns[i], state.draftColumns[i + 1]] = [state.draftColumns[i + 1], state.draftColumns[i]];
+        renderColsChecklist();
+      }
+    });
+  });
+}
+
+$('grid-view-select')?.addEventListener('change', (e) => {
+  const val = e.target.value;
+  if (val === 'default') {
+    state.activeColumns = [...DEFAULT_COLS];
+  } else {
+    const v = state.gridViews.find((x) => x.view_id === val);
+    if (v) {
+      try { state.activeColumns = JSON.parse(v.columns_json); } catch {}
+    }
+  }
+  localStorage.setItem('tracer_active_cols', JSON.stringify(state.activeColumns));
+  renderDocs();
+});
+$('open-cols-modal')?.addEventListener('click', () => {
+  state.draftColumns = [...state.activeColumns];
+  renderColsChecklist();
+  $('cols-modal').classList.remove('hidden');
+});
+$('close-cols-modal')?.addEventListener('click', () => $('cols-modal').classList.add('hidden'));
+$('cols-apply-btn')?.addEventListener('click', () => {
+  if (!state.draftColumns.length) return;
+  state.activeColumns = [...state.draftColumns];
+  localStorage.setItem('tracer_active_cols', JSON.stringify(state.activeColumns));
+  $('cols-modal').classList.add('hidden');
+  renderDocs();
+});
+$('cols-save-view-btn')?.addEventListener('click', async () => {
+  const name = $('view-save-name').value.trim();
+  if (!name || !state.draftColumns.length) {
+    alert('Enter a view name and select at least one metadata column.');
+    return;
+  }
+  const saved = await api('/api/views', {
+    method: 'POST',
+    body: JSON.stringify({
+      name,
+      columns_json: JSON.stringify(state.draftColumns),
+      is_global: $('view-save-global').checked,
+    }),
+  });
+  state.activeColumns = [...state.draftColumns];
+  localStorage.setItem('tracer_active_cols', JSON.stringify(state.activeColumns));
+  $('view-save-name').value = '';
+  $('cols-modal').classList.add('hidden');
+  await loadGridViews();
+  if ($('grid-view-select')) $('grid-view-select').value = saved.view_id;
+  renderDocs();
+});
+
 async function refreshAll() {
+  await loadGridViews();
   const mQuery = state.activeMatterCode
     ? `?matter_code=${encodeURIComponent(state.activeMatterCode)}`
     : '';

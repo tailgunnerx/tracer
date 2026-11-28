@@ -10,8 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use ediscovery_engine::{
-    CreateMatterInput, CreateProductionInput, DedupeScope, IngestionOptions, OverlayRowInput,
-    SearchQuery, UpsertMatterMemberInput, VaultEngine,
+    CreateGridViewInput, CreateMatterInput, CreateProductionInput, DedupeScope, IngestionOptions,
+    OverlayRowInput, SearchQuery, UpsertMatterMemberInput, VaultEngine,
 };
 use futures_util::SinkExt;
 use serde::{Deserialize, Serialize};
@@ -142,6 +142,8 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/productions/:prod_id/counsel-qc", post(approve_production_qc))
         .route("/api/productions/:prod_id/run", post(run_production))
         .route("/api/productions/:prod_id/opt", get(export_production_opt))
+        .route("/api/views", get(list_views).post(create_view))
+        .route("/api/views/:view_id", delete(delete_view))
         .route("/api/batches", get(list_batches))
         .route("/api/exceptions", get(list_exceptions))
         .route("/api/exceptions/:exception_id/retry", post(retry_exception))
@@ -760,6 +762,50 @@ async fn export_production_opt(
             opt,
         )
             .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn list_views(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.list_grid_views(&claims.email) {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn create_view(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateGridViewInput>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if req.name.trim().is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "View name is required");
+    }
+    match state.engine.create_grid_view(&claims.email, req) {
+        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn delete_view(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(view_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.delete_grid_view(&view_id) {
+        Ok(true) => Json(serde_json::json!({ "deleted": true })).into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "View not found"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
