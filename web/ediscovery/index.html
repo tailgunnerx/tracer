@@ -258,11 +258,11 @@
             </label>
             <label>
               <span>Matter Name *</span>
-              <input id="nm-name" type="text" required aria-required="true" placeholder="e.g., Horizon Biotech v. Northstar Labs" />
+              <input id="nm-name" type="text" required aria-required="true" placeholder="e.g., Matter Name / Case Caption" />
             </label>
             <label>
               <span>Client Organization *</span>
-              <input id="nm-client" type="text" required aria-required="true" placeholder="e.g., Horizon Biotech Inc." />
+              <input id="nm-client" type="text" required aria-required="true" placeholder="e.g., Client Organization Name" />
             </label>
             <label>
               <span>Matter Type</span>
@@ -276,7 +276,7 @@
             </label>
             <label>
               <span>Lead Counsel / Case Manager *</span>
-              <input id="nm-counsel" type="text" required aria-required="true" placeholder="e.g., M. Sterling, Esq." />
+              <input id="nm-counsel" type="text" required aria-required="true" placeholder="e.g., Lead Counsel Name" />
             </label>
             <label>
               <span>Court / Docket Reference (Optional)</span>
@@ -315,7 +315,7 @@
             </label>
             <label>
               <span>Default Control / Bates Prefix</span>
-              <input id="nm-bates" type="text" value="TRCR" placeholder="e.g., APEX (produces APEX_00000001)" />
+              <input id="nm-bates" type="text" value="TRCR" placeholder="e.g., TRCR (produces TRCR_00000001)" />
             </label>
             <label>
               <span>Default Load File Export Format</span>
@@ -724,7 +724,7 @@
           </label>
           <label>
             <span>Production Bates Prefix *</span>
-            <input id="prod-prefix" type="text" value="APEX" required />
+            <input id="prod-prefix" type="text" value="TRCR" required />
           </label>
           <label>
             <span>Confidentiality Endorsement</span>
@@ -803,15 +803,15 @@
         <form id="member-form" class="ingest-grid">
           <label>
             <span>User Work Email *</span>
-            <input id="mem-email" type="email" placeholder="e.g., paralegal@outsidecounsel.law" required />
+            <input id="mem-email" type="email" placeholder="e.g., reviewer@lawfirm.example" required />
           </label>
           <label>
             <span>Display Name *</span>
-            <input id="mem-name" type="text" placeholder="e.g., Marcus Vance" required />
+            <input id="mem-name" type="text" placeholder="e.g., Full Name" required />
           </label>
           <label>
             <span>Organization / Law Firm</span>
-            <input id="mem-org" type="text" value="Bennett &amp; Cole LLP" />
+            <input id="mem-org" type="text" value="" placeholder="e.g., Client Law Firm" />
           </label>
           <label>
             <span>Role Label</span>
