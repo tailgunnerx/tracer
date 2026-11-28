@@ -1292,7 +1292,7 @@ function showWorkspace() {
   $('app-view').classList.remove('hidden');
 }
 
-async function bootAuthenticated(goDirectlyToMatters = false) {
+async function bootAuthenticated(goDirectlyToMatters = true) {
   try {
     state.user = await api('/api/auth/me');
     $('user-name').textContent = state.user.display_name;
@@ -1323,7 +1323,7 @@ async function performLogin() {
     $('password').value = '';
     state.token = res.token;
     localStorage.setItem('tracer_discovery_token', res.token);
-    await bootAuthenticated(_discDirectLaunch);
+    await bootAuthenticated(true);
   } catch (err) {
     $('login-error').textContent = err.message;
     $('login-error').classList.remove('hidden');
@@ -2262,8 +2262,7 @@ $('overlay-form').addEventListener('submit', async (e) => {
   }
 });
 
-const _discDirectLaunch = new URLSearchParams(window.location.search).get('view') === 'matters';
-if (state.token) bootAuthenticated(_discDirectLaunch);
+if (state.token) bootAuthenticated(true);
 
 // Matter Admin Sub-Tabs, Tag Tree, Exclusionary Rules & Review Workflows (per-matter persisted)
 function matterAdminKey(suffix) {
