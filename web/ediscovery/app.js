@@ -15,6 +15,7 @@ const ALL_METADATA_COLS = [
   { key: 'family_id', label: 'Family ID', render: (d) => `<code>${d.family_id || '—'}</code>` },
   { key: 'batch_id', label: 'Batch ID', render: (d) => `<code>${d.batch_id || '—'}</code>` },
   { key: 'ticket_id', label: 'Ticket ID', render: (d) => `<code>${d.ticket_id || '—'}</code>` },
+  { key: 'summary', label: 'Summary', render: (d) => `<span class="muted" style="font-size:11.5px;display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;">${(d.text_preview || '').replace(/</g, '&lt;').slice(0, 90) || '—'}</span>` },
   { key: 'md5', label: 'MD5', render: (d) => `<code>${(d.md5 || '').slice(0, 10)}</code>` },
   { key: 'sha256', label: 'SHA-256', render: (d) => `<code>${(d.sha256 || '').slice(0, 12)}</code>` },
 ];
@@ -45,6 +46,11 @@ const state = {
   activeFileExt: '',
   activePrivilege: '',
   activeReviewStatus: '',
+  activeProdFilter: '',
+  activeOcrFilter: '',
+  activeDateFilter: '',
+  openAccordionGroups: new Set(['Email Properties', 'Work Product / Review']),
+  selectedDocIds: new Set(),
   advFilters: { author: '', batesSubj: '', resp: '', minBytes: '', maxBytes: '', exclude: '' },
   selectedDoc: null,
   selectedDocText: '',
@@ -81,39 +87,128 @@ function renderSmartFilters() {
   if (!state.filters) return;
   const el = $('smart-filters');
   const narrow = ($('meta-narrow-input')?.value || '').trim().toLowerCase();
-  const group = (title, map, activeVal, key) => {
-    const entries = Object.entries(map || {}).filter(
-      ([k]) => !narrow || k.toLowerCase().includes(narrow) || title.toLowerCase().includes(narrow)
-    );
-    if (!entries.length) return '';
-    return `
-      <div>
-        <div class="facet-group-title">${title}</div>
-        ${entries
-          .map(
-            ([k, count]) =>
-              `<button class="facet-btn ${activeVal === k ? 'active' : ''}" data-key="${key}" data-val="${k}">
-                <span>${k}</span><span>${count}</span>
-              </button>`
-          )
-          .join('')}
-      </div>`;
-  };
-  el.innerHTML =
-    group('Custodian', state.filters.custodians, state.activeCustodian, 'custodian') +
-    group('File Type', state.filters.file_types, state.activeFileExt, 'ext') +
-    group('Review Status', state.filters.review_statuses, state.activeReviewStatus, 'status') +
-    group('Privilege Tag', state.filters.privilege_tags, state.activePrivilege, 'priv') ||
-    `<div class="muted" style="font-size:12px;">No metadata values match "${narrow}".</div>`;
+
+  // Derive live analytics & date/production buckets from current matter docs
+  const docsPool = state.docs || [];
+  const prodTaggedSet = state.prodTaggedIds || new Set();
+  const dateBuckets = {};
+  const ocrBuckets = {};
+  const prodBuckets = { 'Tagged for Production': 0, 'Not Tagged': 0 };
+  const analyticsBuckets = { 'Small (< 10 KB)': 0, 'Medium (10 KB–1 MB)': 0, 'Large (> 1 MB)': 0 };
+  docsPool.forEach((d) => {
+    const dt = (d.sent_date || '').match(/(20\d{2}|19\d{2})/);
+    const yr = dt ? dt[1] : 'Undated';
+    dateBuckets[yr] = (dateBuckets[yr] || 0) + 1;
+    const ocr = d.ocr_status || 'NOT_REQUIRED';
+    ocrBuckets[ocr] = (ocrBuckets[ocr] || 0) + 1;
+    if (prodTaggedSet.has(d.doc_id)) prodBuckets['Tagged for Production'] += 1;
+    else prodBuckets['Not Tagged'] += 1;
+    const sz = Number(d.byte_size) || 0;
+    if (sz < 10240) analyticsBuckets['Small (< 10 KB)'] += 1;
+    else if (sz <= 1048576) analyticsBuckets['Medium (10 KB–1 MB)'] += 1;
+    else analyticsBuckets['Large (> 1 MB)'] += 1;
+  });
+
+  const sections = [
+    {
+      title: 'Analytics',
+      active: false,
+      groups: [{ sub: 'File Size Distribution', map: analyticsBuckets, activeVal: '', key: 'noop' }],
+    },
+    {
+      title: 'Date',
+      active: Boolean(state.activeDateFilter),
+      groups: [{ sub: 'Sent Year', map: dateBuckets, activeVal: state.activeDateFilter, key: 'date' }],
+    },
+    {
+      title: 'Email Properties',
+      active: Boolean(state.activeCustodian),
+      groups: [{ sub: 'Custodian', map: state.filters.custodians, activeVal: state.activeCustodian, key: 'custodian' }],
+    },
+    {
+      title: 'File Properties',
+      active: Boolean(state.activeFileExt),
+      groups: [{ sub: 'File Extension', map: state.filters.file_types, activeVal: state.activeFileExt, key: 'ext' }],
+    },
+    {
+      title: 'Exception & OCR Status',
+      active: Boolean(state.activeOcrFilter),
+      groups: [{ sub: 'OCR Status', map: ocrBuckets, activeVal: state.activeOcrFilter, key: 'ocr' }],
+    },
+    {
+      title: 'Production / Conversion',
+      active: Boolean(state.activeProdFilter),
+      groups: [{ sub: 'Production Queue', map: prodBuckets, activeVal: state.activeProdFilter, key: 'prod' }],
+    },
+    {
+      title: 'Work Product / Review',
+      active: Boolean(state.activeReviewStatus || state.activePrivilege),
+      groups: [
+        { sub: 'Review Status', map: state.filters.review_statuses, activeVal: state.activeReviewStatus, key: 'status' },
+        { sub: 'Privilege Tag', map: state.filters.privilege_tags, activeVal: state.activePrivilege, key: 'priv' },
+      ],
+    },
+  ];
+
+  const html = sections
+    .map((sec) => {
+      const inner = sec.groups
+        .map((g) => {
+          const entries = Object.entries(g.map || {}).filter(
+            ([k, cnt]) => cnt > 0 && (!narrow || k.toLowerCase().includes(narrow) || sec.title.toLowerCase().includes(narrow) || g.sub.toLowerCase().includes(narrow))
+          );
+          if (!entries.length) return '';
+          return `
+            <div class="facet-group-title" style="margin-top:4px;">${g.sub}</div>
+            ${entries
+              .map(
+                ([k, count]) =>
+                  `<button class="facet-btn ${g.activeVal === k ? 'active' : ''}" data-key="${g.key}" data-val="${k}">
+                    <span>${k}</span><span>${count}</span>
+                  </button>`
+              )
+              .join('')}`;
+        })
+        .join('');
+      if (!inner && narrow) return '';
+      const isOpen = Boolean(narrow) || state.openAccordionGroups.has(sec.title);
+      return `
+        <div class="acc-group ${isOpen ? 'open' : ''}" data-acc="${sec.title}">
+          <button type="button" class="acc-header">
+            <span class="acc-header-left">
+              <span>${sec.title}</span>
+              ${sec.active ? `<span class="acc-active-flag">!</span>` : ''}
+            </span>
+            <span class="acc-chev">▸</span>
+          </button>
+          <div class="acc-body">${inner || `<span class="muted" style="font-size:11.5px;padding:4px 0;">No values in current set</span>`}</div>
+        </div>`;
+    })
+    .join('');
+
+  el.innerHTML = html || `<div class="muted" style="font-size:12px;">No metadata values match "${narrow}".</div>`;
+
+  el.querySelectorAll('.acc-header').forEach((hdr) => {
+    hdr.addEventListener('click', () => {
+      const grp = hdr.closest('.acc-group');
+      const name = grp.dataset.acc;
+      if (grp.classList.toggle('open')) state.openAccordionGroups.add(name);
+      else state.openAccordionGroups.delete(name);
+    });
+  });
 
   el.querySelectorAll('.facet-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const k = btn.dataset.key;
       const v = btn.dataset.val;
+      if (k === 'noop') return;
       if (k === 'custodian') state.activeCustodian = state.activeCustodian === v ? '' : v;
       if (k === 'ext') state.activeFileExt = state.activeFileExt === v ? '' : v;
       if (k === 'priv') state.activePrivilege = state.activePrivilege === v ? '' : v;
       if (k === 'status') state.activeReviewStatus = state.activeReviewStatus === v ? '' : v;
+      if (k === 'prod') state.activeProdFilter = state.activeProdFilter === v ? '' : v;
+      if (k === 'ocr') state.activeOcrFilter = state.activeOcrFilter === v ? '' : v;
+      if (k === 'date') state.activeDateFilter = state.activeDateFilter === v ? '' : v;
       loadDocuments();
     });
   });
@@ -124,6 +219,9 @@ function renderSmartFilters() {
   if (q) chips.push(`Query: "${q}"`);
   if (state.activeCustodian) chips.push(`Custodian: ${state.activeCustodian}`);
   if (state.activeFileExt) chips.push(`Type: .${state.activeFileExt}`);
+  if (state.activeDateFilter) chips.push(`Year: ${state.activeDateFilter}`);
+  if (state.activeOcrFilter) chips.push(`OCR: ${state.activeOcrFilter}`);
+  if (state.activeProdFilter) chips.push(`Production: ${state.activeProdFilter}`);
   if (state.activeReviewStatus) chips.push(`Status: ${state.activeReviewStatus}`);
   if (state.activePrivilege) chips.push(`Privilege: ${state.activePrivilege}`);
   $('active-criteria-chips').innerHTML = chips.length
@@ -184,6 +282,49 @@ function saveCurrentSearch() {
   renderSavedSearches();
 }
 
+function updateBulkBar() {
+  const bar = $('bulk-action-bar');
+  if (!bar) return;
+  const n = state.selectedDocIds.size;
+  if (n > 0) {
+    bar.classList.remove('hidden');
+    if ($('bulk-sel-count')) $('bulk-sel-count').textContent = `${n} document${n === 1 ? '' : 's'} selected`;
+  } else {
+    bar.classList.add('hidden');
+  }
+}
+
+$('bulk-clear-sel-btn')?.addEventListener('click', () => {
+  state.selectedDocIds.clear();
+  updateBulkBar();
+  renderDocs();
+});
+$('bulk-tag-prod-btn')?.addEventListener('click', async () => {
+  const ids = Array.from(state.selectedDocIds);
+  if (!ids.length) return;
+  for (const docId of ids) {
+    await api(`/api/documents/${encodeURIComponent(docId)}/production-tag`, {
+      method: 'POST',
+      body: JSON.stringify({ production_tag: 'READY_FOR_PRODUCTION' }),
+    });
+  }
+  await refreshProductionTaggedQueue();
+  state.selectedDocIds.clear();
+  updateBulkBar();
+  renderDocs();
+});
+
+function computeRelevancePct(doc, idx, total, query) {
+  if (!query) return '100%';
+  const terms = query.toLowerCase().replace(/["()]/g, '').split(/\s+/).filter((t) => t && t !== 'and' && t !== 'or' && t !== 'not');
+  if (!terms.length) return '100%';
+  const hay = `${doc.subject || ''} ${doc.filename || ''} ${doc.text_preview || ''}`.toLowerCase();
+  const hits = terms.filter((t) => hay.includes(t)).length;
+  const base = Math.round((hits / terms.length) * 100);
+  const rankBoost = total > 1 ? Math.round(((total - idx) / total) * 8) : 0;
+  return `${Math.min(100, Math.max(60, base + rankBoost))}%`;
+}
+
 function renderDocs() {
   if ($('badge-docs')) $('badge-docs').textContent = state.docs.length;
   if ($('review-hit-count')) {
@@ -192,17 +333,31 @@ function renderDocs() {
   const cols = state.activeColumns
     .map((k) => ALL_METADATA_COLS.find((c) => c.key === k))
     .filter(Boolean);
+  const allSelected = state.docs.length > 0 && state.docs.every((d) => state.selectedDocIds.has(d.doc_id));
   const thead = $('docs-thead');
   if (thead) {
-    thead.innerHTML = `<tr>${cols
-      .map((c) => {
-        const isSorted = state.docSortKey === c.key;
-        const ind = isSorted ? (state.docSortDir === 'asc' ? '▲' : '▼') : '⇅';
-        return `<th class="grid-th ${isSorted ? 'sorted' : ''}" data-col="${c.key}" draggable="true" title="Click to sort · Drag to reorder · Scroll wheel to pan · Right-click for options">
-          <span class="th-inner"><span>${c.label}</span><span class="th-sort-ind">${ind}</span></span>
-        </th>`;
-      })
-      .join('')}</tr>`;
+    thead.innerHTML = `<tr>
+      <th class="grid-chk-col" title="Select all visible documents"><input id="chk-select-all" type="checkbox" ${allSelected ? 'checked' : ''} style="width:auto;cursor:pointer;" /></th>
+      <th class="grid-pos-col">Pos.</th>
+      <th class="grid-score-col">Score</th>
+      ${cols
+        .map((c) => {
+          const isSorted = state.docSortKey === c.key;
+          const ind = isSorted ? (state.docSortDir === 'asc' ? '▲' : '▼') : '⇅';
+          return `<th class="grid-th ${isSorted ? 'sorted' : ''}" data-col="${c.key}" draggable="true" title="Click to sort · Drag to reorder · Scroll wheel to pan · Right-click for options">
+            <span class="th-inner"><span>${c.label}</span><span class="th-sort-ind">${ind}</span></span>
+          </th>`;
+        })
+        .join('')}
+      <th style="min-width:84px;" title="Coded · Privileged · Production Tagged · Family">Flags</th>
+    </tr>`;
+
+    $('chk-select-all')?.addEventListener('change', (e) => {
+      if (e.target.checked) state.docs.forEach((d) => state.selectedDocIds.add(d.doc_id));
+      else state.selectedDocIds.clear();
+      updateBulkBar();
+      renderDocs();
+    });
 
     let dragColKey = null;
     thead.querySelectorAll('th.grid-th').forEach((th) => {
@@ -253,17 +408,47 @@ function renderDocs() {
   });
 
   const tbody = $('docs-tbody');
+  const totalCols = cols.length + 4;
   if (!sortedDocs.length) {
-    tbody.innerHTML = `<tr><td colspan="${cols.length}" class="muted">No published documents in Review yet (or none match the active filters). Publish a Job ID from the matter's <strong>Ingest</strong> app to promote documents into Review.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${totalCols}" class="muted">No published documents in Review yet (or none match the active filters). Publish a Job ID from the matter's <strong>Ingest</strong> app to promote documents into Review.</td></tr>`;
     return;
   }
+  const activeQ = ($('search-q')?.value || '').trim();
+  const prodSet = state.prodTaggedIds || new Set();
   tbody.innerHTML = sortedDocs
-    .map(
-      (d) => `<tr data-id="${d.doc_id}" class="${state.selectedDoc?.doc_id === d.doc_id ? 'selected' : ''}">
+    .map((d, idx) => {
+      const checked = state.selectedDocIds.has(d.doc_id);
+      const score = computeRelevancePct(d, idx, sortedDocs.length, activeQ);
+      const isCoded = d.review_status === 'Reviewed';
+      const isPriv = d.privilege_tag && d.privilege_tag !== 'None';
+      const isProd = prodSet.has(d.doc_id);
+      const hasFam = Boolean(d.parent_doc_id);
+      return `<tr data-id="${d.doc_id}" class="${state.selectedDoc?.doc_id === d.doc_id ? 'selected' : ''}">
+        <td class="grid-chk-col"><input type="checkbox" class="doc-row-chk" data-chk-id="${d.doc_id}" ${checked ? 'checked' : ''} style="width:auto;cursor:pointer;" /></td>
+        <td class="grid-pos-col">${idx + 1}</td>
+        <td class="grid-score-col"><span class="score-pill">${score}</span></td>
         ${cols.map((c) => `<td>${c.render(d)}</td>`).join('')}
-      </tr>`
-    )
+        <td>
+          <span class="status-dots-wrap">
+            <span class="sdot ${isCoded ? 'on-coded' : ''}" title="${isCoded ? 'Reviewed / Coded' : 'Unreviewed'}"></span>
+            <span class="sdot ${isPriv ? 'on-priv' : ''}" title="${isPriv ? d.privilege_tag : 'No Privilege Tag'}"></span>
+            <span class="sdot ${isProd ? 'on-prod' : ''}" title="${isProd ? 'Tagged for Production' : 'Not Tagged for Production'}"></span>
+            <span class="sdot ${hasFam ? 'on-fam' : ''}" title="${hasFam ? 'Family Attachment' : 'Root / Standalone'}"></span>
+          </span>
+        </td>
+      </tr>`;
+    })
     .join('');
+
+  tbody.querySelectorAll('.doc-row-chk').forEach((chk) => {
+    chk.addEventListener('click', (e) => e.stopPropagation());
+    chk.addEventListener('change', (e) => {
+      const id = chk.dataset.chkId;
+      if (e.target.checked) state.selectedDocIds.add(id);
+      else state.selectedDocIds.delete(id);
+      updateBulkBar();
+    });
+  });
 
   tbody.querySelectorAll('tr[data-id]').forEach((tr) => {
     tr.addEventListener('click', () => openDocument(tr.dataset.id));
@@ -847,6 +1032,22 @@ async function loadDocuments() {
     fetched = fetched.filter((d) => {
       const hay = `${d.subject || ''} ${d.filename || ''} ${d.text_preview || ''}`.toLowerCase();
       return !exTerms.some((term) => hay.includes(term));
+    });
+  }
+  if (state.activeProdFilter) {
+    const pSet = state.prodTaggedIds || new Set();
+    fetched = fetched.filter((d) =>
+      state.activeProdFilter === 'Tagged for Production' ? pSet.has(d.doc_id) : !pSet.has(d.doc_id)
+    );
+  }
+  if (state.activeOcrFilter) {
+    fetched = fetched.filter((d) => (d.ocr_status || 'NOT_REQUIRED') === state.activeOcrFilter);
+  }
+  if (state.activeDateFilter) {
+    fetched = fetched.filter((d) => {
+      const dt = (d.sent_date || '').match(/(20\d{2}|19\d{2})/);
+      const yr = dt ? dt[1] : 'Undated';
+      return yr === state.activeDateFilter;
     });
   }
   state.docs = fetched;

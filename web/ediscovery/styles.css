@@ -1860,6 +1860,118 @@ kbd {
   color: #334155;
   margin-bottom: 8px;
 }
+
+/* Recommind-Inspired Collapsible Left-Pane Smart-Filter & Analytics Accordion */
+.acc-group {
+  border-bottom: 1px solid #e2e8f0;
+}
+.acc-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 6px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 6px;
+  transition: background 0.12s;
+}
+.acc-header:hover {
+  background: #f1f5f9;
+}
+.acc-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.acc-active-flag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  padding: 0 5px;
+}
+.acc-chev {
+  font-size: 10px;
+  color: #64748b;
+  transition: transform 0.14s;
+}
+.acc-group.open .acc-chev {
+  transform: rotate(90deg);
+}
+.acc-body {
+  display: none;
+  padding: 2px 4px 8px 10px;
+}
+.acc-group.open .acc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Bulk Action Bar + Relevance Score + Status Dot Matrix */
+.bulk-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  background: #ecfdf5;
+  border-bottom: 1px solid #a7f3d0;
+  font-size: 12px;
+}
+.grid-chk-col {
+  width: 34px !important;
+  min-width: 34px !important;
+  text-align: center;
+}
+.grid-pos-col {
+  width: 44px !important;
+  min-width: 44px !important;
+  text-align: right;
+  color: #64748b;
+}
+.grid-score-col {
+  width: 64px !important;
+  min-width: 64px !important;
+  text-align: right;
+}
+.score-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.status-dots-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  display: inline-block;
+}
+.sdot.on-coded { background: #10b981; }
+.sdot.on-priv { background: #f59e0b; }
+.sdot.on-prod { background: #2563eb; }
+.sdot.on-fam { background: #8b5cf6; }
 .admin-subtabs {
   display: inline-flex;
   background: #eef2f6;

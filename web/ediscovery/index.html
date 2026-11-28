@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261128h" />
+  <link rel="stylesheet" href="/styles.css?v=20261128k" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -429,6 +429,13 @@
               <button type="button" id="open-eca-from-review" class="btn-secondary btn-sm">ECA</button>
               <button type="button" id="open-prods-from-review" class="btn-secondary btn-sm">Productions</button>
               <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 docs</span>
+            </div>
+          </div>
+          <div id="bulk-action-bar" class="bulk-action-bar hidden">
+            <span id="bulk-sel-count" style="font-weight:700;color:#047857;">0 selected</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="bulk-tag-prod-btn" class="btn-discovery btn-sm">Tag Selected for Production</button>
+              <button type="button" id="bulk-clear-sel-btn" class="btn-ghost-sm">Clear Selection</button>
             </div>
           </div>
           <div class="doc-grid-scroll">
@@ -1277,6 +1284,6 @@
       </div>
     </div>
 
-  <script src="/app.js?v=20261128j"></script>
+  <script src="/app.js?v=20261128k"></script>
 </body>
 </html>
