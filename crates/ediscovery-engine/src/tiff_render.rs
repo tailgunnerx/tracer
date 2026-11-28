@@ -217,7 +217,7 @@ fn load_branding_fonts(font_family: &str) -> (Option<FontVec>, Option<FontVec>) 
         )
     };
     let reg = load_font_candidates(reg_paths);
-    let bold = load_font_candidates(bold_paths).or_else(|| reg.clone());
+    let bold = load_font_candidates(bold_paths).or_else(|| load_font_candidates(reg_paths));
     (reg, bold)
 }
 
@@ -340,7 +340,7 @@ pub fn build_stamped_production_tiff(
         let bx = (right - w).max(left + 400.0);
         c.draw_ttf(fb, prod_bates, bx, bottom_margin_y, stamp_pt, right + 20.0);
     } else {
-        c.draw_fallback(prod_bates, (WIDTH - 640), (bottom_margin_y - 30.0) as usize, 5);
+        c.draw_fallback(prod_bates, WIDTH - 640, (bottom_margin_y - 30.0) as usize, 5);
     }
 
     c.to_tiff_bytes()
