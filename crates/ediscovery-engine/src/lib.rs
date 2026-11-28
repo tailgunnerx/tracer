@@ -2795,53 +2795,71 @@ impl VaultEngine {
         slipsheet_reason: &str,
         text: &str,
     ) -> Vec<u8> {
-        let mut lines: Vec<String> = vec![
-            "TRACER DISCOVERY -- CERTIFIED PRODUCTION IMAGE".into(),
-            format!(
-                "Production Bates: {}   |   Matter: #{}   |   Custodian: {}",
-                prod_bates, doc.matter_code, doc.custodian
-            ),
-            format!(
-                "Subject: {}   |   File: {}",
-                doc.subject, doc.filename
-            ),
-            format!(
-                "Author: {}   |   Date: {}   |   MD5: {}",
-                doc.author, doc.sent_date, doc.md5
-            ),
-            "--------------------------------------------------------------------------------".into(),
+        let esc = |s: &str| -> String {
+            s.chars()
+                .map(|c| if c.is_ascii() && !c.is_control() { c } else { '-' })
+                .collect::<String>()
+                .replace('\\', "\\\\")
+                .replace('(', "\\(")
+                .replace(')', "\\)")
+        };
+
+        let mut body_lines: Vec<String> = vec![
+            format!("Subject:   {}", doc.subject),
+            format!("From:      {}   |   Custodian: {}", doc.author, doc.custodian),
+            format!("Date:      {}   |   Filename:  {}", doc.sent_date, doc.filename),
+            format!("Matter:    #{}  |   MD5: {}", doc.matter_code, doc.md5),
+            "------------------------------------------------------------------------------------".into(),
         ];
         if !slipsheet_reason.is_empty() {
-            lines.push(String::new());
-            lines.push(format!("SLIPSHEET PLACEHOLDER: {}", slipsheet_reason));
-            lines.push(format!("Native File Produced: NATIVES/{}.{}", prod_bates, doc.file_ext));
+            body_lines.push(String::new());
+            body_lines.push(format!("SLIPSHEET PLACEHOLDER: {}", slipsheet_reason));
+            body_lines.push(format!("Native File Produced: NATIVES/{}.{}", prod_bates, doc.file_ext));
         } else {
-            for raw_line in text.lines().take(40) {
+            for raw_line in text.lines().take(38) {
                 let clean: String = raw_line
                     .chars()
                     .map(|c| if c.is_ascii() && !c.is_control() { c } else { ' ' })
                     .collect();
-                for chunk in clean.as_bytes().chunks(84) {
-                    lines.push(String::from_utf8_lossy(chunk).to_string());
-                    if lines.len() >= 50 {
-                        break;
+                if clean.trim().is_empty() {
+                    body_lines.push(String::new());
+                } else {
+                    for chunk in clean.as_bytes().chunks(84) {
+                        body_lines.push(String::from_utf8_lossy(chunk).to_string());
+                        if body_lines.len() >= 45 {
+                            break;
+                        }
                     }
                 }
-                if lines.len() >= 50 {
+                if body_lines.len() >= 45 {
                     break;
                 }
             }
         }
-        lines.push("--------------------------------------------------------------------------------".into());
-        let stamp_clean: String = conf_stamp
-            .chars()
-            .map(|c| if c.is_ascii() && !c.is_control() { c } else { '-' })
-            .collect();
-        lines.push(format!("{:<54}{:>26}", stamp_clean, prod_bates));
 
-        let mut stream = String::from("BT\n/F1 9 Tf\n42 752 Td\n13 TL\n");
-        for (i, line) in lines.iter().enumerate() {
-            let escaped = line.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
+        let bates_esc = esc(prod_bates);
+        let conf_esc = esc(if conf_stamp.trim().is_empty() {
+            "CONFIDENTIAL"
+        } else {
+            conf_stamp
+        });
+
+        let mut stream = String::new();
+        // Top header bar + subtle rule
+        stream.push_str("0.12 0.25 0.50 rg\n");
+        stream.push_str("BT\n/F2 10 Tf\n42 762 Td\n(TRACER DISCOVERY - CERTIFIED PRODUCTION IMAGE) Tj\nET\n");
+        stream.push_str("0.40 0.45 0.52 rg\n");
+        stream.push_str(&format!(
+            "BT\n/F2 9 Tf\n410 762 Td\n(BATES: {}) Tj\nET\n",
+            bates_esc
+        ));
+        stream.push_str("0.80 0.84 0.88 RG 0.75 w 42 754 m 570 754 l S\n");
+
+        // Document body text (Courier 9pt, safely bounded above footer)
+        stream.push_str("0.08 0.10 0.14 rg\n");
+        stream.push_str("BT\n/F1 9 Tf\n42 738 Td\n13.5 TL\n");
+        for (i, line) in body_lines.iter().enumerate() {
+            let escaped = esc(line);
             if i == 0 {
                 stream.push_str(&format!("({}) Tj\n", escaped));
             } else {
@@ -2850,31 +2868,50 @@ impl VaultEngine {
         }
         stream.push_str("ET\n");
 
+        // Pinned bottom endorsement bar (always at bottom of page: y = 24..58)
+        stream.push_str("0.65 0.70 0.78 RG 1.0 w 42 60 m 570 60 l S\n");
+
+        // Bottom-Left Confidentiality Endorsement (Bold Helvetica 10pt, crimson/navy)
+        stream.push_str("0.68 0.10 0.12 rg\n");
+        stream.push_str(&format!(
+            "BT\n/F2 10 Tf\n42 36 Td\n({}) Tj\nET\n",
+            conf_esc
+        ));
+
+        // Bottom-Right Bordered Bates Stamp Box + Bold 11pt Bates Number
+        stream.push_str("0.96 0.97 0.99 rg 0.12 0.25 0.50 RG 1.2 w 390 26 180 26 re B\n");
+        stream.push_str("0.06 0.12 0.28 rg\n");
+        stream.push_str(&format!(
+            "BT\n/F2 11 Tf\n402 35 Td\n({}) Tj\nET\n",
+            bates_esc
+        ));
+
         let obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
         let obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
-        let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n";
+        let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 6 0 R >> >> /Contents 5 0 R >>\nendobj\n";
         let obj4 = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n";
         let obj5 = format!(
             "5 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
             stream.len(),
             stream
         );
+        let obj6 = "6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n";
 
         let mut pdf = Vec::new();
         pdf.extend_from_slice(b"%PDF-1.4\n");
         let mut offsets = Vec::new();
-        for obj in [obj1, obj2, obj3, obj4, obj5.as_str()] {
+        for obj in [obj1, obj2, obj3, obj4, obj5.as_str(), obj6] {
             offsets.push(pdf.len());
             pdf.extend_from_slice(obj.as_bytes());
         }
         let xref_pos = pdf.len();
-        pdf.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+        pdf.extend_from_slice(b"xref\n0 7\n0000000000 65535 f \n");
         for off in offsets {
             pdf.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
         }
         pdf.extend_from_slice(
             format!(
-                "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+                "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
                 xref_pos
             )
             .as_bytes(),
