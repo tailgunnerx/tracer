@@ -1610,6 +1610,9 @@ async function loadGridViews() {
 function renderColsChecklist() {
   const box = $('cols-checklist');
   if (!box) return;
+  // Normalize draftColumns to only valid keys in ALL_METADATA_COLS
+  const validKeys = new Set(ALL_METADATA_COLS.map((c) => c.key));
+  state.draftColumns = state.draftColumns.filter((k) => validKeys.has(k));
   const activeSet = new Set(state.draftColumns);
   const ordered = [
     ...state.draftColumns.map((k) => ALL_METADATA_COLS.find((c) => c.key === k)).filter(Boolean),
@@ -1618,8 +1621,12 @@ function renderColsChecklist() {
   box.innerHTML = ordered
     .map((c, idx) => {
       const checked = activeSet.has(c.key);
-      return `<div class="col-cfg-row">
-        <label><input type="checkbox" data-col-key="${c.key}" ${checked ? 'checked' : ''} /> <span>${c.label}</span></label>
+      return `<div class="col-cfg-row ${checked ? 'draggable-col' : ''}" data-col-row="${c.key}" ${checked ? 'draggable="true"' : ''}>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex:1;">
+          ${checked ? '<span class="col-drag-grip" title="Drag to reorder">⋮⋮</span>' : '<span class="col-drag-grip" style="opacity:0.25;">⋮⋮</span>'}
+          <input type="checkbox" data-col-key="${c.key}" ${checked ? 'checked' : ''} style="width:auto;" />
+          <span>${c.label}</span>
+        </label>
         <div style="display:flex;gap:4px;">
           <button type="button" class="btn-ghost-sm" data-col-up="${c.key}" ${!checked || idx === 0 ? 'disabled' : ''}>Up</button>
           <button type="button" class="btn-ghost-sm" data-col-dn="${c.key}" ${!checked || idx >= state.draftColumns.length - 1 ? 'disabled' : ''}>Down</button>
@@ -1627,6 +1634,41 @@ function renderColsChecklist() {
       </div>`;
     })
     .join('');
+
+  let dragColKey = null;
+  box.querySelectorAll('.col-cfg-row.draggable-col').forEach((row) => {
+    row.addEventListener('dragstart', (e) => {
+      dragColKey = row.dataset.colRow;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', dragColKey);
+      row.style.opacity = '0.5';
+    });
+    row.addEventListener('dragend', () => {
+      row.style.opacity = '';
+      box.querySelectorAll('.col-drag-over').forEach((el) => el.classList.remove('col-drag-over'));
+    });
+    row.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      row.classList.add('col-drag-over');
+    });
+    row.addEventListener('dragleave', () => {
+      row.classList.remove('col-drag-over');
+    });
+    row.addEventListener('drop', (e) => {
+      e.preventDefault();
+      row.classList.remove('col-drag-over');
+      const targetKey = row.dataset.colRow;
+      const srcKey = dragColKey || e.dataTransfer.getData('text/plain');
+      if (!srcKey || !targetKey || srcKey === targetKey) return;
+      const fromIdx = state.draftColumns.indexOf(srcKey);
+      const toIdx = state.draftColumns.indexOf(targetKey);
+      if (fromIdx === -1 || toIdx === -1) return;
+      const [moved] = state.draftColumns.splice(fromIdx, 1);
+      state.draftColumns.splice(toIdx, 0, moved);
+      renderColsChecklist();
+    });
+  });
 
   box.querySelectorAll('input[data-col-key]').forEach((cb) => {
     cb.addEventListener('change', () => {
@@ -1640,7 +1682,9 @@ function renderColsChecklist() {
     });
   });
   box.querySelectorAll('button[data-col-up]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       const i = state.draftColumns.indexOf(btn.dataset.colUp);
       if (i > 0) {
         [state.draftColumns[i - 1], state.draftColumns[i]] = [state.draftColumns[i], state.draftColumns[i - 1]];
@@ -1649,7 +1693,9 @@ function renderColsChecklist() {
     });
   });
   box.querySelectorAll('button[data-col-dn]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       const i = state.draftColumns.indexOf(btn.dataset.colDn);
       if (i >= 0 && i < state.draftColumns.length - 1) {
         [state.draftColumns[i], state.draftColumns[i + 1]] = [state.draftColumns[i + 1], state.draftColumns[i]];
@@ -1658,6 +1704,20 @@ function renderColsChecklist() {
     });
   });
 }
+
+$('toggle-left-pane-btn')?.addEventListener('click', () => {
+  const wb = $('tab-search');
+  if (!wb) return;
+  const collapsed = wb.classList.toggle('left-collapsed');
+  $('toggle-left-pane-btn').textContent = collapsed ? '▶' : '◀';
+});
+
+$('toggle-right-pane-btn')?.addEventListener('click', () => {
+  const wb = $('tab-search');
+  if (!wb) return;
+  const collapsed = wb.classList.toggle('right-collapsed');
+  $('toggle-right-pane-btn').textContent = collapsed ? '◀' : '▶';
+});
 
 $('grid-view-select')?.addEventListener('change', (e) => {
   const val = e.target.value;

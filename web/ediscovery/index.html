@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261128u" />
+  <link rel="stylesheet" href="/styles.css?v=20261128v" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -422,6 +422,7 @@
           <div class="center-toolbar">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;justify-content:space-between;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button type="button" id="toggle-left-pane-btn" class="btn-pane-toggle" title="Collapse / Expand Left Search &amp; Metadata Panel" aria-label="Toggle Left Panel">◀</button>
                 <select id="grid-view-select" title="Switch Metadata Column View" style="width:auto;max-width:190px;padding:5px 8px;font-size:12px;">
                   <option value="default">Default EDRM View</option>
                 </select>
@@ -430,6 +431,7 @@
               <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                 <span id="bulk-sel-pill" class="badge badge-ok hidden" style="font-size:11px;cursor:pointer;" title="Click to clear selection">0 selected ×</span>
                 <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 docs</span>
+                <button type="button" id="toggle-right-pane-btn" class="btn-pane-toggle" title="Collapse / Expand Right Coding Panel" aria-label="Toggle Right Panel">▶</button>
               </div>
             </div>
           </div>
@@ -1283,6 +1285,6 @@
       </div>
     </div>
 
-  <script src="/app.js?v=20261128w"></script>
+  <script src="/app.js?v=20261128x"></script>
 </body>
 </html>

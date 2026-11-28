@@ -2343,3 +2343,60 @@ kbd {
   letter-spacing: -0.01em;
   padding: 0 12px;
 }
+
+/* Collapsible Left & Right Workbench Side Panels */
+.btn-pane-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.btn-pane-toggle:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+.wb-4panel.left-collapsed .wb-left {
+  display: none !important;
+}
+.wb-4panel.right-collapsed .wb-right {
+  display: none !important;
+}
+.wb-4panel.left-collapsed {
+  grid-template-columns: minmax(0, 1fr) 310px !important;
+}
+.wb-4panel.right-collapsed {
+  grid-template-columns: 212px minmax(0, 1fr) !important;
+}
+.wb-4panel.left-collapsed.right-collapsed {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+/* Draggable Column Config Rows */
+.col-cfg-row.draggable-col {
+  cursor: grab;
+}
+.col-cfg-row.draggable-col:active {
+  cursor: grabbing;
+}
+.col-cfg-row.col-drag-over {
+  outline: 2px dashed #10b981;
+  background: #ecfdf5 !important;
+}
+.col-drag-grip {
+  color: #94a3b8;
+  font-size: 13px;
+  letter-spacing: -1px;
+  margin-right: 4px;
+  user-select: none;
+}
