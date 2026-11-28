@@ -623,8 +623,9 @@ function renderBatches() {
       try {
         const res = await api(`/api/batches/${encodeURIComponent(batchId)}/publish`, { method: 'POST' });
         if (banner) {
+          const count = res.docs_published ?? res.documents_published ?? 0;
           banner.classList.remove('hidden', 'err');
-          banner.textContent = `Job ${res.batch_id} published to Review (${res.documents_published} doc${res.documents_published === 1 ? '' : 's'} promoted from Holding into Document Review by ${res.published_by}).`;
+          banner.textContent = `Job ${res.batch_id} published to Review (${count} doc${count === 1 ? '' : 's'} promoted from Holding into Document Review by ${res.published_by}).`;
         }
         await refreshAll();
       } catch (err) {

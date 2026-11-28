@@ -995,12 +995,13 @@ input, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: #f9fafb;
 }
-.wb-search-form { display: flex; gap: 6px; flex: 1; max-width: 560px; }
+.wb-search-form { display: flex; gap: 6px; flex: 1 1 180px; min-width: 160px; max-width: 520px; }
 .wb-search-form input { padding: 6px 10px; font-size: 12.5px; }
 .doc-grid-scroll {
   flex: 1;
