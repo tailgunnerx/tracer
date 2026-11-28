@@ -145,6 +145,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/views", get(list_views).post(create_view))
         .route("/api/views/:view_id", delete(delete_view))
         .route("/api/batches", get(list_batches))
+        .route("/api/batches/:batch_id/publish", post(publish_batch))
         .route("/api/exceptions", get(list_exceptions))
         .route("/api/exceptions/:exception_id/retry", post(retry_exception))
         .route("/api/ingest", post(ingest_multipart))
@@ -821,6 +822,26 @@ async fn list_batches(
     match state.engine.list_batches(p.matter_code.as_deref()) {
         Ok(b) => Json(b).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn publish_batch(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(batch_id): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.publish_batch_to_review(&batch_id, &claims.email) {
+        Ok(docs_published) => Json(serde_json::json!({
+            "batch_id": batch_id,
+            "docs_published": docs_published,
+            "published_by": claims.email
+        }))
+        .into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
 

@@ -354,21 +354,13 @@
     <header class="wb-topbar">
       <div class="brand-row">
         <button type="button" id="sidebar-home-btn" class="brand-btn" title="Back to Tracer Home">
-          <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
-          <span class="pill pill-discovery">Discovery</span>
+          <img src="/assets/logo-tracer-discovery.png" alt="tracer Discovery" style="height:26px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
         </button>
         <span class="topbar-sep">/</span>
-        <button type="button" id="workspace-back-btn" class="btn-secondary btn-sm">← Back to Matters</button>
+        <button type="button" id="workspace-back-btn" class="btn-secondary btn-sm">← Matters</button>
         <span id="active-matter-name" class="active-matter-pill">All Matters</span>
+        <span id="active-app-badge" class="app-ctx-badge app-ctx-review">Review</span>
       </div>
-
-      <nav class="wb-mode-tabs">
-        <button class="wb-mode-tab" data-tab="ingest">Ingestion Engine <span id="badge-batches" class="tab-pill">0</span></button>
-        <button class="wb-mode-tab" data-tab="eca">Early Case Assessment</button>
-        <button class="wb-mode-tab active" data-tab="search">Document Review <span id="badge-docs" class="tab-pill">0</span></button>
-        <button class="wb-mode-tab" data-tab="productions">Productions &amp; Overlays <span id="badge-overlays" class="tab-pill">0</span></button>
-        <button class="wb-mode-tab" data-tab="members">Matter Admin <span id="badge-members" class="tab-pill">0</span></button>
-      </nav>
 
       <div class="home-user-bar">
         <span id="user-name" class="user-name"></span>
@@ -435,6 +427,8 @@
                 <option value="default">Default EDRM View</option>
               </select>
               <button type="button" id="open-cols-modal" class="btn-secondary btn-sm">Columns / Views</button>
+              <button type="button" id="open-eca-from-review" class="btn-secondary btn-sm">ECA</button>
+              <button type="button" id="open-prods-from-review" class="btn-secondary btn-sm">Productions</button>
               <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 docs</span>
             </div>
           </div>
@@ -558,14 +552,17 @@
       </aside>
     </section>
 
-    <!-- TAB 2: 9-Stage Ingestion Engine + Live WebSocket Console + Exception Triage -->
+    <!-- TAB 2: Matter Ingest Holding Environment + Live WebSocket Console + Exception Triage -->
     <section id="tab-ingest" class="tab-panel wb-subpage hidden">
       <div class="page-header">
         <div>
-          <h1>9-Stage Rust Ingestion Engine</h1>
-          <p class="muted">MD5 + SHA-256 provenance, magic-byte file ID, NIST NSRL De-NISTing, recursive archive/email unpacking, Global/Custodial dedupe, sequential Bates numbering, and live WebSocket telemetry.</p>
+          <h1>Ingest Holding Environment</h1>
+          <p class="muted">Temporary staging vault for raw custodian data. All files land here grouped by Job ID — remediate exceptions and publish specific Job IDs into Document Review when ready.</p>
         </div>
-        <button type="button" id="toggle-console-btn" class="btn-secondary">Live Console Drawer</button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" id="toggle-console-btn" class="btn-secondary">Live Console Drawer</button>
+          <button type="button" id="open-review-from-ingest" class="btn-discovery">Open Review App →</button>
+        </div>
       </div>
 
       <div class="card" style="margin-bottom:16px;background:#f8fafc;">
@@ -634,18 +631,20 @@
         <div id="console-feed" class="console-feed"></div>
       </div>
 
-      <h2 style="font-size:15.5px;margin:18px 0 10px;">Active &amp; Completed Ingestion Jobs</h2>
+      <h2 style="font-size:15.5px;margin:18px 0 10px;">Ingest Holding Jobs (Publish to Review by Job ID)</h2>
+      <div id="publish-status-banner" class="status-banner hidden" style="margin-bottom:12px;"></div>
       <div class="card table-card" style="margin-bottom:22px;">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Batch ID</th>
+              <th>Job ID</th>
               <th>Ticket</th>
               <th>Prefix</th>
               <th>Dedupe / De-NIST</th>
-              <th>Status</th>
+              <th>Ingest Status</th>
               <th>Throughput</th>
               <th>Processed / Dup / De-NIST / OCR / Err</th>
+              <th>Review Publish</th>
             </tr>
           </thead>
           <tbody id="batches-tbody"></tbody>
@@ -677,7 +676,10 @@
           <h1>Early Case Assessment (ECA)</h1>
           <p class="muted">Real-time collection reduction funnel, custodian volume breakdown, and magic-byte file type analytics.</p>
         </div>
-        <button type="button" id="refresh-eca-btn" class="btn-secondary">Refresh Analytics</button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="btn-secondary btn-back-to-review">← Back to Review</button>
+          <button type="button" id="refresh-eca-btn" class="btn-secondary">Refresh Analytics</button>
+        </div>
       </div>
       <div id="eca-kpis" class="eca-kpi-grid"></div>
       <div class="eca-charts-grid">
@@ -707,7 +709,10 @@
           <h1>Productions, Imaging, Slipsheeting &amp; Metadata Lineage</h1>
           <p class="muted">Create ticket-locked production sets (<code>@john</code>), run TIFF imaging &amp; counsel-specified slipsheeting (<code>@disco1</code>), capture <code>@lawyer</code> Pre-Production QC, and export Concordance <code>.DAT</code> + Opticon <code>.OPT</code> load files.</p>
         </div>
-        <button type="button" id="export-concordance-btn" class="btn-discovery">Download Concordance .DAT</button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="btn-secondary btn-back-to-review">← Back to Review</button>
+          <button type="button" id="export-concordance-btn" class="btn-discovery">Download Concordance .DAT</button>
+        </div>
       </div>
 
       <!-- Production Pipeline Workbench (@disco1 Imaging/Slipsheets + @john Production Lead + @lawyer Pre-QC) -->

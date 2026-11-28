@@ -182,7 +182,7 @@ function saveCurrentSearch() {
 }
 
 function renderDocs() {
-  $('badge-docs').textContent = state.docs.length;
+  if ($('badge-docs')) $('badge-docs').textContent = state.docs.length;
   if ($('review-hit-count')) {
     $('review-hit-count').textContent = `${state.docs.length} doc${state.docs.length === 1 ? '' : 's'}`;
   }
@@ -195,7 +195,7 @@ function renderDocs() {
   }
   const tbody = $('docs-tbody');
   if (!state.docs.length) {
-    tbody.innerHTML = `<tr><td colspan="${cols.length}" class="muted">No documents match the current search/metadata filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${cols.length}" class="muted">No published documents in Review yet (or none match the active filters). Publish a Job ID from the matter's <strong>Ingest</strong> app to promote documents into Review.</td></tr>`;
     return;
   }
   tbody.innerHTML = state.docs
@@ -407,25 +407,62 @@ async function openDocument(docId) {
 }
 
 function renderBatches() {
-  $('badge-batches').textContent = state.batches.length;
-  $('batches-tbody').innerHTML = state.batches
+  if ($('badge-batches')) $('badge-batches').textContent = state.batches.length;
+  const tbody = $('batches-tbody');
+  if (!state.batches.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">No ingestion jobs in holding yet. Run a 9-stage ingestion above or pull a staged Tracer Drop.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = state.batches
     .map(
       (b) => `
       <tr>
-        <td><strong>${b.batch_id}</strong></td>
+        <td><strong><code>${b.batch_id}</code></strong></td>
         <td><code>${b.ticket_id}</code></td>
         <td><code>${b.control_prefix || 'CUST01'}</code></td>
         <td>${b.dedupe_scope || 'GLOBAL'} · ${b.denist_enabled ? 'De-NIST ON' : 'OFF'}</td>
         <td><span class="badge ${b.exceptions_quarantined > 0 ? 'badge-warn' : 'badge-ok'}">${b.status}</span></td>
         <td>${(b.files_per_sec || 0).toFixed(1)} files/s</td>
         <td>${b.documents_processed} proc / ${b.documents_deduplicated} dup / ${b.documents_denisted || 0} NIST / ${b.ocr_queued || 0} OCR / ${b.exceptions_quarantined} err</td>
+        <td>
+          ${
+            b.published_to_review
+              ? `<span class="badge badge-ok">Published</span><div class="muted" style="font-size:11px;margin-top:2px;">by ${b.published_by || 'staff'}</div>`
+              : `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="badge badge-warn">Holding</span><button type="button" class="btn-discovery btn-sm btn-publish-batch" data-publish-batch="${b.batch_id}">Publish to Review →</button></div>`
+          }
+        </td>
       </tr>`
     )
     .join('');
+
+  tbody.querySelectorAll('.btn-publish-batch').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const batchId = btn.dataset.publishBatch;
+      const banner = $('publish-status-banner');
+      btn.disabled = true;
+      btn.textContent = 'Publishing...';
+      try {
+        const res = await api(`/api/batches/${encodeURIComponent(batchId)}/publish`, { method: 'POST' });
+        if (banner) {
+          banner.classList.remove('hidden', 'err');
+          banner.textContent = `Job ${res.batch_id} published to Review (${res.documents_published} doc${res.documents_published === 1 ? '' : 's'} promoted from Holding into Document Review by ${res.published_by}).`;
+        }
+        await refreshAll();
+      } catch (err) {
+        if (banner) {
+          banner.classList.remove('hidden');
+          banner.classList.add('err');
+          banner.textContent = `Publish failed: ${err.message}`;
+        }
+        btn.disabled = false;
+        btn.textContent = 'Publish to Review →';
+      }
+    });
+  });
 }
 
 function renderOverlays() {
-  $('badge-overlays').textContent = state.overlays.length;
+  if ($('badge-overlays')) $('badge-overlays').textContent = state.overlays.length;
   const el = $('overlays-list');
   if (!state.overlays.length) {
     el.innerHTML = `<div class="card"><div class="empty-box">No metadata overlays applied yet. Apply one above to inspect exact field-level diffs and test 1-click rollback.</div></div>`;
@@ -594,6 +631,7 @@ async function loadDocuments() {
   if (state.activeFileExt) params.set('file_ext', state.activeFileExt);
   if (state.activeReviewStatus) params.set('review_status', state.activeReviewStatus);
   if (state.activePrivilege) params.set('privilege_tag', state.activePrivilege);
+  params.set('published_only', 'true');
   state.docs = await api(`/api/documents?${params.toString()}`);
   renderDocs();
   renderSmartFilters();
@@ -718,8 +756,9 @@ function renderMattersDirectory() {
               }
             </div>
             <div style="text-align:right;display:flex;gap:6px;justify-content:flex-end;">
+              <button type="button" class="btn-open-ingest" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Ingest</button>
+              <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Review</button>
               <button type="button" class="btn-secondary btn-sm btn-open-admin" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Admin</button>
-              <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Open →</button>
             </div>
           </div>
           <div class="matter-details">
@@ -765,23 +804,29 @@ function renderMattersDirectory() {
 
   list.querySelectorAll('.matter-summary').forEach((summary) => {
     summary.addEventListener('click', (e) => {
-      if (e.target.closest('.btn-open-vault') || e.target.closest('.btn-open-admin')) return;
+      if (e.target.closest('.btn-open-vault') || e.target.closest('.btn-open-admin') || e.target.closest('.btn-open-ingest')) return;
       summary.closest('.matter-row').classList.toggle('expanded');
+    });
+  });
+
+  list.querySelectorAll('.btn-open-ingest').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'ingest');
     });
   });
 
   list.querySelectorAll('.btn-open-vault').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix);
+      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'search');
     });
   });
 
   list.querySelectorAll('.btn-open-admin').forEach((btn) => {
-    btn.addEventListener('click', async (e) => {
+    btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      await openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix);
-      document.querySelector('.wb-mode-tab[data-tab="members"]')?.click();
+      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'members');
     });
   });
 
@@ -791,6 +836,28 @@ function renderMattersDirectory() {
       toggleArchiveMatter(btn.dataset.archiveId, btn.dataset.archived === 'true');
     });
   });
+}
+
+function switchMatterApp(tabName) {
+  const target = tabName || 'search';
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+  $(`tab-${target}`)?.classList.remove('hidden');
+  const badge = $('active-app-badge');
+  if (badge) {
+    const meta = {
+      search: ['Review', 'app-ctx-review'],
+      ingest: ['Ingest Holding', 'app-ctx-ingest'],
+      members: ['Matter Admin', 'app-ctx-admin'],
+      eca: ['ECA Analytics', 'app-ctx-tools'],
+      productions: ['Productions & Overlays', 'app-ctx-tools'],
+    }[target] || ['Review', 'app-ctx-review'];
+    badge.textContent = meta[0];
+    badge.className = `app-ctx-badge ${meta[1]}`;
+  }
+  if (target === 'eca') loadEca();
+  if (target === 'ingest') connectLogWebSocket();
+  if (target === 'productions') loadProductions();
+  if (target === 'members') loadMatterMembers();
 }
 
 async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab = 'search') {
@@ -807,8 +874,7 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
   }
   await refreshAll();
   showWorkspace();
-  const targetTabBtn = document.querySelector(`.wb-mode-tab[data-tab="${startTab}"]`);
-  if (targetTabBtn) targetTabBtn.click();
+  switchMatterApp(startTab);
 }
 
 async function loadGridViews() {
@@ -1094,17 +1160,14 @@ document.querySelectorAll('.sample-card').forEach((btn) => {
   });
 });
 
-document.querySelectorAll('.wb-mode-tab').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.wb-mode-tab').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
-    $(`tab-${btn.dataset.tab}`).classList.remove('hidden');
-    if (btn.dataset.tab === 'eca') loadEca();
-    if (btn.dataset.tab === 'ingest') connectLogWebSocket();
-    if (btn.dataset.tab === 'productions') loadProductions();
-    if (btn.dataset.tab === 'members') loadMatterMembers();
-  });
+$('open-review-from-ingest')?.addEventListener('click', () => {
+  switchMatterApp('search');
+  loadDocuments();
+});
+$('open-eca-from-review')?.addEventListener('click', () => switchMatterApp('eca'));
+$('open-prods-from-review')?.addEventListener('click', () => switchMatterApp('productions'));
+document.querySelectorAll('.btn-back-to-review').forEach((btn) => {
+  btn.addEventListener('click', () => switchMatterApp('search'));
 });
 
 async function loadProductions() {

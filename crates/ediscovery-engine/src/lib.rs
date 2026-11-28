@@ -158,6 +158,12 @@ pub struct IngestionBatch {
     pub files_per_sec: f64,
     pub started_at: String,
     pub completed_at: Option<String>,
+    #[serde(default)]
+    pub published_to_review: bool,
+    #[serde(default)]
+    pub published_by: Option<String>,
+    #[serde(default)]
+    pub published_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -328,6 +334,8 @@ pub struct SearchQuery {
     pub review_status: Option<String>,
     pub privilege_tag: Option<String>,
     pub limit: Option<usize>,
+    #[serde(default)]
+    pub published_only: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -610,12 +618,16 @@ impl VaultEngine {
             "ALTER TABLE documents ADD COLUMN md5 TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE documents ADD COLUMN magic_file_type TEXT NOT NULL DEFAULT 'Plain Text'",
             "ALTER TABLE documents ADD COLUMN ocr_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED'",
+            "ALTER TABLE documents ADD COLUMN published_to_review INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE ingestion_batches ADD COLUMN denist_enabled INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE ingestion_batches ADD COLUMN dedupe_scope TEXT NOT NULL DEFAULT 'GLOBAL'",
             "ALTER TABLE ingestion_batches ADD COLUMN control_prefix TEXT NOT NULL DEFAULT 'CUST01'",
             "ALTER TABLE ingestion_batches ADD COLUMN documents_denisted INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE ingestion_batches ADD COLUMN ocr_queued INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE ingestion_batches ADD COLUMN files_per_sec REAL NOT NULL DEFAULT 0.0",
+            "ALTER TABLE ingestion_batches ADD COLUMN published_to_review INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ingestion_batches ADD COLUMN published_by TEXT",
+            "ALTER TABLE ingestion_batches ADD COLUMN published_at TEXT",
             "ALTER TABLE quarantine_exceptions ADD COLUMN stack_trace TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE quarantine_exceptions ADD COLUMN remediation_status TEXT NOT NULL DEFAULT 'QUARANTINED'",
             "ALTER TABLE quarantine_exceptions ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
@@ -974,6 +986,9 @@ impl VaultEngine {
             files_per_sec,
             started_at: started_at.to_rfc3339(),
             completed_at: Some(completed_at.to_rfc3339()),
+            published_to_review: false,
+            published_by: None,
+            published_at: None,
         };
 
         {
@@ -1667,14 +1682,23 @@ impl VaultEngine {
         }
 
         let conn = self.db.lock().unwrap();
-        let mut stmt = conn.prepare(
+        let sql = if query.published_only == Some(true) {
             r#"SELECT doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
                       md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
                       subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
                       byte_size, text_body, ingested_at
                FROM documents
-               ORDER BY ingested_at DESC"#,
-        )?;
+               WHERE published_to_review = 1
+               ORDER BY ingested_at DESC"#
+        } else {
+            r#"SELECT doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
+                      md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
+                      subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
+                      byte_size, text_body, ingested_at
+               FROM documents
+               ORDER BY ingested_at DESC"#
+        };
+        let mut stmt = conn.prepare(sql)?;
         let rows = stmt.query_map([], map_document_row)?;
         let mut docs = Vec::new();
         for row in rows {
@@ -1775,6 +1799,7 @@ impl VaultEngine {
             file_ext: None,
             review_status: None,
             privilege_tag: None,
+            published_only: None,
             limit: Some(1000),
         })?;
         let batches = self.list_batches(matter_code)?;
@@ -1830,6 +1855,7 @@ impl VaultEngine {
             file_ext: None,
             review_status: None,
             privilege_tag: None,
+            published_only: None,
             limit: Some(1000),
         })?;
         let q = '\u{00FE}'; // thorn
@@ -1904,6 +1930,7 @@ impl VaultEngine {
             file_ext: None,
             review_status: None,
             privilege_tag: None,
+            published_only: None,
             limit: Some(1000),
         })?;
 
@@ -1937,7 +1964,8 @@ impl VaultEngine {
             r#"SELECT batch_id, ticket_id, matter_code, operator_email, status, denist_enabled,
                       dedupe_scope, control_prefix, total_items, documents_processed,
                       documents_deduplicated, documents_denisted, ocr_queued, exceptions_quarantined,
-                      files_per_sec, started_at, completed_at
+                      files_per_sec, started_at, completed_at,
+                      COALESCE(published_to_review, 0), published_by, published_at
                FROM ingestion_batches ORDER BY started_at DESC"#,
         )?;
         let rows = stmt.query_map([], |r| {
@@ -1959,6 +1987,9 @@ impl VaultEngine {
                 files_per_sec: r.get(14)?,
                 started_at: r.get(15)?,
                 completed_at: r.get(16)?,
+                published_to_review: r.get::<_, i64>(17)? != 0,
+                published_by: r.get(18)?,
+                published_at: r.get(19)?,
             })
         })?;
         let all = rows.collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1966,6 +1997,20 @@ impl VaultEngine {
             Some(m) => all.into_iter().filter(|b| b.matter_code == m).collect(),
             None => all,
         })
+    }
+
+    pub fn publish_batch_to_review(&self, batch_id: &str, operator_email: &str) -> Result<u64> {
+        let conn = self.db.lock().unwrap();
+        let now = Utc::now().to_rfc3339();
+        let docs_updated = conn.execute(
+            "UPDATE documents SET published_to_review = 1 WHERE batch_id = ?1",
+            params![batch_id],
+        )? as u64;
+        conn.execute(
+            "UPDATE ingestion_batches SET published_to_review = 1, published_by = ?1, published_at = ?2 WHERE batch_id = ?3",
+            params![operator_email, now, batch_id],
+        )?;
+        Ok(docs_updated)
     }
 
     pub fn list_exceptions(&self, matter_code: Option<&str>) -> Result<Vec<ExceptionRecord>> {
@@ -2976,6 +3021,7 @@ mod tests {
                 file_ext: None,
                 review_status: None,
                 privilege_tag: None,
+                published_only: None,
                 limit: Some(10),
             })
             .unwrap();
