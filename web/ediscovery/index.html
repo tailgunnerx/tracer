@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261128q" />
+  <link rel="stylesheet" href="/styles.css?v=20261128r" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -418,19 +418,19 @@
         <!-- Top Center: Search Bar + EDRM Metadata Grid -->
         <div id="center-top" class="wb-center-top">
           <div class="center-toolbar">
-            <form id="search-form" class="wb-search-form">
-              <input id="search-q" type="text" placeholder="Search" />
-              <button type="submit" class="btn-primary btn-sm">Search</button>
-            </form>
-            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-              <select id="grid-view-select" title="Switch Metadata Column View" style="width:auto;max-width:190px;padding:5px 8px;font-size:12px;">
-                <option value="default">Default EDRM View</option>
-              </select>
-              <button type="button" id="open-cols-modal" class="btn-secondary btn-sm">Columns / Views</button>
-              <button type="button" id="open-eca-from-review" class="btn-secondary btn-sm">ECA</button>
-              <button type="button" id="open-prods-from-review" class="btn-secondary btn-sm">Productions</button>
-              <span id="bulk-sel-pill" class="badge badge-ok hidden" style="font-size:11px;cursor:pointer;" title="Click to clear selection">0 selected ×</span>
-              <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 docs</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;justify-content:space-between;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <select id="grid-view-select" title="Switch Metadata Column View" style="width:auto;max-width:190px;padding:5px 8px;font-size:12px;">
+                  <option value="default">Default EDRM View</option>
+                </select>
+                <button type="button" id="open-cols-modal" class="btn-secondary btn-sm">Columns / Views</button>
+                <button type="button" id="open-eca-from-review" class="btn-secondary btn-sm">ECA</button>
+                <button type="button" id="open-prods-from-review" class="btn-secondary btn-sm">Productions</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span id="bulk-sel-pill" class="badge badge-ok hidden" style="font-size:11px;cursor:pointer;" title="Click to clear selection">0 selected ×</span>
+                <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 docs</span>
+              </div>
             </div>
           </div>
           <div class="doc-grid-scroll">
@@ -1229,6 +1229,37 @@
       </div>
     </div>
 
-  <script src="/app.js?v=20261128q"></script>
+    <!-- IN-APP SAVE SEARCH MODAL -->
+    <div id="save-search-modal" class="modal-backdrop hidden">
+      <div class="modal-card" style="max-width:460px;">
+        <div class="modal-header">
+          <div>
+            <h3>Save Search</h3>
+            <p class="muted" style="font-size:12px;margin:2px 0 0;">Store this search in the matter's Saved Searches panel for quick reuse.</p>
+          </div>
+          <button type="button" id="close-save-search-modal" class="btn-ghost-sm">Close</button>
+        </div>
+        <form id="save-search-form" style="display:flex;flex-direction:column;gap:12px;margin-top:8px;">
+          <div>
+            <label for="save-search-name-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Search Name *</label>
+            <input id="save-search-name-input" type="text" placeholder="e.g., Enron Gas Trading — Privileged" autocomplete="off" required />
+          </div>
+          <div>
+            <label for="save-search-desc-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Notes / Description (optional)</label>
+            <input id="save-search-desc-input" type="text" placeholder="Optional scope or review note" autocomplete="off" />
+          </div>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;font-size:11.5px;color:#475569;">
+            <div style="font-weight:600;text-transform:uppercase;font-size:10.5px;letter-spacing:0.04em;margin-bottom:3px;color:#64748b;">Active Query &amp; Filters</div>
+            <div id="save-search-summary" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-word;">All documents</div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+            <button type="button" id="cancel-save-search-btn" class="btn-secondary">Cancel</button>
+            <button type="submit" id="confirm-save-search-btn" class="btn-discovery">Save Search</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+  <script src="/app.js?v=20261128s"></script>
 </body>
 </html>

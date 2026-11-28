@@ -2403,6 +2403,40 @@ impl VaultEngine {
         Ok(n > 0)
     }
 
+    /// Renders a real 300 DPI TIFF (stored for production prep) + exact-match BMP preview for a document.
+    pub fn render_document_image(&self, doc_id: &str) -> Result<Option<(String, usize)>> {
+        let Some((doc, text)) = self.get_document(doc_id)? else {
+            return Ok(None);
+        };
+        let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
+        fs::create_dir_all(&img_dir)?;
+        let (tiff_bytes, bmp_bytes) = tiff_render::build_document_tiff_and_preview(&doc, &text);
+        let tiff_len = tiff_bytes.len();
+        fs::write(img_dir.join(format!("{}.tif", doc_id)), &tiff_bytes)?;
+        fs::write(img_dir.join(format!("{}.bmp", doc_id)), &bmp_bytes)?;
+        let bates = if doc.control_number.is_empty() {
+            doc.doc_id
+        } else {
+            doc.control_number
+        };
+        Ok(Some((format!("{}.tif", bates), tiff_len)))
+    }
+
+    pub fn has_rendered_image(&self, doc_id: &str) -> bool {
+        let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
+        img_dir.join(format!("{}.tif", doc_id)).exists()
+    }
+
+    pub fn get_rendered_image_preview(&self, doc_id: &str) -> Option<Vec<u8>> {
+        let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
+        fs::read(img_dir.join(format!("{}.bmp", doc_id))).ok()
+    }
+
+    pub fn get_rendered_image_tiff(&self, doc_id: &str) -> Option<Vec<u8>> {
+        let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
+        fs::read(img_dir.join(format!("{}.tif", doc_id))).ok()
+    }
+
     /// Generates a real single-page PDF 1.4 document with Bates & Privilege endorsement + extracted text.
     pub fn generate_document_pdf(&self, doc_id: &str) -> Result<Option<(String, Vec<u8>)>> {
         let Some((doc, text)) = self.get_document(doc_id)? else {

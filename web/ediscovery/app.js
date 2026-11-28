@@ -86,6 +86,8 @@ const state = {
   advFilters: { author: '', batesSubj: '', resp: '', minBytes: '', maxBytes: '', exclude: '' },
   selectedDoc: null,
   selectedDocText: '',
+  selectedDocHasImage: false,
+  selectedDocImageUrl: '',
   viewerTab: 'native',
   ws: null,
   docTags: JSON.parse(localStorage.getItem('tracer_doc_tags') || '{}'),
@@ -196,7 +198,7 @@ function renderSmartFilters() {
               .map(
                 ([k, count]) =>
                   `<button class="facet-btn ${g.activeVal === k ? 'active' : ''}" data-key="${g.key}" data-val="${k}">
-                    <span>${k}</span><span>${count}</span>
+                    <span>${k}</span><span>(${Number(count).toLocaleString()})</span>
                   </button>`
               )
               .join('')}`;
@@ -247,7 +249,7 @@ function renderSmartFilters() {
 
   // Render active criteria chips
   const chips = [];
-  const q = ($('search-q')?.value || '').trim();
+  const q = ($('left-search-q')?.value || '').trim();
   if (q) chips.push(`Query: "${q}"`);
   if (state.activeCustodian) chips.push(`Custodian: ${state.activeCustodian}`);
   if (state.activeFileExt) chips.push(`Type: .${state.activeFileExt}`);
@@ -280,6 +282,7 @@ function renderSavedSearches() {
       return `
         <div class="saved-item" data-saved-idx="${idx}">
           <div class="saved-item-name">${s.name}</div>
+          ${s.desc ? `<div class="saved-item-meta" style="color:#475569;">${s.desc}</div>` : ''}
           <div class="saved-item-meta">${parts.join(' · ') || 'All documents'}</div>
         </div>`;
     })
@@ -289,7 +292,14 @@ function renderSavedSearches() {
     item.addEventListener('click', () => {
       const s = state.savedSearches[Number(item.dataset.savedIdx)];
       if (!s) return;
-      $('search-q').value = s.q || '';
+      if (s.advTree) {
+        state.advSearchTree = JSON.parse(JSON.stringify(s.advTree));
+        advDraftTree = JSON.parse(JSON.stringify(s.advTree));
+        if ($('left-search-q')) $('left-search-q').value = '';
+      } else {
+        state.advSearchTree = null;
+        if ($('left-search-q')) $('left-search-q').value = s.q || '';
+      }
       state.activeCustodian = s.custodian || '';
       state.activeFileExt = s.ext || '';
       state.activePrivilege = s.priv || '';
@@ -299,19 +309,48 @@ function renderSavedSearches() {
   });
 }
 
+let pendingSaveSearchPayload = null;
+
+function openSaveSearchModal(opts = {}) {
+  const modal = $('save-search-modal');
+  if (!modal) return;
+  const q = opts.advTree ? (opts.expr || '') : ($('left-search-q')?.value || '').trim();
+  pendingSaveSearchPayload = {
+    q,
+    custodian: opts.advTree ? '' : state.activeCustodian,
+    ext: opts.advTree ? '' : state.activeFileExt,
+    priv: opts.advTree ? '' : state.activePrivilege,
+    status: opts.advTree ? '' : state.activeReviewStatus,
+    advTree: opts.advTree ? JSON.parse(JSON.stringify(opts.advTree)) : null,
+  };
+  const summaryParts = [
+    q ? `Query: ${q}` : '',
+    pendingSaveSearchPayload.custodian ? `Custodian: ${pendingSaveSearchPayload.custodian}` : '',
+    pendingSaveSearchPayload.ext ? `Type: .${pendingSaveSearchPayload.ext}` : '',
+    pendingSaveSearchPayload.status ? `Status: ${pendingSaveSearchPayload.status}` : '',
+    pendingSaveSearchPayload.priv ? `Privilege: ${pendingSaveSearchPayload.priv}` : '',
+  ].filter(Boolean);
+  if ($('save-search-summary')) {
+    $('save-search-summary').textContent = summaryParts.join(' · ') || 'All published documents';
+  }
+  const nameInput = $('save-search-name-input');
+  const descInput = $('save-search-desc-input');
+  if (nameInput) nameInput.value = opts.defaultName || (q ? `Search: ${q.slice(0, 36)}` : 'Custom Review Search');
+  if (descInput) descInput.value = '';
+  modal.classList.remove('hidden');
+  setTimeout(() => {
+    nameInput?.focus();
+    nameInput?.select();
+  }, 30);
+}
+
+function closeSaveSearchModal() {
+  $('save-search-modal')?.classList.add('hidden');
+  pendingSaveSearchPayload = null;
+}
+
 function saveCurrentSearch() {
-  const name = prompt('Name for this Saved Search:', 'Custom Review Search');
-  if (!name || !name.trim()) return;
-  state.savedSearches.unshift({
-    name: name.trim(),
-    q: $('search-q').value.trim(),
-    custodian: state.activeCustodian,
-    ext: state.activeFileExt,
-    priv: state.activePrivilege,
-    status: state.activeReviewStatus,
-  });
-  localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
-  renderSavedSearches();
+  openSaveSearchModal({});
 }
 
 function updateBulkBar() {
@@ -466,7 +505,7 @@ function renderDocs() {
     tbody.innerHTML = `<tr><td colspan="${totalCols}" class="muted">No published documents in Review yet (or none match the active filters). Publish a Job ID from the matter's <strong>Ingest</strong> app to promote documents into Review.</td></tr>`;
     return;
   }
-  const activeQ = ($('search-q')?.value || '').trim();
+  const activeQ = ($('left-search-q')?.value || '').trim();
   const prodSet = state.prodTaggedIds || new Set();
   tbody.innerHTML = sortedDocs
     .map((d, idx) => {
@@ -561,6 +600,7 @@ function showDocContextMenu(x, y, doc, colKey = null) {
   menu.innerHTML = `
     <div id="ctx-header" class="ctx-header">${doc.control_number || doc.doc_id} — ${doc.filename}</div>
     <button type="button" class="ctx-item" data-ctx="open">Open Document Preview</button>
+    <button type="button" class="ctx-item" data-ctx="render-image">Render Production Image (300 DPI TIFF)</button>
     <button type="button" class="ctx-item" data-ctx="popout">Pop Out to Second Window</button>
     <button type="button" class="ctx-item" data-ctx="family">Inspect Family Tree</button>
     <button type="button" class="ctx-item" data-ctx="metadata">View EDRM Metadata</button>
@@ -671,6 +711,8 @@ $('doc-context-menu')?.addEventListener('click', async (e) => {
   if (action === 'open') {
     state.viewerTab = 'native';
     renderDocumentPreview();
+  } else if (action === 'render-image') {
+    await triggerRenderDocumentImage(d.doc_id);
   } else if (action === 'popout') {
     $('btn-popout')?.click();
   } else if (action === 'family') {
@@ -704,10 +746,55 @@ $('doc-context-menu')?.addEventListener('click', async (e) => {
   }
 });
 
+function getActiveHighlightTerms() {
+  const terms = [];
+  const rawQ = ($('left-search-q')?.value || '').trim();
+  if (rawQ) {
+    // Support quoted phrases and individual keywords; skip bare Boolean operators
+    const matches = rawQ.match(/"([^"]+)"|(\S+)/g) || [];
+    for (const m of matches) {
+      const cleaned = m.replace(/^"|"$/g, '').trim();
+      if (!cleaned || /^(AND|OR|NOT)$/i.test(cleaned) || cleaned.length < 2) continue;
+      terms.push(cleaned);
+    }
+  }
+  const collectFromTree = (node) => {
+    if (!node) return;
+    if (node.kind === 'group' && Array.isArray(node.items)) {
+      node.items.forEach(collectFromTree);
+    } else if (node.kind === 'cond' && node.val && !node.negate) {
+      if (['full_text', 'subject', 'filename', 'author'].includes(node.field) && ['contains', 'phrase', 'equals', 'starts_with'].includes(node.op)) {
+        const cleaned = String(node.val).trim();
+        if (cleaned.length >= 2) terms.push(cleaned);
+      }
+    }
+  };
+  if (state.advSearchTree) collectFromTree(state.advSearchTree);
+  // Deduplicate and sort longest first so phrases match before substrings
+  return [...new Set(terms.map((t) => t.toLowerCase()))]
+    .sort((a, b) => b.length - a.length);
+}
+
+function highlightKeywords(escapedHtml) {
+  const terms = getActiveHighlightTerms();
+  if (!terms.length || !escapedHtml) return { html: escapedHtml, count: 0, terms: [] };
+  const pattern = terms
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  const re = new RegExp(`(${pattern})`, 'gi');
+  let count = 0;
+  const html = escapedHtml.replace(re, (m) => {
+    count += 1;
+    return `<mark class="hit-hl">${m}</mark>`;
+  });
+  return { html, count, terms };
+}
+
 function renderDocumentPreview() {
   const d = state.selectedDoc;
   if (!d) return;
   const safeText = (state.selectedDocText || '').replace(/</g, '&lt;');
+  const safeSubject = (d.subject || d.filename || '').replace(/</g, '&lt;');
 
   if (state.viewerTab === 'metadata') {
     $('doc-viewer').innerHTML = `
@@ -735,43 +822,67 @@ function renderDocumentPreview() {
       <div style="font-size:12px;color:#854d0e;margin-bottom:8px;"><strong>Redaction Preview:</strong> Sensitive terms auto-masked for production QC.</div>
       <div class="doc-body">${redacted}</div>`;
   } else if (state.viewerTab === 'image') {
-    $('doc-viewer').innerHTML = `
-      <div style="font-size:12px;color:#6b7280;margin-bottom:6px;">
-        <strong>Page 1 of 1</strong> · Rendered TIFF/PNG Image View · Bates: <code>${d.control_number || d.doc_id}</code>
-      </div>
-      <div class="image-render-mock">
-        <div style="border-bottom:2px solid #1e40af;padding-bottom:8px;margin-bottom:12px;display:flex;justify-content:space-between;">
-          <strong>${d.subject}</strong>
-          <span style="font-family:monospace;font-size:11.5px;color:#6b7280;">${d.control_number || d.doc_id}</span>
+    if (!state.selectedDocHasImage || !state.selectedDocImageUrl) {
+      $('doc-viewer').innerHTML = `
+        <div class="empty-box" style="padding:36px 20px;display:flex;flex-direction:column;align-items:center;gap:12px;">
+          <div style="font-size:14px;font-weight:600;color:#334155;">There is no image rendered for this document.</div>
+          <div class="muted" style="font-size:12px;">Right-click any document row or click below to render a 300 DPI TIFF production image on the backend.</div>
+          <button type="button" id="btn-render-img-inline" class="btn-discovery btn-sm">Render Production Image (300 DPI TIFF)</button>
+        </div>`;
+      $('btn-render-img-inline')?.addEventListener('click', () => triggerRenderDocumentImage(d.doc_id));
+    } else {
+      $('doc-viewer').innerHTML = `
+        <div style="font-size:12px;color:#475569;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span><strong>Page 1 of 1</strong> · Prepared 300 DPI Production TIFF · Control #: <code>${d.control_number || d.doc_id}</code></span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="btn-rerender-img" class="btn-secondary btn-sm">Re-Render Image</button>
+            <button type="button" id="btn-download-rendered-tif" class="btn-discovery btn-sm">Download .TIF</button>
+          </div>
         </div>
-        <div style="font-size:12px;color:#4b5563;margin-bottom:10px;">
-          From: ${d.author} · Custodian: ${d.custodian} · Date: ${d.sent_date}
-        </div>
-        <div style="white-space:pre-wrap;font-size:13px;line-height:1.6;">${safeText}</div>
-      </div>`;
+        <div style="background:#e2e8f0;padding:16px;border-radius:8px;text-align:center;">
+          <img src="${state.selectedDocImageUrl}" alt="Rendered 300 DPI Production Image" style="width:100%;max-width:820px;height:auto;background:#fff;border:1px solid #94a3b8;box-shadow:0 6px 20px rgba(15,23,42,0.14);" />
+        </div>`;
+      $('btn-rerender-img')?.addEventListener('click', () => triggerRenderDocumentImage(d.doc_id));
+      $('btn-download-rendered-tif')?.addEventListener('click', async () => {
+        const res = await fetch(`/api/documents/${encodeURIComponent(d.doc_id)}/image-tiff`, {
+          headers: { Authorization: `Bearer ${state.token}` },
+        });
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${d.control_number || d.doc_id}.tif`;
+        a.click();
+      });
+    }
   } else if (state.viewerTab === 'text') {
     const words = (state.selectedDocText || '').trim().split(/\s+/).filter(Boolean).length;
+    const hl = highlightKeywords(safeText);
     $('doc-viewer').innerHTML = `
-      <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;margin-bottom:8px;">
+      <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:8px;">
         <span><strong>Extracted / OCR Text</strong></span>
         <span><strong>OCR Status:</strong> ${d.ocr_status || 'N/A'}</span>
         <span><strong>Words:</strong> ${words.toLocaleString()}</span>
         <span><strong>Control #:</strong> <code>${d.control_number || d.doc_id}</code></span>
+        ${hl.count > 0 ? `<span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${hl.count} hit${hl.count === 1 ? '' : 's'} highlighted</span>` : ''}
       </div>
-      <div class="doc-body" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${safeText || '(No extracted text available)'}</div>`;
+      <div class="doc-body" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${hl.html || '(No extracted text available)'}</div>`;
   } else {
+    const hlBody = highlightKeywords(safeText);
+    const hlSubj = highlightKeywords(safeSubject);
+    const totalHits = hlBody.count + hlSubj.count;
     $('doc-viewer').innerHTML = `
-      <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e5e7eb;">
+      <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e5e7eb;">
         <span><strong>Native Viewer:</strong> ${d.filename}</span>
         <span><strong>Control #:</strong> <code>${d.control_number || d.doc_id}</code></span>
         <span><strong>Custodian:</strong> ${d.custodian}</span>
         <span><strong>Type:</strong> ${d.magic_file_type}</span>
         <span><strong>Family:</strong> <code>${d.family_id}</code></span>
+        ${totalHits > 0 ? `<span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${totalHits} hit${totalHits === 1 ? '' : 's'} highlighted</span>` : ''}
       </div>
       <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:14px 16px;">
-        <div style="font-weight:700;font-size:14.5px;margin-bottom:6px;color:#0f172a;">${d.subject || d.filename}</div>
+        <div style="font-weight:700;font-size:14.5px;margin-bottom:6px;color:#0f172a;">${hlSubj.html}</div>
         <div class="muted" style="font-size:12px;margin-bottom:12px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'} · Ticket: <code>${d.ticket_id}</code></div>
-        <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;color:#1e293b;">${safeText}</div>
+        <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;color:#1e293b;">${hlBody.html}</div>
       </div>`;
   }
 }
@@ -803,11 +914,59 @@ async function loadFamilyTree(docId) {
   }
 }
 
+async function fetchRenderedImagePreviewUrl(docId) {
+  if (state.selectedDocImageUrl) {
+    URL.revokeObjectURL(state.selectedDocImageUrl);
+    state.selectedDocImageUrl = '';
+  }
+  const res = await fetch(`/api/documents/${encodeURIComponent(docId)}/image-preview`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (!res.ok) return '';
+  const blob = await res.blob();
+  state.selectedDocImageUrl = URL.createObjectURL(blob);
+  return state.selectedDocImageUrl;
+}
+
+async function triggerRenderDocumentImage(docId) {
+  if (!docId) return;
+  const banner = $('preview-action-banner');
+  if (banner) {
+    banner.classList.remove('hidden', 'err');
+    banner.textContent = `Rendering 300 DPI TIFF production image for ${docId}...`;
+  }
+  try {
+    const out = await api(`/api/documents/${encodeURIComponent(docId)}/render-image`, { method: 'POST' });
+    state.selectedDocHasImage = true;
+    await fetchRenderedImagePreviewUrl(docId);
+    state.viewerTab = 'image';
+    document.querySelectorAll('.viewer-tab').forEach((t) => t.classList.toggle('active', t.dataset.vtab === 'image'));
+    renderDocumentPreview();
+    if (banner) {
+      banner.textContent = `Prepared 300 DPI TIFF (${out.filename}, ${(out.tiff_bytes / 1024).toFixed(0)} KB) on backend for production.`;
+    }
+  } catch (err) {
+    if (banner) {
+      banner.classList.remove('hidden');
+      banner.classList.add('err');
+      banner.textContent = `Image render failed: ${err.message}`;
+    }
+  }
+}
+
 async function openDocument(docId) {
   const res = await api(`/api/documents/${docId}`);
   const d = res.document;
   state.selectedDoc = d;
   state.selectedDocText = res.full_text;
+  state.selectedDocHasImage = Boolean(res.has_rendered_image);
+  if (state.selectedDocImageUrl) {
+    URL.revokeObjectURL(state.selectedDocImageUrl);
+    state.selectedDocImageUrl = '';
+  }
+  if (state.selectedDocHasImage) {
+    await fetchRenderedImagePreviewUrl(d.doc_id);
+  }
   $('preview-action-banner').classList.add('hidden');
   $('ov-doc').value = d.doc_id;
 
@@ -1047,7 +1206,7 @@ async function loadEca() {
 
 async function loadDocuments() {
   const params = new URLSearchParams();
-  const q = $('search-q').value.trim();
+  const q = ($('left-search-q')?.value || '').trim();
   if (q) params.set('q', q);
   if (state.activeMatterCode) params.set('matter_code', state.activeMatterCode);
   if (state.activeCustodian) params.set('custodian', state.activeCustodian);
@@ -2995,14 +3154,26 @@ function renderAdvBuilderCanvas() {
 $('adv-palette-filter')?.addEventListener('input', renderAdvFieldPalette);
 $('left-search-form')?.addEventListener('submit', (e) => {
   e.preventDefault();
-  if ($('search-q')) $('search-q').value = $('left-search-q').value;
-  loadDocuments();
+  loadDocuments().then(() => {
+    if (state.selectedDoc) renderDocumentPreview();
+  });
 });
-$('search-q')?.addEventListener('input', () => {
-  if ($('left-search-q')) $('left-search-q').value = $('search-q').value;
-});
-$('left-search-q')?.addEventListener('input', () => {
-  if ($('search-q')) $('search-q').value = $('left-search-q').value;
+
+$('close-save-search-modal')?.addEventListener('click', closeSaveSearchModal);
+$('cancel-save-search-btn')?.addEventListener('click', closeSaveSearchModal);
+$('save-search-form')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = ($('save-search-name-input')?.value || '').trim();
+  if (!name || !pendingSaveSearchPayload) return;
+  const desc = ($('save-search-desc-input')?.value || '').trim();
+  state.savedSearches.unshift({
+    name,
+    desc,
+    ...pendingSaveSearchPayload,
+  });
+  localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+  renderSavedSearches();
+  closeSaveSearchModal();
 });
 
 $('open-adv-search-modal')?.addEventListener('click', () => {
@@ -3044,19 +3215,11 @@ $('adv-run-search-btn')?.addEventListener('click', () => {
 });
 $('adv-save-search-btn')?.addEventListener('click', () => {
   const expr = formatAdvGroupExpr(advDraftTree);
-  const name = prompt('Name for this Advanced Saved Search:', expr.slice(0, 40) || 'Custom Boolean Search');
-  if (!name || !name.trim()) return;
-  state.savedSearches.unshift({
-    name: name.trim(),
-    q: expr,
-    custodian: '',
-    ext: '',
-    priv: '',
-    status: '',
-    advTree: JSON.parse(JSON.stringify(advDraftTree)),
+  openSaveSearchModal({
+    advTree: advDraftTree,
+    expr,
+    defaultName: expr ? expr.slice(0, 40) : 'Custom Boolean Search',
   });
-  localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
-  renderSavedSearches();
 });
 
 $('matters-filter')?.addEventListener('input', renderMattersDirectory);
@@ -3161,19 +3324,20 @@ $('open-drop-btn')?.addEventListener('click', () => {
   window.open(siblingUrl('drop'), 'tracer_drop');
 });
 
-$('search-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  loadDocuments();
-});
-
 $('clear-filters').addEventListener('click', () => {
-  $('search-q').value = '';
+  if ($('left-search-q')) $('left-search-q').value = '';
   if ($('meta-narrow-input')) $('meta-narrow-input').value = '';
+  state.advSearchTree = null;
   state.activeCustodian = '';
   state.activeFileExt = '';
+  state.activeDateFilter = '';
+  state.activeOcrFilter = '';
+  state.activeProdFilter = '';
   state.activeReviewStatus = '';
   state.activePrivilege = '';
-  loadDocuments();
+  loadDocuments().then(() => {
+    if (state.selectedDoc) renderDocumentPreview();
+  });
 });
 
 $('ingest-from-drop-btn')?.addEventListener('click', async () => {

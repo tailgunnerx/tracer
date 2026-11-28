@@ -160,6 +160,48 @@ impl Canvas {
         out.extend_from_slice(&0u32.to_le_bytes());
         out
     }
+
+    /// Encode the exact same 300 DPI 1-bit raster as a browser-native BMP (`image/bmp`) for live preview.
+    fn to_bmp_bytes(&self) -> Vec<u8> {
+        let bmp_row_bytes = (ROW_BYTES + 3) & !3; // 4-byte aligned rows (320 bytes/row)
+        let pixel_size = (bmp_row_bytes * HEIGHT) as u32;
+        let header_size: u32 = 14 + 40 + 8; // BITMAPFILEHEADER + BITMAPINFOHEADER + 2-color palette
+        let file_size = header_size + pixel_size;
+
+        let mut out = Vec::with_capacity(file_size as usize);
+        // BITMAPFILEHEADER (14 bytes)
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&file_size.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&header_size.to_le_bytes());
+
+        // BITMAPINFOHEADER (40 bytes) — negative height = top-down scanlines
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&(WIDTH as i32).to_le_bytes());
+        out.extend_from_slice(&(-(HEIGHT as i32)).to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // planes
+        out.extend_from_slice(&1u16.to_le_bytes()); // 1 bpp
+        out.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB (uncompressed)
+        out.extend_from_slice(&pixel_size.to_le_bytes());
+        out.extend_from_slice(&11811i32.to_le_bytes()); // 300 DPI in px/meter
+        out.extend_from_slice(&11811i32.to_le_bytes());
+        out.extend_from_slice(&2u32.to_le_bytes()); // colors used
+        out.extend_from_slice(&0u32.to_le_bytes());
+
+        // 2-color palette matching WhiteIsZero: 0 = White (0xFFFFFF), 1 = Black (0x000000)
+        out.extend_from_slice(&[255, 255, 255, 0]);
+        out.extend_from_slice(&[0, 0, 0, 0]);
+
+        let pad = bmp_row_bytes - ROW_BYTES;
+        for y in 0..HEIGHT {
+            let start = y * ROW_BYTES;
+            out.extend_from_slice(&self.buf[start..start + ROW_BYTES]);
+            for _ in 0..pad {
+                out.push(0);
+            }
+        }
+        out
+    }
 }
 
 fn load_font_candidates(paths: &[&str]) -> Option<FontVec> {
@@ -221,7 +263,7 @@ fn load_branding_fonts(font_family: &str) -> (Option<FontVec>, Option<FontVec>) 
     (reg, bold)
 }
 
-pub fn build_stamped_production_tiff(
+fn render_production_canvas(
     doc: &DocumentRecord,
     prod_bates: &str,
     conf_stamp: &str,
@@ -229,7 +271,7 @@ pub fn build_stamped_production_tiff(
     stamp_font_size: i64,
     slipsheet_reason: &str,
     text: &str,
-) -> Vec<u8> {
+) -> Canvas {
     let mut c = Canvas::new();
     let (body_font, stamp_bold) = load_branding_fonts(stamp_font);
     let (sans_reg, sans_bold) = load_branding_fonts("Arial");
@@ -343,7 +385,34 @@ pub fn build_stamped_production_tiff(
         c.draw_fallback(prod_bates, WIDTH - 640, (bottom_margin_y - 30.0) as usize, 5);
     }
 
-    c.to_tiff_bytes()
+    c
+}
+
+pub fn build_stamped_production_tiff(
+    doc: &DocumentRecord,
+    prod_bates: &str,
+    conf_stamp: &str,
+    stamp_font: &str,
+    stamp_font_size: i64,
+    slipsheet_reason: &str,
+    text: &str,
+) -> Vec<u8> {
+    render_production_canvas(doc, prod_bates, conf_stamp, stamp_font, stamp_font_size, slipsheet_reason, text)
+        .to_tiff_bytes()
+}
+
+/// Renders both the 300 DPI TIFF (for backend production prep) and exact-match BMP (for browser preview).
+pub fn build_document_tiff_and_preview(
+    doc: &DocumentRecord,
+    text: &str,
+) -> (Vec<u8>, Vec<u8>) {
+    let bates = if doc.control_number.is_empty() {
+        doc.doc_id.as_str()
+    } else {
+        doc.control_number.as_str()
+    };
+    let c = render_production_canvas(doc, bates, "", "Arial", 10, "", text);
+    (c.to_tiff_bytes(), c.to_bmp_bytes())
 }
 
 /// Minimal fallback 5x7 glyph table (only used when no system TrueType fonts are installed).

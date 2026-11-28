@@ -134,6 +134,9 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/documents/:doc_id", get(get_document))
         .route("/api/documents/:doc_id/family", get(get_document_family))
         .route("/api/documents/:doc_id/pdf", get(export_document_pdf))
+        .route("/api/documents/:doc_id/render-image", post(render_document_image))
+        .route("/api/documents/:doc_id/image-preview", get(get_document_image_preview))
+        .route("/api/documents/:doc_id/image-tiff", get(get_document_image_tiff))
         .route("/api/documents/:doc_id/production-tag", post(set_doc_production_tag))
         .route("/api/filters", get(get_filters))
         .route("/api/eca", get(get_eca))
@@ -504,9 +507,82 @@ async fn get_document(
     }
     match state.engine.get_document(&doc_id) {
         Ok(Some((doc, full_text))) => {
-            Json(serde_json::json!({ "document": doc, "full_text": full_text })).into_response()
+            let has_rendered_image = state.engine.has_rendered_image(&doc_id);
+            Json(serde_json::json!({
+                "document": doc,
+                "full_text": full_text,
+                "has_rendered_image": has_rendered_image
+            }))
+            .into_response()
         }
         Ok(None) => json_error(StatusCode::NOT_FOUND, "Document not found"),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn render_document_image(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.render_document_image(&doc_id) {
+        Ok(tiff_bytes) => Json(serde_json::json!({
+            "doc_id": doc_id,
+            "has_rendered_image": true,
+            "tiff_bytes": tiff_bytes,
+            "dpi": 300,
+            "format": "TIFF"
+        }))
+        .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_document_image_preview(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.get_rendered_image_preview(&doc_id) {
+        Ok(Some(bmp)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "image/bmp"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            bmp,
+        )
+            .into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "No image rendered for this document"),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_document_image_tiff(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.get_rendered_image_tiff(&doc_id) {
+        Ok(Some(tif)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "image/tiff"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            tif,
+        )
+            .into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "No image rendered for this document"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
