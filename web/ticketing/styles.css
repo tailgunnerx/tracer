@@ -983,3 +983,36 @@ input:focus, select:focus, textarea:focus {
   padding: 5px 7px;
   font-size: 12.5px;
 }
+
+/* Distinct High-Contrast Top-Right Login User Badge (Matches Discovery) */
+.home-user-bar {
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 5px 8px 5px 14px;
+  border-radius: 999px;
+  border: 1px solid #334155;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  gap: 10px !important;
+}
+.home-user-bar .muted,
+.home-user-bar .user-name {
+  color: #f8fafc !important;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.home-user-bar .user-role {
+  color: #38bdf8 !important;
+  font-size: 11px;
+}
+.home-user-bar .btn-ghost-sm {
+  background: #1e293b;
+  color: #e2e8f0;
+  border-color: #475569;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-weight: 600;
+}
+.home-user-bar .btn-ghost-sm:hover {
+  background: #334155;
+  color: #ffffff;
+}

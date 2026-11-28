@@ -367,7 +367,7 @@
         <button class="wb-mode-tab" data-tab="eca">Early Case Assessment</button>
         <button class="wb-mode-tab active" data-tab="search">Document Review <span id="badge-docs" class="tab-pill">0</span></button>
         <button class="wb-mode-tab" data-tab="productions">Productions &amp; Overlays <span id="badge-overlays" class="tab-pill">0</span></button>
-        <button class="wb-mode-tab" data-tab="members">Matter Users &amp; Permissions <span id="badge-members" class="tab-pill">0</span></button>
+        <button class="wb-mode-tab" data-tab="members">Matter Admin <span id="badge-members" class="tab-pill">0</span></button>
       </nav>
 
       <div class="home-user-bar">
@@ -789,71 +789,151 @@
       <div id="overlays-list" class="stack"></div>
     </section>
 
-    <!-- TAB 5: Matter Users & Client Staff Permissions (@lawyer admin requests) -->
+    <!-- TAB 5: MATTER ADMIN CONSOLE (Users & Permissions, Tag Trees, Exclusionary Rules, Review Workflows) -->
     <section id="tab-members" class="tab-panel wb-subpage hidden">
       <div class="page-header">
         <div>
-          <h1>Matter Users &amp; Granular Permissions</h1>
-          <p class="muted">Provision outside counsel reviewers, paralegals, and law firm staff requested by <code>@lawyer</code>. Control View, Coding, Redaction, PDF Export, and Matter Admin rights.</p>
+          <h1>Matter Administration Console</h1>
+          <p class="muted">Configure matter-level user permissions, hierarchical tag trees, ingestion exclusionary rules, and multi-pass review workflows.</p>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:18px;">
-        <h3 style="margin:0 0 12px;font-size:15px;">Add or Update Matter User Permissions</h3>
-        <form id="member-form" class="ingest-grid">
-          <label>
-            <span>User Work Email *</span>
-            <input id="mem-email" type="email" placeholder="e.g., reviewer@lawfirm.example" required />
-          </label>
-          <label>
-            <span>Display Name *</span>
-            <input id="mem-name" type="text" placeholder="e.g., Full Name" required />
-          </label>
-          <label>
-            <span>Organization / Law Firm</span>
-            <input id="mem-org" type="text" value="" placeholder="e.g., Client Law Firm" />
-          </label>
-          <label>
-            <span>Role Label</span>
-            <select id="mem-role">
-              <option>Senior Associate</option>
-              <option>Contract Reviewer</option>
-              <option>Paralegal</option>
-              <option>Lead Counsel (Matter Admin)</option>
-            </select>
-          </label>
-          <label>
-            <span>Desk Ticket Ref (Optional)</span>
-            <input id="mem-ticket" type="text" placeholder="e.g., TKT-1009" />
-          </label>
-          <div style="grid-column:1/-1;display:flex;gap:18px;flex-wrap:wrap;padding:6px 0;">
-            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-view" type="checkbox" checked style="width:auto;" /> <span>View Docs</span></label>
-            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-code" type="checkbox" checked style="width:auto;" /> <span>Apply Coding</span></label>
-            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-redact" type="checkbox" style="width:auto;" /> <span>Apply Redactions</span></label>
-            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-pdf" type="checkbox" checked style="width:auto;" /> <span>Export PDF</span></label>
-            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-admin" type="checkbox" style="width:auto;" /> <span>Matter Admin</span></label>
-          </div>
-          <div>
-            <button type="submit" class="btn-discovery">Save User &amp; Permissions</button>
-          </div>
-        </form>
-        <div id="member-status" class="status-banner hidden"></div>
+      <div class="admin-subtabs" id="matter-admin-tabs">
+        <button type="button" class="admin-stab active" data-asub="users">Users &amp; Permissions</button>
+        <button type="button" class="admin-stab" data-asub="tags">Tag Trees &amp; Coding</button>
+        <button type="button" class="admin-stab" data-asub="exclusions">Exclusionary Rules</button>
+        <button type="button" class="admin-stab" data-asub="workflows">Review Workflows</button>
       </div>
 
-      <div class="card table-card">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>User</th>
-              <th>Organization</th>
-              <th>Role</th>
-              <th>Permissions</th>
-              <th>Ticket Ref</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody id="members-tbody"></tbody>
-        </table>
+      <!-- SUBTAB 1: Users & Permissions -->
+      <div id="asub-users" class="admin-spane">
+        <div class="card" style="margin-bottom:18px;">
+          <h3 style="margin:0 0 12px;font-size:15px;">Add or Update Matter User Permissions</h3>
+          <form id="member-form" class="ingest-grid">
+            <label>
+              <span>User Work Email *</span>
+              <input id="mem-email" type="email" placeholder="e.g., reviewer@lawfirm.example" required />
+            </label>
+            <label>
+              <span>Display Name *</span>
+              <input id="mem-name" type="text" placeholder="e.g., Full Name" required />
+            </label>
+            <label>
+              <span>Organization / Law Firm</span>
+              <input id="mem-org" type="text" value="" placeholder="e.g., Client Law Firm" />
+            </label>
+            <label>
+              <span>Role Label</span>
+              <select id="mem-role">
+                <option>Senior Associate</option>
+                <option>Contract Reviewer</option>
+                <option>Paralegal</option>
+                <option>Lead Counsel (Matter Admin)</option>
+              </select>
+            </label>
+            <label>
+              <span>Desk Ticket Ref (Optional)</span>
+              <input id="mem-ticket" type="text" placeholder="e.g., TKT-1009" />
+            </label>
+            <div style="grid-column:1/-1;display:flex;gap:18px;flex-wrap:wrap;padding:6px 0;">
+              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-view" type="checkbox" checked style="width:auto;" /> <span>View Docs</span></label>
+              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-code" type="checkbox" checked style="width:auto;" /> <span>Apply Coding</span></label>
+              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-redact" type="checkbox" style="width:auto;" /> <span>Apply Redactions</span></label>
+              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-pdf" type="checkbox" checked style="width:auto;" /> <span>Export PDF</span></label>
+              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-admin" type="checkbox" style="width:auto;" /> <span>Matter Admin</span></label>
+            </div>
+            <div>
+              <button type="submit" class="btn-discovery">Save User &amp; Permissions</button>
+            </div>
+          </form>
+          <div id="member-status" class="status-banner hidden"></div>
+        </div>
+
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Organization</th>
+                <th>Role</th>
+                <th>Permissions</th>
+                <th>Ticket Ref</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="members-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SUBTAB 2: Tag Trees & Coding Palette -->
+      <div id="asub-tags" class="admin-spane hidden">
+        <div class="card" style="margin-bottom:16px;">
+          <h3 style="margin:0 0 10px;font-size:15px;">Matter Tag Tree Builder</h3>
+          <p class="muted" style="font-size:12.5px;margin:0 0 12px;">Create hierarchical issue/privilege/production tag groups. Tags added here immediately sync to the Document Review coding panel for this matter.</p>
+          <div class="ingest-grid">
+            <label><span>Parent Category</span>
+              <select id="admin-tag-group">
+                <option>Issue Codes</option>
+                <option>Privilege Basis</option>
+                <option>Confidentiality</option>
+                <option>Production Sets</option>
+              </select>
+            </label>
+            <label><span>New Tag Label</span><input id="admin-tag-name" type="text" placeholder="e.g., Issue #3 — Licensing Terms" /></label>
+            <div style="display:flex;align-items:flex-end;"><button type="button" id="admin-add-tag-btn" class="btn-discovery">Add Tag to Tree</button></div>
+          </div>
+          <div id="admin-tag-tree-list" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+      </div>
+
+      <!-- SUBTAB 3: Exclusionary Rules -->
+      <div id="asub-exclusions" class="admin-spane hidden">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:15px;">Ingestion &amp; Culling Exclusionary Rules</h3>
+          <p class="muted" style="font-size:12.5px;margin:0 0 14px;">Define automated culling, De-NIST, date cutoffs, excluded file types, and domain exclusions for this matter.</p>
+          <div class="ingest-grid">
+            <label><span>Excluded File Extensions (comma-separated)</span><input id="excl-exts" type="text" value="exe, dll, tmp, ds_store, ini, cab, sys" /></label>
+            <label><span>Excluded Sender Domains / Noise</span><input id="excl-domains" type="text" value="newsletter.example, noreply@alerts.example" /></label>
+            <label><span>Date Cutoff Start (Inclusive)</span><input id="excl-date-start" type="date" /></label>
+            <label><span>Date Cutoff End (Inclusive)</span><input id="excl-date-end" type="date" /></label>
+            <label style="grid-column:1/-1;"><span>Auto-Flag Privilege Keywords (comma-separated)</span><input id="excl-priv-terms" type="text" value="attorney-client, work product, privileged, counsel, legal advice" /></label>
+            <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;">
+              <span id="excl-save-msg" class="muted" style="font-size:12.5px;"></span>
+              <button type="button" id="save-excl-btn" class="btn-discovery">Save Exclusionary Rules</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUBTAB 4: Review Workflows & Batching -->
+      <div id="asub-workflows" class="admin-spane hidden">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:15px;">Multi-Pass Review Workflow Setup</h3>
+          <p class="muted" style="font-size:12.5px;margin:0 0 14px;">Configure review passes, family-inclusive batching, and mandatory QC escalation gates for this matter.</p>
+          <div class="ingest-grid">
+            <label><span>Review Batch Size (Docs / Batch)</span><input id="rw-batch-size" type="number" min="10" value="100" /></label>
+            <label><span>Family Grouping Rule</span>
+              <select id="rw-family-rule">
+                <option>Keep Families Together in Same Batch</option>
+                <option>Document-Level Batching</option>
+              </select>
+            </label>
+            <label><span>Privilege QC Escalation</span>
+              <select id="rw-priv-qc">
+                <option>Auto-Route Privileged Docs to Senior QC Pass</option>
+                <option>Manual QC Selection</option>
+              </select>
+            </label>
+            <label><span>Active Review Passes</span>
+              <input id="rw-passes" type="text" value="1. First-Pass Responsiveness -> 2. Privilege QC -> 3. Partner Final Sign-Off" />
+            </label>
+            <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;">
+              <span id="rw-save-msg" class="muted" style="font-size:12.5px;"></span>
+              <button type="button" id="save-rw-btn" class="btn-discovery">Save Review Workflow</button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </div>

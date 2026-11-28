@@ -717,8 +717,9 @@ function renderMattersDirectory() {
                   : `<span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>`
               }
             </div>
-            <div style="text-align:right;">
-              <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'CUST01'}">Open →</button>
+            <div style="text-align:right;display:flex;gap:6px;justify-content:flex-end;">
+              <button type="button" class="btn-secondary btn-sm btn-open-admin" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Admin</button>
+              <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Open →</button>
             </div>
           </div>
           <div class="matter-details">
@@ -764,7 +765,7 @@ function renderMattersDirectory() {
 
   list.querySelectorAll('.matter-summary').forEach((summary) => {
     summary.addEventListener('click', (e) => {
-      if (e.target.closest('.btn-open-vault')) return;
+      if (e.target.closest('.btn-open-vault') || e.target.closest('.btn-open-admin')) return;
       summary.closest('.matter-row').classList.toggle('expanded');
     });
   });
@@ -773,6 +774,14 @@ function renderMattersDirectory() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix);
+    });
+  });
+
+  list.querySelectorAll('.btn-open-admin').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix);
+      document.querySelector('.wb-mode-tab[data-tab="members"]')?.click();
     });
   });
 
@@ -1835,3 +1844,78 @@ $('overlay-form').addEventListener('submit', async (e) => {
 });
 
 if (state.token) bootAuthenticated();
+
+// Matter Admin Sub-Tabs, Tag Tree, Exclusionary Rules & Review Workflows (per-matter persisted)
+function matterAdminKey(suffix) {
+  return `tracer_madmin_${state.activeMatterCode || 'default'}_${suffix}`;
+}
+
+function renderMatterTagTree() {
+  const box = $('admin-tag-tree-list');
+  if (!box) return;
+  const tags = JSON.parse(localStorage.getItem(matterAdminKey('tags')) || 'null') || [
+    { group: 'Issue Codes', label: 'Issue #1 — Contract Breach' },
+    { group: 'Issue Codes', label: 'Issue #2 — Valuation / Pricing' },
+    { group: 'Privilege Basis', label: 'Attorney-Client Communication' },
+    { group: 'Confidentiality', label: 'Highly Confidential — AEO' },
+  ];
+  box.innerHTML = tags
+    .map(
+      (t, idx) => `<div class="col-cfg-row">
+        <span><strong style="color:#047857;">${t.group}</strong> &rsaquo; ${t.label}</span>
+        <button type="button" class="btn-ghost-sm" data-rm-mtag="${idx}">Remove</button>
+      </div>`
+    )
+    .join('');
+  box.querySelectorAll('button[data-rm-mtag]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tags.splice(Number(btn.dataset.rmMtag), 1);
+      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+      renderMatterTagTree();
+    });
+  });
+}
+
+$('matter-admin-tabs')?.querySelectorAll('.admin-stab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    $('matter-admin-tabs').querySelectorAll('.admin-stab').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.admin-spane').forEach((p) => p.classList.add('hidden'));
+    $(`asub-${btn.dataset.asub}`)?.classList.remove('hidden');
+    if (btn.dataset.asub === 'tags') renderMatterTagTree();
+  });
+});
+
+$('admin-add-tag-btn')?.addEventListener('click', () => {
+  const lbl = $('admin-tag-name').value.trim();
+  if (!lbl) return;
+  const grp = $('admin-tag-group').value;
+  const tags = JSON.parse(localStorage.getItem(matterAdminKey('tags')) || '[]');
+  tags.push({ group: grp, label: lbl });
+  localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+  $('admin-tag-name').value = '';
+  renderMatterTagTree();
+});
+
+$('save-excl-btn')?.addEventListener('click', () => {
+  const cfg = {
+    exts: $('excl-exts').value,
+    domains: $('excl-domains').value,
+    start: $('excl-date-start').value,
+    end: $('excl-date-end').value,
+    privTerms: $('excl-priv-terms').value,
+  };
+  localStorage.setItem(matterAdminKey('exclusions'), JSON.stringify(cfg));
+  $('excl-save-msg').textContent = `Saved exclusionary rules for Matter #${state.activeMatterCode}.`;
+});
+
+$('save-rw-btn')?.addEventListener('click', () => {
+  const cfg = {
+    batchSize: $('rw-batch-size').value,
+    familyRule: $('rw-family-rule').value,
+    privQc: $('rw-priv-qc').value,
+    passes: $('rw-passes').value,
+  };
+  localStorage.setItem(matterAdminKey('workflows'), JSON.stringify(cfg));
+  $('rw-save-msg').textContent = `Saved review workflow for Matter #${state.activeMatterCode}.`;
+});
