@@ -2268,7 +2268,7 @@ $('nm-logout-btn').addEventListener('click', () => {
   location.reload();
 });
 $('enter-discovery-btn').addEventListener('click', showMattersDirectory);
-$('matters-filter').addEventListener('input', renderMattersDirectory);
+$('matters-filter')?.addEventListener('input', renderMattersDirectory);
 document.querySelectorAll('.matters-tab').forEach((tab) => {
   tab.addEventListener('click', () => {
     document.querySelectorAll('.matters-tab').forEach((t) => t.classList.remove('active'));
