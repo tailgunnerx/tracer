@@ -1396,38 +1396,115 @@ kbd {
 .col-cfg-row label { display: inline-flex; align-items: center; gap: 7px; margin: 0; cursor: pointer; flex: 1; }
 .col-cfg-row input[type="checkbox"] { width: auto; }
 
-/* Distinct High-Contrast Top-Right Login User Badge + Matter Admin Subtabs */
+/* Enterprise SaaS Top-Right Avatar Dropdown Menu */
 .home-user-bar {
-  background: #0f172a;
-  color: #f8fafc;
-  padding: 5px 8px 5px 14px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.user-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
   border-radius: 999px;
-  border: 1px solid #334155;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
-  gap: 10px !important;
+  padding: 3px 11px 3px 4px;
+  cursor: pointer;
+  font: inherit;
+  color: #0f172a;
+  transition: border-color 0.14s, box-shadow 0.14s, background 0.14s;
 }
-.home-user-bar .muted,
-.home-user-bar .user-name {
-  color: #f8fafc !important;
-  font-weight: 600;
-  font-size: 12.5px;
+.user-trigger-btn:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
 }
-.home-user-bar .user-role {
-  color: #38bdf8 !important;
-  font-size: 11px;
-}
-.home-user-bar .btn-ghost-sm {
-  background: #1e293b;
-  color: #e2e8f0;
-  border-color: #475569;
+.user-avatar-circle {
+  position: relative;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
-  padding: 4px 11px;
-  font-weight: 600;
-}
-.home-user-bar .btn-ghost-sm:hover {
-  background: #334155;
+  background: linear-gradient(135deg, #047857, #10b981);
   color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
 }
+.user-status-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #10b981;
+  border: 1.5px solid #ffffff;
+}
+.user-trigger-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.user-caret { font-size: 10px; color: #64748b; margin-left: 1px; }
+.user-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 248px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+  z-index: 9000;
+  padding: 6px;
+}
+.user-pop-head {
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 4px;
+}
+.user-pop-name { font-size: 13.5px; font-weight: 700; color: #0f172a; }
+.user-pop-email { font-size: 11.5px; color: #64748b; margin-top: 1px; word-break: break-all; }
+.user-pop-role {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+}
+.user-pop-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.user-pop-item:hover { background: #f1f5f9; color: #0f172a; }
+.user-pop-sep { height: 1px; background: #f1f5f9; margin: 4px 6px; }
+.user-pop-danger { color: #b91c1c; }
+.user-pop-danger:hover { background: #fef2f2; color: #991b1b; }
 .matters-sort-bar,
 .matter-summary {
   grid-template-columns: 76px minmax(200px, 2fr) minmax(130px, 1.1fr) 76px 72px 175px 120px 148px !important;

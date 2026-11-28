@@ -1657,3 +1657,78 @@ if (state.token) {
 } else {
   $('login-view').classList.remove('hidden');
 }
+
+// Enterprise Top-Right User Avatar Dropdown (Click-triggered, Esc & click-outside close)
+function mountEnterpriseUserMenus() {
+  if (!state.user) return;
+  const parts = (state.user.display_name || state.user.email || 'U').replace(/\([^)]*\)/g, '').trim().split(/\s+/);
+  const av = ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || 'U';
+  document.querySelectorAll('.home-user-bar').forEach((bar) => {
+    Array.from(bar.children).forEach((el) => {
+      if (el.classList.contains('user-menu-wrap')) el.remove();
+      else if (!el.matches('#matters-back-btn, #nm-back-btn')) el.classList.add('hidden');
+    });
+    const wrap = document.createElement('div');
+    wrap.className = 'user-menu-wrap';
+    wrap.style.position = 'relative';
+    wrap.innerHTML = `
+      <button type="button" class="user-trigger-btn" aria-haspopup="true" aria-expanded="false">
+        <span class="user-avatar-circle">${av}<span class="user-status-dot"></span></span>
+        <span class="user-trigger-name">${state.user.display_name}</span>
+        <span class="user-caret">&#9662;</span>
+      </button>
+      <div class="user-popover hidden" role="menu">
+        <div class="user-pop-head">
+          <div class="user-pop-name">${state.user.display_name}</div>
+          <div class="user-pop-email">${state.user.email}</div>
+          <span class="user-pop-role">${state.user.role}</span>
+        </div>
+        <button type="button" class="user-pop-item" role="menuitem" data-upop="hub">Workspace Hub</button>
+        <button type="button" class="user-pop-item" role="menuitem" data-upop="drop">Open tracer Drop</button>
+        <div class="user-pop-sep"></div>
+        <button type="button" class="user-pop-item user-pop-danger" role="menuitem" data-upop="logout">Sign out</button>
+      </div>
+    `;
+    const trig = wrap.querySelector('.user-trigger-btn');
+    const pop = wrap.querySelector('.user-popover');
+    trig.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = pop.classList.toggle('hidden');
+      trig.setAttribute('aria-expanded', String(!open));
+    });
+    wrap.querySelector('[data-upop="hub"]').addEventListener('click', () => {
+      pop.classList.add('hidden');
+      showHome();
+    });
+    wrap.querySelector('[data-upop="drop"]').addEventListener('click', () => {
+      pop.classList.add('hidden');
+      window.open(siblingUrl('drop'), 'tracer_drop');
+    });
+    wrap.querySelector('[data-upop="logout"]').addEventListener('click', () => {
+      localStorage.removeItem('tracer_desk_token');
+      state.token = null;
+      location.reload();
+    });
+    bar.appendChild(wrap);
+  });
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.home-user-bar')) {
+    document.querySelectorAll('.user-popover').forEach((p) => p.classList.add('hidden'));
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.user-popover').forEach((p) => p.classList.add('hidden'));
+  }
+});
+const _origDeskShowHome = showHome;
+showHome = function () {
+  _origDeskShowHome();
+  mountEnterpriseUserMenus();
+};
+const _origDeskShowWs = showWorkspace;
+showWorkspace = function () {
+  _origDeskShowWs();
+  mountEnterpriseUserMenus();
+};
