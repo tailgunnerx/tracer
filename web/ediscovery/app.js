@@ -1396,9 +1396,11 @@ function renderMattersDirectory() {
                   : `<span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>`
               }
             </div>
-            <div style="text-align:right;display:flex;gap:6px;justify-content:flex-end;">
+            <div style="text-align:right;display:flex;gap:5px;justify-content:flex-end;flex-wrap:nowrap;">
               <button type="button" class="btn-open-ingest" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Ingest</button>
+              ${isMatterEcaEnabled(m.matter_code) ? `<button type="button" class="btn-secondary btn-sm btn-open-eca" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">ECA</button>` : ''}
               <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Review</button>
+              <button type="button" class="btn-secondary btn-sm btn-open-prods" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Productions</button>
               <button type="button" class="btn-secondary btn-sm btn-open-admin" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Admin</button>
             </div>
           </div>
@@ -1445,7 +1447,13 @@ function renderMattersDirectory() {
 
   list.querySelectorAll('.matter-summary').forEach((summary) => {
     summary.addEventListener('click', (e) => {
-      if (e.target.closest('.btn-open-vault') || e.target.closest('.btn-open-admin') || e.target.closest('.btn-open-ingest')) return;
+      if (
+        e.target.closest('.btn-open-vault') ||
+        e.target.closest('.btn-open-admin') ||
+        e.target.closest('.btn-open-ingest') ||
+        e.target.closest('.btn-open-eca') ||
+        e.target.closest('.btn-open-prods')
+      ) return;
       summary.closest('.matter-row').classList.toggle('expanded');
     });
   });
@@ -1457,10 +1465,24 @@ function renderMattersDirectory() {
     });
   });
 
+  list.querySelectorAll('.btn-open-eca').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'eca');
+    });
+  });
+
   list.querySelectorAll('.btn-open-vault').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'search');
+    });
+  });
+
+  list.querySelectorAll('.btn-open-prods').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'productions');
     });
   });
 
@@ -1477,6 +1499,39 @@ function renderMattersDirectory() {
       toggleArchiveMatter(btn.dataset.archiveId, btn.dataset.archived === 'true');
     });
   });
+}
+
+function getMatterEcaMap() {
+  try {
+    return JSON.parse(localStorage.getItem('tracer_matter_eca_map') || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function isMatterEcaEnabled(matterCode) {
+  const map = getMatterEcaMap();
+  const key = String(matterCode || '');
+  if (Object.prototype.hasOwnProperty.call(map, key)) return Boolean(map[key]);
+  return key === '1003';
+}
+
+function setMatterEcaEnabled(matterCode, enabled) {
+  const map = getMatterEcaMap();
+  map[String(matterCode || '')] = Boolean(enabled);
+  localStorage.setItem('tracer_matter_eca_map', JSON.stringify(map));
+}
+
+function syncAdminEcaToggle() {
+  const code = state.activeMatterCode;
+  const enabled = isMatterEcaEnabled(code);
+  const chk = $('admin-eca-toggle');
+  const badge = $('admin-eca-status-badge');
+  if (chk) chk.checked = enabled;
+  if (badge) {
+    badge.textContent = enabled ? 'Enabled (Add-on Active)' : 'Disabled';
+    badge.className = `badge ${enabled ? 'badge-ok' : 'badge-warn'}`;
+  }
 }
 
 function switchMatterApp(tabName) {
@@ -1514,6 +1569,7 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
     $('ing-prefix').value = batesPrefix.replace(/[-_]\d+$/, '').trim() || 'CUST01';
   }
   await refreshAll();
+  syncAdminEcaToggle();
   showWorkspace();
   switchMatterApp(startTab);
 }
@@ -1806,6 +1862,19 @@ $('open-review-from-ingest')?.addEventListener('click', () => {
   switchMatterApp('search');
   loadDocuments();
 });
+$('admin-eca-toggle')?.addEventListener('change', (e) => {
+  if (!state.activeMatterCode) return;
+  const enabled = Boolean(e.target.checked);
+  setMatterEcaEnabled(state.activeMatterCode, enabled);
+  syncAdminEcaToggle();
+  const msg = $('admin-settings-msg');
+  if (msg) {
+    msg.textContent = enabled
+      ? `ECA Module enabled for Matter #${state.activeMatterCode}. The ECA launcher is now active in the Matters Directory.`
+      : `ECA Module disabled for Matter #${state.activeMatterCode}. The ECA launcher has been removed from the Matters Directory.`;
+  }
+});
+
 $('open-eca-from-review')?.addEventListener('click', () => switchMatterApp('eca'));
 $('open-prods-from-review')?.addEventListener('click', () => switchMatterApp('productions'));
 document.querySelectorAll('.btn-back-to-review').forEach((btn) => {
@@ -3300,6 +3369,8 @@ $('submit-matter-mockup').addEventListener('click', async () => {
       }),
     });
     const m = res.matter;
+    setMatterEcaEnabled(m.matter_code, Boolean($('nm-enable-eca')?.checked));
+    if ($('nm-enable-eca')) $('nm-enable-eca').checked = false;
     if (res.initial_ticket_id) {
       $('ing-ticket').value = res.initial_ticket_id;
       $('ov-ticket').value = res.initial_ticket_id;

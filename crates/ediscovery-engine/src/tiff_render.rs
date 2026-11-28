@@ -308,7 +308,8 @@ fn render_production_canvas(
     c.fill_rect(left as usize, (y - 10.0) as usize, (right - left) as usize, 2);
     y += 56.0;
 
-    // Reserve bottom endorsement zone cleanly based on stamp font size & up to 4 lines
+    // Reserve bottom endorsement zone cleanly only when Bates or Confidentiality stamps are requested
+    let has_endorsements = !prod_bates.trim().is_empty() || !conf_stamp.trim().is_empty();
     let conf_lines: Vec<String> = conf_stamp
         .lines()
         .map(|l| l.trim().to_string())
@@ -317,7 +318,11 @@ fn render_production_canvas(
         .collect();
     let line_step = (stamp_pt * 300.0 / 72.0) * 1.25;
     let footer_h = (conf_lines.len().max(1) as f32 * line_step) + 120.0;
-    let footer_rule_y = ((HEIGHT as f32) - footer_h).clamp(2600.0, 3060.0);
+    let footer_rule_y = if has_endorsements {
+        ((HEIGHT as f32) - footer_h).clamp(2600.0, 3060.0)
+    } else {
+        (HEIGHT - 120) as f32
+    };
 
     // Document Body (or Slipsheet Placeholder)
     if !slipsheet_reason.is_empty() {
@@ -360,29 +365,33 @@ fn render_production_canvas(
         }
     }
 
-    // Crisp bottom endorsement rule
-    c.fill_rect(left as usize, footer_rule_y as usize, (right - left) as usize, 2);
+    if has_endorsements {
+        // Crisp bottom endorsement rule
+        c.fill_rect(left as usize, footer_rule_y as usize, (right - left) as usize, 2);
 
-    // Bottom-Left: Up to 4 stacked lines of Confidentiality Endorsement in selected TrueType font & size
-    let bottom_margin_y = (HEIGHT - 95) as f32;
-    let num_conf = conf_lines.len();
-    for (idx, line) in conf_lines.iter().enumerate() {
-        let lines_from_bottom = (num_conf - 1 - idx) as f32;
-        let ly = bottom_margin_y - lines_from_bottom * line_step;
-        if let Some(fb) = stamp_bold.as_ref() {
-            c.draw_ttf(fb, line, left, ly, stamp_pt, right - 600.0);
-        } else {
-            c.draw_fallback(line, left as usize, (ly - 30.0) as usize, 4);
+        // Bottom-Left: Up to 4 stacked lines of Confidentiality Endorsement in selected TrueType font & size
+        let bottom_margin_y = (HEIGHT - 95) as f32;
+        let num_conf = conf_lines.len();
+        for (idx, line) in conf_lines.iter().enumerate() {
+            let lines_from_bottom = (num_conf - 1 - idx) as f32;
+            let ly = bottom_margin_y - lines_from_bottom * line_step;
+            if let Some(fb) = stamp_bold.as_ref() {
+                c.draw_ttf(fb, line, left, ly, stamp_pt, right - 600.0);
+            } else {
+                c.draw_fallback(line, left as usize, (ly - 30.0) as usize, 4);
+            }
         }
-    }
 
-    // Bottom-Right: Clean Relativity-style right-aligned Bates Stamp in selected TrueType font & size
-    if let Some(fb) = stamp_bold.as_ref() {
-        let w = Canvas::measure_ttf(fb, prod_bates, stamp_pt);
-        let bx = (right - w).max(left + 400.0);
-        c.draw_ttf(fb, prod_bates, bx, bottom_margin_y, stamp_pt, right + 20.0);
-    } else {
-        c.draw_fallback(prod_bates, WIDTH - 640, (bottom_margin_y - 30.0) as usize, 5);
+        // Bottom-Right: Clean Relativity-style right-aligned Bates Stamp in selected TrueType font & size
+        if !prod_bates.trim().is_empty() {
+            if let Some(fb) = stamp_bold.as_ref() {
+                let w = Canvas::measure_ttf(fb, prod_bates, stamp_pt);
+                let bx = (right - w).max(left + 400.0);
+                c.draw_ttf(fb, prod_bates, bx, bottom_margin_y, stamp_pt, right + 20.0);
+            } else {
+                c.draw_fallback(prod_bates, WIDTH - 640, (bottom_margin_y - 30.0) as usize, 5);
+            }
+        }
     }
 
     c
@@ -401,17 +410,13 @@ pub fn build_stamped_production_tiff(
         .to_tiff_bytes()
 }
 
-/// Renders both the 300 DPI TIFF (for backend production prep) and exact-match BMP (for browser preview).
+/// Renders a clean, unstamped 300 DPI TIFF (pre-production review image) and exact-match BMP preview.
+/// Bates & confidentiality endorsements are ONLY applied during a Production run.
 pub fn build_document_tiff_and_preview(
     doc: &DocumentRecord,
     text: &str,
 ) -> (Vec<u8>, Vec<u8>) {
-    let bates = if doc.control_number.is_empty() {
-        doc.doc_id.as_str()
-    } else {
-        doc.control_number.as_str()
-    };
-    let c = render_production_canvas(doc, bates, "", "Arial", 10, "", text);
+    let c = render_production_canvas(doc, "", "", "Arial", 10, "", text);
     (c.to_tiff_bytes(), c.to_bmp_bytes())
 }
 

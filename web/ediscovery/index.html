@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261128s" />
+  <link rel="stylesheet" href="/styles.css?v=20261128u" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -335,6 +335,7 @@
             <label class="toggle-row"><input type="checkbox" checked /> <span>Quarantine corrupt archives, zero-byte files, and unsupported formats without halting batch</span></label>
             <label class="toggle-row"><input type="checkbox" checked /> <span>Enforce open Tracer Desk Ticket ID for all ingestions, metadata overlays, and rollbacks</span></label>
             <label class="toggle-row"><input type="checkbox" checked /> <span>Preserve parent-child email &amp; attachment family groups</span></label>
+            <label class="toggle-row"><input id="nm-enable-eca" type="checkbox" /> <span><strong>Enable Early Case Assessment (ECA) Module</strong> <span class="muted">(Provider Add-on — enables pre-review ECA analytics &amp; culling workspace)</span></span></label>
             <label class="toggle-row"><input type="checkbox" checked /> <span>Push Zero-PII operational receipts back to Tracer Desk on job completion</span></label>
           </div>
         </section>
@@ -358,9 +359,10 @@
         </button>
         <span class="topbar-sep">/</span>
         <button type="button" id="workspace-back-btn" class="btn-secondary btn-sm">← Matters</button>
-        <span id="active-matter-name" class="active-matter-pill">All Matters</span>
         <span id="active-app-badge" class="app-ctx-badge app-ctx-review">Review</span>
       </div>
+
+      <div id="active-matter-name" class="active-matter-title">All Matters</div>
 
       <div class="home-user-bar">
         <span id="user-name" class="user-name"></span>
@@ -424,8 +426,6 @@
                   <option value="default">Default EDRM View</option>
                 </select>
                 <button type="button" id="open-cols-modal" class="btn-secondary btn-sm">Columns / Views</button>
-                <button type="button" id="open-eca-from-review" class="btn-secondary btn-sm">ECA</button>
-                <button type="button" id="open-prods-from-review" class="btn-secondary btn-sm">Productions</button>
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                 <span id="bulk-sel-pill" class="badge badge-ok hidden" style="font-size:11px;cursor:pointer;" title="Click to clear selection">0 selected ×</span>
@@ -948,6 +948,7 @@
 
       <div class="admin-subtabs" id="matter-admin-tabs">
         <button type="button" class="admin-stab active" data-asub="users">Users &amp; Permissions</button>
+        <button type="button" class="admin-stab" data-asub="settings">Matter Settings &amp; Modules</button>
         <button type="button" class="admin-stab" data-asub="tags">Tag Trees &amp; Coding</button>
         <button type="button" class="admin-stab" data-asub="exclusions">Exclusionary Rules</button>
         <button type="button" class="admin-stab" data-asub="workflows">Review Workflows</button>
@@ -1051,6 +1052,28 @@
               <button type="button" id="save-excl-btn" class="btn-discovery">Save Exclusionary Rules</button>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- SUBTAB 5: Matter Settings & Modules (ECA Add-on Toggle) -->
+      <div id="asub-settings" class="admin-spane hidden">
+        <div class="card">
+          <h3 style="margin:0 0 8px;font-size:15px;">Matter Settings &amp; Licensed Modules</h3>
+          <p class="muted" style="font-size:12.5px;margin:0 0 16px;">Enable or disable billable provider modules for this matter. Changes immediately update the available launchers in the Matters Directory.</p>
+          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:700;font-size:14px;color:#0f172a;display:flex;align-items:center;gap:8px;">
+                <span>Early Case Assessment (ECA) Module</span>
+                <span id="admin-eca-status-badge" class="badge badge-warn">Disabled</span>
+              </div>
+              <div class="muted" style="font-size:12px;margin-top:4px;">Provider add-on module. Enables pre-review ECA analytics, custodian breakdowns, and culling before promoting data into Review.</div>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:600;color:#0f172a;margin:0;">
+              <input id="admin-eca-toggle" type="checkbox" style="width:18px;height:18px;cursor:pointer;" />
+              <span>Enable ECA</span>
+            </label>
+          </div>
+          <div id="admin-settings-msg" class="muted" style="font-size:12px;margin-top:10px;"></div>
         </div>
       </div>
 
@@ -1260,6 +1283,6 @@
       </div>
     </div>
 
-  <script src="/app.js?v=20261128t"></script>
+  <script src="/app.js?v=20261128v"></script>
 </body>
 </html>

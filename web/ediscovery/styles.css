@@ -1592,8 +1592,9 @@ kbd {
 .user-pop-danger { color: #b91c1c; }
 .user-pop-danger:hover { background: #fef2f2; color: #991b1b; }
 .matters-sort-bar,
-.matter-summary {
-  grid-template-columns: 76px minmax(190px, 2fr) minmax(120px, 1.1fr) 72px 72px 170px 118px 218px !important;
+.matter-summary,
+.matter-table-head {
+  grid-template-columns: 72px minmax(170px, 1.8fr) minmax(110px, 1fr) 68px 68px 156px 112px 350px !important;
 }
 .app-ctx-badge {
   display: inline-flex;
@@ -2322,4 +2323,23 @@ kbd {
   background: #f1f5f9;
   color: #0f172a;
   border-color: #cbd5e1;
+}
+
+/* Full-Width Centered Plain Bold Black Matter Title in Workspace Top Bar */
+.wb-topbar {
+  display: grid !important;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 16px;
+}
+.active-matter-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #000000;
+  text-align: center;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  letter-spacing: -0.01em;
+  padding: 0 12px;
 }
