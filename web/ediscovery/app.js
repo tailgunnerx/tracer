@@ -18,8 +18,8 @@ const state = {
   activeReviewStatus: '',
   selectedDoc: null,
   selectedDocText: '',
-  redactMode: false,
-  imageViewMode: false,
+  viewerTab: 'native',
+  ws: null,
   docTags: JSON.parse(localStorage.getItem('tracer_doc_tags') || '{}'),
   savedSearches: JSON.parse(
     localStorage.getItem('tracer_saved_searches') ||
@@ -192,16 +192,16 @@ function renderDocs() {
     .map(
       (d) => `
       <tr data-id="${d.doc_id}" class="${state.selectedDoc?.doc_id === d.doc_id ? 'selected' : ''}">
+        <td><code>${d.control_number || d.doc_id}</code></td>
         <td><strong>${d.doc_id}</strong></td>
         <td title="${d.filename}">${d.subject}${d.parent_doc_id ? ` <span class="muted">(Att)</span>` : ''}</td>
         <td>${d.custodian}</td>
-        <td>${d.author}</td>
-        <td><code>.${d.file_ext}</code></td>
-        <td>${(d.sent_date || '').slice(0, 16)}</td>
+        <td>${d.magic_file_type || d.file_ext}</td>
+        <td><span class="badge ${d.ocr_status === 'QUEUED' ? 'badge-warn' : 'badge-ok'}">${d.ocr_status || 'N/A'}</span></td>
         <td><span class="badge badge-ok">${d.review_status}</span></td>
         <td><span class="badge ${d.privilege_tag === 'None' ? 'badge-ok' : 'badge-warn'}">${d.privilege_tag}</span></td>
         <td>${d.responsiveness}</td>
-        <td><code>${d.ticket_id}</code></td>
+        <td><code>${(d.md5 || '').slice(0, 8)}</code></td>
       </tr>`
     )
     .join('');
@@ -214,39 +214,85 @@ function renderDocs() {
 function renderDocumentPreview() {
   const d = state.selectedDoc;
   if (!d) return;
-  $('preview-doc-label').textContent = `${d.doc_id} — ${d.subject}`;
-  $('preview-doc-meta').textContent = `${d.filename} · ${d.custodian} · ${d.batch_id}`;
-
   const safeText = (state.selectedDocText || '').replace(/</g, '&lt;');
-  const displayBody = state.redactMode
-    ? safeText.replace(/(privilege|royalty|settlement|confidential|meridian|acme-corp\.example)/gi, '<span class="redacted-line">$1</span>')
-    : safeText;
 
-  if (state.imageViewMode) {
+  if (state.viewerTab === 'metadata') {
+    $('doc-viewer').innerHTML = `
+      <table class="data-table compact-table">
+        <tbody>
+          <tr><th>Control / Bates #</th><td><code>${d.control_number || d.doc_id}</code></td></tr>
+          <tr><th>Doc ID</th><td><code>${d.doc_id}</code></td></tr>
+          <tr><th>Family ID / Parent</th><td><code>${d.family_id}</code> / ${d.parent_doc_id ? `<code>${d.parent_doc_id}</code>` : 'Root Document'}</td></tr>
+          <tr><th>Filename</th><td>${d.filename}</td></tr>
+          <tr><th>True File Type (Magic Bytes)</th><td>${d.magic_file_type} (${d.mime_type})</td></tr>
+          <tr><th>MD5 Hash</th><td><code>${d.md5}</code></td></tr>
+          <tr><th>SHA-256 Hash</th><td><code>${d.sha256}</code></td></tr>
+          <tr><th>Custodian / Author</th><td>${d.custodian} / ${d.author}</td></tr>
+          <tr><th>OCR Status</th><td>${d.ocr_status}</td></tr>
+          <tr><th>Byte Size</th><td>${d.byte_size.toLocaleString()} bytes</td></tr>
+          <tr><th>Batch / Ticket</th><td><code>${d.batch_id}</code> / <code>${d.ticket_id}</code></td></tr>
+        </tbody>
+      </table>`;
+  } else if (state.viewerTab === 'redact') {
+    const redacted = safeText.replace(
+      /(privilege|royalty|settlement|confidential|meridian|acme-corp\.example)/gi,
+      '<span class="redacted-line">$1</span>'
+    );
+    $('doc-viewer').innerHTML = `
+      <div style="font-size:12px;color:#854d0e;margin-bottom:8px;"><strong>Redaction Preview:</strong> Sensitive terms auto-masked for production QC.</div>
+      <div class="doc-body">${redacted}</div>`;
+  } else if (state.viewerTab === 'image') {
     $('doc-viewer').innerHTML = `
       <div style="font-size:12px;color:#6b7280;margin-bottom:6px;">
-        <strong>Page 1 of 1</strong> · Rendered TIFF/PNG Image View · SHA-256: <code>${d.sha256.slice(0, 20)}…</code>
+        <strong>Page 1 of 1</strong> · Rendered TIFF/PNG Image View · Bates: <code>${d.control_number || d.doc_id}</code>
       </div>
       <div class="image-render-mock">
         <div style="border-bottom:2px solid #1e40af;padding-bottom:8px;margin-bottom:12px;display:flex;justify-content:space-between;">
           <strong>${d.subject}</strong>
-          <span style="font-family:monospace;font-size:11.5px;color:#6b7280;">BATES: ${d.doc_id}</span>
+          <span style="font-family:monospace;font-size:11.5px;color:#6b7280;">${d.control_number || d.doc_id}</span>
         </div>
         <div style="font-size:12px;color:#4b5563;margin-bottom:10px;">
           From: ${d.author} · Custodian: ${d.custodian} · Date: ${d.sent_date}
         </div>
-        <div style="white-space:pre-wrap;font-size:13px;line-height:1.6;">${displayBody}</div>
+        <div style="white-space:pre-wrap;font-size:13px;line-height:1.6;">${safeText}</div>
       </div>`;
   } else {
     $('doc-viewer').innerHTML = `
       <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;margin-bottom:8px;">
+        <span><strong>Control #:</strong> <code>${d.control_number || d.doc_id}</code></span>
         <span><strong>Custodian:</strong> ${d.custodian}</span>
-        <span><strong>Author:</strong> ${d.author}</span>
+        <span><strong>Type:</strong> ${d.magic_file_type}</span>
         <span><strong>Family:</strong> <code>${d.family_id}</code></span>
         <span><strong>Ticket:</strong> <code>${d.ticket_id}</code></span>
-        <span><strong>SHA-256:</strong> <code>${d.sha256.slice(0, 18)}…</code></span>
       </div>
-      <div class="doc-body">${displayBody}</div>`;
+      <div class="doc-body">${safeText}</div>`;
+  }
+}
+
+async function loadFamilyTree(docId) {
+  const el = $('family-tree-list');
+  if (!el) return;
+  try {
+    const nodes = await api(`/api/documents/${docId}/family`);
+    if (!nodes.length) {
+      el.innerHTML = `<div class="muted" style="font-size:12px;">Standalone document (no family attachments).</div>`;
+      return;
+    }
+    el.innerHTML = nodes
+      .map(
+        (n) => `
+        <div class="family-node ${n.parent_doc_id ? 'child' : ''} ${n.doc_id === docId ? 'current' : ''}" data-fdoc="${n.doc_id}">
+          <div style="font-weight:600;">${n.parent_doc_id ? '↳ Attachment' : '✉ Parent'} · ${n.control_number || n.doc_id}</div>
+          <div style="font-size:11.5px;color:#374151;">${n.subject || n.filename}</div>
+          <div class="muted" style="font-size:11px;">${n.magic_file_type} · ${n.byte_size.toLocaleString()} B</div>
+        </div>`
+      )
+      .join('');
+    el.querySelectorAll('.family-node').forEach((node) => {
+      node.addEventListener('click', () => openDocument(node.dataset.fdoc));
+    });
+  } catch {
+    el.innerHTML = `<div class="muted" style="font-size:12px;">Could not load family tree.</div>`;
   }
 }
 
@@ -255,15 +301,10 @@ async function openDocument(docId) {
   const d = res.document;
   state.selectedDoc = d;
   state.selectedDocText = res.full_text;
-  state.redactMode = false;
-  state.imageViewMode = false;
-  $('btn-redact').classList.remove('active');
-  $('btn-convert-img').classList.remove('active');
   $('preview-action-banner').classList.add('hidden');
   $('ov-doc').value = d.doc_id;
 
-  // Populate Right Coding Panel
-  $('coding-doc-id').textContent = d.doc_id;
+  $('coding-doc-id').textContent = d.control_number || d.doc_id;
   $('code-status').value = d.review_status || 'Unreviewed';
   $('code-resp').value = d.responsiveness || 'Pending';
   $('code-priv').value = d.privilege_tag || 'None';
@@ -276,6 +317,7 @@ async function openDocument(docId) {
 
   renderDocs();
   renderDocumentPreview();
+  loadFamilyTree(d.doc_id);
 }
 
 function renderBatches() {
@@ -285,13 +327,12 @@ function renderBatches() {
       (b) => `
       <tr>
         <td><strong>${b.batch_id}</strong></td>
-        <td>${b.ticket_id}</td>
-        <td>${b.matter_code}</td>
-        <td>${b.operator_email}</td>
+        <td><code>${b.ticket_id}</code></td>
+        <td><code>${b.control_prefix || 'CUST01'}</code></td>
+        <td>${b.dedupe_scope || 'GLOBAL'} · ${b.denist_enabled ? 'De-NIST ON' : 'OFF'}</td>
         <td><span class="badge ${b.exceptions_quarantined > 0 ? 'badge-warn' : 'badge-ok'}">${b.status}</span></td>
-        <td>${b.documents_processed}</td>
-        <td>${b.documents_deduplicated}</td>
-        <td>${b.exceptions_quarantined}</td>
+        <td>${(b.files_per_sec || 0).toFixed(1)} files/s</td>
+        <td>${b.documents_processed} proc / ${b.documents_deduplicated} dup / ${b.documents_denisted || 0} NIST / ${b.ocr_queued || 0} OCR / ${b.exceptions_quarantined} err</td>
       </tr>`
     )
     .join('');
@@ -365,14 +406,97 @@ function renderExceptions() {
       (x) => `
       <tr>
         <td><strong>${x.exception_id}</strong></td>
-        <td>${x.batch_id}</td>
-        <td>${x.ticket_id}</td>
+        <td><code>${x.batch_id}</code></td>
         <td><span class="badge badge-err">${x.error_code}</span></td>
         <td>${x.source_name}</td>
-        <td>${x.detail}</td>
+        <td>
+          <div>${x.detail}</div>
+          <div class="muted" style="font-size:11px;">Status: ${x.remediation_status || 'QUARANTINED'} (Retries: ${x.retry_count || 0})</div>
+        </td>
+        <td>
+          <button type="button" class="btn-secondary btn-sm btn-retry-exc" data-exc="${x.exception_id}">Retry w/ Password</button>
+        </td>
       </tr>`
     )
     .join('');
+
+  tbody.querySelectorAll('.btn-retry-exc').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pw = prompt('Enter archive password (leave blank to retry without password):', '');
+      if (pw === null) return;
+      await api(`/api/exceptions/${btn.dataset.exc}/retry`, {
+        method: 'POST',
+        body: JSON.stringify({ password: pw || null }),
+      });
+      await refreshAll();
+    });
+  });
+}
+
+function appendConsoleLog(ev) {
+  const feed = $('console-feed');
+  if (!feed) return;
+  const div = document.createElement('div');
+  div.className = 'log-line';
+  const lvlCls = ev.level === 'ERROR' ? 'log-err' : ev.level === 'WARN' ? 'log-warn' : '';
+  const ts = (ev.timestamp || new Date().toISOString()).slice(11, 19);
+  div.innerHTML = `<span style="color:#64748b;">[${ts}]</span> <span class="log-stage">[${ev.stage || 'INFO'}]</span> <span class="${lvlCls}">${ev.file ? `(${ev.file}) ` : ''}${ev.message}</span>`;
+  feed.appendChild(div);
+  feed.scrollTop = feed.scrollHeight;
+}
+
+function connectLogWebSocket() {
+  if (!state.token || state.ws) return;
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = `${proto}//${window.location.host}/ws/logs?token=${encodeURIComponent(state.token)}`;
+  try {
+    const ws = new WebSocket(url);
+    state.ws = ws;
+    ws.onopen = () => $('ws-dot')?.classList.add('connected');
+    ws.onclose = () => {
+      $('ws-dot')?.classList.remove('connected');
+      state.ws = null;
+    };
+    ws.onmessage = (e) => {
+      try {
+        appendConsoleLog(JSON.parse(e.data));
+      } catch {}
+    };
+  } catch {}
+}
+
+async function loadEca() {
+  const q = state.activeMatterCode ? `?matter_code=${encodeURIComponent(state.activeMatterCode)}` : '';
+  const data = await api(`/api/eca${q}`);
+  const kb = (data.total_bytes / 1024).toFixed(1);
+  $('eca-kpis').innerHTML = `
+    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_documents}</div><div class="eca-kpi-lbl">Indexed Documents</div></div>
+    <div class="eca-kpi"><div class="eca-kpi-val">${kb} KB</div><div class="eca-kpi-lbl">Native Vault Volume</div></div>
+    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_deduplicated}</div><div class="eca-kpi-lbl">Deduplicated</div></div>
+    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_denisted}</div><div class="eca-kpi-lbl">De-NISTed (NSRL)</div></div>
+    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_ocr_queued}</div><div class="eca-kpi-lbl">OCR Queue</div></div>
+    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_exceptions}</div><div class="eca-kpi-lbl">Quarantined Exceptions</div></div>
+  `;
+
+  const renderBars = (elId, map) => {
+    const entries = Object.entries(map || {}).sort((a, b) => b[1] - a[1]);
+    const max = Math.max(1, ...entries.map((e) => e[1]));
+    $(elId).innerHTML = entries.length
+      ? entries
+          .map(
+            ([k, v]) => `
+          <div class="bar-row">
+            <div class="bar-meta"><span>${k}</span><strong>${v}</strong></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round((v / max) * 100)}%"></div></div>
+          </div>`
+          )
+          .join('')
+      : `<div class="muted">No data yet.</div>`;
+  };
+  renderBars('eca-custodian-bars', data.by_custodian);
+  renderBars('eca-type-bars', data.by_magic_type);
+  renderBars('eca-status-bars', data.by_review_status);
+  renderBars('eca-priv-bars', data.by_privilege);
 }
 
 async function loadDocuments() {
@@ -779,19 +903,67 @@ document.querySelectorAll('.wb-mode-tab').forEach((btn) => {
     btn.classList.add('active');
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
     $(`tab-${btn.dataset.tab}`).classList.remove('hidden');
+    if (btn.dataset.tab === 'eca') loadEca();
+    if (btn.dataset.tab === 'ingest') connectLogWebSocket();
   });
 });
 
-// Left panel switcher (Metadata Search vs Saved Searches)
+// Left panel switcher (Metadata vs Saved Searches vs Family Tree)
 document.querySelectorAll('.left-tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.left-tab').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    const isMeta = btn.dataset.left === 'metadata';
-    $('left-pane-metadata').classList.toggle('hidden', !isMeta);
-    $('left-pane-saved').classList.toggle('hidden', isMeta);
-    if (!isMeta) renderSavedSearches();
+    const mode = btn.dataset.left;
+    $('left-pane-metadata').classList.toggle('hidden', mode !== 'metadata');
+    $('left-pane-saved').classList.toggle('hidden', mode !== 'saved');
+    $('left-pane-family').classList.toggle('hidden', mode !== 'family');
+    if (mode === 'saved') renderSavedSearches();
   });
+});
+
+// Multi-tab Document Viewer switcher
+document.querySelectorAll('.viewer-tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.viewer-tab').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.viewerTab = btn.dataset.vtab;
+    renderDocumentPreview();
+  });
+});
+
+// Quick-Code Hotkeys (buttons + keyboard R/N/P/H when not typing in an input)
+function applyHotkey(key) {
+  if (!state.selectedDoc) return;
+  const k = key.toUpperCase();
+  if (k === 'R') { $('code-resp').value = 'Responsive'; $('code-status').value = 'Reviewed'; }
+  if (k === 'N') { $('code-resp').value = 'Non-Responsive'; $('code-status').value = 'Reviewed'; }
+  if (k === 'P') { $('code-priv').value = 'Attorney-Client Privileged'; $('code-status').value = 'Reviewed'; }
+  if (k === 'H') { $('code-resp').value = 'Hot Doc'; $('code-status').value = 'Reviewed'; }
+}
+document.querySelectorAll('.btn-hotkey').forEach((btn) => {
+  btn.addEventListener('click', () => applyHotkey(btn.dataset.hk));
+});
+window.addEventListener('keydown', (e) => {
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+  if ($('tab-search').classList.contains('hidden')) return;
+  if (['r', 'n', 'p', 'h'].includes(e.key.toLowerCase())) {
+    applyHotkey(e.key);
+  }
+});
+
+$('refresh-eca-btn')?.addEventListener('click', loadEca);
+$('toggle-console-btn')?.addEventListener('click', () => $('live-console-drawer').classList.toggle('hidden'));
+$('clear-console-btn')?.addEventListener('click', () => ($('console-feed').innerHTML = ''));
+$('export-concordance-btn')?.addEventListener('click', async () => {
+  const q = state.activeMatterCode ? `?matter_code=${encodeURIComponent(state.activeMatterCode)}` : '';
+  const res = await fetch(`/api/productions/concordance${q}`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tracer_production_${state.activeMatterCode || 'all'}.dat`;
+  a.click();
 });
 $('meta-narrow-input').addEventListener('input', renderSmartFilters);
 $('save-search-btn').addEventListener('click', saveCurrentSearch);
@@ -820,40 +992,12 @@ $('save-current-from-saved').addEventListener('click', saveCurrentSearch);
   });
 })();
 
-// Preview action buttons (Redact, OCR, Convert to Image, Pop Out)
-$('btn-redact').addEventListener('click', () => {
-  if (!state.selectedDoc) return;
-  state.redactMode = !state.redactMode;
-  $('btn-redact').classList.toggle('active', state.redactMode);
-  const b = $('preview-action-banner');
-  if (state.redactMode) {
-    b.textContent = 'Redaction Preview Active — privileged/confidential terms masked for production review.';
-    b.classList.remove('hidden');
-  } else {
-    b.classList.add('hidden');
-  }
-  renderDocumentPreview();
-});
-
+// Preview action buttons (OCR, Pop Out)
 $('btn-ocr').addEventListener('click', () => {
   if (!state.selectedDoc) return;
   const b = $('preview-action-banner');
-  b.textContent = `OCR Verification Complete for ${state.selectedDoc.doc_id}: ${(state.selectedDocText || '').length} searchable characters indexed in Tantivy.`;
+  b.textContent = `OCR Verification Complete for ${state.selectedDoc.control_number || state.selectedDoc.doc_id}: ${(state.selectedDocText || '').length} searchable characters indexed in Tantivy.`;
   b.classList.remove('hidden');
-});
-
-$('btn-convert-img').addEventListener('click', () => {
-  if (!state.selectedDoc) return;
-  state.imageViewMode = !state.imageViewMode;
-  $('btn-convert-img').classList.toggle('active', state.imageViewMode);
-  const b = $('preview-action-banner');
-  if (state.imageViewMode) {
-    b.textContent = `Rendered Page Image (TIFF/PNG preview) for ${state.selectedDoc.doc_id}. Click again to return to Native Text.`;
-    b.classList.remove('hidden');
-  } else {
-    b.classList.add('hidden');
-  }
-  renderDocumentPreview();
 });
 
 $('btn-popout').addEventListener('click', () => {
@@ -1032,9 +1176,13 @@ $('ingest-form').addEventListener('submit', async (e) => {
   fd.append('ticket_id', $('ing-ticket').value.trim());
   fd.append('matter_code', $('ing-matter').value.trim());
   fd.append('custodian', $('ing-custodian').value.trim());
+  fd.append('control_prefix', $('ing-prefix').value.trim() || 'CUST01');
+  fd.append('dedupe_scope', $('ing-dedupe').value);
+  fd.append('denist_enabled', $('ing-denist').value);
   for (const file of $('ing-files').files) {
     fd.append('files', file);
   }
+  connectLogWebSocket();
 
   try {
     const job = await api('/api/ingest', { method: 'POST', body: fd });

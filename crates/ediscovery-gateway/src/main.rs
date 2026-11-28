@@ -3,12 +3,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Multipart, Path as AxumPath, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ediscovery_engine::{OverlayRowInput, SearchQuery, VaultEngine};
+use ediscovery_engine::{
+    DedupeScope, IngestionOptions, OverlayRowInput, SearchQuery, VaultEngine,
+};
+use futures_util::SinkExt;
 use serde::{Deserialize, Serialize};
 use shared_models::{
     demo_users, sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload,
@@ -53,6 +57,16 @@ struct FilterParams {
 }
 
 #[derive(Debug, Deserialize)]
+struct WsAuthQuery {
+    token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RetryExceptionRequest {
+    password: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct ApplyOverlayRequest {
     ticket_id: String,
     matter_code: String,
@@ -76,19 +90,27 @@ struct JsonIngestRequest {
     ticket_id: String,
     matter_code: String,
     custodian: String,
+    denist_enabled: Option<bool>,
+    dedupe_scope: Option<DedupeScope>,
+    control_prefix: Option<String>,
     files: Vec<JsonIngestFile>,
 }
 
 pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) -> Router {
     let api = Router::new()
         .route("/health", get(health))
+        .route("/ws/logs", get(ws_logs_handler))
         .route("/api/auth/login", post(login))
         .route("/api/auth/me", get(me))
         .route("/api/documents", get(list_documents))
         .route("/api/documents/:doc_id", get(get_document))
+        .route("/api/documents/:doc_id/family", get(get_document_family))
         .route("/api/filters", get(get_filters))
+        .route("/api/eca", get(get_eca))
+        .route("/api/productions/concordance", get(export_concordance))
         .route("/api/batches", get(list_batches))
         .route("/api/exceptions", get(list_exceptions))
+        .route("/api/exceptions/:exception_id/retry", post(retry_exception))
         .route("/api/ingest", post(ingest_multipart))
         .route("/api/ingest/json", post(ingest_json))
         .route("/api/jobs", get(list_jobs))
@@ -112,7 +134,7 @@ fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
 
 fn extract_discovery_claims(headers: &HeaderMap, secret: &str) -> Result<Claims, Response> {
     let auth = headers
-        .get(axum::http::header::AUTHORIZATION)
+        .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Missing Bearer token"))?;
@@ -210,9 +232,50 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "service": "ediscovery-gateway",
         "app": "tracer Discovery",
-        "engine": "rust-sqlite-tantivy",
+        "engine": "rust-9stage-sqlite-tantivy",
         "status": "ok"
     }))
+}
+
+async fn ws_logs_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<DiscoveryState>,
+    Query(q): Query<WsAuthQuery>,
+) -> Response {
+    let Some(token) = q.token else {
+        return json_error(StatusCode::UNAUTHORIZED, "Missing WebSocket token");
+    };
+    let Ok(claims) = verify_jwt(&state.jwt_secret, &token) else {
+        return json_error(StatusCode::UNAUTHORIZED, "Invalid WebSocket token");
+    };
+    if !claims.has_discovery_access() {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:* scope");
+    }
+
+    let engine = state.engine.clone();
+    ws.on_upgrade(move |socket| handle_log_socket(socket, engine))
+}
+
+async fn handle_log_socket(mut socket: WebSocket, engine: Arc<VaultEngine>) {
+    let mut rx = engine.subscribe_logs();
+    let _ = socket
+        .send(Message::Text(
+            serde_json::json!({
+                "stage": "CONSOLE_READY",
+                "level": "INFO",
+                "message": "Connected to Tracer 9-stage Rust Ingestion Telemetry Stream."
+            })
+            .to_string(),
+        ))
+        .await;
+
+    while let Ok(ev) = rx.recv().await {
+        if let Ok(payload) = serde_json::to_string(&ev) {
+            if socket.send(Message::Text(payload)).await.is_err() {
+                break;
+            }
+        }
+    }
 }
 
 async fn login(State(state): State<DiscoveryState>, Json(req): Json<LoginRequest>) -> Response {
@@ -298,6 +361,20 @@ async fn get_document(
     }
 }
 
+async fn get_document_family(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.get_family_tree(&doc_id) {
+        Ok(nodes) => Json(nodes).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
 async fn get_filters(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
@@ -308,6 +385,45 @@ async fn get_filters(
     }
     match state.engine.smart_filters(p.matter_code.as_deref()) {
         Ok(f) => Json(f).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_eca(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(p): Query<FilterParams>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.eca_summary(p.matter_code.as_deref()) {
+        Ok(summary) => Json(summary).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn export_concordance(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(p): Query<FilterParams>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.export_concordance_dat(p.matter_code.as_deref()) {
+        Ok(dat) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=\"tracer_production.dat\"",
+                ),
+            ],
+            dat,
+        )
+            .into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -329,6 +445,24 @@ async fn list_exceptions(State(state): State<DiscoveryState>, headers: HeaderMap
     match state.engine.list_exceptions() {
         Ok(e) => Json(e).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn retry_exception(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(exception_id): AxumPath<String>,
+    Json(req): Json<RetryExceptionRequest>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state
+        .engine
+        .retry_exception(&exception_id, req.password.as_deref())
+    {
+        Ok(updated) => Json(updated).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
 
@@ -366,6 +500,9 @@ async fn ingest_multipart(
     let mut ticket_id = String::new();
     let mut matter_code = String::new();
     let mut custodian = String::from("Unassigned Custodian");
+    let mut denist_enabled = true;
+    let mut dedupe_scope = DedupeScope::Global;
+    let mut control_prefix = String::from("CUST01");
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
 
     while let Ok(Some(field)) = multipart.next_field().await {
@@ -381,6 +518,24 @@ async fn ingest_multipart(
                 let c = field.text().await.unwrap_or_default().trim().to_string();
                 if !c.is_empty() {
                     custodian = c;
+                }
+            }
+            "denist_enabled" => {
+                let v = field.text().await.unwrap_or_default().trim().to_lowercase();
+                denist_enabled = v != "false" && v != "0";
+            }
+            "dedupe_scope" => {
+                let v = field.text().await.unwrap_or_default().trim().to_uppercase();
+                dedupe_scope = match v.as_str() {
+                    "CUSTODIAL" => DedupeScope::Custodial,
+                    "NONE" => DedupeScope::None,
+                    _ => DedupeScope::Global,
+                };
+            }
+            "control_prefix" => {
+                let p = field.text().await.unwrap_or_default().trim().to_string();
+                if !p.is_empty() {
+                    control_prefix = p;
                 }
             }
             "file" | "files" => {
@@ -410,26 +565,33 @@ async fn ingest_multipart(
             .unwrap_or_else(|| "MAT-2026-ALPHA".into());
     }
 
-    let job = state.engine.register_job(&ticket_id, &matter_code);
+    let job = state
+        .engine
+        .register_job(&ticket_id, &matter_code, &custodian);
     let job_clone = job.clone();
     let state_bg = state.clone();
-    let operator_email = claims.email.clone();
+    let opts = IngestionOptions {
+        ticket_id,
+        matter_code,
+        operator_email: claims.email.clone(),
+        custodian,
+        denist_enabled,
+        dedupe_scope,
+        control_prefix,
+    };
 
     tokio::spawn(async move {
         let mut running = job_clone.clone();
         running.status = "RUNNING".into();
         running.progress_pct = 35;
-        running.message = format!("Hashing & indexing {} item(s)...", files.len());
+        running.message = format!("Running 9-stage pipeline on {} item(s)...", files.len());
         state_bg.engine.update_job(running.clone());
 
         let engine_ref = state_bg.engine.clone();
-        let t_id = ticket_id.clone();
-        let m_code = matter_code.clone();
-        let op = operator_email.clone();
-        let cust = custodian.clone();
+        let jid = running.job_id.clone();
 
         let result = tokio::task::spawn_blocking(move || {
-            engine_ref.ingest_files(&t_id, &m_code, &op, &cust, files)
+            engine_ref.ingest_files_with_options(&jid, &opts, files)
         })
         .await;
 
@@ -440,11 +602,16 @@ async fn ingest_multipart(
                 done.batch_id = Some(outcome.batch.batch_id.clone());
                 done.status = outcome.batch.status.clone();
                 done.progress_pct = 100;
+                done.files_per_sec = outcome.batch.files_per_sec;
+                done.errors = outcome.batch.exceptions_quarantined;
                 done.message = format!(
-                    "Processed {}, deduped {}, quarantined {}",
+                    "Processed {}, deduped {}, de-NISTed {}, OCR {}, quarantined {} ({:.1} files/s)",
                     outcome.batch.documents_processed,
                     outcome.batch.documents_deduplicated,
-                    outcome.batch.exceptions_quarantined
+                    outcome.batch.documents_denisted,
+                    outcome.batch.ocr_queued,
+                    outcome.batch.exceptions_quarantined,
+                    outcome.batch.files_per_sec
                 );
                 done.receipt = Some(outcome.receipt);
                 state_bg.engine.update_job(done);
@@ -453,6 +620,7 @@ async fn ingest_multipart(
                 let mut failed = running;
                 failed.status = "FAILED".into();
                 failed.progress_pct = 100;
+                failed.errors = 1;
                 failed.message = format!("Ingestion error: {e}");
                 state_bg.engine.update_job(failed);
             }
@@ -460,6 +628,7 @@ async fn ingest_multipart(
                 let mut failed = running;
                 failed.status = "FAILED".into();
                 failed.progress_pct = 100;
+                failed.errors = 1;
                 failed.message = format!("Worker panic: {e}");
                 state_bg.engine.update_job(failed);
             }
@@ -494,14 +663,20 @@ async fn ingest_json(
         .into_iter()
         .map(|f| (f.filename, f.content_utf8.into_bytes()))
         .collect();
+    let opts = IngestionOptions {
+        ticket_id: req.ticket_id,
+        matter_code,
+        operator_email: claims.email,
+        custodian: req.custodian,
+        denist_enabled: req.denist_enabled.unwrap_or(true),
+        dedupe_scope: req.dedupe_scope.unwrap_or_default(),
+        control_prefix: req.control_prefix.unwrap_or_else(|| "CUST01".into()),
+    };
 
-    match state.engine.ingest_files(
-        &req.ticket_id,
-        &matter_code,
-        &claims.email,
-        &req.custodian,
-        files,
-    ) {
+    match state
+        .engine
+        .ingest_files_with_options("JOB-JSON", &opts, files)
+    {
         Ok(outcome) => {
             push_receipt_to_desk(&state, &outcome.receipt).await;
             (StatusCode::CREATED, Json(outcome)).into_response()
@@ -593,8 +768,8 @@ async fn main() -> Result<()> {
         .unwrap_or(4002);
     let data_dir =
         std::env::var("EDISCOVERY_DATA_DIR").unwrap_or_else(|_| "./data/ediscovery".into());
-    let desk_url = std::env::var("DESK_INTERNAL_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:4001".into());
+    let desk_url =
+        std::env::var("DESK_INTERNAL_URL").unwrap_or_else(|_| "http://127.0.0.1:4001".into());
     let jwt_secret = std::env::var("TRACER_JWT_SECRET")
         .unwrap_or_else(|_| "tracer-dev-jwt-secret-change-in-prod".into());
     let internal_key = std::env::var("TRACER_INTERNAL_SERVICE_KEY")
@@ -644,7 +819,6 @@ mod tests {
         };
         let app = build_discovery_router(state.clone(), None);
 
-        // 1. Login as pm@ops.local (Desk-only) -> 403
         let login_resp = app
             .clone()
             .oneshot(
@@ -661,7 +835,6 @@ mod tests {
             .unwrap();
         assert_eq!(login_resp.status(), StatusCode::FORBIDDEN);
 
-        // 2. Replay a valid Desk JWT against Discovery /api/documents -> 403
         let desk_jwt = sign_jwt(
             "secret",
             "pm@ops.local",

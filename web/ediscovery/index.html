@@ -329,10 +329,10 @@
       </div>
 
       <nav class="wb-mode-tabs">
+        <button class="wb-mode-tab" data-tab="ingest">Ingestion Engine <span id="badge-batches" class="tab-pill">0</span></button>
+        <button class="wb-mode-tab" data-tab="eca">Early Case Assessment</button>
         <button class="wb-mode-tab active" data-tab="search">Document Review <span id="badge-docs" class="tab-pill">0</span></button>
-        <button class="wb-mode-tab" data-tab="ingest">Ingestion &amp; Jobs <span id="badge-batches" class="tab-pill">0</span></button>
-        <button class="wb-mode-tab" data-tab="overlays">Metadata Overlays <span id="badge-overlays" class="tab-pill">0</span></button>
-        <button class="wb-mode-tab" data-tab="exceptions">Quarantine <span id="badge-exceptions" class="tab-pill">0</span></button>
+        <button class="wb-mode-tab" data-tab="productions">Productions &amp; Overlays <span id="badge-overlays" class="tab-pill">0</span></button>
       </nav>
 
       <div class="home-user-bar">
@@ -344,11 +344,12 @@
 
     <!-- TAB 1: 4-Panel Document Review Workbench -->
     <section id="tab-search" class="tab-panel wb-4panel">
-      <!-- PANEL 1 (LEFT): Metadata Search & Saved Searches -->
+      <!-- PANEL 1 (LEFT): Metadata Search, Saved Searches & Family Tree -->
       <aside class="wb-left">
-        <div class="left-switcher">
-          <button type="button" class="left-tab active" data-left="metadata">Metadata Search</button>
-          <button type="button" class="left-tab" data-left="saved">Saved Searches</button>
+        <div class="left-switcher left-switcher-3">
+          <button type="button" class="left-tab active" data-left="metadata">Metadata</button>
+          <button type="button" class="left-tab" data-left="saved">Saved</button>
+          <button type="button" class="left-tab" data-left="family">Family Tree</button>
         </div>
 
         <div id="left-pane-metadata" class="left-pane">
@@ -374,11 +375,20 @@
           </div>
           <div id="saved-searches-list" class="saved-scroll"></div>
         </div>
+
+        <div id="left-pane-family" class="left-pane hidden">
+          <div class="left-search-wrap">
+            <strong style="font-size:12px;">Parent-Child Family Hierarchy</strong>
+          </div>
+          <div id="family-tree-list" class="saved-scroll">
+            <div class="muted" style="font-size:12px;">Select a document to inspect its email/attachment family tree.</div>
+          </div>
+        </div>
       </aside>
 
-      <!-- PANEL 2 & 3 (CENTER): Scalable Document List (Top) + Document Preview (Bottom) -->
+      <!-- PANEL 2 & 3 (CENTER): Scalable Document List (Top) + Multi-Tab Document Preview (Bottom) -->
       <div class="wb-center">
-        <!-- Top Center: Search Bar + Document Metadata Grid -->
+        <!-- Top Center: Search Bar + EDRM Metadata Grid -->
         <div id="center-top" class="wb-center-top">
           <div class="center-toolbar">
             <form id="search-form" class="wb-search-form">
@@ -391,16 +401,16 @@
             <table class="data-table compact-table">
               <thead>
                 <tr>
+                  <th>Control #</th>
                   <th>Doc ID</th>
                   <th>Subject / File</th>
                   <th>Custodian</th>
-                  <th>Author</th>
-                  <th>Type</th>
-                  <th>Sent Date</th>
+                  <th>Magic Type</th>
+                  <th>OCR</th>
                   <th>Status</th>
                   <th>Privilege</th>
                   <th>Responsive</th>
-                  <th>Ticket</th>
+                  <th>MD5</th>
                 </tr>
               </thead>
               <tbody id="docs-tbody"></tbody>
@@ -411,34 +421,43 @@
         <!-- Horizontal Drag Resizer -->
         <div id="center-resizer" class="wb-resizer" title="Drag to resize Document List & Preview"></div>
 
-        <!-- Bottom Center: Document Preview & Actions -->
+        <!-- Bottom Center: Multi-Tab Document Viewer & Actions -->
         <div id="center-bottom" class="wb-center-bottom">
           <div class="preview-toolbar">
-            <div class="preview-title-wrap">
-              <strong id="preview-doc-label">Document Preview</strong>
-              <span id="preview-doc-meta" class="muted" style="font-size:12px;"></span>
+            <div class="viewer-tabs">
+              <button type="button" class="viewer-tab active" data-vtab="native">Native / Text</button>
+              <button type="button" class="viewer-tab" data-vtab="metadata">EDRM Metadata</button>
+              <button type="button" class="viewer-tab" data-vtab="redact">Redaction Preview</button>
+              <button type="button" class="viewer-tab" data-vtab="image">Page Image</button>
             </div>
             <div class="preview-actions">
-              <button type="button" id="btn-redact" class="btn-tool" title="Toggle redaction overlay mode">Redact</button>
               <button type="button" id="btn-ocr" class="btn-tool" title="Run OCR text extraction">OCR File</button>
-              <button type="button" id="btn-convert-img" class="btn-tool" title="Convert document to TIFF/PNG page image">Convert to Image</button>
               <button type="button" id="btn-popout" class="btn-tool btn-tool-accent" title="Pop out document preview into a separate window">Pop Out ↗</button>
             </div>
           </div>
           <div id="preview-action-banner" class="preview-banner hidden"></div>
           <div id="doc-viewer" class="preview-body">
-            <div class="empty-box">Select a document from the grid above to preview full text, inspect SHA-256 lineage, redact, OCR, convert to image, or pop out to a second monitor.</div>
+            <div class="empty-box">Select a document from the grid above to inspect Native Text, EDRM Metadata, Redaction Preview, Page Image, or Pop Out to a second monitor.</div>
           </div>
         </div>
       </div>
 
-      <!-- PANEL 4 (RIGHT): Review Coding & Tagging -->
+      <!-- PANEL 4 (RIGHT): Review Coding & Tagging with Hotkeys -->
       <aside class="wb-right">
         <div class="right-header">
           <strong>Review Coding &amp; Tags</strong>
           <span id="coding-doc-id" class="muted" style="font-size:11.5px;">No doc selected</span>
         </div>
         <div class="right-scroll">
+          <div class="coding-group">
+            <div class="coding-heading">Quick-Code Hotkeys</div>
+            <div class="hotkey-grid">
+              <button type="button" class="btn-hotkey" data-hk="R"><kbd>R</kbd> Responsive</button>
+              <button type="button" class="btn-hotkey" data-hk="N"><kbd>N</kbd> Non-Resp</button>
+              <button type="button" class="btn-hotkey" data-hk="P"><kbd>P</kbd> Privileged</button>
+              <button type="button" class="btn-hotkey" data-hk="H"><kbd>H</kbd> Hot Doc</button>
+            </div>
+          </div>
           <div class="coding-group">
             <label>
               <span>Review Status</span>
@@ -496,16 +515,17 @@
       </aside>
     </section>
 
-    <!-- TAB 2: Ingestion & Jobs -->
+    <!-- TAB 2: 9-Stage Ingestion Engine + Live WebSocket Console + Exception Triage -->
     <section id="tab-ingest" class="tab-panel wb-subpage hidden">
       <div class="page-header">
         <div>
-          <h1>Native Rust Ingestion</h1>
-          <p class="muted">Every batch validates an open Desk Ticket ID, deduplicates via SHA-256, quarantines corrupt/zero-byte/unsupported files, and pushes a Zero-PII receipt back to Desk.</p>
+          <h1>9-Stage Rust Ingestion Engine</h1>
+          <p class="muted">MD5 + SHA-256 provenance, magic-byte file ID, NIST NSRL De-NISTing, recursive archive/email unpacking, Global/Custodial dedupe, sequential Bates numbering, and live WebSocket telemetry.</p>
         </div>
+        <button type="button" id="toggle-console-btn" class="btn-secondary">Live Console Drawer</button>
       </div>
 
-      <div class="card" style="margin-bottom:20px;">
+      <div class="card" style="margin-bottom:18px;">
         <form id="ingest-form" class="ingest-grid">
           <label>
             <span>Open Desk Ticket ID</span>
@@ -513,52 +533,132 @@
           </label>
           <label>
             <span>Matter Code</span>
-            <input id="ing-matter" type="text" value="MAT-2026-ALPHA" required />
+            <input id="ing-matter" type="text" value="MTR-2026-001" required />
           </label>
           <label>
-            <span>Default Custodian</span>
+            <span>Custodian</span>
             <input id="ing-custodian" type="text" value="Elena Vance" required />
           </label>
           <label>
-            <span>Evidence Files (.zip, .eml, .txt, .csv, .json)</span>
+            <span>Control / Bates Prefix</span>
+            <input id="ing-prefix" type="text" value="CUST01" required />
+          </label>
+          <label>
+            <span>Deduplication Scope</span>
+            <select id="ing-dedupe">
+              <option value="GLOBAL">Global (Matter-Wide)</option>
+              <option value="CUSTODIAL">Custodial Only</option>
+              <option value="NONE">None (Keep All)</option>
+            </select>
+          </label>
+          <label>
+            <span>NIST NSRL De-NISTing</span>
+            <select id="ing-denist">
+              <option value="true">Enabled (Drop Benign System Files)</option>
+              <option value="false">Disabled</option>
+            </select>
+          </label>
+          <label>
+            <span>Evidence Files (.zip, .tar, .eml, .txt, .csv, .png, .jpg)</span>
             <input id="ing-files" type="file" multiple required />
           </label>
           <div style="display:flex;align-items:flex-end;">
-            <button type="submit" class="btn-primary full-width">Run Ticket-Locked Ingestion</button>
+            <button type="submit" class="btn-discovery full-width">Launch 9-Stage Ingestion</button>
           </div>
         </form>
         <div id="ingest-status" class="status-banner hidden"></div>
       </div>
 
-      <div class="card table-card">
+      <!-- Live Streaming WebSocket Console Drawer -->
+      <div id="live-console-drawer" class="console-drawer">
+        <div class="console-header">
+          <div class="brand-row">
+            <span id="ws-dot" class="ws-dot"></span>
+            <strong>Live Ingestion Telemetry Console (WebSocket)</strong>
+          </div>
+          <button type="button" id="clear-console-btn" class="btn-ghost-sm" style="color:#cbd5e1;border-color:#334155;">Clear</button>
+        </div>
+        <div id="console-feed" class="console-feed"></div>
+      </div>
+
+      <h2 style="font-size:15.5px;margin:18px 0 10px;">Active &amp; Completed Ingestion Jobs</h2>
+      <div class="card table-card" style="margin-bottom:22px;">
         <table class="data-table">
           <thead>
             <tr>
               <th>Batch ID</th>
               <th>Ticket</th>
-              <th>Matter</th>
-              <th>Operator</th>
+              <th>Prefix</th>
+              <th>Dedupe / De-NIST</th>
               <th>Status</th>
-              <th>Processed</th>
-              <th>Deduped</th>
-              <th>Quarantined</th>
+              <th>Throughput</th>
+              <th>Processed / Dup / De-NIST / OCR / Err</th>
             </tr>
           </thead>
           <tbody id="batches-tbody"></tbody>
         </table>
       </div>
+
+      <h2 style="font-size:15.5px;margin:18px 0 10px;">Exception Triage &amp; Password Remediation (<span id="badge-exceptions">0</span>)</h2>
+      <div class="card table-card">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Exception ID</th>
+              <th>Batch</th>
+              <th>Error Code</th>
+              <th>Source Item</th>
+              <th>Detail / Status</th>
+              <th>Remediation</th>
+            </tr>
+          </thead>
+          <tbody id="exceptions-tbody"></tbody>
+        </table>
+      </div>
     </section>
 
-    <!-- TAB 3: Metadata Overlays & Lineage -->
-    <section id="tab-overlays" class="tab-panel wb-subpage hidden">
+    <!-- TAB 3: Early Case Assessment (ECA) -->
+    <section id="tab-eca" class="tab-panel wb-subpage hidden">
       <div class="page-header">
         <div>
-          <h1>Atomic Metadata Overlays &amp; 1-Click Rollback</h1>
-          <p class="muted">Every overlay records exact field-level <code>old_value → new_value</code> diffs so any bad overlay can be reverted deterministically.</p>
+          <h1>Early Case Assessment (ECA)</h1>
+          <p class="muted">Real-time collection reduction funnel, custodian volume breakdown, and magic-byte file type analytics.</p>
         </div>
+        <button type="button" id="refresh-eca-btn" class="btn-secondary">Refresh Analytics</button>
+      </div>
+      <div id="eca-kpis" class="eca-kpi-grid"></div>
+      <div class="eca-charts-grid">
+        <div class="card">
+          <h3 style="margin:0 0 12px;font-size:15px;">Volume by Custodian</h3>
+          <div id="eca-custodian-bars" class="bar-list"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 12px;font-size:15px;">True File Types (Magic Byte ID)</h3>
+          <div id="eca-type-bars" class="bar-list"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 12px;font-size:15px;">Review Progress</h3>
+          <div id="eca-status-bars" class="bar-list"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 12px;font-size:15px;">Privilege Breakdown</h3>
+          <div id="eca-priv-bars" class="bar-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Productions (Concordance .dat) & Atomic Metadata Overlays -->
+    <section id="tab-productions" class="tab-panel wb-subpage hidden">
+      <div class="page-header">
+        <div>
+          <h1>Productions &amp; Atomic Metadata Lineage</h1>
+          <p class="muted">Export Concordance <code>.dat</code> load files with deterministic Bates numbers, apply atomic overlays, or execute 1-click rollbacks.</p>
+        </div>
+        <button type="button" id="export-concordance-btn" class="btn-discovery">Download Concordance .DAT Load File</button>
       </div>
 
       <div class="card" style="margin-bottom:20px;">
+        <h3 style="margin:0 0 12px;font-size:15px;">Apply Ticket-Locked Atomic Metadata Overlay</h3>
         <form id="overlay-form" class="ingest-grid">
           <label>
             <span>Open Desk Ticket ID</span>
@@ -594,31 +694,6 @@
       </div>
 
       <div id="overlays-list" class="stack"></div>
-    </section>
-
-    <!-- TAB 4: Quarantine Exceptions -->
-    <section id="tab-exceptions" class="tab-panel wb-subpage hidden">
-      <div class="page-header">
-        <div>
-          <h1>Quarantine Exceptions</h1>
-          <p class="muted">Corrupt archives, zero-byte files, and unsupported formats isolated cleanly without crashing ingestion.</p>
-        </div>
-      </div>
-      <div class="card table-card">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Exception ID</th>
-              <th>Batch</th>
-              <th>Ticket</th>
-              <th>Error Code</th>
-              <th>Source Item</th>
-              <th>Detail</th>
-            </tr>
-          </thead>
-          <tbody id="exceptions-tbody"></tbody>
-        </table>
-      </div>
     </section>
   </div>
 

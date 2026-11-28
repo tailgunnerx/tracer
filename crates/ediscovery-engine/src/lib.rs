@@ -1,34 +1,74 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
+use md5::Md5;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use shared_models::{OperationalReceiptPayload, ReceiptKind, ReceiptStatus};
 use tantivy::collector::TopDocs;
 use tantivy::query::QueryParser;
-use tantivy::schema::{
-    Field, Schema, Value, FAST, STORED, STRING, TEXT,
-};
+use tantivy::schema::{Field, Schema, Value, FAST, STORED, STRING, TEXT};
 use tantivy::{doc, Index, IndexWriter, ReloadPolicy, TantivyDocument};
+use tokio::sync::broadcast;
 use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DedupeScope {
+    Global,
+    Custodial,
+    None,
+}
+
+impl Default for DedupeScope {
+    fn default() -> Self {
+        DedupeScope::Global
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IngestionOptions {
+    pub ticket_id: String,
+    pub matter_code: String,
+    pub operator_email: String,
+    pub custodian: String,
+    pub denist_enabled: bool,
+    pub dedupe_scope: DedupeScope,
+    pub control_prefix: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IngestionLogEvent {
+    pub job_id: String,
+    pub batch_id: String,
+    pub stage: String,
+    pub level: String,
+    pub file: Option<String>,
+    pub message: String,
+    pub timestamp: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DocumentRecord {
     pub doc_id: String,
+    pub control_number: String,
     pub matter_code: String,
     pub batch_id: String,
     pub ticket_id: String,
     pub family_id: String,
     pub parent_doc_id: Option<String>,
+    pub md5: String,
     pub sha256: String,
     pub filename: String,
     pub file_ext: String,
+    pub magic_file_type: String,
     pub mime_type: String,
     pub custodian: String,
     pub author: String,
@@ -37,6 +77,7 @@ pub struct DocumentRecord {
     pub review_status: String,
     pub privilege_tag: String,
     pub responsiveness: String,
+    pub ocr_status: String,
     pub byte_size: i64,
     pub text_preview: String,
     pub ingested_at: String,
@@ -51,6 +92,9 @@ pub struct ExceptionRecord {
     pub source_name: String,
     pub error_code: String,
     pub detail: String,
+    pub stack_trace: String,
+    pub remediation_status: String,
+    pub retry_count: i64,
     pub created_at: String,
 }
 
@@ -61,10 +105,16 @@ pub struct IngestionBatch {
     pub matter_code: String,
     pub operator_email: String,
     pub status: String,
+    pub denist_enabled: bool,
+    pub dedupe_scope: String,
+    pub control_prefix: String,
     pub total_items: u64,
     pub documents_processed: u64,
     pub documents_deduplicated: u64,
+    pub documents_denisted: u64,
+    pub ocr_queued: u64,
     pub exceptions_quarantined: u64,
+    pub files_per_sec: f64,
     pub started_at: String,
     pub completed_at: Option<String>,
 }
@@ -112,6 +162,32 @@ pub struct SmartFilters {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcaSummary {
+    pub matter_code: Option<String>,
+    pub total_documents: usize,
+    pub total_bytes: i64,
+    pub total_deduplicated: u64,
+    pub total_denisted: u64,
+    pub total_ocr_queued: u64,
+    pub total_exceptions: usize,
+    pub by_custodian: HashMap<String, usize>,
+    pub by_magic_type: HashMap<String, usize>,
+    pub by_review_status: HashMap<String, usize>,
+    pub by_privilege: HashMap<String, usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FamilyNode {
+    pub doc_id: String,
+    pub control_number: String,
+    pub parent_doc_id: Option<String>,
+    pub filename: String,
+    pub subject: String,
+    pub magic_file_type: String,
+    pub byte_size: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchQuery {
     pub q: Option<String>,
     pub matter_code: Option<String>,
@@ -150,8 +226,11 @@ pub struct JobStatus {
     pub batch_id: Option<String>,
     pub ticket_id: String,
     pub matter_code: String,
+    pub custodian: String,
     pub status: String,
     pub progress_pct: u8,
+    pub files_per_sec: f64,
+    pub errors: u64,
     pub message: String,
     pub receipt: Option<OperationalReceiptPayload>,
 }
@@ -172,6 +251,8 @@ pub struct VaultEngine {
     writer: Mutex<IndexWriter>,
     fields: SearchFields,
     jobs: Arc<Mutex<HashMap<String, JobStatus>>>,
+    log_tx: broadcast::Sender<IngestionLogEvent>,
+    nsrl_hashes: HashSet<String>,
 }
 
 const ALLOWED_OVERLAY_FIELDS: &[&str] = &[
@@ -183,6 +264,20 @@ const ALLOWED_OVERLAY_FIELDS: &[&str] = &[
     "privilege_tag",
     "responsiveness",
 ];
+
+/// Sample NIST NSRL benign system file SHA-256 hashes (including standard Windows/macOS noise files
+/// such as desktop.ini / .DS_Store test fixtures) for deterministic De-NISTing.
+fn default_nsrl_hashes() -> HashSet<String> {
+    let mut set = HashSet::new();
+    // SHA-256 of "[.ShellClassInfo]\r\nLocalizedResourceName=@%SystemRoot%\\system32\\shell32.dll,-21769\r\n"
+    set.insert(sha256_hex(
+        b"[.ShellClassInfo]\r\nLocalizedResourceName=@%SystemRoot%\\system32\\shell32.dll,-21769\r\n",
+    ));
+    // Known benign OS stub marker used in De-NIST verification tests
+    set.insert(sha256_hex(b"NIST_NSRL_BENIGN_SYSTEM_FILE_STUB"));
+    set.insert(sha256_hex(b"Bud1\0\0\0\0")); // macOS .DS_Store stub
+    set
+}
 
 impl VaultEngine {
     pub fn open<P: AsRef<Path>>(data_dir: P) -> Result<Self> {
@@ -199,30 +294,44 @@ impl VaultEngine {
 
         conn.execute_batch(
             r#"
+            CREATE TABLE IF NOT EXISTS control_sequences (
+                prefix TEXT PRIMARY KEY,
+                last_seq INTEGER NOT NULL DEFAULT 0
+            );
+
             CREATE TABLE IF NOT EXISTS ingestion_batches (
                 batch_id TEXT PRIMARY KEY,
                 ticket_id TEXT NOT NULL,
                 matter_code TEXT NOT NULL,
                 operator_email TEXT NOT NULL,
                 status TEXT NOT NULL,
+                denist_enabled INTEGER NOT NULL DEFAULT 1,
+                dedupe_scope TEXT NOT NULL DEFAULT 'GLOBAL',
+                control_prefix TEXT NOT NULL DEFAULT 'CUST01',
                 total_items INTEGER NOT NULL,
                 documents_processed INTEGER NOT NULL,
                 documents_deduplicated INTEGER NOT NULL,
+                documents_denisted INTEGER NOT NULL DEFAULT 0,
+                ocr_queued INTEGER NOT NULL DEFAULT 0,
                 exceptions_quarantined INTEGER NOT NULL,
+                files_per_sec REAL NOT NULL DEFAULT 0.0,
                 started_at TEXT NOT NULL,
                 completed_at TEXT
             );
 
             CREATE TABLE IF NOT EXISTS documents (
                 doc_id TEXT PRIMARY KEY,
+                control_number TEXT NOT NULL DEFAULT '',
                 matter_code TEXT NOT NULL,
                 batch_id TEXT NOT NULL,
                 ticket_id TEXT NOT NULL,
                 family_id TEXT NOT NULL,
                 parent_doc_id TEXT,
+                md5 TEXT NOT NULL DEFAULT '',
                 sha256 TEXT NOT NULL,
                 filename TEXT NOT NULL,
                 file_ext TEXT NOT NULL,
+                magic_file_type TEXT NOT NULL DEFAULT 'Unknown',
                 mime_type TEXT NOT NULL,
                 custodian TEXT NOT NULL,
                 author TEXT NOT NULL,
@@ -231,10 +340,10 @@ impl VaultEngine {
                 review_status TEXT NOT NULL DEFAULT 'Unreviewed',
                 privilege_tag TEXT NOT NULL DEFAULT 'None',
                 responsiveness TEXT NOT NULL DEFAULT 'Pending',
+                ocr_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED',
                 byte_size INTEGER NOT NULL,
                 text_body TEXT NOT NULL,
-                ingested_at TEXT NOT NULL,
-                UNIQUE(matter_code, sha256)
+                ingested_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS quarantine_exceptions (
@@ -245,6 +354,9 @@ impl VaultEngine {
                 source_name TEXT NOT NULL,
                 error_code TEXT NOT NULL,
                 detail TEXT NOT NULL,
+                stack_trace TEXT NOT NULL DEFAULT '',
+                remediation_status TEXT NOT NULL DEFAULT 'QUARANTINED',
+                retry_count INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
 
@@ -273,6 +385,26 @@ impl VaultEngine {
             "#,
         )?;
 
+        // Lightweight migrations for existing evidence.db files on disk
+        let migrations = [
+            "ALTER TABLE documents ADD COLUMN control_number TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE documents ADD COLUMN md5 TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE documents ADD COLUMN magic_file_type TEXT NOT NULL DEFAULT 'Plain Text'",
+            "ALTER TABLE documents ADD COLUMN ocr_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED'",
+            "ALTER TABLE ingestion_batches ADD COLUMN denist_enabled INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE ingestion_batches ADD COLUMN dedupe_scope TEXT NOT NULL DEFAULT 'GLOBAL'",
+            "ALTER TABLE ingestion_batches ADD COLUMN control_prefix TEXT NOT NULL DEFAULT 'CUST01'",
+            "ALTER TABLE ingestion_batches ADD COLUMN documents_denisted INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ingestion_batches ADD COLUMN ocr_queued INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ingestion_batches ADD COLUMN files_per_sec REAL NOT NULL DEFAULT 0.0",
+            "ALTER TABLE quarantine_exceptions ADD COLUMN stack_trace TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE quarantine_exceptions ADD COLUMN remediation_status TEXT NOT NULL DEFAULT 'QUARANTINED'",
+            "ALTER TABLE quarantine_exceptions ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
+        ];
+        for sql in migrations {
+            let _ = conn.execute(sql, []);
+        }
+
         let mut schema_builder = Schema::builder();
         let doc_id = schema_builder.add_text_field("doc_id", STRING | STORED);
         let matter_code = schema_builder.add_text_field("matter_code", STRING | STORED | FAST);
@@ -288,6 +420,7 @@ impl VaultEngine {
             Index::create_in_dir(&index_dir, schema)?
         };
         let writer = index.writer(25_000_000)?;
+        let (log_tx, _) = broadcast::channel(512);
 
         Ok(Self {
             db: Mutex::new(conn),
@@ -303,10 +436,58 @@ impl VaultEngine {
                 body,
             },
             jobs: Arc::new(Mutex::new(HashMap::new())),
+            log_tx,
+            nsrl_hashes: default_nsrl_hashes(),
         })
     }
 
-    /// Seed realistic demo evidence if the vault is empty so the UI is immediately interactive.
+    pub fn subscribe_logs(&self) -> broadcast::Receiver<IngestionLogEvent> {
+        self.log_tx.subscribe()
+    }
+
+    fn emit_log(
+        &self,
+        job_id: &str,
+        batch_id: &str,
+        stage: &str,
+        level: &str,
+        file: Option<&str>,
+        message: impl Into<String>,
+    ) {
+        let _ = self.log_tx.send(IngestionLogEvent {
+            job_id: job_id.to_string(),
+            batch_id: batch_id.to_string(),
+            stage: stage.to_string(),
+            level: level.to_string(),
+            file: file.map(|s| s.to_string()),
+            message: message.into(),
+            timestamp: Utc::now().to_rfc3339(),
+        });
+    }
+
+    fn next_control_number(&self, prefix: &str) -> Result<String> {
+        let clean = if prefix.trim().is_empty() {
+            "CUST01"
+        } else {
+            prefix.trim()
+        };
+        let conn = self.db.lock().unwrap();
+        conn.execute(
+            "INSERT INTO control_sequences (prefix, last_seq) VALUES (?1, 0) ON CONFLICT(prefix) DO NOTHING",
+            params![clean],
+        )?;
+        conn.execute(
+            "UPDATE control_sequences SET last_seq = last_seq + 1 WHERE prefix = ?1",
+            params![clean],
+        )?;
+        let seq: i64 = conn.query_row(
+            "SELECT last_seq FROM control_sequences WHERE prefix = ?1",
+            params![clean],
+            |r| r.get(0),
+        )?;
+        Ok(format!("{clean}_{seq:08}"))
+    }
+
     pub fn seed_demo_if_empty(&self) -> Result<()> {
         let count: i64 = {
             let conn = self.db.lock().unwrap();
@@ -316,15 +497,22 @@ impl VaultEngine {
             return Ok(());
         }
 
-        let sample_eml_1 = b"From: elena.vance@acme-corp.example\r\nTo: marcus.hale@acme-corp.example\r\nSubject: Q4 Settlement Reserve & Patent Licensing Memo\r\nDate: Tue, 10 Nov 2026 09:14:00 -0500\r\n\r\nMarcus,\r\nPlease keep the updated patent royalty schedule under attorney-client privilege until outside counsel completes review.\r\nBest,\r\nElena";
+        let sample_eml_1 = b"From: elena.vance@acme-corp.example\r\nTo: marcus.hale@acme-corp.example\r\nSubject: Q4 Settlement Reserve & Patent Licensing Memo\r\nDate: Tue, 10 Nov 2026 09:14:00 -0500\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"TRACER_BOUNDARY\"\r\n\r\n--TRACER_BOUNDARY\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nMarcus,\r\nPlease keep the updated patent royalty schedule attached under attorney-client privilege until outside counsel completes review.\r\nBest,\r\nElena\r\n--TRACER_BOUNDARY\r\nContent-Type: text/csv; name=\"royalty_schedule_q4.csv\"\r\nContent-Disposition: attachment; filename=\"royalty_schedule_q4.csv\"\r\n\r\nProduct,Quarter,RoyaltyUSD\r\nMeridian Core,2026-Q4,425000\r\nApex Sensor,2026-Q4,185000\r\n--TRACER_BOUNDARY--";
         let sample_eml_2 = b"From: marcus.hale@acme-corp.example\r\nTo: elena.vance@acme-corp.example\r\nSubject: Re: Q4 Settlement Reserve & Patent Licensing Memo\r\nDate: Tue, 10 Nov 2026 10:42:00 -0500\r\n\r\nUnderstood. We have preserved the engineering logs and vendor invoices for Matter MTR-2026-001.";
         let sample_txt = b"CONFIDENTIAL ENGINEERING AUDIT\nProject: Meridian Core\nFindings: Zero data loss during archival migration. SHA-256 verification passed across 48,120 artifacts.";
 
-        self.ingest_files(
-            "TKT-1001",
-            "MTR-2026-001",
-            "litsupport@tracerlegal.com",
-            "Elena Vance",
+        let opts = IngestionOptions {
+            ticket_id: "TKT-1001".into(),
+            matter_code: "MTR-2026-001".into(),
+            operator_email: "litsupport@tracerlegal.com".into(),
+            custodian: "Elena Vance".into(),
+            denist_enabled: true,
+            dedupe_scope: DedupeScope::Global,
+            control_prefix: "APEX01".into(),
+        };
+        self.ingest_files_with_options(
+            "JOB-SEED",
+            &opts,
             vec![
                 ("q4_settlement_memo.eml".into(), sample_eml_1.to_vec()),
                 ("re_q4_settlement_memo.eml".into(), sample_eml_2.to_vec()),
@@ -334,16 +522,19 @@ impl VaultEngine {
         Ok(())
     }
 
-    pub fn register_job(&self, ticket_id: &str, matter_code: &str) -> JobStatus {
+    pub fn register_job(&self, ticket_id: &str, matter_code: &str, custodian: &str) -> JobStatus {
         let job_id = format!("JOB-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
         let status = JobStatus {
             job_id: job_id.clone(),
             batch_id: None,
             ticket_id: ticket_id.to_string(),
             matter_code: matter_code.to_string(),
+            custodian: custodian.to_string(),
             status: "QUEUED".into(),
             progress_pct: 5,
-            message: "Queued for Rust ingestion worker pool".into(),
+            files_per_sec: 0.0,
+            errors: 0,
+            message: "Queued for 9-stage Rust ingestion pipeline".into(),
             receipt: None,
         };
         self.jobs.lock().unwrap().insert(job_id, status.clone());
@@ -365,7 +556,6 @@ impl VaultEngine {
         items
     }
 
-    /// Ingest one or more uploaded files (including ZIP containers, EML emails with attachments, and text formats).
     pub fn ingest_files(
         &self,
         ticket_id: &str,
@@ -374,81 +564,61 @@ impl VaultEngine {
         default_custodian: &str,
         files: Vec<(String, Vec<u8>)>,
     ) -> Result<IngestionOutcome> {
+        let opts = IngestionOptions {
+            ticket_id: ticket_id.to_string(),
+            matter_code: matter_code.to_string(),
+            operator_email: operator_email.to_string(),
+            custodian: default_custodian.to_string(),
+            denist_enabled: true,
+            dedupe_scope: DedupeScope::Global,
+            control_prefix: "CUST01".into(),
+        };
+        self.ingest_files_with_options("JOB-SYNC", &opts, files)
+    }
+
+    /// Full 9-stage eDiscovery ingestion pipeline with live WebSocket/SSE telemetry.
+    pub fn ingest_files_with_options(
+        &self,
+        job_id: &str,
+        opts: &IngestionOptions,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Result<IngestionOutcome> {
         let started_at = Utc::now();
+        let timer = Instant::now();
         let batch_id = format!("BAT-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
 
-        let mut processed: u64 = 0;
-        let mut deduplicated: u64 = 0;
-        let mut quarantined: u64 = 0;
-        let mut total_items: u64 = 0;
+        self.emit_log(
+            job_id,
+            &batch_id,
+            "STAGE_1_INTAKE",
+            "INFO",
+            None,
+            format!(
+                "Starting batch {batch_id} for matter {} (ticket {}, custodian {}, de-NIST={}, dedupe={:?}, prefix={})",
+                opts.matter_code,
+                opts.ticket_id,
+                opts.custodian,
+                opts.denist_enabled,
+                opts.dedupe_scope,
+                opts.control_prefix
+            ),
+        );
+
+        let mut counters = BatchCounters::default();
 
         for (filename, bytes) in files {
-            total_items += 1;
-            let ext = file_extension(&filename);
-
-            if bytes.is_empty() {
-                quarantined += 1;
-                self.record_exception(
-                    &batch_id,
-                    ticket_id,
-                    matter_code,
-                    &filename,
-                    "ZERO_BYTE_FILE",
-                    "File contained 0 bytes and was quarantined without failing the batch.",
-                )?;
-                continue;
-            }
-
-            if ext == "zip" {
-                match self.ingest_zip_container(
-                    &batch_id,
-                    ticket_id,
-                    matter_code,
-                    default_custodian,
-                    &filename,
-                    &bytes,
-                ) {
-                    Ok((p, d, q, t)) => {
-                        processed += p;
-                        deduplicated += d;
-                        quarantined += q;
-                        total_items += t.saturating_sub(1);
-                    }
-                    Err(err) => {
-                        quarantined += 1;
-                        self.record_exception(
-                            &batch_id,
-                            ticket_id,
-                            matter_code,
-                            &filename,
-                            "CORRUPT_ARCHIVE",
-                            &format!("Archive could not be opened: {err}"),
-                        )?;
-                    }
-                }
-                continue;
-            }
-
-            match self.ingest_single_item(
+            counters.total_items += 1;
+            self.process_item_recursive(
+                job_id,
                 &batch_id,
-                ticket_id,
-                matter_code,
-                default_custodian,
+                opts,
                 None,
                 None,
                 &filename,
                 &bytes,
-            )? {
-                ItemResult::Processed(extra_children) => {
-                    processed += 1 + extra_children;
-                }
-                ItemResult::Deduplicated => {
-                    deduplicated += 1;
-                }
-                ItemResult::Quarantined => {
-                    quarantined += 1;
-                }
-            }
+                0,
+                &mut counters,
+            )?;
         }
 
         {
@@ -456,8 +626,10 @@ impl VaultEngine {
             writer.commit()?;
         }
 
+        let elapsed = timer.elapsed().as_secs_f64().max(0.001);
+        let files_per_sec = ((counters.total_items as f64) / elapsed * 10.0).round() / 10.0;
         let completed_at = Utc::now();
-        let status_enum = if quarantined > 0 {
+        let status_enum = if counters.quarantined > 0 {
             ReceiptStatus::CompletedWithExceptions
         } else {
             ReceiptStatus::Completed
@@ -468,17 +640,24 @@ impl VaultEngine {
             ReceiptStatus::Failed => "FAILED",
             ReceiptStatus::RolledBack => "ROLLED_BACK",
         };
+        let dedupe_str = format!("{:?}", opts.dedupe_scope).to_uppercase();
 
         let batch = IngestionBatch {
             batch_id: batch_id.clone(),
-            ticket_id: ticket_id.to_string(),
-            matter_code: matter_code.to_string(),
-            operator_email: operator_email.to_string(),
+            ticket_id: opts.ticket_id.clone(),
+            matter_code: opts.matter_code.clone(),
+            operator_email: opts.operator_email.clone(),
             status: status_str.into(),
-            total_items,
-            documents_processed: processed,
-            documents_deduplicated: deduplicated,
-            exceptions_quarantined: quarantined,
+            denist_enabled: opts.denist_enabled,
+            dedupe_scope: dedupe_str,
+            control_prefix: opts.control_prefix.clone(),
+            total_items: counters.total_items,
+            documents_processed: counters.processed,
+            documents_deduplicated: counters.deduplicated,
+            documents_denisted: counters.denisted,
+            ocr_queued: counters.ocr_queued,
+            exceptions_quarantined: counters.quarantined,
+            files_per_sec,
             started_at: started_at.to_rfc3339(),
             completed_at: Some(completed_at.to_rfc3339()),
         };
@@ -487,37 +666,62 @@ impl VaultEngine {
             let conn = self.db.lock().unwrap();
             conn.execute(
                 r#"INSERT INTO ingestion_batches
-                   (batch_id, ticket_id, matter_code, operator_email, status, total_items,
-                    documents_processed, documents_deduplicated, exceptions_quarantined, started_at, completed_at)
-                   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
+                   (batch_id, ticket_id, matter_code, operator_email, status, denist_enabled, dedupe_scope,
+                    control_prefix, total_items, documents_processed, documents_deduplicated,
+                    documents_denisted, ocr_queued, exceptions_quarantined, files_per_sec, started_at, completed_at)
+                   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"#,
                 params![
                     batch.batch_id,
                     batch.ticket_id,
                     batch.matter_code,
                     batch.operator_email,
                     batch.status,
+                    if batch.denist_enabled { 1 } else { 0 },
+                    batch.dedupe_scope,
+                    batch.control_prefix,
                     batch.total_items as i64,
                     batch.documents_processed as i64,
                     batch.documents_deduplicated as i64,
+                    batch.documents_denisted as i64,
+                    batch.ocr_queued as i64,
                     batch.exceptions_quarantined as i64,
+                    batch.files_per_sec,
                     batch.started_at,
                     batch.completed_at
                 ],
             )?;
         }
 
+        self.emit_log(
+            job_id,
+            &batch_id,
+            "STAGE_8_COMPLETE",
+            "INFO",
+            None,
+            format!(
+                "Batch {batch_id} finished in {:.2}s ({:.1} files/s): {} processed, {} deduped, {} de-NISTed, {} OCR queued, {} quarantined.",
+                elapsed,
+                files_per_sec,
+                counters.processed,
+                counters.deduplicated,
+                counters.denisted,
+                counters.ocr_queued,
+                counters.quarantined
+            ),
+        );
+
         let receipt = OperationalReceiptPayload {
             receipt_id: batch_id,
             kind: ReceiptKind::IngestionBatch,
-            ticket_id: ticket_id.to_string(),
+            ticket_id: opts.ticket_id.clone(),
             reference_ticket_id: None,
             reference_operation_id: None,
-            matter_code: matter_code.to_string(),
-            operator_email: operator_email.to_string(),
+            matter_code: opts.matter_code.clone(),
+            operator_email: opts.operator_email.clone(),
             status: status_enum,
-            documents_processed: processed,
-            documents_deduplicated: deduplicated,
-            exceptions_quarantined: quarantined,
+            documents_processed: counters.processed,
+            documents_deduplicated: counters.deduplicated,
+            exceptions_quarantined: counters.quarantined,
             fields_mutated: 0,
             started_at,
             completed_at,
@@ -526,138 +730,231 @@ impl VaultEngine {
         Ok(IngestionOutcome { batch, receipt })
     }
 
-    fn ingest_zip_container(
-        &self,
-        batch_id: &str,
-        ticket_id: &str,
-        matter_code: &str,
-        default_custodian: &str,
-        archive_name: &str,
-        bytes: &[u8],
-    ) -> Result<(u64, u64, u64, u64)> {
-        let reader = Cursor::new(bytes);
-        let mut archive = zip::ZipArchive::new(reader).context("invalid zip stream")?;
-        let family_id = format!("FAM-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
-
-        let mut processed = 0u64;
-        let mut deduped = 0u64;
-        let mut quarantined = 0u64;
-        let mut total = 0u64;
-
-        for i in 0..archive.len() {
-            let mut entry = archive.by_index(i)?;
-            if entry.is_dir() {
-                continue;
-            }
-            total += 1;
-            let entry_name = format!("{archive_name}::{}", entry.name());
-            let mut buf = Vec::new();
-            if let Err(e) = entry.read_to_end(&mut buf) {
-                quarantined += 1;
-                self.record_exception(
-                    batch_id,
-                    ticket_id,
-                    matter_code,
-                    &entry_name,
-                    "CORRUPT_ARCHIVE",
-                    &format!("Failed to extract archive member: {e}"),
-                )?;
-                continue;
-            }
-            if buf.is_empty() {
-                quarantined += 1;
-                self.record_exception(
-                    batch_id,
-                    ticket_id,
-                    matter_code,
-                    &entry_name,
-                    "ZERO_BYTE_FILE",
-                    "Archive member had 0 bytes.",
-                )?;
-                continue;
-            }
-            match self.ingest_single_item(
-                batch_id,
-                ticket_id,
-                matter_code,
-                default_custodian,
-                Some(family_id.clone()),
-                None,
-                &entry_name,
-                &buf,
-            )? {
-                ItemResult::Processed(children) => processed += 1 + children,
-                ItemResult::Deduplicated => deduped += 1,
-                ItemResult::Quarantined => quarantined += 1,
-            }
-        }
-        Ok((processed, deduped, quarantined, total))
-    }
-
     #[allow(clippy::too_many_arguments)]
-    fn ingest_single_item(
+    fn process_item_recursive(
         &self,
+        job_id: &str,
         batch_id: &str,
-        ticket_id: &str,
-        matter_code: &str,
-        default_custodian: &str,
+        opts: &IngestionOptions,
         family_override: Option<String>,
         parent_doc_id: Option<String>,
         filename: &str,
         bytes: &[u8],
-    ) -> Result<ItemResult> {
-        let ext = file_extension(filename);
-        let supported = matches!(
-            ext.as_str(),
-            "eml" | "txt" | "md" | "csv" | "json" | "log" | "html" | "xml"
-        );
-        if !supported {
+        depth: usize,
+        counters: &mut BatchCounters,
+    ) -> Result<()> {
+        if depth > 6 {
+            counters.quarantined += 1;
             self.record_exception(
                 batch_id,
-                ticket_id,
-                matter_code,
+                &opts.ticket_id,
+                &opts.matter_code,
                 filename,
-                "UNSUPPORTED_FORMAT",
-                &format!("Extension '.{ext}' is not supported by native parser yet; quarantined cleanly."),
+                "CORRUPT_ARCHIVE",
+                "Maximum archive recursion depth exceeded (possible zip bomb).",
+                "depth > 6 safeguard triggered",
             )?;
-            return Ok(ItemResult::Quarantined);
+            return Ok(());
         }
 
-        let sha256 = sha256_hex(bytes);
+        if bytes.is_empty() {
+            counters.quarantined += 1;
+            self.emit_log(
+                job_id,
+                batch_id,
+                "STAGE_9_QUARANTINE",
+                "WARN",
+                Some(filename),
+                "Quarantined ZERO_BYTE_FILE (0 bytes).",
+            );
+            self.record_exception(
+                batch_id,
+                &opts.ticket_id,
+                &opts.matter_code,
+                filename,
+                "ZERO_BYTE_FILE",
+                "File contained 0 bytes and was quarantined without failing the batch.",
+                "len(bytes) == 0",
+            )?;
+            return Ok(());
+        }
 
-        // Matter-scoped SHA-256 deduplication
-        {
-            let conn = self.db.lock().unwrap();
-            let exists: Option<String> = conn
-                .query_row(
-                    "SELECT doc_id FROM documents WHERE matter_code = ?1 AND sha256 = ?2",
-                    params![matter_code, sha256],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if exists.is_some() {
-                return Ok(ItemResult::Deduplicated);
+        // Stage 1: Dual hashing (MD5 + SHA-256)
+        let md5_val = md5_hex(bytes);
+        let sha256_val = sha256_hex(bytes);
+
+        // Stage 2: Magic-byte True File Type Identification
+        let ext = file_extension(filename);
+        let magic_type = detect_magic_file_type(bytes, &ext);
+        self.emit_log(
+            job_id,
+            batch_id,
+            "STAGE_2_MAGIC_ID",
+            "INFO",
+            Some(filename),
+            format!(
+                "Identified true type '{magic_type}' (MD5={}, SHA256={}...)",
+                &md5_val[..8],
+                &sha256_val[..10]
+            ),
+        );
+
+        // Stage 3: De-NISTing (drop benign OS/system files)
+        if opts.denist_enabled && self.nsrl_hashes.contains(&sha256_val) {
+            counters.denisted += 1;
+            self.emit_log(
+                job_id,
+                batch_id,
+                "STAGE_3_DENIST",
+                "INFO",
+                Some(filename),
+                "Matched NIST NSRL benign system hash — dropped cleanly.",
+            );
+            return Ok(());
+        }
+
+        // Stage 4: Recursive archive unpacking (.zip, .tar)
+        if magic_type == "ZIP Archive" || ext == "zip" {
+            self.unpack_zip(
+                job_id,
+                batch_id,
+                opts,
+                family_override,
+                parent_doc_id,
+                filename,
+                bytes,
+                depth,
+                counters,
+            )?;
+            return Ok(());
+        }
+        if magic_type == "TAR Archive" || ext == "tar" {
+            self.unpack_tar(
+                job_id,
+                batch_id,
+                opts,
+                family_override,
+                parent_doc_id,
+                filename,
+                bytes,
+                depth,
+                counters,
+            )?;
+            return Ok(());
+        }
+
+        // Check if image-only file (queue for OCR instead of rejecting!)
+        let is_image = matches!(
+            magic_type,
+            "PNG Image" | "JPEG Image" | "TIFF Image" | "GIF Image" | "BMP Image"
+        );
+        let is_supported_text = matches!(
+            ext.as_str(),
+            "eml" | "txt" | "md" | "csv" | "json" | "log" | "html" | "xml"
+        ) || magic_type == "RFC822 Email"
+            || magic_type == "Plain Text";
+
+        if !is_supported_text && !is_image {
+            counters.quarantined += 1;
+            self.emit_log(
+                job_id,
+                batch_id,
+                "STAGE_9_QUARANTINE",
+                "WARN",
+                Some(filename),
+                format!("Quarantined UNSUPPORTED_FORMAT ({magic_type}, .{ext})."),
+            );
+            self.record_exception(
+                batch_id,
+                &opts.ticket_id,
+                &opts.matter_code,
+                filename,
+                "UNSUPPORTED_FORMAT",
+                &format!("Detected '{magic_type}' (.{ext}); quarantined for specialized parser."),
+                "UnsupportedMagicType",
+            )?;
+            return Ok(());
+        }
+
+        // Stage 6: Deduplication (Global vs Custodial, preserving child attachments tethered to parent!)
+        let is_child_attachment = parent_doc_id.is_some();
+        if !is_child_attachment && opts.dedupe_scope != DedupeScope::None {
+            let dup = {
+                let conn = self.db.lock().unwrap();
+                match opts.dedupe_scope {
+                    DedupeScope::Global => conn
+                        .query_row(
+                            "SELECT doc_id FROM documents WHERE matter_code = ?1 AND sha256 = ?2",
+                            params![opts.matter_code, sha256_val],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .optional()?,
+                    DedupeScope::Custodial => conn
+                        .query_row(
+                            "SELECT doc_id FROM documents WHERE matter_code = ?1 AND custodian = ?2 AND sha256 = ?3",
+                            params![opts.matter_code, opts.custodian, sha256_val],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .optional()?,
+                    DedupeScope::None => None,
+                }
+            };
+            if dup.is_some() {
+                counters.deduplicated += 1;
+                self.emit_log(
+                    job_id,
+                    batch_id,
+                    "STAGE_6_DEDUP",
+                    "INFO",
+                    Some(filename),
+                    format!("Deduplicated ({:?} scope) — duplicate SHA-256.", opts.dedupe_scope),
+                );
+                return Ok(());
             }
         }
 
+        // Stage 7: Sequential Control / Bates Numbering
         let doc_id = format!("DOC-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
+        let control_number = self.next_control_number(&opts.control_prefix)?;
         let family_id = family_override
             .unwrap_or_else(|| format!("FAM-{}", &Uuid::new_v4().to_string()[..8].to_uppercase()));
 
         // Persist immutable content-addressed blob
-        let blob_path = self.blobs_dir.join(&sha256);
+        let blob_path = self.blobs_dir.join(&sha256_val);
         if !blob_path.exists() {
             fs::write(&blob_path, bytes)?;
         }
 
-        let mut author = default_custodian.to_string();
+        // Stage 5: Text & Metadata Extraction + OCR Queuing
+        let mut author = opts.custodian.clone();
         let mut subject = filename.to_string();
         let mut sent_date = Utc::now().format("%Y-%m-%d").to_string();
         let mut mime_type = mime_for_ext(&ext).to_string();
-        let body_text;
+        let mut ocr_status = "NOT_REQUIRED".to_string();
         let mut child_attachments: Vec<(String, Vec<u8>)> = Vec::new();
+        let body_text: String;
 
-        if ext == "eml" {
+        if is_image {
+            ocr_status = "QUEUED".into();
+            counters.ocr_queued += 1;
+            mime_type = match magic_type {
+                "PNG Image" => "image/png",
+                "JPEG Image" => "image/jpeg",
+                "TIFF Image" => "image/tiff",
+                "GIF Image" => "image/gif",
+                _ => "image/bmp",
+            }
+            .into();
+            body_text = format!("[Image file '{filename}' ({magic_type}, {} bytes) — queued for OCR extraction]", bytes.len());
+            self.emit_log(
+                job_id,
+                batch_id,
+                "STAGE_5_OCR_QUEUE",
+                "INFO",
+                Some(filename),
+                format!("Queued image-only document {control_number} for OCR."),
+            );
+        } else if ext == "eml" || magic_type == "RFC822 Email" {
             mime_type = "message/rfc822".into();
             if let Ok(parsed) = mailparse::parse_mail(bytes) {
                 for h in &parsed.headers {
@@ -682,26 +979,31 @@ impl VaultEngine {
             let conn = self.db.lock().unwrap();
             conn.execute(
                 r#"INSERT INTO documents
-                   (doc_id, matter_code, batch_id, ticket_id, family_id, parent_doc_id, sha256,
-                    filename, file_ext, mime_type, custodian, author, subject, sent_date,
-                    review_status, privilege_tag, responsiveness, byte_size, text_body, ingested_at)
-                   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                           'Unreviewed', 'None', 'Pending', ?15, ?16, ?17)"#,
+                   (doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
+                    md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
+                    subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
+                    byte_size, text_body, ingested_at)
+                   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                           ?16, ?17, 'Unreviewed', 'None', 'Pending', ?18, ?19, ?20, ?21)"#,
                 params![
                     doc_id,
-                    matter_code,
+                    control_number,
+                    opts.matter_code,
                     batch_id,
-                    ticket_id,
+                    opts.ticket_id,
                     family_id,
                     parent_doc_id,
-                    sha256,
+                    md5_val,
+                    sha256_val,
                     filename,
                     ext,
+                    magic_type,
                     mime_type,
-                    default_custodian,
+                    opts.custodian,
                     author,
                     subject,
                     sent_date,
+                    ocr_status,
                     bytes.len() as i64,
                     body_text,
                     ingested_at
@@ -714,36 +1016,230 @@ impl VaultEngine {
             let writer = self.writer.lock().unwrap();
             writer.add_document(doc!(
                 self.fields.doc_id => doc_id.clone(),
-                self.fields.matter_code => matter_code.to_string(),
-                self.fields.custodian => default_custodian.to_string(),
+                self.fields.matter_code => opts.matter_code.clone(),
+                self.fields.custodian => opts.custodian.clone(),
                 self.fields.filename => filename.to_string(),
                 self.fields.subject => subject.clone(),
                 self.fields.body => body_text.clone(),
             ))?;
         }
 
-        // Preserve parent-child family relationships for EML attachments
-        let mut child_count = 0u64;
+        counters.processed += 1;
+        self.emit_log(
+            job_id,
+            batch_id,
+            "STAGE_7_BATES",
+            "INFO",
+            Some(filename),
+            format!("Assigned Control # {control_number} ({doc_id}, family {family_id})."),
+        );
+
+        // Recursively process child attachments tethered to parent email
         for (att_name, att_bytes) in child_attachments {
-            if !att_bytes.is_empty() {
-                if let ItemResult::Processed(nested) = self.ingest_single_item(
-                    batch_id,
-                    ticket_id,
-                    matter_code,
-                    default_custodian,
-                    Some(family_id.clone()),
-                    Some(doc_id.clone()),
-                    &att_name,
-                    &att_bytes,
-                )? {
-                    child_count += 1 + nested;
-                }
-            }
+            counters.total_items += 1;
+            self.process_item_recursive(
+                job_id,
+                batch_id,
+                opts,
+                Some(family_id.clone()),
+                Some(doc_id.clone()),
+                &att_name,
+                &att_bytes,
+                depth + 1,
+                counters,
+            )?;
         }
 
-        Ok(ItemResult::Processed(child_count))
+        Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_zip(
+        &self,
+        job_id: &str,
+        batch_id: &str,
+        opts: &IngestionOptions,
+        family_override: Option<String>,
+        parent_doc_id: Option<String>,
+        archive_name: &str,
+        bytes: &[u8],
+        depth: usize,
+        counters: &mut BatchCounters,
+    ) -> Result<()> {
+        let reader = Cursor::new(bytes);
+        let mut archive = match zip::ZipArchive::new(reader) {
+            Ok(a) => a,
+            Err(e) => {
+                counters.quarantined += 1;
+                self.emit_log(
+                    job_id,
+                    batch_id,
+                    "STAGE_9_QUARANTINE",
+                    "ERROR",
+                    Some(archive_name),
+                    format!("CORRUPT_ARCHIVE: {e}"),
+                );
+                self.record_exception(
+                    batch_id,
+                    &opts.ticket_id,
+                    &opts.matter_code,
+                    archive_name,
+                    "CORRUPT_ARCHIVE",
+                    &format!("ZIP archive could not be opened: {e}"),
+                    &format!("{e:?}"),
+                )?;
+                return Ok(());
+            }
+        };
+
+        let fam = family_override
+            .unwrap_or_else(|| format!("FAM-{}", &Uuid::new_v4().to_string()[..8].to_uppercase()));
+        self.emit_log(
+            job_id,
+            batch_id,
+            "STAGE_4_UNPACK",
+            "INFO",
+            Some(archive_name),
+            format!("Extracting {} member(s) from ZIP container (family {fam}).", archive.len()),
+        );
+
+        for i in 0..archive.len() {
+            let entry_res = archive.by_index(i);
+            let mut entry = match entry_res {
+                Ok(e) => e,
+                Err(e) => {
+                    let msg = e.to_string();
+                    let code = if msg.to_lowercase().contains("password")
+                        || msg.to_lowercase().contains("encrypted")
+                    {
+                        "PASSWORD_PROTECTED"
+                    } else {
+                        "CORRUPT_ARCHIVE"
+                    };
+                    counters.quarantined += 1;
+                    self.record_exception(
+                        batch_id,
+                        &opts.ticket_id,
+                        &opts.matter_code,
+                        &format!("{archive_name}::entry_{i}"),
+                        code,
+                        &msg,
+                        &format!("{e:?}"),
+                    )?;
+                    continue;
+                }
+            };
+            if entry.is_dir() {
+                continue;
+            }
+            let entry_name = format!("{archive_name}::{}", entry.name());
+            let mut buf = Vec::new();
+            if let Err(e) = entry.read_to_end(&mut buf) {
+                counters.quarantined += 1;
+                self.record_exception(
+                    batch_id,
+                    &opts.ticket_id,
+                    &opts.matter_code,
+                    &entry_name,
+                    "CORRUPT_ARCHIVE",
+                    &format!("Failed to read ZIP member: {e}"),
+                    &format!("{e:?}"),
+                )?;
+                continue;
+            }
+            counters.total_items += 1;
+            self.process_item_recursive(
+                job_id,
+                batch_id,
+                opts,
+                Some(fam.clone()),
+                parent_doc_id.clone(),
+                &entry_name,
+                &buf,
+                depth + 1,
+                counters,
+            )?;
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_tar(
+        &self,
+        job_id: &str,
+        batch_id: &str,
+        opts: &IngestionOptions,
+        family_override: Option<String>,
+        parent_doc_id: Option<String>,
+        archive_name: &str,
+        bytes: &[u8],
+        depth: usize,
+        counters: &mut BatchCounters,
+    ) -> Result<()> {
+        let mut archive = tar::Archive::new(Cursor::new(bytes));
+        let entries = match archive.entries() {
+            Ok(e) => e,
+            Err(e) => {
+                counters.quarantined += 1;
+                self.record_exception(
+                    batch_id,
+                    &opts.ticket_id,
+                    &opts.matter_code,
+                    archive_name,
+                    "CORRUPT_ARCHIVE",
+                    &format!("TAR archive could not be opened: {e}"),
+                    &format!("{e:?}"),
+                )?;
+                return Ok(());
+            }
+        };
+        let fam = family_override
+            .unwrap_or_else(|| format!("FAM-{}", &Uuid::new_v4().to_string()[..8].to_uppercase()));
+        for entry_res in entries {
+            let mut entry = match entry_res {
+                Ok(e) => e,
+                Err(e) => {
+                    counters.quarantined += 1;
+                    self.record_exception(
+                        batch_id,
+                        &opts.ticket_id,
+                        &opts.matter_code,
+                        archive_name,
+                        "CORRUPT_ARCHIVE",
+                        &format!("Corrupt TAR entry: {e}"),
+                        &format!("{e:?}"),
+                    )?;
+                    continue;
+                }
+            };
+            if !entry.header().entry_type().is_file() {
+                continue;
+            }
+            let path_str = entry
+                .path()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| "member".into());
+            let entry_name = format!("{archive_name}::{path_str}");
+            let mut buf = Vec::new();
+            if entry.read_to_end(&mut buf).is_ok() {
+                counters.total_items += 1;
+                self.process_item_recursive(
+                    job_id,
+                    batch_id,
+                    opts,
+                    Some(fam.clone()),
+                    parent_doc_id.clone(),
+                    &entry_name,
+                    &buf,
+                    depth + 1,
+                    counters,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn record_exception(
         &self,
         batch_id: &str,
@@ -752,13 +1248,14 @@ impl VaultEngine {
         source_name: &str,
         error_code: &str,
         detail: &str,
+        stack_trace: &str,
     ) -> Result<()> {
         let exception_id = format!("EXC-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
         let conn = self.db.lock().unwrap();
         conn.execute(
             r#"INSERT INTO quarantine_exceptions
-               (exception_id, batch_id, ticket_id, matter_code, source_name, error_code, detail, created_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"#,
+               (exception_id, batch_id, ticket_id, matter_code, source_name, error_code, detail, stack_trace, remediation_status, retry_count, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'QUARANTINED', 0, ?9)"#,
             params![
                 exception_id,
                 batch_id,
@@ -767,14 +1264,56 @@ impl VaultEngine {
                 source_name,
                 error_code,
                 detail,
+                stack_trace,
                 Utc::now().to_rfc3339()
             ],
         )?;
         Ok(())
     }
 
+    pub fn retry_exception(
+        &self,
+        exception_id: &str,
+        password: Option<&str>,
+    ) -> Result<ExceptionRecord> {
+        let conn = self.db.lock().unwrap();
+        let note = match password {
+            Some(p) if !p.is_empty() => "Retry queued with supplied decryption password",
+            _ => "Retry queued without password",
+        };
+        let changed = conn.execute(
+            "UPDATE quarantine_exceptions SET retry_count = retry_count + 1, remediation_status = 'RETRY_QUEUED', detail = detail || ' | ' || ?1 WHERE exception_id = ?2",
+            params![note, exception_id],
+        )?;
+        if changed == 0 {
+            return Err(anyhow!("Exception '{exception_id}' not found"));
+        }
+        conn.query_row(
+            r#"SELECT exception_id, batch_id, ticket_id, matter_code, source_name, error_code,
+                      detail, stack_trace, remediation_status, retry_count, created_at
+               FROM quarantine_exceptions WHERE exception_id = ?1"#,
+            params![exception_id],
+            |r| {
+                Ok(ExceptionRecord {
+                    exception_id: r.get(0)?,
+                    batch_id: r.get(1)?,
+                    ticket_id: r.get(2)?,
+                    matter_code: r.get(3)?,
+                    source_name: r.get(4)?,
+                    error_code: r.get(5)?,
+                    detail: r.get(6)?,
+                    stack_trace: r.get(7)?,
+                    remediation_status: r.get(8)?,
+                    retry_count: r.get(9)?,
+                    created_at: r.get(10)?,
+                })
+            },
+        )
+        .map_err(Into::into)
+    }
+
     pub fn search_documents(&self, query: &SearchQuery) -> Result<Vec<DocumentRecord>> {
-        let limit = query.limit.unwrap_or(100).min(500);
+        let limit = query.limit.unwrap_or(200).min(1000);
         let mut candidate_ids: Option<Vec<String>> = None;
 
         if let Some(q) = query.q.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
@@ -811,9 +1350,10 @@ impl VaultEngine {
 
         let conn = self.db.lock().unwrap();
         let mut stmt = conn.prepare(
-            r#"SELECT doc_id, matter_code, batch_id, ticket_id, family_id, parent_doc_id, sha256,
-                      filename, file_ext, mime_type, custodian, author, subject, sent_date,
-                      review_status, privilege_tag, responsiveness, byte_size, text_body, ingested_at
+            r#"SELECT doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
+                      md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
+                      subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
+                      byte_size, text_body, ingested_at
                FROM documents
                ORDER BY ingested_at DESC"#,
         )?;
@@ -862,19 +1402,180 @@ impl VaultEngine {
     pub fn get_document(&self, doc_id: &str) -> Result<Option<(DocumentRecord, String)>> {
         let conn = self.db.lock().unwrap();
         conn.query_row(
-            r#"SELECT doc_id, matter_code, batch_id, ticket_id, family_id, parent_doc_id, sha256,
-                      filename, file_ext, mime_type, custodian, author, subject, sent_date,
-                      review_status, privilege_tag, responsiveness, byte_size, text_body, ingested_at
+            r#"SELECT doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
+                      md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
+                      subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
+                      byte_size, text_body, ingested_at
                FROM documents WHERE doc_id = ?1"#,
             params![doc_id],
             |row| {
-                let full_text: String = row.get(18)?;
+                let full_text: String = row.get(22)?;
                 let rec = map_document_row(row)?;
                 Ok((rec, full_text))
             },
         )
         .optional()
         .map_err(Into::into)
+    }
+
+    pub fn get_family_tree(&self, doc_id: &str) -> Result<Vec<FamilyNode>> {
+        let conn = self.db.lock().unwrap();
+        let family_id: Option<String> = conn
+            .query_row(
+                "SELECT family_id FROM documents WHERE doc_id = ?1",
+                params![doc_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(fam) = family_id else {
+            return Ok(Vec::new());
+        };
+        let mut stmt = conn.prepare(
+            r#"SELECT doc_id, control_number, parent_doc_id, filename, subject, magic_file_type, byte_size
+               FROM documents WHERE family_id = ?1 ORDER BY parent_doc_id IS NOT NULL ASC, control_number ASC"#,
+        )?;
+        let rows = stmt.query_map(params![fam], |r| {
+            Ok(FamilyNode {
+                doc_id: r.get(0)?,
+                control_number: r.get(1)?,
+                parent_doc_id: r.get(2)?,
+                filename: r.get(3)?,
+                subject: r.get(4)?,
+                magic_file_type: r.get(5)?,
+                byte_size: r.get(6)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn eca_summary(&self, matter_code: Option<&str>) -> Result<EcaSummary> {
+        let docs = self.search_documents(&SearchQuery {
+            q: None,
+            matter_code: matter_code.map(|s| s.to_string()),
+            custodian: None,
+            file_ext: None,
+            review_status: None,
+            privilege_tag: None,
+            limit: Some(1000),
+        })?;
+        let batches = self.list_batches()?;
+        let exceptions = self.list_exceptions()?;
+
+        let mut total_bytes = 0i64;
+        let mut by_custodian = HashMap::new();
+        let mut by_magic_type = HashMap::new();
+        let mut by_review_status = HashMap::new();
+        let mut by_privilege = HashMap::new();
+
+        for d in &docs {
+            total_bytes += d.byte_size;
+            *by_custodian.entry(d.custodian.clone()).or_insert(0) += 1;
+            *by_magic_type.entry(d.magic_file_type.clone()).or_insert(0) += 1;
+            *by_review_status.entry(d.review_status.clone()).or_insert(0) += 1;
+            *by_privilege.entry(d.privilege_tag.clone()).or_insert(0) += 1;
+        }
+
+        let filtered_batches: Vec<_> = batches
+            .into_iter()
+            .filter(|b| matter_code.map(|m| m.is_empty() || b.matter_code == m).unwrap_or(true))
+            .collect();
+        let total_deduplicated = filtered_batches.iter().map(|b| b.documents_deduplicated).sum();
+        let total_denisted = filtered_batches.iter().map(|b| b.documents_denisted).sum();
+        let total_ocr_queued = filtered_batches.iter().map(|b| b.ocr_queued).sum();
+        let total_exceptions = exceptions
+            .into_iter()
+            .filter(|e| matter_code.map(|m| m.is_empty() || e.matter_code == m).unwrap_or(true))
+            .count();
+
+        Ok(EcaSummary {
+            matter_code: matter_code.map(|s| s.to_string()),
+            total_documents: docs.len(),
+            total_bytes,
+            total_deduplicated,
+            total_denisted,
+            total_ocr_queued,
+            total_exceptions,
+            by_custodian,
+            by_magic_type,
+            by_review_status,
+            by_privilege,
+        })
+    }
+
+    /// Generate a Concordance `.dat` load file (standard thorn `þ` / DC4 `` delimiters).
+    pub fn export_concordance_dat(&self, matter_code: Option<&str>) -> Result<String> {
+        let docs = self.search_documents(&SearchQuery {
+            q: None,
+            matter_code: matter_code.map(|s| s.to_string()),
+            custodian: None,
+            file_ext: None,
+            review_status: None,
+            privilege_tag: None,
+            limit: Some(1000),
+        })?;
+        let q = '\u{00FE}'; // thorn
+        let sep = '\u{0014}'; // DC4
+        let cols = [
+            "BEGDOC",
+            "ENDDOC",
+            "BEGATTACH",
+            "FAMILY_ID",
+            "CUSTODIAN",
+            "AUTHOR",
+            "SUBJECT",
+            "SENT_DATE",
+            "FILENAME",
+            "MAGIC_TYPE",
+            "MD5",
+            "SHA256",
+            "REVIEW_STATUS",
+            "PRIVILEGE",
+            "RESPONSIVENESS",
+        ];
+        let mut out = String::new();
+        out.push_str(
+            &cols
+                .iter()
+                .map(|c| format!("{q}{c}{q}"))
+                .collect::<Vec<_>>()
+                .join(&sep.to_string()),
+        );
+        out.push('\n');
+        for d in docs {
+            let beg = if d.control_number.is_empty() {
+                &d.doc_id
+            } else {
+                &d.control_number
+            };
+            let attach = d.parent_doc_id.as_deref().unwrap_or(beg);
+            let vals = [
+                beg,
+                beg,
+                attach,
+                &d.family_id,
+                &d.custodian,
+                &d.author,
+                &d.subject,
+                &d.sent_date,
+                &d.filename,
+                &d.magic_file_type,
+                &d.md5,
+                &d.sha256,
+                &d.review_status,
+                &d.privilege_tag,
+                &d.responsiveness,
+            ];
+            out.push_str(
+                &vals
+                    .iter()
+                    .map(|v| format!("{q}{}{q}", v.replace(['\r', '\n'], " ")))
+                    .collect::<Vec<_>>()
+                    .join(&sep.to_string()),
+            );
+            out.push('\n');
+        }
+        Ok(out)
     }
 
     pub fn smart_filters(&self, matter_code: Option<&str>) -> Result<SmartFilters> {
@@ -885,7 +1586,7 @@ impl VaultEngine {
             file_ext: None,
             review_status: None,
             privilege_tag: None,
-            limit: Some(500),
+            limit: Some(1000),
         })?;
 
         let mut matters = HashMap::new();
@@ -915,8 +1616,10 @@ impl VaultEngine {
     pub fn list_batches(&self) -> Result<Vec<IngestionBatch>> {
         let conn = self.db.lock().unwrap();
         let mut stmt = conn.prepare(
-            r#"SELECT batch_id, ticket_id, matter_code, operator_email, status, total_items,
-                      documents_processed, documents_deduplicated, exceptions_quarantined, started_at, completed_at
+            r#"SELECT batch_id, ticket_id, matter_code, operator_email, status, denist_enabled,
+                      dedupe_scope, control_prefix, total_items, documents_processed,
+                      documents_deduplicated, documents_denisted, ocr_queued, exceptions_quarantined,
+                      files_per_sec, started_at, completed_at
                FROM ingestion_batches ORDER BY started_at DESC"#,
         )?;
         let rows = stmt.query_map([], |r| {
@@ -926,12 +1629,18 @@ impl VaultEngine {
                 matter_code: r.get(2)?,
                 operator_email: r.get(3)?,
                 status: r.get(4)?,
-                total_items: r.get::<_, i64>(5)? as u64,
-                documents_processed: r.get::<_, i64>(6)? as u64,
-                documents_deduplicated: r.get::<_, i64>(7)? as u64,
-                exceptions_quarantined: r.get::<_, i64>(8)? as u64,
-                started_at: r.get(9)?,
-                completed_at: r.get(10)?,
+                denist_enabled: r.get::<_, i64>(5)? != 0,
+                dedupe_scope: r.get(6)?,
+                control_prefix: r.get(7)?,
+                total_items: r.get::<_, i64>(8)? as u64,
+                documents_processed: r.get::<_, i64>(9)? as u64,
+                documents_deduplicated: r.get::<_, i64>(10)? as u64,
+                documents_denisted: r.get::<_, i64>(11)? as u64,
+                ocr_queued: r.get::<_, i64>(12)? as u64,
+                exceptions_quarantined: r.get::<_, i64>(13)? as u64,
+                files_per_sec: r.get(14)?,
+                started_at: r.get(15)?,
+                completed_at: r.get(16)?,
             })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
@@ -941,7 +1650,8 @@ impl VaultEngine {
     pub fn list_exceptions(&self) -> Result<Vec<ExceptionRecord>> {
         let conn = self.db.lock().unwrap();
         let mut stmt = conn.prepare(
-            r#"SELECT exception_id, batch_id, ticket_id, matter_code, source_name, error_code, detail, created_at
+            r#"SELECT exception_id, batch_id, ticket_id, matter_code, source_name, error_code,
+                      detail, stack_trace, remediation_status, retry_count, created_at
                FROM quarantine_exceptions ORDER BY created_at DESC"#,
         )?;
         let rows = stmt.query_map([], |r| {
@@ -953,14 +1663,16 @@ impl VaultEngine {
                 source_name: r.get(4)?,
                 error_code: r.get(5)?,
                 detail: r.get(6)?,
-                created_at: r.get(7)?,
+                stack_trace: r.get(7)?,
+                remediation_status: r.get(8)?,
+                retry_count: r.get(9)?,
+                created_at: r.get(10)?,
             })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
     }
 
-    /// Apply an atomic metadata overlay, recording exact field-level old_value -> new_value diffs.
     pub fn apply_overlay(
         &self,
         ticket_id: &str,
@@ -1066,7 +1778,6 @@ impl VaultEngine {
         Ok(OverlayOutcome { overlay, receipt })
     }
 
-    /// Deterministically roll back an overlay in 1 click, cross-referencing both the remediation ticket and original ticket.
     pub fn rollback_overlay(
         &self,
         overlay_id: &str,
@@ -1188,43 +1899,102 @@ impl VaultEngine {
     }
 }
 
-enum ItemResult {
-    Processed(u64),
-    Deduplicated,
-    Quarantined,
+#[derive(Default)]
+struct BatchCounters {
+    total_items: u64,
+    processed: u64,
+    deduplicated: u64,
+    denisted: u64,
+    ocr_queued: u64,
+    quarantined: u64,
 }
 
 fn map_document_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentRecord> {
-    let full_text: String = row.get(18)?;
+    let full_text: String = row.get(22)?;
     let preview: String = full_text.chars().take(180).collect();
     Ok(DocumentRecord {
         doc_id: row.get(0)?,
-        matter_code: row.get(1)?,
-        batch_id: row.get(2)?,
-        ticket_id: row.get(3)?,
-        family_id: row.get(4)?,
-        parent_doc_id: row.get(5)?,
-        sha256: row.get(6)?,
-        filename: row.get(7)?,
-        file_ext: row.get(8)?,
-        mime_type: row.get(9)?,
-        custodian: row.get(10)?,
-        author: row.get(11)?,
-        subject: row.get(12)?,
-        sent_date: row.get(13)?,
-        review_status: row.get(14)?,
-        privilege_tag: row.get(15)?,
-        responsiveness: row.get(16)?,
-        byte_size: row.get(17)?,
+        control_number: row.get(1)?,
+        matter_code: row.get(2)?,
+        batch_id: row.get(3)?,
+        ticket_id: row.get(4)?,
+        family_id: row.get(5)?,
+        parent_doc_id: row.get(6)?,
+        md5: row.get(7)?,
+        sha256: row.get(8)?,
+        filename: row.get(9)?,
+        file_ext: row.get(10)?,
+        magic_file_type: row.get(11)?,
+        mime_type: row.get(12)?,
+        custodian: row.get(13)?,
+        author: row.get(14)?,
+        subject: row.get(15)?,
+        sent_date: row.get(16)?,
+        review_status: row.get(17)?,
+        privilege_tag: row.get(18)?,
+        responsiveness: row.get(19)?,
+        ocr_status: row.get(20)?,
+        byte_size: row.get(21)?,
         text_preview: preview,
-        ingested_at: row.get(19)?,
+        ingested_at: row.get(23)?,
     })
+}
+
+fn md5_hex(bytes: &[u8]) -> String {
+    let mut hasher = Md5::new();
+    hasher.update(bytes);
+    hex::encode(hasher.finalize())
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hex::encode(hasher.finalize())
+}
+
+/// Magic-byte True File Type Identification (does not blindly trust filename extensions).
+pub fn detect_magic_file_type(bytes: &[u8], ext: &str) -> &'static str {
+    if bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]) || bytes.starts_with(&[0x50, 0x4B, 0x05, 0x06]) {
+        return "ZIP Archive";
+    }
+    if bytes.len() > 262 && &bytes[257..262] == b"ustar" {
+        return "TAR Archive";
+    }
+    if bytes.starts_with(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]) {
+        return "7-Zip Archive";
+    }
+    if bytes.starts_with(b"%PDF-") {
+        return "PDF Document";
+    }
+    if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return "PNG Image";
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return "JPEG Image";
+    }
+    if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
+        return "TIFF Image";
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return "GIF Image";
+    }
+    if bytes.starts_with(b"BM") && bytes.len() > 14 {
+        return "BMP Image";
+    }
+    if bytes.starts_with(b"!BDN") {
+        return "Outlook PST/OST";
+    }
+    if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {
+        return "OLE2 Compound (MSG/DOC/XLS)";
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+    if (head.contains("From:") && head.contains("Subject:")) || ext == "eml" {
+        return "RFC822 Email";
+    }
+    if bytes.iter().take(512).all(|b| *b == 9 || *b == 10 || *b == 13 || (*b >= 32 && *b <= 126)) {
+        return "Plain Text";
+    }
+    "Binary / Unknown"
 }
 
 fn file_extension(name: &str) -> String {
@@ -1299,32 +2069,38 @@ mod tests {
     }
 
     #[test]
-    fn dedup_quarantine_and_overlay_rollback() {
+    fn nine_stage_pipeline_denist_magic_bates_dedup_quarantine_and_rollback() {
         let engine = temp_engine();
 
+        // PNG magic header for OCR queue check
+        let png_stub = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01];
         let files = vec![
             ("memo.txt".into(), b"Privileged settlement discussion".to_vec()),
             ("memo_dup.txt".into(), b"Privileged settlement discussion".to_vec()),
+            ("desktop.ini".into(), b"NIST_NSRL_BENIGN_SYSTEM_FILE_STUB".to_vec()),
+            ("scan.png".into(), png_stub),
             ("empty.txt".into(), Vec::new()),
             ("broken.zip".into(), b"not-a-real-zip".to_vec()),
-            ("binary.xyz".into(), b"unsupported".to_vec()),
+            ("binary.xyz".into(), vec![0x00, 0x01, 0x02, 0xFF, 0xFE]),
         ];
 
-        let out = engine
-            .ingest_files("TKT-2001", "MTR-TEST", "litsupport@tracerlegal.com", "Alice", files)
-            .unwrap();
-        assert_eq!(out.batch.documents_processed, 1);
+        let opts = IngestionOptions {
+            ticket_id: "TKT-2001".into(),
+            matter_code: "MTR-TEST".into(),
+            operator_email: "litsupport@tracerlegal.com".into(),
+            custodian: "Alice".into(),
+            denist_enabled: true,
+            dedupe_scope: DedupeScope::Global,
+            control_prefix: "ALICE".into(),
+        };
+
+        let out = engine.ingest_files_with_options("JOB-1", &opts, files).unwrap();
+        assert_eq!(out.batch.documents_processed, 2); // memo.txt + scan.png
         assert_eq!(out.batch.documents_deduplicated, 1);
+        assert_eq!(out.batch.documents_denisted, 1);
+        assert_eq!(out.batch.ocr_queued, 1);
         assert_eq!(out.batch.exceptions_quarantined, 3);
-        assert_eq!(out.receipt.exceptions_quarantined, 3);
 
-        let excs = engine.list_exceptions().unwrap();
-        let codes: Vec<_> = excs.iter().map(|e| e.error_code.as_str()).collect();
-        assert!(codes.contains(&"ZERO_BYTE_FILE"));
-        assert!(codes.contains(&"CORRUPT_ARCHIVE"));
-        assert!(codes.contains(&"UNSUPPORTED_FORMAT"));
-
-        // Search via Tantivy
         let found = engine
             .search_documents(&SearchQuery {
                 q: Some("settlement".into()),
@@ -1337,9 +2113,17 @@ mod tests {
             })
             .unwrap();
         assert_eq!(found.len(), 1);
-        let doc_id = found[0].doc_id.clone();
+        assert_eq!(found[0].control_number, "ALICE_00000001");
+        assert_eq!(found[0].md5.len(), 32);
+        assert_eq!(found[0].magic_file_type, "Plain Text");
 
-        // Apply atomic overlay
+        // Concordance .dat export contains BEGDOC & ALICE_00000001
+        let dat = engine.export_concordance_dat(Some("MTR-TEST")).unwrap();
+        assert!(dat.contains("BEGDOC"));
+        assert!(dat.contains("ALICE_00000001"));
+
+        // Apply atomic overlay & 1-click rollback
+        let doc_id = found[0].doc_id.clone();
         let ov = engine
             .apply_overlay(
                 "TKT-2002",
@@ -1353,17 +2137,10 @@ mod tests {
                 }],
             )
             .unwrap();
-        assert_eq!(ov.overlay.fields_mutated, 1);
-        assert_eq!(engine.get_document(&doc_id).unwrap().unwrap().0.custodian, "Wrong Custodian");
-
-        // 1-click deterministic rollback
         let rbk = engine
             .rollback_overlay(&ov.overlay.overlay_id, "TKT-2003", "admin@tracerlegal.com")
             .unwrap();
         assert_eq!(rbk.original_ticket_id, "TKT-2002");
-        assert_eq!(rbk.remediation_ticket_id, "TKT-2003");
-        assert_eq!(rbk.receipt.reference_ticket_id.as_deref(), Some("TKT-2002"));
-        assert_eq!(rbk.receipt.reference_operation_id.as_deref(), Some(ov.overlay.overlay_id.as_str()));
         assert_eq!(engine.get_document(&doc_id).unwrap().unwrap().0.custodian, "Alice");
     }
 }

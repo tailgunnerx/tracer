@@ -352,6 +352,7 @@ $('home-logout-btn').addEventListener('click', () => {
 });
 $('sidebar-home-btn').addEventListener('click', showHome);
 $('home-brand-btn').addEventListener('click', showHome);
+$('desk-back-btn').addEventListener('click', showHome);
 $('enter-desk-btn').addEventListener('click', showWorkspace);
 $('open-discovery-btn').addEventListener('click', () => {
   if (!userHasDiscoveryScope(state.user)) return;
