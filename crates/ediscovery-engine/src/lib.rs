@@ -3343,7 +3343,7 @@ pub fn detect_magic_file_type(bytes: &[u8], ext: &str) -> &'static str {
     if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {
         return "OLE2 Compound (MSG/DOC/XLS)";
     }
-    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
     if (head.contains("From:") && head.contains("Subject:")) || ext == "eml" {
         return "RFC822 Email";
     }

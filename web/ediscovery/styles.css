@@ -1818,14 +1818,58 @@ kbd {
 .left-search-bar {
   display: flex;
   align-items: center;
-  gap: 5px;
+  width: 100%;
   margin: 0;
 }
-.left-search-bar input {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 8px;
+.left-search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.left-search-input-wrap input {
+  width: 100%;
+  padding: 6px 28px 6px 9px;
   font-size: 12px;
+  box-sizing: border-box;
+}
+.btn-gear-inline {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.btn-gear-inline:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.review-grid-table th.grid-th {
+  position: relative;
+}
+.col-resize-handle {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 6;
+}
+.col-resize-handle:hover,
+.col-resize-handle.resizing {
+  background: rgba(5, 150, 105, 0.35);
 }
 .btn-gear-icon {
   display: inline-flex;
@@ -2001,6 +2045,33 @@ kbd {
 .sdot.on-priv { background: #f59e0b; }
 .sdot.on-prod { background: #2563eb; }
 .sdot.on-fam { background: #8b5cf6; }
+
+/* MIME Application Icon Badges in Review Grid */
+.review-grid-table th[data-col="mime_icon"] {
+  min-width: 56px !important;
+  width: 56px;
+  text-align: center;
+}
+.mime-app-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.mime-mail { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.mime-pdf  { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.mime-word { background: #eff6ff; color: #1e40af; border: 1px solid #93c5fd; }
+.mime-excel { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.mime-ppt  { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+.mime-img  { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
+.mime-zip  { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+.mime-txt  { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
 .admin-subtabs {
   display: inline-flex;
   background: #eef2f6;

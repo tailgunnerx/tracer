@@ -1,4 +1,33 @@
+function renderMimeAppIcon(d) {
+  const ext = (d.file_ext || '').toLowerCase();
+  const magic = (d.magic_file_type || '').toLowerCase();
+  const mime = (d.mime_type || '').toLowerCase();
+  if (ext === 'eml' || ext === 'msg' || magic.includes('email') || mime.includes('rfc822')) {
+    return `<span class="mime-app-ico mime-mail" title="Email (${d.mime_type || 'message/rfc822'})"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></svg></span>`;
+  }
+  if (ext === 'pdf' || magic.includes('pdf')) {
+    return `<span class="mime-app-ico mime-pdf" title="PDF Document">PDF</span>`;
+  }
+  if (ext === 'doc' || ext === 'docx') {
+    return `<span class="mime-app-ico mime-word" title="Word Document">W</span>`;
+  }
+  if (ext === 'xls' || ext === 'xlsx' || ext === 'csv') {
+    return `<span class="mime-app-ico mime-excel" title="Spreadsheet (${ext.toUpperCase()})">X</span>`;
+  }
+  if (ext === 'ppt' || ext === 'pptx') {
+    return `<span class="mime-app-ico mime-ppt" title="Presentation">P</span>`;
+  }
+  if (['png', 'jpg', 'jpeg', 'tif', 'tiff', 'gif', 'bmp'].includes(ext) || magic.includes('image')) {
+    return `<span class="mime-app-ico mime-img" title="Image (${d.magic_file_type || ext})"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>`;
+  }
+  if (['zip', 'tar', 'gz', '7z'].includes(ext) || magic.includes('archive')) {
+    return `<span class="mime-app-ico mime-zip" title="Archive (${ext.toUpperCase()})">ZIP</span>`;
+  }
+  return `<span class="mime-app-ico mime-txt" title="${d.magic_file_type || d.mime_type || 'Text Document'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`;
+}
+
 const ALL_METADATA_COLS = [
+  { key: 'mime_icon', label: 'Type', render: (d) => renderMimeAppIcon(d) },
   { key: 'control_number', label: 'Control #', render: (d) => `<code>${d.control_number || d.doc_id}</code>` },
   { key: 'doc_id', label: 'Doc ID', render: (d) => `<code>${d.doc_id}</code>` },
   { key: 'subject', label: 'Subject / File', render: (d) => `<strong>${d.subject}</strong><div class="muted" style="font-size:11px;">${d.filename}</div>` },
@@ -21,7 +50,7 @@ const ALL_METADATA_COLS = [
 ];
 
 const DEFAULT_COLS = [
-  'control_number', 'doc_id', 'subject', 'custodian', 'magic_file_type',
+  'mime_icon', 'control_number', 'doc_id', 'subject', 'custodian',
   'ocr_status', 'review_status', 'privilege_tag', 'responsiveness', 'md5',
 ];
 
@@ -32,7 +61,7 @@ const state = {
   docs: [],
   allDocs: [],
   gridViews: [],
-  activeColumns: JSON.parse(localStorage.getItem('tracer_active_cols') || 'null') || [...DEFAULT_COLS],
+  activeColumns: (() => { const s = JSON.parse(localStorage.getItem('tracer_active_cols') || 'null'); return Array.isArray(s) && s.length ? (s.includes('mime_icon') ? s : ['mime_icon', ...s]) : [...DEFAULT_COLS]; })(),
   draftColumns: [...DEFAULT_COLS],
   docSortKey: 'control_number',
   docSortDir: 'asc',
@@ -51,6 +80,7 @@ const state = {
   activeDateFilter: '',
   openAccordionGroups: new Set(),
   selectedDocIds: new Set(),
+  colWidths: JSON.parse(localStorage.getItem('tracer_col_widths') || '{}'),
   advFilters: { author: '', batesSubj: '', resp: '', minBytes: '', maxBytes: '', exclude: '' },
   selectedDoc: null,
   selectedDocText: '',
@@ -283,32 +313,18 @@ function saveCurrentSearch() {
 }
 
 function updateBulkBar() {
-  const bar = $('bulk-action-bar');
-  if (!bar) return;
+  const pill = $('bulk-sel-pill');
+  if (!pill) return;
   const n = state.selectedDocIds.size;
   if (n > 0) {
-    bar.classList.remove('hidden');
-    if ($('bulk-sel-count')) $('bulk-sel-count').textContent = `${n} document${n === 1 ? '' : 's'} selected`;
+    pill.textContent = `${n} selected ×`;
+    pill.classList.remove('hidden');
   } else {
-    bar.classList.add('hidden');
+    pill.classList.add('hidden');
   }
 }
 
-$('bulk-clear-sel-btn')?.addEventListener('click', () => {
-  state.selectedDocIds.clear();
-  updateBulkBar();
-  renderDocs();
-});
-$('bulk-tag-prod-btn')?.addEventListener('click', async () => {
-  const ids = Array.from(state.selectedDocIds);
-  if (!ids.length) return;
-  for (const docId of ids) {
-    await api(`/api/documents/${encodeURIComponent(docId)}/production-tag`, {
-      method: 'POST',
-      body: JSON.stringify({ production_tag: 'READY_FOR_PRODUCTION' }),
-    });
-  }
-  await refreshProductionTaggedQueue();
+$('bulk-sel-pill')?.addEventListener('click', () => {
   state.selectedDocIds.clear();
   updateBulkBar();
   renderDocs();
@@ -344,8 +360,11 @@ function renderDocs() {
         .map((c) => {
           const isSorted = state.docSortKey === c.key;
           const ind = isSorted ? (state.docSortDir === 'asc' ? '▲' : '▼') : '⇅';
-          return `<th class="grid-th ${isSorted ? 'sorted' : ''}" data-col="${c.key}" draggable="true" title="Click to sort · Drag to reorder · Scroll wheel to pan · Right-click for options">
+          const customW = state.colWidths?.[c.key];
+          const wStyle = customW ? `style="width:${customW}px;min-width:${customW}px;max-width:${customW}px;"` : '';
+          return `<th class="grid-th ${isSorted ? 'sorted' : ''}" data-col="${c.key}" ${wStyle} draggable="true" title="Click to sort · Drag header to reorder · Drag right edge to resize">
             <span class="th-inner"><span>${c.label}</span><span class="th-sort-ind">${ind}</span></span>
+            <span class="col-resize-handle" data-resize-col="${c.key}" title="Drag to resize column"></span>
           </th>`;
         })
         .join('')}
@@ -360,8 +379,40 @@ function renderDocs() {
     });
 
     let dragColKey = null;
+    thead.querySelectorAll('.col-resize-handle').forEach((handle) => {
+      handle.addEventListener('click', (e) => e.stopPropagation());
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const th = handle.closest('th.grid-th');
+        const colKey = handle.dataset.resizeCol;
+        if (!th || !colKey) return;
+        const startX = e.clientX;
+        const startW = th.getBoundingClientRect().width;
+        th.setAttribute('draggable', 'false');
+        handle.classList.add('resizing');
+        const onMove = (ev) => {
+          const nextW = Math.max(70, Math.min(600, Math.round(startW + (ev.clientX - startX))));
+          th.style.width = `${nextW}px`;
+          th.style.minWidth = `${nextW}px`;
+          th.style.maxWidth = `${nextW}px`;
+          state.colWidths[colKey] = nextW;
+        };
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          th.setAttribute('draggable', 'true');
+          handle.classList.remove('resizing');
+          localStorage.setItem('tracer_col_widths', JSON.stringify(state.colWidths));
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+    });
+
     thead.querySelectorAll('th.grid-th').forEach((th) => {
-      th.addEventListener('click', () => {
+      th.addEventListener('click', (e) => {
+        if (e.target.closest('.col-resize-handle')) return;
         const k = th.dataset.col;
         if (state.docSortKey === k) {
           state.docSortDir = state.docSortDir === 'asc' ? 'desc' : 'asc';

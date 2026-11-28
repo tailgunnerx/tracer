@@ -163,6 +163,7 @@ pub fn build_drop_router(state: DropState, web_root: Option<PathBuf>) -> Router 
         .route("/api/drops", get(list_drops).post(upload_drop))
         .route("/api/drops/:drop_id", get(get_drop))
         .route("/api/drops/:drop_id/convert-ticket", post(convert_to_ticket))
+        .layer(axum::extract::DefaultBodyLimit::max(256 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(state);
 

@@ -159,6 +159,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/jobs/:job_id", get(get_job))
         .route("/api/overlays", get(list_overlays).post(apply_overlay))
         .route("/api/overlays/:overlay_id/rollback", post(rollback_overlay))
+        .layer(axum::extract::DefaultBodyLimit::max(256 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
