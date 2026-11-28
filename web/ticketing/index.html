@@ -160,126 +160,166 @@
     </div>
   </div>
 
-  <!-- MAIN TICKETING & WORKFLOW APPLICATION SHELL -->
-  <div id="app-view" class="app-shell hidden">
-    <aside class="sidebar">
-      <div class="sidebar-header">
+  <!-- MAIN TICKETING & WORKFLOW APPLICATION SHELL (Slim Icon Rail + Flyout Mega-Menu + Multi-Tab Top Bar) -->
+  <div id="app-view" class="desk-frame hidden">
+    <!-- Top Global Bar -->
+    <header class="desk-topbar">
+      <div class="brand-row">
         <button type="button" id="sidebar-home-btn" class="brand-btn" title="Back to Tracer Home">
           <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
           <span class="pill pill-desk">Desk</span>
         </button>
-        <div class="sidebar-sub">Legal Ops &amp; Workflows</div>
+        <button type="button" id="desk-back-btn" class="btn-secondary btn-sm">Workspace Hub</button>
+        <button type="button" id="topbar-new-ticket" class="btn-primary btn-sm">+ Create</button>
       </div>
-
-      <div class="sidebar-scroll">
-        <div class="nav-section">
-          <div class="nav-heading">Operations</div>
-          <button class="nav-item active" data-tab="dashboard">
-            <span>Command Dashboard</span>
-          </button>
-          <button class="nav-item" data-tab="requests">
-            <span>Ticket Queue</span>
-            <span id="badge-requests" class="nav-badge">0</span>
-          </button>
-          <button class="nav-item" data-tab="templates">
-            <span>Workflow Templates</span>
-            <span id="badge-templates" class="nav-badge">0</span>
-          </button>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-heading">Finance &amp; Executive</div>
-          <button class="nav-item" data-tab="sows">
-            <span>Clients &amp; SOWs</span>
-            <span id="badge-sows" class="nav-badge">0</span>
-          </button>
-          <button class="nav-item" data-tab="reports">
-            <span>Ops &amp; CEO Reports</span>
-          </button>
-          <button class="nav-item" data-tab="billing">
-            <span>Billing &amp; Volume</span>
-          </button>
-          <button class="nav-item" data-tab="receipts">
-            <span>Processing Receipts</span>
-            <span id="badge-receipts" class="nav-badge">0</span>
-          </button>
-          <button class="nav-item" data-tab="directory">
-            <span>Staff Directory</span>
-          </button>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-heading">Filter by Matter</div>
-          <div id="matters-rail" class="matters-list"></div>
-        </div>
+      <div class="desk-topbar-center">
+        <select id="global-matter-select" class="global-matter-select" title="Filter workspace by Matter">
+          <option value="">All Matters</option>
+        </select>
       </div>
-
-      <div class="sidebar-footer">
-        <div class="user-meta">
+      <div class="home-user-bar">
+        <div style="text-align:right;line-height:1.25;">
           <div id="user-name" class="user-name"></div>
           <div id="user-role" class="user-role"></div>
         </div>
         <button id="logout-btn" class="btn-ghost-sm">Sign out</button>
       </div>
-    </aside>
+    </header>
 
-    <main class="main-canvas">
-      <!-- TAB 1: COMMAND DASHBOARD -->
-      <section id="tab-dashboard" class="tab-panel subpage-scroll">
-        <div class="page-header">
-          <div>
-            <div class="brand-row" style="margin-bottom:4px;">
-              <button type="button" id="desk-back-btn" class="btn-secondary btn-sm">← Hub</button>
-              <h1>Legal Operations Command Dashboard</h1>
-            </div>
-            <p class="muted">Real-time overview of active eDiscovery queues, workflow stages, SLA deadlines, team workload, and SOW revenue.</p>
-          </div>
-          <div style="display:flex;gap:8px;">
-            <button type="button" id="dash-open-builder" class="btn-secondary">+ Workflow Template</button>
-            <button type="button" id="dash-new-ticket" class="btn-primary">+ New Service Request</button>
-          </div>
+    <div class="desk-body">
+      <!-- Slim Left Icon Rail (Zero emojis — crisp PNG icons) -->
+      <aside class="icon-rail" aria-label="Primary Navigation">
+        <button type="button" class="rail-btn active" data-rail="dashboard">
+          <img src="/assets/icons/dashboard.png" alt="" />
+          <span>Dashboard</span>
+        </button>
+        <button type="button" class="rail-btn" data-rail="workspace">
+          <img src="/assets/icons/workspace.png" alt="" />
+          <span>Workspace</span>
+        </button>
+        <button type="button" class="rail-btn" data-rail="reports">
+          <img src="/assets/icons/reports.png" alt="" />
+          <span>Reports</span>
+        </button>
+        <button type="button" class="rail-btn" data-rail="accounting">
+          <img src="/assets/icons/accounting.png" alt="" />
+          <span>Accounting</span>
+        </button>
+        <button type="button" class="rail-btn" data-rail="audit">
+          <img src="/assets/icons/audit.png" alt="" />
+          <span>Audit</span>
+        </button>
+        <button type="button" class="rail-btn" data-rail="directory">
+          <img src="/assets/icons/admin.png" alt="" />
+          <span>Admin</span>
+        </button>
+      </aside>
+
+      <!-- Flyout Mega-Menu: Workspace -->
+      <div id="flyout-workspace" class="flyout-menu hidden">
+        <div class="flyout-col">
+          <div class="flyout-heading">My Workspace</div>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="all">All Jobs / Tickets <span id="badge-requests" class="nav-badge">0</span></button>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="mine">My Assigned Jobs</button>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="qa">Pending QA &amp; Sign-Off</button>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="deadline">Court / SEC Deadlines</button>
+          <button type="button" class="flyout-link" data-go-tab="templates">Workflow Templates <span id="badge-templates" class="nav-badge">0</span></button>
+          <button type="button" class="flyout-link" data-go-tab="sows">Clients &amp; SOWs <span id="badge-sows" class="nav-badge">0</span></button>
+        </div>
+        <div class="flyout-col">
+          <div class="flyout-heading">Assets &amp; Connected Portals</div>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="all" data-cat="Ingestion">Physical Media &amp; Collection Log</button>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="all" data-cat="Production Export">Production Log</button>
+          <button type="button" class="flyout-link" id="flyout-open-drop">tracer Drop (FTP Accounts)</button>
+          <button type="button" class="flyout-link" id="flyout-open-discovery">tracer Discovery (Vault)</button>
+        </div>
+      </div>
+
+      <!-- Flyout Mega-Menu: Accounting -->
+      <div id="flyout-accounting" class="flyout-menu flyout-narrow hidden">
+        <div class="flyout-col">
+          <div class="flyout-heading">Billing &amp; Cost Recovery</div>
+          <button type="button" class="flyout-link" data-go-tab="sows">Client SOWs &amp; Rate Cards</button>
+          <button type="button" class="flyout-link" data-go-tab="billing">Billable Volume Telemetry</button>
+          <button type="button" class="flyout-link" data-go-tab="receipts">Processing Receipts <span id="badge-receipts" class="nav-badge">0</span></button>
+        </div>
+      </div>
+
+      <div class="desk-content-col">
+        <!-- Multi-Tab Workspace Strip -->
+        <div class="workspace-tabbar">
+          <button type="button" class="wtab active" data-wtab="dashboard">Dashboard - All Matters</button>
+          <button type="button" class="wtab" data-wtab="requests">Jobs &amp; Tickets</button>
+          <button type="button" class="wtab" data-wtab="templates">Workflow Builder</button>
+          <button type="button" class="wtab" data-wtab="reports">Ops &amp; CEO Reports</button>
+          <button type="button" id="wtab-active-ticket" class="wtab hidden"></button>
         </div>
 
-        <div id="dash-kpis" class="dash-kpi-grid"></div>
+        <main class="main-canvas">
+          <!-- Hidden legacy rail mount point for compatibility -->
+          <div id="matters-rail" class="hidden"></div>
 
-        <div class="dash-grid-2">
-          <div class="card">
-            <div class="card-head-row">
-              <h3>Tickets by Workflow Stage</h3>
-              <button type="button" class="btn-ghost-sm" id="dash-goto-kanban">Open Board →</button>
+          <!-- TAB 1: COMMAND DASHBOARD (With SVG Donut & Phase Curve Charts) -->
+          <section id="tab-dashboard" class="tab-panel subpage-scroll">
+            <div class="page-header">
+              <div>
+                <h1>All Matters Operations Dashboard</h1>
+                <p class="muted">Real-time overview of clients, active matters, ticket status, team workload, eDiscovery workflow phases, and SOW revenue.</p>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button type="button" id="dash-open-builder" class="btn-secondary">+ Workflow Template</button>
+                <button type="button" id="dash-new-ticket" class="btn-primary">+ New Service Request</button>
+              </div>
             </div>
-            <div id="dash-stage-bars"></div>
-          </div>
-          <div class="card">
-            <div class="card-head-row">
-              <h3>Team Workload (Active Tickets)</h3>
-              <button type="button" class="btn-ghost-sm" id="dash-goto-reports">CEO Report →</button>
-            </div>
-            <div id="dash-workload-bars"></div>
-          </div>
-        </div>
 
-        <div class="card table-card" style="margin-top:18px;">
-          <div class="card-head-row" style="padding:12px 16px;border-bottom:1px solid var(--border);margin:0;">
-            <h3>Priority &amp; Active Service Queue</h3>
-            <button type="button" class="btn-ghost-sm" id="dash-goto-queue">View Full Queue →</button>
-          </div>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Ticket ID</th>
-                <th>Summary</th>
-                <th>Matter</th>
-                <th>Priority</th>
-                <th>Assignee</th>
-                <th>Workflow Stage</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody id="dash-recent-tbody"></tbody>
-          </table>
-        </div>
-      </section>
+            <div id="dash-kpis" class="dash-kpi-grid"></div>
+
+            <div class="dash-grid-2" style="margin-bottom:16px;">
+              <div class="card">
+                <div class="card-head-row">
+                  <h3>Ticket Status Distribution</h3>
+                  <button type="button" class="btn-ghost-sm" id="dash-goto-kanban">Open Board</button>
+                </div>
+                <div id="dash-status-donut" class="donut-wrap"></div>
+              </div>
+              <div class="card">
+                <div class="card-head-row">
+                  <h3>Active Workload by Staff</h3>
+                  <button type="button" class="btn-ghost-sm" id="dash-goto-reports">CEO Report</button>
+                </div>
+                <div id="dash-workload-donut" class="donut-wrap"></div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom:16px;">
+              <div class="card-head-row">
+                <h3>Jobs by eDiscovery Workflow Phase</h3>
+                <span class="muted" style="font-size:12px;">5-stage pipeline distribution</span>
+              </div>
+              <div id="dash-phase-curve"></div>
+            </div>
+
+            <div class="card table-card">
+              <div class="card-head-row" style="padding:12px 16px;border-bottom:1px solid var(--border);margin:0;">
+                <h3>Priority &amp; Active Service Queue</h3>
+                <button type="button" class="btn-ghost-sm" id="dash-goto-queue">View Full Queue</button>
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Ticket ID</th>
+                    <th>Summary</th>
+                    <th>Matter</th>
+                    <th>Priority</th>
+                    <th>Assignee</th>
+                    <th>Workflow Stage</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="dash-recent-tbody"></tbody>
+              </table>
+            </div>
+          </section>
 
       <!-- TAB 2: TICKET QUEUE (TABLE + KANBAN + STRUCTURED ISSUE INSPECTOR) -->
       <section id="tab-requests" class="tab-panel subpage-scroll hidden">
@@ -655,7 +695,9 @@
           </table>
         </div>
       </section>
-    </main>
+        </main>
+      </div>
+    </div>
   </div>
 
   <!-- NEW TICKET MODAL -->

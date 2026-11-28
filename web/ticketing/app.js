@@ -102,10 +102,26 @@ function initials(email) {
   return name.slice(0, 2).toUpperCase();
 }
 
+function closeFlyouts() {
+  $('flyout-workspace')?.classList.add('hidden');
+  $('flyout-accounting')?.classList.add('hidden');
+}
+
 function switchTab(tabName) {
-  document.querySelectorAll('.nav-item').forEach((b) => {
-    b.classList.toggle('active', b.dataset.tab === tabName);
+  closeFlyouts();
+  document.querySelectorAll('.rail-btn').forEach((b) => {
+    const r = b.dataset.rail;
+    const match =
+      r === tabName ||
+      (r === 'workspace' && (tabName === 'requests' || tabName === 'templates')) ||
+      (r === 'accounting' && (tabName === 'sows' || tabName === 'billing' || tabName === 'receipts')) ||
+      (r === 'audit' && tabName === 'reports');
+    b.classList.toggle('active', match);
   });
+  document.querySelectorAll('.wtab[data-wtab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.wtab === tabName);
+  });
+  $('wtab-active-ticket')?.classList.remove('active');
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
   $(`tab-${tabName}`)?.classList.remove('hidden');
   if (tabName === 'requests') {
@@ -139,6 +155,14 @@ function renderMatters() {
     });
   });
 
+  const globalSel = $('global-matter-select');
+  if (globalSel) {
+    const prev = state.activeMatterFilter;
+    globalSel.innerHTML =
+      `<option value="">All Matters (${state.matters.length})</option>` +
+      state.matters.map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name}</option>`).join('');
+    globalSel.value = prev;
+  }
   if (select) {
     select.innerHTML = state.matters
       .map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name}</option>`)
@@ -197,50 +221,137 @@ function renderBarChart(containerId, items, formatter) {
     .join('');
 }
 
+function renderSvgDonut(containerId, items) {
+  const el = $(containerId);
+  if (!el) return;
+  const total = items.reduce((s, x) => s + x.val, 0);
+  if (!total) {
+    el.innerHTML = `<div class="muted" style="font-size:12.5px;">No data yet.</div>`;
+    return;
+  }
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  const arcs = items
+    .filter((x) => x.val > 0)
+    .map((x) => {
+      const len = (x.val / total) * c;
+      const svg = `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${x.color}" stroke-width="20" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 70 70)" />`;
+      offset += len;
+      return svg;
+    })
+    .join('');
+  el.innerHTML = `
+    <svg width="140" height="140" viewBox="0 0 140 140" aria-hidden="true">
+      <circle cx="70" cy="70" r="${r}" fill="none" stroke="#eef2f6" stroke-width="20" />
+      ${arcs}
+      <text x="70" y="68" text-anchor="middle" font-size="18" font-weight="800" fill="#111827">${total}</text>
+      <text x="70" y="84" text-anchor="middle" font-size="10.5" fill="#6b7280">Total</text>
+    </svg>
+    <div class="donut-legend">
+      ${items
+        .map(
+          (x) => `<div class="donut-legend-row">
+            <span><span class="donut-swatch" style="background:${x.color};"></span>${x.label}</span>
+            <strong>${x.val}</strong>
+          </div>`
+        )
+        .join('')}
+    </div>
+  `;
+}
+
+function renderPhaseCurve(containerId, points) {
+  const el = $(containerId);
+  if (!el) return;
+  const w = 760;
+  const h = 150;
+  const padX = 56;
+  const padY = 24;
+  const maxVal = Math.max(...points.map((p) => p.val), 1);
+  const stepX = (w - padX * 2) / Math.max(points.length - 1, 1);
+  const coords = points.map((p, i) => ({
+    x: padX + i * stepX,
+    y: h - padY - (p.val / maxVal) * (h - padY * 2 - 14),
+    label: p.label,
+    val: p.val,
+  }));
+  let d = `M ${coords[0].x} ${coords[0].y}`;
+  for (let i = 1; i < coords.length; i++) {
+    const prev = coords[i - 1];
+    const curr = coords[i];
+    const cx = (prev.x + curr.x) / 2;
+    d += ` C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`;
+  }
+  const area = `${d} L ${coords[coords.length - 1].x} ${h - padY} L ${coords[0].x} ${h - padY} Z`;
+  el.innerHTML = `
+    <svg viewBox="0 0 ${w} ${h + 22}" style="width:100%;height:auto;display:block;">
+      <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="#e5e7eb" stroke-width="1" />
+      <path d="${area}" fill="rgba(30, 64, 175, 0.08)" />
+      <path d="${d}" fill="none" stroke="#1e40af" stroke-width="2.5" />
+      ${coords
+        .map(
+          (pt) => `
+          <circle cx="${pt.x}" cy="${pt.y}" r="4.5" fill="#1e40af" />
+          <text x="${pt.x}" y="${pt.y - 10}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#111827">${pt.val}</text>
+          <text x="${pt.x}" y="${h + 4}" text-anchor="middle" font-size="11" fill="#64748b">${pt.label}</text>`
+        )
+        .join('')}
+    </svg>
+  `;
+}
+
 function renderDashboard() {
   const tickets = state.activeMatterFilter
     ? state.tickets.filter((t) => t.matter_code === state.activeMatterFilter)
     : state.tickets;
-  const openCount = tickets.filter((t) => t.status !== 'Closed').length;
-  const qaPending = tickets.filter((t) => t.status !== 'Closed' && (!t.phase_qa_by || !t.phase_coord_by)).length;
-  const deadlines = tickets.filter((t) => t.priority === 'Court/SEC Deadline' && t.status !== 'Closed').length;
+  const openOnly = tickets.filter((t) => t.status === 'Open').length;
+  const inProg = tickets.filter((t) => t.status === 'In Progress').length;
   const closedCount = tickets.filter((t) => t.status === 'Closed').length;
+  const openCount = openOnly + inProg;
+  const qaPending = tickets.filter((t) => t.status !== 'Closed' && (!t.phase_qa_by || !t.phase_coord_by)).length;
   const estRev = state.opsReport?.company_kpis?.total_estimated_revenue || 0;
 
   $('dash-kpis').innerHTML = `
-    <div class="dash-kpi"><div class="dash-kpi-val">${openCount}</div><div class="dash-kpi-lbl">Active Service Requests</div><div class="dash-kpi-sub">${closedCount} completed</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${qaPending}</div><div class="dash-kpi-lbl">Awaiting QA / Coord Sign-Off</div><div class="dash-kpi-sub">5-stage workflow gate</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${deadlines}</div><div class="dash-kpi-lbl">Court / SEC Deadlines</div><div class="dash-kpi-sub">Priority SLA watch</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${state.templates.length}</div><div class="dash-kpi-lbl">Workflow Templates</div><div class="dash-kpi-sub">Drag-and-drop builder</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">$${Number(estRev).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="dash-kpi-lbl">SOW-Backed Revenue</div><div class="dash-kpi-sub">${state.sows.length} active SOW(s)</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">${state.sows.length}</div><div class="dash-kpi-lbl">Active Client SOWs</div><div class="dash-kpi-sub">Rate cards live</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">${state.matters.length}</div><div class="dash-kpi-lbl">Active Matters</div><div class="dash-kpi-sub">Synced with Discovery</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">${openCount}</div><div class="dash-kpi-lbl">Active Jobs</div><div class="dash-kpi-sub">${closedCount} completed</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">${qaPending}</div><div class="dash-kpi-lbl">Pending QA / Sign-Off</div><div class="dash-kpi-sub">5-stage workflow gate</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">$${Number(estRev).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="dash-kpi-lbl">SOW-Backed Revenue</div><div class="dash-kpi-sub">CEO profitability</div></div>
   `;
+
+  renderSvgDonut('dash-status-donut', [
+    { label: 'Open', val: openOnly, color: '#2563eb' },
+    { label: 'In Progress', val: inProg, color: '#f59e0b' },
+    { label: 'Closed / Verified', val: closedCount, color: '#10b981' },
+  ]);
+
+  const byAssignee = {};
+  tickets.filter((t) => t.status !== 'Closed').forEach((t) => {
+    byAssignee[t.assignee_email] = (byAssignee[t.assignee_email] || 0) + 1;
+  });
+  const palette = ['#1e40af', '#047857', '#0369a1', '#d97706', '#7c3aed', '#db2777'];
+  renderSvgDonut(
+    'dash-workload-donut',
+    Object.entries(byAssignee).map(([email, val], idx) => ({
+      label: email.split('@')[0],
+      val,
+      color: palette[idx % palette.length],
+    }))
+  );
 
   const stageCounts = { intake: 0, exec: 0, qa: 0, coord: 0, closed: 0 };
   tickets.forEach((t) => {
     const k = ticketStageInfo(t).stageKey;
     stageCounts[k] = (stageCounts[k] || 0) + 1;
   });
-  renderBarChart(
-    'dash-stage-bars',
-    [
-      { label: '1. CPU Intake & Boss QC', val: stageCounts.intake },
-      { label: '2. Specialist Execution / Imaging', val: stageCounts.exec },
-      { label: '3. Specialist QA (@disco2)', val: stageCounts.qa },
-      { label: '4. Coordinator Sign-Off (@coord1)', val: stageCounts.coord },
-      { label: '5. Closed & Verified', val: stageCounts.closed },
-    ],
-    (v) => `${v} ticket${v === 1 ? '' : 's'}`
-  );
-
-  const byAssignee = {};
-  tickets.filter((t) => t.status !== 'Closed').forEach((t) => {
-    byAssignee[t.assignee_email] = (byAssignee[t.assignee_email] || 0) + 1;
-  });
-  renderBarChart(
-    'dash-workload-bars',
-    Object.entries(byAssignee).map(([email, val]) => ({ label: email, val })),
-    (v) => `${v} active`
-  );
+  renderPhaseCurve('dash-phase-curve', [
+    { label: '1. CPU Intake / Boss', val: stageCounts.intake },
+    { label: '2. Execution / Imaging', val: stageCounts.exec },
+    { label: '3. Specialist QA', val: stageCounts.qa },
+    { label: '4. Coordinator QC', val: stageCounts.coord },
+    { label: '5. Closed', val: stageCounts.closed },
+  ]);
 
   const tbody = $('dash-recent-tbody');
   tbody.innerHTML = tickets.slice(0, 8).length
@@ -368,6 +479,13 @@ async function openTicketIssue(ticketId) {
   switchTab('requests');
   $('queue-shell').classList.add('hidden');
   $('issue-shell').classList.remove('hidden');
+  const tTab = $('wtab-active-ticket');
+  if (tTab) {
+    tTab.textContent = ticketId;
+    tTab.classList.remove('hidden');
+    document.querySelectorAll('.wtab').forEach((b) => b.classList.remove('active'));
+    tTab.classList.add('active');
+  }
   await renderTicketDetail();
 }
 
@@ -1152,8 +1270,70 @@ document.querySelectorAll('.sample-card').forEach((btn) => {
     $('password').value = 'tracer-demo';
   });
 });
-document.querySelectorAll('.nav-item').forEach((btn) => {
-  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+// Slim Icon Rail + Flyout Mega-Menus + Workspace Tab Strip
+document.querySelectorAll('.rail-btn').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const rail = btn.dataset.rail;
+    if (rail === 'workspace') {
+      const wasOpen = !$('flyout-workspace').classList.contains('hidden');
+      closeFlyouts();
+      if (!wasOpen) $('flyout-workspace').classList.remove('hidden');
+      return;
+    }
+    if (rail === 'accounting') {
+      const wasOpen = !$('flyout-accounting').classList.contains('hidden');
+      closeFlyouts();
+      if (!wasOpen) $('flyout-accounting').classList.remove('hidden');
+      return;
+    }
+    if (rail === 'audit') {
+      switchTab('reports');
+      return;
+    }
+    switchTab(rail);
+  });
+});
+document.querySelectorAll('.flyout-link[data-go-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tab = btn.dataset.goTab;
+    if (btn.dataset.qview) {
+      state.activeQuickView = btn.dataset.qview;
+      $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((p) => {
+        p.classList.toggle('active', p.dataset.qview === btn.dataset.qview);
+      });
+    }
+    if ($('filter-category')) $('filter-category').value = btn.dataset.cat || '';
+    switchTab(tab);
+    renderQueue();
+  });
+});
+$('flyout-open-drop')?.addEventListener('click', () => {
+  closeFlyouts();
+  window.open(siblingUrl('drop'), 'tracer_drop');
+});
+$('flyout-open-discovery')?.addEventListener('click', () => {
+  closeFlyouts();
+  if (userHasDiscoveryScope(state.user)) window.open(siblingUrl('discovery'), 'tracer_discovery');
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.flyout-menu') && !e.target.closest('.icon-rail')) closeFlyouts();
+});
+document.querySelectorAll('.wtab[data-wtab]').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.wtab));
+});
+$('wtab-active-ticket')?.addEventListener('click', () => {
+  if (state.selectedTicketId) openTicketIssue(state.selectedTicketId);
+});
+$('global-matter-select')?.addEventListener('change', (e) => {
+  state.activeMatterFilter = e.target.value;
+  renderDashboard();
+  renderQueue();
+  renderReceiptsTable();
+});
+$('topbar-new-ticket')?.addEventListener('click', () => {
+  $('coc-section').classList.toggle('hidden', $('nt-category').value !== 'Ingestion');
+  $('ticket-modal').classList.remove('hidden');
 });
 
 // Dashboard shortcuts
