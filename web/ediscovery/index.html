@@ -727,6 +727,12 @@
 
       <div id="prod-status" class="status-banner hidden" style="margin-bottom:12px;"></div>
 
+      <!-- Production Section Sub-Tabs: Register vs. Metadata Templates -->
+      <div id="prod-subtabs" class="admin-subtabs" style="margin-bottom:14px;">
+        <button type="button" class="admin-stab active" data-psub="register">Production Register</button>
+        <button type="button" class="admin-stab" data-psub="templates">Metadata Templates (<span id="prod-templates-count">0</span>)</button>
+      </div>
+
       <!-- Collapsible Tagged-for-Production Queue (hidden by default) -->
       <div id="prod-tagged-drawer" class="card hidden" style="margin-bottom:14px;background:#f8fafc;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -736,10 +742,11 @@
         <div id="prod-tagged-queue" class="muted" style="font-size:12.5px;">No documents tagged for production yet.</div>
       </div>
 
-      <!-- Master Production Register Sheet -->
+      <!-- SUBTAB 1: Master Production Register Sheet -->
+      <div id="psub-register" class="prod-spane">
       <div class="card table-card prod-register-card" style="margin-bottom:18px;">
         <div class="prod-register-toolbar">
-          <input id="prod-register-filter" type="text" placeholder="Filter productions by ID, name, Bates range, ticket, or stamp..." autocomplete="off" />
+          <input id="prod-register-filter" type="text" placeholder="Filter productions by ID, name, Bates range, ticket, template, or stamp..." autocomplete="off" />
           <div style="display:flex;gap:8px;align-items:center;">
             <span id="prod-register-count" class="muted" style="font-size:12px;white-space:nowrap;">0 productions</span>
             <button type="button" id="export-concordance-btn" class="btn-secondary btn-sm">Matter .DAT</button>
@@ -756,7 +763,7 @@
                 <th>Text</th>
                 <th>Images (incl. Slipsheets)</th>
                 <th>Slipsheets</th>
-                <th>Metadata Header Fields Used</th>
+                <th>Metadata Template</th>
                 <th>Redactions</th>
                 <th>Confidentiality Stamping</th>
                 <th>Status</th>
@@ -765,6 +772,21 @@
             </thead>
             <tbody id="productions-list"></tbody>
           </table>
+        </div>
+      </div>
+      </div>
+
+      <!-- SUBTAB 2: Matter Metadata Export Templates -->
+      <div id="psub-templates" class="prod-spane hidden">
+        <div class="card" style="margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0;font-size:15px;">Matter Production Metadata Templates</h3>
+              <p class="muted" style="margin:3px 0 0;font-size:12.5px;">All production exports must use a named template so teams can audit the exact field combination at a glance without ad-hoc drift.</p>
+            </div>
+            <button type="button" id="open-new-template-modal" class="btn-secondary">+ New Metadata Template</button>
+          </div>
+          <div id="prod-templates-grid" class="prod-templates-grid"></div>
         </div>
       </div>
 
@@ -832,6 +854,10 @@
           <label>
             <span>Production Bates Prefix *</span>
             <input id="prod-prefix" type="text" value="TRCR" required />
+          </label>
+          <label>
+            <span>Metadata Export Template *</span>
+            <select id="prod-template-select" required></select>
           </label>
           <label>
             <span>Confidentiality Endorsement</span>
@@ -1050,6 +1076,50 @@
     <button type="button" class="ctx-item" data-ctx="copy-sha256">Copy SHA-256 Hash</button>
   </div>
 
-  <script src="/app.js?v=20261128e"></script>
+    <!-- Modal: Inspect Production Metadata Template Fields -->
+    <div id="inspect-template-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:560px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h2 id="inspect-tpl-title" style="margin:0;font-size:16px;">Metadata Template</h2>
+          <button type="button" id="close-inspect-tpl-modal" class="btn-ghost-sm">Close</button>
+        </div>
+        <p id="inspect-tpl-desc" class="muted" style="font-size:12px;margin:0 0 12px;"></p>
+        <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#047857;margin-bottom:6px;">Included Export Fields (In Order)</div>
+        <div id="inspect-tpl-used" class="prod-tpl-field-list" style="margin-bottom:14px;"></div>
+        <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Excluded / Unused Fields</div>
+        <div id="inspect-tpl-unused" class="prod-tpl-field-list"></div>
+      </div>
+    </div>
+
+    <!-- Modal: Create New Matter Metadata Template -->
+    <div id="new-template-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:560px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h2 style="margin:0;font-size:16px;">Create Production Metadata Template</h2>
+          <button type="button" id="close-new-tpl-modal" class="btn-ghost-sm">Close</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:0 0 12px;">Define a locked, named combination of EDRM metadata header fields for this matter's productions.</p>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <label style="margin:0;">
+            <span>Template Name *</span>
+            <input id="new-tpl-name" type="text" placeholder="e.g., FTC Second Request Standard" />
+          </label>
+          <label style="margin:0;">
+            <span>Description / Protocol Notes</span>
+            <input id="new-tpl-desc" type="text" placeholder="e.g., Agreed ESI protocol metadata fields" />
+          </label>
+          <div>
+            <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Select Included Metadata Fields</div>
+            <div id="new-tpl-fields-box" class="cols-checklist"></div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+            <button type="button" id="cancel-new-tpl-btn" class="btn-secondary">Cancel</button>
+            <button type="button" id="save-new-tpl-btn" class="btn-discovery">Save Template</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  <script src="/app.js?v=20261128f"></script>
 </body>
 </html>

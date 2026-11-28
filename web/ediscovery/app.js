@@ -1406,13 +1406,162 @@ $('btn-tag-production')?.addEventListener('click', async () => {
   await toggleProductionTag(state.selectedDoc.doc_id);
 });
 
-const DEFAULT_PROD_EXPORT_HEADERS = [
-  'BEGDOC', 'ENDDOC', 'BEGATTACH', 'ENDATTACH', 'CUSTODIAN', 'AUTHOR',
-  'SUBJECT', 'SENT_DATE', 'FILENAME', 'MD5', 'SHA256', 'CONFIDENTIALITY',
-  'NATIVE_LINK', 'TEXT_LINK', 'IMAGE_LINK',
+const ALL_PROD_EXPORT_FIELDS = [
+  'BEGDOC', 'ENDDOC', 'BEGATTACH', 'ENDATTACH', 'CONTROL_NUMBER', 'CUSTODIAN',
+  'AUTHOR', 'SUBJECT', 'SENT_DATE', 'FILENAME', 'MAGIC_TYPE', 'MD5', 'SHA256',
+  'CONFIDENTIALITY', 'NATIVE_LINK', 'TEXT_LINK', 'IMAGE_LINK',
 ];
 
+function prodTemplatesStorageKey() {
+  return `tracer_prod_templates_${state.activeMatterCode || 'default'}`;
+}
+function prodTemplateMapKey() {
+  return `tracer_prod_tpl_map_${state.activeMatterCode || 'default'}`;
+}
+
+function getMatterProdTemplates() {
+  const saved = JSON.parse(localStorage.getItem(prodTemplatesStorageKey()) || 'null');
+  if (Array.isArray(saved) && saved.length) return saved;
+  const defaults = [
+    {
+      id: 'tpl-ftc-standard',
+      name: 'FTC / DOJ Second Request Standard',
+      description: 'Full 17-field EDRM load file specification with hashes, confidentiality, and Native/Text/Image links.',
+      fields: [...ALL_PROD_EXPORT_FIELDS],
+    },
+    {
+      id: 'tpl-edrm-core',
+      name: 'Commercial Litigation EDRM Core',
+      description: 'Standard civil discovery metadata set (Bates, family, custodian, author, subject, date, MD5, links).',
+      fields: ['BEGDOC', 'ENDDOC', 'BEGATTACH', 'ENDATTACH', 'CUSTODIAN', 'AUTHOR', 'SUBJECT', 'SENT_DATE', 'FILENAME', 'MD5', 'CONFIDENTIALITY', 'NATIVE_LINK', 'TEXT_LINK', 'IMAGE_LINK'],
+    },
+    {
+      id: 'tpl-minimal-bates',
+      name: 'Minimal Bates & Links Only',
+      description: 'Lean load file for supplemental or rolling image-only productions.',
+      fields: ['BEGDOC', 'ENDDOC', 'CUSTODIAN', 'FILENAME', 'CONFIDENTIALITY', 'IMAGE_LINK'],
+    },
+  ];
+  localStorage.setItem(prodTemplatesStorageKey(), JSON.stringify(defaults));
+  return defaults;
+}
+
+function getProdTemplateForProduction(prodId) {
+  const templates = getMatterProdTemplates();
+  const map = JSON.parse(localStorage.getItem(prodTemplateMapKey()) || '{}');
+  const assignedId = map[prodId];
+  return templates.find((t) => t.id === assignedId) || templates[0];
+}
+
+function populateProdTemplateSelect() {
+  const sel = $('prod-template-select');
+  if (!sel) return;
+  const templates = getMatterProdTemplates();
+  sel.innerHTML = templates
+    .map((t) => `<option value="${t.id}">${t.name} (${t.fields.length} fields)</option>`)
+    .join('');
+}
+
+function openInspectTemplateModal(tplId) {
+  const templates = getMatterProdTemplates();
+  const tpl = templates.find((t) => t.id === tplId) || templates[0];
+  if (!tpl) return;
+  $('inspect-tpl-title').textContent = `${tpl.name} (${tpl.fields.length} fields)`;
+  $('inspect-tpl-desc').textContent = tpl.description || 'Locked matter production metadata template.';
+  const usedSet = new Set(tpl.fields);
+  $('inspect-tpl-used').innerHTML = tpl.fields
+    .map((f, i) => `<span class="prod-meta-chip" style="background:#ecfdf5;border-color:#a7f3d0;color:#047857;">${i + 1}. ${f}</span>`)
+    .join('');
+  const unused = ALL_PROD_EXPORT_FIELDS.filter((f) => !usedSet.has(f));
+  $('inspect-tpl-unused').innerHTML = unused.length
+    ? unused.map((f) => `<span class="prod-meta-chip" style="opacity:0.65;">${f}</span>`).join('')
+    : `<span class="muted" style="font-size:12px;">All available EDRM fields are included in this template.</span>`;
+  $('inspect-template-modal')?.classList.remove('hidden');
+}
+
+function renderProdTemplatesTab() {
+  const templates = getMatterProdTemplates();
+  if ($('prod-templates-count')) $('prod-templates-count').textContent = templates.length;
+  populateProdTemplateSelect();
+  const grid = $('prod-templates-grid');
+  if (!grid) return;
+  grid.innerHTML = templates
+    .map(
+      (t) => `
+      <div class="prod-tpl-card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <strong style="font-size:14px;color:#0f172a;">${t.name}</strong>
+          <span class="badge badge-ok">${t.fields.length} fields</span>
+        </div>
+        <div class="muted" style="font-size:12px;">${t.description || 'Custom matter metadata template.'}</div>
+        <div class="prod-meta-chips" style="max-width:none;">
+          ${t.fields.slice(0, 8).map((f) => `<span class="prod-meta-chip">${f}</span>`).join('')}
+          ${t.fields.length > 8 ? `<span class="prod-meta-chip">+${t.fields.length - 8} more</span>` : ''}
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:6px;">
+          <button type="button" class="btn-secondary btn-sm btn-inspect-tpl" data-tpl-id="${t.id}">Inspect All Fields</button>
+          ${templates.length > 1 ? `<button type="button" class="btn-ghost-sm btn-del-tpl" data-tpl-id="${t.id}" style="color:#b91c1c;">Delete</button>` : ''}
+        </div>
+      </div>`
+    )
+    .join('');
+
+  grid.querySelectorAll('.btn-inspect-tpl').forEach((btn) => {
+    btn.addEventListener('click', () => openInspectTemplateModal(btn.dataset.tplId));
+  });
+  grid.querySelectorAll('.btn-del-tpl').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = getMatterProdTemplates().filter((t) => t.id !== btn.dataset.tplId);
+      if (next.length) {
+        localStorage.setItem(prodTemplatesStorageKey(), JSON.stringify(next));
+        renderProdTemplatesTab();
+        renderProductionRegister();
+      }
+    });
+  });
+}
+
+$('prod-subtabs')?.querySelectorAll('.admin-stab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    $('prod-subtabs').querySelectorAll('.admin-stab').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.prod-spane').forEach((p) => p.classList.add('hidden'));
+    $(`psub-${btn.dataset.psub}`)?.classList.remove('hidden');
+    if (btn.dataset.psub === 'templates') renderProdTemplatesTab();
+  });
+});
+
+$('close-inspect-tpl-modal')?.addEventListener('click', () => $('inspect-template-modal')?.classList.add('hidden'));
+$('open-new-template-modal')?.addEventListener('click', () => {
+  const box = $('new-tpl-fields-box');
+  if (box) {
+    box.innerHTML = ALL_PROD_EXPORT_FIELDS.map(
+      (f) => `<div class="col-cfg-row"><label><input type="checkbox" value="${f}" checked /> <code>${f}</code></label></div>`
+    ).join('');
+  }
+  $('new-template-modal')?.classList.remove('hidden');
+});
+$('close-new-tpl-modal')?.addEventListener('click', () => $('new-template-modal')?.classList.add('hidden'));
+$('cancel-new-tpl-btn')?.addEventListener('click', () => $('new-template-modal')?.classList.add('hidden'));
+$('save-new-tpl-btn')?.addEventListener('click', () => {
+  const name = ($('new-tpl-name')?.value || '').trim();
+  const desc = ($('new-tpl-desc')?.value || '').trim();
+  const fields = Array.from(document.querySelectorAll('#new-tpl-fields-box input[type="checkbox"]:checked')).map((cb) => cb.value);
+  if (!name || !fields.length) {
+    alert('Enter a template name and select at least one metadata field.');
+    return;
+  }
+  const templates = getMatterProdTemplates();
+  templates.push({ id: `tpl-${Date.now()}`, name, description: desc, fields });
+  localStorage.setItem(prodTemplatesStorageKey(), JSON.stringify(templates));
+  $('new-tpl-name').value = '';
+  $('new-tpl-desc').value = '';
+  $('new-template-modal')?.classList.add('hidden');
+  renderProdTemplatesTab();
+});
+
 $('open-create-prod-modal')?.addEventListener('click', () => {
+  populateProdTemplateSelect();
   $('create-prod-modal')?.classList.remove('hidden');
 });
 $('close-create-prod-modal')?.addEventListener('click', () => {
@@ -1438,6 +1587,7 @@ $('prod-register-filter')?.addEventListener('input', () => renderProductionRegis
 async function loadProductions() {
   if (!state.activeMatterCode) return;
   await refreshProductionTaggedQueue();
+  renderProdTemplatesTab();
   try {
     state.productions = await api(`/api/productions?matter_code=${encodeURIComponent(state.activeMatterCode)}`);
     renderProductionRegister();
@@ -1463,7 +1613,8 @@ function renderProductionRegister() {
           (p.prod_name || '').toLowerCase().includes(q) ||
           (p.bates_prefix || '').toLowerCase().includes(q) ||
           (p.ticket_id || '').toLowerCase().includes(q) ||
-          (p.confidentiality_stamp || '').toLowerCase().includes(q)
+          (p.confidentiality_stamp || '').toLowerCase().includes(q) ||
+          (getProdTemplateForProduction(p.prod_id)?.name || '').toLowerCase().includes(q)
       )
     : allProds;
 
@@ -1492,9 +1643,7 @@ function renderProductionRegister() {
       const redactionBadge = hasRedactions
         ? `<span class="badge badge-warn">Redacted</span>`
         : `<span class="badge" style="background:#f1f5f9;color:#475569;">None (0)</span>`;
-      const metaPreview = DEFAULT_PROD_EXPORT_HEADERS.slice(0, 6)
-        .map((h) => `<span class="prod-meta-chip">${h}</span>`)
-        .join('') + `<span class="prod-meta-chip" title="${DEFAULT_PROD_EXPORT_HEADERS.join(', ')}">+${DEFAULT_PROD_EXPORT_HEADERS.length - 6} fields</span>`;
+      const tpl = getProdTemplateForProduction(p.prod_id);
       const isProduced = p.status === 'PRODUCED';
       const isImaged = p.status === 'IMAGED_AND_SLIPSHEETED' || isProduced;
       const isQcApproved = p.counsel_qc_status === 'Approved by Counsel';
@@ -1530,7 +1679,10 @@ function renderProductionRegister() {
             <span class="badge ${slipsheets > 0 ? 'badge-warn' : ''}" style="${slipsheets === 0 ? 'background:#f1f5f9;color:#475569;' : ''}">${slipsheets.toLocaleString()}</span>
           </td>
           <td>
-            <div class="prod-meta-chips" title="${DEFAULT_PROD_EXPORT_HEADERS.join(', ')}">${metaPreview}</div>
+            <button type="button" class="btn-tpl-pill btn-inspect-prod-tpl" data-tpl-id="${tpl.id}" title="Click to inspect all metadata fields in this template">
+              <span>${tpl.name}</span>
+              <span class="tpl-cnt">${tpl.fields.length}</span>
+            </button>
           </td>
           <td>${redactionBadge}</td>
           <td>
@@ -1553,6 +1705,9 @@ function renderProductionRegister() {
     })
     .join('');
 
+  container.querySelectorAll('.btn-inspect-prod-tpl').forEach((btn) => {
+    btn.addEventListener('click', () => openInspectTemplateModal(btn.dataset.tplId));
+  });
   container.querySelectorAll('button[data-prod-image]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const banner = $('prod-status');
@@ -1653,6 +1808,12 @@ $('prod-create-form')?.addEventListener('submit', async (e) => {
         slipsheet_text: $('prod-slip-text').value.trim(),
       }),
     });
+    const tplId = $('prod-template-select')?.value;
+    if (tplId) {
+      const map = JSON.parse(localStorage.getItem(prodTemplateMapKey()) || '{}');
+      map[created.prod_id] = tplId;
+      localStorage.setItem(prodTemplateMapKey(), JSON.stringify(map));
+    }
     banner.textContent = `Created ${created.prod_id} (${created.prod_name}) with ${created.total_docs} document(s). Ready for imaging & slipsheeting.`;
     $('create-prod-modal')?.classList.add('hidden');
     await loadProductions();
