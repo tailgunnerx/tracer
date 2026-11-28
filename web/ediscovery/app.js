@@ -694,16 +694,14 @@ async function refreshAll() {
   const mQuery = state.activeMatterCode
     ? `?matter_code=${encodeURIComponent(state.activeMatterCode)}`
     : '';
-  const [matters, allDocs, filters, batches, overlays, exceptions] = await Promise.all([
+  const [matters, filters, batches, overlays, exceptions] = await Promise.all([
     api('/api/matters'),
-    api('/api/documents'),
     api(`/api/filters${mQuery}`),
     api(`/api/batches${mQuery}`),
     api(`/api/overlays${mQuery}`),
     api(`/api/exceptions${mQuery}`),
   ]);
   state.matters = matters;
-  state.allDocs = allDocs;
   state.filters = filters;
   state.batches = batches;
   state.overlays = overlays;
@@ -745,7 +743,8 @@ function showHome() {
   $('home-view').classList.remove('hidden');
   $('home-greeting').textContent = `Welcome back, ${state.user.display_name}`;
   $('home-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
-  $('hub-discovery-stats').innerHTML = `<strong>${buildMattersList().length}</strong> matters · <strong>${state.allDocs.length}</strong> live indexed docs · <strong>${state.overlays.length}</strong> overlays`;
+  const totalDocs = (state.matters || []).reduce((sum, m) => sum + (m.doc_count || 0), 0);
+  $('hub-discovery-stats').innerHTML = `<strong>${buildMattersList().length}</strong> matters · <strong>${totalDocs}</strong> live indexed docs · <strong>${state.overlays.length}</strong> overlays`;
 
   const hasDesk = userHasDeskScope(state.user);
   const deskCard = $('hub-desk-card');
