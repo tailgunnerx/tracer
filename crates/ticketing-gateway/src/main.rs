@@ -6,7 +6,7 @@ use anyhow::Result;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -66,6 +66,8 @@ pub struct Ticket {
     pub conversion_tech: String,
     pub phase_intake_by: Option<String>,
     pub phase_intake_at: Option<String>,
+    pub phase_cpuboss_by: Option<String>,
+    pub phase_cpuboss_at: Option<String>,
     pub phase_execution_by: Option<String>,
     pub phase_execution_at: Option<String>,
     pub phase_qa_by: Option<String>,
@@ -106,6 +108,25 @@ pub struct ActivityEvent {
     pub matter_code: Option<String>,
     pub summary: String,
     pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorkflowTemplate {
+    pub template_id: String,
+    pub name: String,
+    pub category: String,
+    pub description: String,
+    pub stages_json: String,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateTemplateRequest {
+    name: String,
+    category: String,
+    description: Option<String>,
+    stages_json: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -404,8 +425,55 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
             summary TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS workflow_templates (
+            template_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            stages_json TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
         "#,
     )?;
+
+    // Seed 3 standard eDiscovery workflow templates if table is empty
+    let tpl_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM workflow_templates", [], |r| r.get(0))
+        .unwrap_or(0);
+    if tpl_count == 0 {
+        let now = Utc::now().to_rfc3339();
+        let defaults = [
+            (
+                "TPL-INGEST-STD",
+                "Standard ESI Ingestion & QA",
+                "Ingestion",
+                "End-to-end electronic data intake from Tracer Drop through 9-stage Rust ingestion and dual QA sign-off.",
+                r#"[{"id":"intake","label":"CPU Intake","owner":"@cpu","sla_hrs":2},{"id":"cpuboss","label":"CPU Boss Verification","owner":"@cpuboss","sla_hrs":2},{"id":"ingest","label":"9-Stage ESI Ingestion","owner":"@disco1","sla_hrs":8},{"id":"qa","label":"Specialist QA Check","owner":"@disco2","sla_hrs":4},{"id":"coord","label":"Coordinator Final Sign-Off","owner":"@coord1","sla_hrs":2}]"#,
+            ),
+            (
+                "TPL-PHYS-SCAN",
+                "Physical Media Scan, OCR & Load",
+                "Ingestion",
+                "Paper boxes and physical drives: chain-of-custody logging, scanning/OCR conversion markers, and vault loading.",
+                r#"[{"id":"intake","label":"Physical CoC Intake","owner":"@cpu","sla_hrs":2},{"id":"scan","label":"Box Scan & OCR Conversion","owner":"@cpu","sla_hrs":12},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"@cpuboss","sla_hrs":2},{"id":"ingest","label":"Vault Load & Indexing","owner":"@disco1","sla_hrs":6},{"id":"qa","label":"Specialist QA Audit","owner":"@disco2","sla_hrs":4},{"id":"coord","label":"Coordinator Sign-Off","owner":"@coord1","sla_hrs":2}]"#,
+            ),
+            (
+                "TPL-SEC-PROD",
+                "SEC Production Deliverable & Slipsheeting",
+                "Production Export",
+                "Full production workflow: TIFF imaging, counsel-specified slipsheeting, @lawyer Pre-QC, Concordance/Opticon packaging.",
+                r#"[{"id":"intake","label":"Production Spec Intake","owner":"@cpu","sla_hrs":2},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"@cpuboss","sla_hrs":2},{"id":"image","label":"Imaging & Slipsheeting","owner":"@disco1","sla_hrs":8},{"id":"tag","label":"Production Set Tagging","owner":"@john","sla_hrs":4},{"id":"counsel_qc","label":"Counsel Pre-Production QC","owner":"@lawyer","sla_hrs":12},{"id":"run","label":"Production Burn & Load Files","owner":"@john","sla_hrs":6},{"id":"qa","label":"Specialist QA Verification","owner":"@disco2","sla_hrs":4},{"id":"coord","label":"Coordinator Final Release","owner":"@coord1","sla_hrs":2}]"#,
+            ),
+        ];
+        for (id, name, cat, desc, stages) in defaults {
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO workflow_templates (template_id, name, category, description, stages_json, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 'pm@ops.local', ?6)",
+                params![id, name, cat, desc, stages, now],
+            );
+        }
+    }
 
     // Idempotent migrations for existing tickets.db files
     let migrations = [
@@ -430,6 +498,8 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         "ALTER TABLE tickets ADD COLUMN conversion_tech TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE tickets ADD COLUMN phase_intake_by TEXT",
         "ALTER TABLE tickets ADD COLUMN phase_intake_at TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_cpuboss_by TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_cpuboss_at TEXT",
         "ALTER TABLE tickets ADD COLUMN phase_execution_by TEXT",
         "ALTER TABLE tickets ADD COLUMN phase_execution_at TEXT",
         "ALTER TABLE tickets ADD COLUMN phase_qa_by TEXT",
@@ -464,6 +534,8 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/billing/summary", get(billing_summary))
         .route("/api/sows", get(list_sows).post(create_sow))
         .route("/api/sows/:sow_id", patch(update_sow))
+        .route("/api/templates", get(list_templates).post(create_template))
+        .route("/api/templates/:template_id", delete(delete_template))
         .route("/api/reports/operations", get(operations_report))
         .route("/api/directory", get(list_directory))
         .route(
@@ -670,15 +742,17 @@ fn map_ticket_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Ticket> {
         conversion_tech: r.get(26)?,
         phase_intake_by: r.get(27)?,
         phase_intake_at: r.get(28)?,
-        phase_execution_by: r.get(29)?,
-        phase_execution_at: r.get(30)?,
-        phase_qa_by: r.get(31)?,
-        phase_qa_at: r.get(32)?,
-        phase_coord_by: r.get(33)?,
-        phase_coord_at: r.get(34)?,
-        receipt_count: r.get(35)?,
-        created_at: r.get(36)?,
-        updated_at: r.get(37)?,
+        phase_cpuboss_by: r.get(29)?,
+        phase_cpuboss_at: r.get(30)?,
+        phase_execution_by: r.get(31)?,
+        phase_execution_at: r.get(32)?,
+        phase_qa_by: r.get(33)?,
+        phase_qa_at: r.get(34)?,
+        phase_coord_by: r.get(35)?,
+        phase_coord_at: r.get(36)?,
+        receipt_count: r.get(37)?,
+        created_at: r.get(38)?,
+        updated_at: r.get(39)?,
     })
 }
 
@@ -695,7 +769,8 @@ async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Res
                   t.hsm_key_ref, t.source_sha256, t.billing_code, t.sec_checklist_json,
                   t.conversion_required, t.media_type, t.conversion_stage, t.box_id,
                   t.pages_scanned, t.images_created, t.conversion_tech,
-                  t.phase_intake_by, t.phase_intake_at, t.phase_execution_by, t.phase_execution_at,
+                  t.phase_intake_by, t.phase_intake_at, t.phase_cpuboss_by, t.phase_cpuboss_at,
+                  t.phase_execution_by, t.phase_execution_at,
                   t.phase_qa_by, t.phase_qa_at, t.phase_coord_by, t.phase_coord_at,
                   (SELECT COUNT(*) FROM operational_receipts r
                    WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id) AS receipt_count,
@@ -854,6 +929,8 @@ async fn create_ticket(
                     conversion_tech,
                     phase_intake_by: Some(claims.email),
                     phase_intake_at: Some(now.clone()),
+                    phase_cpuboss_by: None,
+                    phase_cpuboss_at: None,
                     phase_execution_by: None,
                     phase_execution_at: None,
                     phase_qa_by: None,
@@ -1013,11 +1090,17 @@ async fn update_ticket(
     }
     if let Some(ref phase) = req.complete_phase {
         let (col_by, col_at, action_type, label) = match phase.as_str() {
+            "cpuboss" => (
+                "phase_cpuboss_by",
+                "phase_cpuboss_at",
+                "PHASE_CPUBOSS_SIGNED",
+                "CPU Supervisor Verification (@cpuboss)",
+            ),
             "execution" => (
                 "phase_execution_by",
                 "phase_execution_at",
                 "PHASE_EXECUTION_SIGNED",
-                "Specialist Execution (@disco1)",
+                "Specialist Execution / Imaging (@disco1 / @john)",
             ),
             "qa" => (
                 "phase_qa_by",
@@ -1031,7 +1114,7 @@ async fn update_ticket(
                 "PHASE_COORD_SIGNED",
                 "Project Coordinator Final Sign-Off (@coord1)",
             ),
-            _ => return json_error(StatusCode::BAD_REQUEST, "Unknown phase (expected execution, qa, or coord)"),
+            _ => return json_error(StatusCode::BAD_REQUEST, "Unknown phase (expected cpuboss, execution, qa, or coord)"),
         };
         let sql = format!(
             "UPDATE tickets SET {col_by} = ?1, {col_at} = ?2, status = CASE WHEN status = 'Open' THEN 'In Progress' ELSE status END, updated_at = ?2 WHERE ticket_id = ?3"
@@ -1107,7 +1190,8 @@ async fn export_ticket_audit(
                       t.hsm_key_ref, t.source_sha256, t.billing_code, t.sec_checklist_json,
                       t.conversion_required, t.media_type, t.conversion_stage, t.box_id,
                       t.pages_scanned, t.images_created, t.conversion_tech,
-                      t.phase_intake_by, t.phase_intake_at, t.phase_execution_by, t.phase_execution_at,
+                      t.phase_intake_by, t.phase_intake_at, t.phase_cpuboss_by, t.phase_cpuboss_at,
+                      t.phase_execution_by, t.phase_execution_at,
                       t.phase_qa_by, t.phase_qa_at, t.phase_coord_by, t.phase_coord_at,
                       (SELECT COUNT(*) FROM operational_receipts r
                        WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id),
@@ -1620,7 +1704,7 @@ async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -
             r#"SELECT actor_email, actor_name, actor_role,
                       SUM(CASE WHEN action_type = 'TICKET_CREATED' THEN 1 ELSE 0 END),
                       SUM(CASE WHEN action_type = 'TICKET_CLOSED' THEN 1 ELSE 0 END),
-                      SUM(CASE WHEN action_type IN ('PHASE_EXECUTION_SIGNED','PHASE_QA_SIGNED','PHASE_COORD_SIGNED') THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN action_type IN ('PHASE_CPUBOSS_SIGNED','PHASE_EXECUTION_SIGNED','PHASE_QA_SIGNED','PHASE_COORD_SIGNED') THEN 1 ELSE 0 END),
                       SUM(CASE WHEN action_type = 'CONVERSION_UPDATED' THEN 1 ELSE 0 END),
                       SUM(CASE WHEN action_type = 'RECEIPT_INGESTED' THEN 1 ELSE 0 END),
                       COUNT(*),
@@ -1697,6 +1781,90 @@ async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -
         "recent_activity": recent_activity
     }))
     .into_response()
+}
+
+async fn list_templates(State(state): State<DeskState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+    let mut stmt = match conn.prepare(
+        "SELECT template_id, name, category, description, stages_json, created_by, created_at FROM workflow_templates ORDER BY created_at DESC",
+    ) {
+        Ok(s) => s,
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(WorkflowTemplate {
+                template_id: r.get(0)?,
+                name: r.get(1)?,
+                category: r.get(2)?,
+                description: r.get(3)?,
+                stages_json: r.get(4)?,
+                created_by: r.get(5)?,
+                created_at: r.get(6)?,
+            })
+        })
+        .and_then(|m| m.collect::<std::result::Result<Vec<_>, _>>());
+    match rows {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn create_template(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateTemplateRequest>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if req.name.trim().is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "Template name is required");
+    }
+    let conn = state.db.lock().unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM workflow_templates", [], |r| r.get(0))
+        .unwrap_or(0);
+    let template_id = format!("TPL-CUSTOM-{:03}", count + 1);
+    let now = Utc::now().to_rfc3339();
+    let desc = req.description.unwrap_or_default();
+    let res = conn.execute(
+        "INSERT INTO workflow_templates (template_id, name, category, description, stages_json, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![template_id, req.name.trim(), req.category.trim(), desc, req.stages_json, claims.email, now],
+    );
+    match res {
+        Ok(_) => (
+            StatusCode::CREATED,
+            Json(WorkflowTemplate {
+                template_id,
+                name: req.name.trim().into(),
+                category: req.category.trim().into(),
+                description: desc,
+                stages_json: req.stages_json,
+                created_by: claims.email,
+                created_at: now,
+            }),
+        )
+            .into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn delete_template(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    AxumPath(template_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+    let _ = conn.execute("DELETE FROM workflow_templates WHERE template_id = ?1", params![template_id]);
+    Json(serde_json::json!({ "deleted": true })).into_response()
 }
 
 async fn list_directory(State(state): State<DeskState>, headers: HeaderMap) -> Response {

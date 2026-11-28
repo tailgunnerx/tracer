@@ -47,9 +47,17 @@
             <strong>Taylor Kim (@disco2)</strong>
             <span>eDiscovery Specialist #2 (QA) · Desk + Discovery</span>
           </button>
+          <button type="button" class="sample-card" data-email="john@tracerlegal.com">
+            <strong>John Carter (@john)</strong>
+            <span>Discovery Production Lead · Desk + Discovery</span>
+          </button>
           <button type="button" class="sample-card" data-email="coord1@tracerlegal.com">
             <strong>Casey Morales (@coord1)</strong>
             <span>Project Coordinator · Desk + Discovery</span>
+          </button>
+          <button type="button" class="sample-card sample-blocked" data-email="cpuboss@tracerlegal.com">
+            <strong>Derek Shaw (@cpuboss)</strong>
+            <span class="text-danger">CPU Supervisor · 403 Blocked here</span>
           </button>
           <button type="button" class="sample-card" data-email="reviewer@vault.local">
             <strong>Jordan Brooks</strong>
@@ -696,10 +704,50 @@
     <section id="tab-productions" class="tab-panel wb-subpage hidden">
       <div class="page-header">
         <div>
-          <h1>Productions &amp; Atomic Metadata Lineage</h1>
-          <p class="muted">Export Concordance <code>.dat</code> load files with deterministic Bates numbers, apply atomic overlays, or execute 1-click rollbacks.</p>
+          <h1>Productions, Imaging, Slipsheeting &amp; Metadata Lineage</h1>
+          <p class="muted">Create ticket-locked production sets (<code>@john</code>), run TIFF imaging &amp; counsel-specified slipsheeting (<code>@disco1</code>), capture <code>@lawyer</code> Pre-Production QC, and export Concordance <code>.DAT</code> + Opticon <code>.OPT</code> load files.</p>
         </div>
-        <button type="button" id="export-concordance-btn" class="btn-discovery">Download Concordance .DAT Load File</button>
+        <button type="button" id="export-concordance-btn" class="btn-discovery">Download Concordance .DAT</button>
+      </div>
+
+      <!-- Production Pipeline Workbench (@disco1 Imaging/Slipsheets + @john Production Lead + @lawyer Pre-QC) -->
+      <div class="card" style="margin-bottom:20px;">
+        <h3 style="margin:0 0 12px;font-size:15px;">Create New Production Set (<code>@john</code>)</h3>
+        <form id="prod-create-form" class="ingest-grid">
+          <label>
+            <span>Open Production Ticket ID *</span>
+            <input id="prod-ticket" type="text" placeholder="e.g., TKT-1010" required />
+          </label>
+          <label>
+            <span>Production Set Name *</span>
+            <input id="prod-name" type="text" placeholder="e.g., SEC Rolling Production Vol. 001" required />
+          </label>
+          <label>
+            <span>Production Bates Prefix *</span>
+            <input id="prod-prefix" type="text" value="APEX" required />
+          </label>
+          <label>
+            <span>Confidentiality Endorsement</span>
+            <select id="prod-conf">
+              <option>CONFIDENTIAL</option>
+              <option>HIGHLY CONFIDENTIAL — AEO</option>
+              <option>PRIVILEGED / REDACTED</option>
+            </select>
+          </label>
+          <label>
+            <span>Slipsheet Extensions (per <code>@lawyer</code>)</span>
+            <input id="prod-slip-exts" type="text" value="csv,xlsx,xls,pptx,mp4,wav,zip" />
+          </label>
+          <label>
+            <span>Slipsheet Burn-In Text</span>
+            <input id="prod-slip-text" type="text" value="PRODUCED IN NATIVE FORMAT PER COUNSEL SPECS" />
+          </label>
+          <div style="display:flex;align-items:flex-end;">
+            <button type="submit" class="btn-discovery full-width">Tag Matter Docs for Production</button>
+          </div>
+        </form>
+        <div id="prod-status" class="status-banner hidden"></div>
+        <div id="productions-list" class="stack" style="margin-top:14px;"></div>
       </div>
 
       <div class="card" style="margin-bottom:20px;">

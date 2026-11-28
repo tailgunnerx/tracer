@@ -10,8 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use ediscovery_engine::{
-    CreateMatterInput, DedupeScope, IngestionOptions, OverlayRowInput, SearchQuery,
-    UpsertMatterMemberInput, VaultEngine,
+    CreateMatterInput, CreateProductionInput, DedupeScope, IngestionOptions, OverlayRowInput,
+    SearchQuery, UpsertMatterMemberInput, VaultEngine,
 };
 use futures_util::SinkExt;
 use serde::{Deserialize, Serialize};
@@ -137,6 +137,11 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/filters", get(get_filters))
         .route("/api/eca", get(get_eca))
         .route("/api/productions/concordance", get(export_concordance))
+        .route("/api/productions", get(list_productions).post(create_production))
+        .route("/api/productions/:prod_id/image", post(image_production))
+        .route("/api/productions/:prod_id/counsel-qc", post(approve_production_qc))
+        .route("/api/productions/:prod_id/run", post(run_production))
+        .route("/api/productions/:prod_id/opt", get(export_production_opt))
         .route("/api/batches", get(list_batches))
         .route("/api/exceptions", get(list_exceptions))
         .route("/api/exceptions/:exception_id/retry", post(retry_exception))
@@ -619,6 +624,121 @@ async fn delete_matter_member(
     match state.engine.delete_matter_member(&matter_code, member_id) {
         Ok(true) => Json(serde_json::json!({ "deleted": true })).into_response(),
         Ok(false) => json_error(StatusCode::NOT_FOUND, "Matter member not found"),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct CounselQcRequest {
+    approver_label: Option<String>,
+}
+
+async fn list_productions(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(p): Query<FilterParams>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.list_productions(p.matter_code.as_deref()) {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn create_production(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateProductionInput>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = validate_open_ticket(&state, &req.ticket_id).await {
+        return resp;
+    }
+    match state.engine.create_production_set(&claims.email, req) {
+        Ok(p) => (StatusCode::CREATED, Json(p)).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn image_production(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(prod_id): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.image_and_slipsheet_production(&prod_id, &claims.email) {
+        Ok(p) => Json(p).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn approve_production_qc(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(prod_id): AxumPath<String>,
+    Json(req): Json<CounselQcRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let label = req
+        .approver_label
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("@lawyer (recorded by {})", claims.email));
+    match state.engine.approve_production_counsel_qc(&prod_id, &label) {
+        Ok(p) => Json(p).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn run_production(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(prod_id): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.execute_production_run(&prod_id, &claims.email) {
+        Ok(outcome) => {
+            push_receipt_to_desk(&state, &outcome.receipt).await;
+            Json(outcome).into_response()
+        }
+        Err(e) => json_error(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+    }
+}
+
+async fn export_production_opt(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(prod_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.export_production_opt(&prod_id) {
+        Ok(opt) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "text/plain; charset=utf-8".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{prod_id}.opt\""),
+                ),
+            ],
+            opt,
+        )
+            .into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

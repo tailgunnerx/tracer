@@ -3,18 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>tracer Desk — Legal Operations &amp; Service Management</title>
+  <title>tracer Desk — Legal Operations &amp; Workflow Management</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <!-- LOGIN VIEW -->
   <div id="login-view" class="login-shell hidden">
     <div class="login-card">
       <div class="brand-row">
         <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img" />
         <span class="pill pill-desk">Desk</span>
       </div>
-      <p class="subtitle">Legal Operations &amp; Service Management</p>
-      <p class="lead">Coordinate litigation support requests, chain-of-custody intake, approval gates, and verified operational receipts.</p>
+      <p class="subtitle">Legal Operations, Ticketing &amp; Workflow Management</p>
+      <p class="lead">Coordinate litigation support queues, custom drag-and-drop workflows, SOW rate cards, QA sign-off gates, and executive reporting.</p>
 
       <div class="security-callout">
         <span class="shield-icon" aria-hidden="true">🛡️</span>
@@ -37,15 +38,19 @@
       </div>
 
       <div class="sample-section">
-        <div class="sample-label">Tracer staff workspace accounts (password: <code>tracer-demo</code>)</div>
+        <div class="sample-label">Tracer staff accounts (password: <code>tracer-demo</code>)</div>
         <div class="sample-grid">
           <button type="button" class="sample-card" data-email="pm@ops.local">
             <strong>Morgan Vance (@pm)</strong>
-            <span>Operations Manager · Desk + CEO Reports</span>
+            <span>Operations Manager · Dashboard &amp; CEO Reports</span>
           </button>
           <button type="button" class="sample-card" data-email="cpu@tracerlegal.com">
             <strong>Maya Lin (@cpu)</strong>
-            <span>CPU Ticket Maker · Desk + Drop</span>
+            <span>CPU Ticket Maker · Intake &amp; Scanning</span>
+          </button>
+          <button type="button" class="sample-card" data-email="cpuboss@tracerlegal.com">
+            <strong>Derek Shaw (@cpuboss)</strong>
+            <span>CPU Supervisor · Intake QC</span>
           </button>
           <button type="button" class="sample-card" data-email="bruce@tracerlegal.com">
             <strong>Bruce Miller (@bruce)</strong>
@@ -53,15 +58,19 @@
           </button>
           <button type="button" class="sample-card" data-email="disco1@tracerlegal.com">
             <strong>Alex Rivera (@disco1)</strong>
-            <span>eDiscovery Specialist #1 · Desk + Discovery</span>
+            <span>eDiscovery Specialist #1 · Ingest &amp; Imaging</span>
           </button>
           <button type="button" class="sample-card" data-email="disco2@tracerlegal.com">
             <strong>Taylor Kim (@disco2)</strong>
-            <span>eDiscovery Specialist #2 (QA) · Desk + Discovery</span>
+            <span>eDiscovery Specialist #2 · QA</span>
+          </button>
+          <button type="button" class="sample-card" data-email="john@tracerlegal.com">
+            <strong>John Carter (@john)</strong>
+            <span>Discovery Production Lead</span>
           </button>
           <button type="button" class="sample-card" data-email="coord1@tracerlegal.com">
             <strong>Casey Morales (@coord1)</strong>
-            <span>Project Coordinator · Final QC Sign-Off</span>
+            <span>Project Coordinator · Final Sign-Off</span>
           </button>
           <button type="button" class="sample-card sample-blocked" data-email="reviewer@vault.local">
             <strong>Jordan Brooks</strong>
@@ -76,6 +85,7 @@
     </div>
   </div>
 
+  <!-- WORKSPACE HUB -->
   <div id="home-view" class="home-shell hidden">
     <header class="home-topbar">
       <button type="button" id="home-brand-btn" class="brand-btn" title="Tracer Home">
@@ -103,8 +113,8 @@
             </div>
             <span class="badge badge-closed">Authorized</span>
           </div>
-          <h2>Ticketing &amp; Legal Operations</h2>
-          <p class="muted">Manage matters, physical media chain-of-custody intake, QC approval gates, Zero-PII billing telemetry, and processing receipts.</p>
+          <h2>Ticketing &amp; Workflow Command</h2>
+          <p class="muted">Full legal ops dashboard, ticket queues &amp; Kanban boards, drag-and-drop workflow templates, SOW rate cards, and CEO reports.</p>
           <div id="hub-desk-stats" class="hub-stats"></div>
           <div class="hub-actions">
             <button type="button" id="enter-desk-btn" class="btn-primary full-width">Open tracer Desk</button>
@@ -119,8 +129,8 @@
             </div>
             <span id="hub-discovery-badge" class="badge badge-closed">Authorized</span>
           </div>
-          <h2>Evidence Vault &amp; Document Review</h2>
-          <p class="muted">Search indexed case documents with Tantivy &amp; Smart Filters, run ticket-locked ingestions, and execute 1-click metadata rollbacks.</p>
+          <h2>Evidence Vault &amp; Production Engine</h2>
+          <p class="muted">9-stage Rust ingestion, 4-pane review, imaging &amp; slipsheeting, Concordance/Opticon productions, and Bates-stamped PDF exports.</p>
           <div class="hub-stats">
             <span>Opens in dedicated tab (isolated origin)</span>
           </div>
@@ -150,6 +160,7 @@
     </div>
   </div>
 
+  <!-- MAIN TICKETING & WORKFLOW APPLICATION SHELL -->
   <div id="app-view" class="app-shell hidden">
     <aside class="sidebar">
       <div class="sidebar-header">
@@ -157,20 +168,27 @@
           <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
           <span class="pill pill-desk">Desk</span>
         </button>
-        <div class="sidebar-sub">Legal Operations</div>
+        <div class="sidebar-sub">Legal Ops &amp; Workflows</div>
       </div>
 
       <div class="sidebar-scroll">
         <div class="nav-section">
-          <div class="nav-heading">Workspace</div>
-          <button class="nav-item active" data-tab="requests">
-            <span>Service Requests</span>
+          <div class="nav-heading">Operations</div>
+          <button class="nav-item active" data-tab="dashboard">
+            <span>Command Dashboard</span>
+          </button>
+          <button class="nav-item" data-tab="requests">
+            <span>Ticket Queue</span>
             <span id="badge-requests" class="nav-badge">0</span>
           </button>
-          <button class="nav-item" data-tab="receipts">
-            <span>Processing Receipts</span>
-            <span id="badge-receipts" class="nav-badge">0</span>
+          <button class="nav-item" data-tab="templates">
+            <span>Workflow Templates</span>
+            <span id="badge-templates" class="nav-badge">0</span>
           </button>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-heading">Finance &amp; Executive</div>
           <button class="nav-item" data-tab="sows">
             <span>Clients &amp; SOWs</span>
             <span id="badge-sows" class="nav-badge">0</span>
@@ -181,13 +199,17 @@
           <button class="nav-item" data-tab="billing">
             <span>Billing &amp; Volume</span>
           </button>
+          <button class="nav-item" data-tab="receipts">
+            <span>Processing Receipts</span>
+            <span id="badge-receipts" class="nav-badge">0</span>
+          </button>
           <button class="nav-item" data-tab="directory">
-            <span>Access Directory</span>
+            <span>Staff Directory</span>
           </button>
         </div>
 
         <div class="nav-section">
-          <div class="nav-heading">Active Matters</div>
+          <div class="nav-heading">Filter by Matter</div>
           <div id="matters-rail" class="matters-list"></div>
         </div>
       </div>
@@ -202,88 +224,211 @@
     </aside>
 
     <main class="main-canvas">
-      <!-- Service Requests Tab (Independent Dual-Scroll Panes) -->
-      <section id="tab-requests" class="tab-panel requests-panel">
-        <div class="page-header compact-header">
-          <div>
-            <div class="brand-row" style="margin-bottom:4px;">
-              <button type="button" id="desk-back-btn" class="btn-secondary btn-sm">← Back</button>
-              <h1>Service Requests</h1>
-            </div>
-            <p class="muted">Every ingestion batch, metadata overlay, rollback, and production in Tracer Discovery is locked to an authorized Desk ticket.</p>
-          </div>
-          <button id="open-new-ticket" class="btn-primary">+ New Request</button>
-        </div>
-
-        <!-- Search & Multi-Facet Filter Bar -->
-        <div class="filter-bar">
-          <input id="filter-search" type="text" placeholder="Search Ticket ID, title, tracking #, seal #..." autocomplete="off" />
-          <select id="filter-status">
-            <option value="">All Statuses</option>
-            <option value="Open">Open</option>
-            <option value="In Progress">In Progress</option>
-            <option value="Closed">Closed</option>
-          </select>
-          <select id="filter-category">
-            <option value="">All Categories</option>
-            <option value="Ingestion">Ingestion</option>
-            <option value="Metadata Overlay">Metadata Overlay</option>
-            <option value="Rollback">Rollback</option>
-            <option value="Production Export">Production Export</option>
-          </select>
-          <select id="filter-priority">
-            <option value="">All Priorities</option>
-            <option value="Court/SEC Deadline">Court/SEC Deadline</option>
-            <option value="Rush / Same-Day">Rush / Same-Day</option>
-            <option value="Standard">Standard</option>
-          </select>
-          <select id="filter-assignee">
-            <option value="">All Assignees</option>
-          </select>
-        </div>
-
-        <div class="split-layout">
-          <div id="ticket-list" class="ticket-list-scroll"></div>
-          <div id="ticket-detail" class="card detail-panel-scroll">
-            <div class="empty-box">Select a service request to inspect Chain-of-Custody intake metadata, QC approval gates, verified Zero-PII receipts, and UTC-timestamped activity notes.</div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Processing Receipts Tab -->
-      <section id="tab-receipts" class="tab-panel subpage-scroll hidden">
+      <!-- TAB 1: COMMAND DASHBOARD -->
+      <section id="tab-dashboard" class="tab-panel subpage-scroll">
         <div class="page-header">
           <div>
-            <h1>Verified Processing Receipts</h1>
-            <p class="muted">One-way Zero-PII operational telemetry pushed from Tracer Discovery. No filenames, document text, or custodian PII.</p>
+            <div class="brand-row" style="margin-bottom:4px;">
+              <button type="button" id="desk-back-btn" class="btn-secondary btn-sm">← Hub</button>
+              <h1>Legal Operations Command Dashboard</h1>
+            </div>
+            <p class="muted">Real-time overview of active eDiscovery queues, workflow stages, SLA deadlines, team workload, and SOW revenue.</p>
           </div>
-          <button id="refresh-receipts" class="btn-secondary">Refresh</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="dash-open-builder" class="btn-secondary">+ Workflow Template</button>
+            <button type="button" id="dash-new-ticket" class="btn-primary">+ New Service Request</button>
+          </div>
         </div>
-        <div class="card table-card">
+
+        <div id="dash-kpis" class="dash-kpi-grid"></div>
+
+        <div class="dash-grid-2">
+          <div class="card">
+            <div class="card-head-row">
+              <h3>Tickets by Workflow Stage</h3>
+              <button type="button" class="btn-ghost-sm" id="dash-goto-kanban">Open Board →</button>
+            </div>
+            <div id="dash-stage-bars"></div>
+          </div>
+          <div class="card">
+            <div class="card-head-row">
+              <h3>Team Workload (Active Tickets)</h3>
+              <button type="button" class="btn-ghost-sm" id="dash-goto-reports">CEO Report →</button>
+            </div>
+            <div id="dash-workload-bars"></div>
+          </div>
+        </div>
+
+        <div class="card table-card" style="margin-top:18px;">
+          <div class="card-head-row" style="padding:12px 16px;border-bottom:1px solid var(--border);margin:0;">
+            <h3>Priority &amp; Active Service Queue</h3>
+            <button type="button" class="btn-ghost-sm" id="dash-goto-queue">View Full Queue →</button>
+          </div>
           <table class="data-table">
             <thead>
               <tr>
-                <th>Receipt ID</th>
-                <th>Type</th>
-                <th>Ticket</th>
-                <th>Cross-Ref</th>
+                <th>Ticket ID</th>
+                <th>Summary</th>
                 <th>Matter</th>
-                <th>Operator</th>
+                <th>Priority</th>
+                <th>Assignee</th>
+                <th>Workflow Stage</th>
                 <th>Status</th>
-                <th>Counts &amp; Volume</th>
               </tr>
             </thead>
-            <tbody id="receipts-tbody"></tbody>
+            <tbody id="dash-recent-tbody"></tbody>
           </table>
         </div>
       </section>
 
-      <!-- Clients & SOW Agreements Tab (@bruce Accounts Receivable) -->
+      <!-- TAB 2: TICKET QUEUE (TABLE + KANBAN + STRUCTURED ISSUE INSPECTOR) -->
+      <section id="tab-requests" class="tab-panel subpage-scroll hidden">
+        <!-- Queue List / Kanban View -->
+        <div id="queue-shell">
+          <div class="page-header">
+            <div>
+              <h1>Service Request Queue</h1>
+              <p class="muted">Click any ticket row or board card to open the full structured ticket record, 5-stage workflow stepper, and properties inspector.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <div class="view-switch">
+                <button type="button" id="view-table-btn" class="view-btn active">Queue Table</button>
+                <button type="button" id="view-kanban-btn" class="view-btn">Kanban Board</button>
+              </div>
+              <button id="open-new-ticket" class="btn-primary">+ New Request</button>
+            </div>
+          </div>
+
+          <div class="queue-pills" id="queue-quick-pills">
+            <button type="button" class="q-pill active" data-qview="all">All Tickets</button>
+            <button type="button" class="q-pill" data-qview="active">Active Only</button>
+            <button type="button" class="q-pill" data-qview="mine">Assigned to Me</button>
+            <button type="button" class="q-pill" data-qview="qa">Pending QA / Sign-Off</button>
+            <button type="button" class="q-pill" data-qview="deadline">Court / SEC Deadlines</button>
+            <button type="button" class="q-pill" data-qview="closed">Closed</button>
+          </div>
+
+          <div class="filter-bar">
+            <input id="filter-search" type="text" placeholder="Search Ticket ID, title, tracking #, seal #, box ID..." autocomplete="off" />
+            <select id="filter-status">
+              <option value="">All Statuses</option>
+              <option value="Open">Open</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Closed">Closed</option>
+            </select>
+            <select id="filter-category">
+              <option value="">All Categories</option>
+              <option value="Ingestion">Ingestion</option>
+              <option value="Metadata Overlay">Metadata Overlay</option>
+              <option value="Rollback">Rollback</option>
+              <option value="Production Export">Production Export</option>
+            </select>
+            <select id="filter-priority">
+              <option value="">All Priorities</option>
+              <option value="Court/SEC Deadline">Court/SEC Deadline</option>
+              <option value="Rush / Same-Day">Rush / Same-Day</option>
+              <option value="Standard">Standard</option>
+            </select>
+            <select id="filter-assignee">
+              <option value="">All Assignees</option>
+            </select>
+          </div>
+
+          <!-- Dense Enterprise Table View -->
+          <div id="queue-table-wrap" class="card table-card">
+            <table class="data-table queue-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Summary &amp; Matter</th>
+                  <th>Category</th>
+                  <th>Priority</th>
+                  <th>Assignee</th>
+                  <th>Workflow Progress</th>
+                  <th>Due Date</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="queue-tbody"></tbody>
+            </table>
+          </div>
+
+          <!-- Kanban Board View -->
+          <div id="queue-kanban-wrap" class="kanban-board hidden"></div>
+        </div>
+
+        <!-- Full Structured Issue View (2-Column: Tabbed Main Workspace + Sticky Right Properties Inspector) -->
+        <div id="issue-shell" class="hidden">
+          <div id="ticket-detail"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: DRAG-AND-DROP WORKFLOW TEMPLATE BUILDER -->
+      <section id="tab-templates" class="tab-panel subpage-scroll hidden">
+        <div class="page-header">
+          <div>
+            <h1>Custom Workflow Template Builder</h1>
+            <p class="muted">Drag workflow stages from the palette onto the canvas, reorder steps by dragging, assign owners &amp; SLA hours, and save reusable eDiscovery templates.</p>
+          </div>
+          <button type="button" id="tpl-clear-canvas" class="btn-secondary">Reset Canvas</button>
+        </div>
+
+        <div class="builder-grid">
+          <!-- Left: Draggable Stage Palette -->
+          <div class="card builder-palette">
+            <h3 style="margin:0 0 8px;font-size:14px;">Stage Palette (Drag to Canvas)</h3>
+            <p class="muted" style="font-size:12px;margin:0 0 12px;">Drag any stage block into the workflow sequence or click <code>+</code> to append.</p>
+            <div id="stage-palette" class="palette-list"></div>
+          </div>
+
+          <!-- Center: Drag-and-Drop Sequence Canvas -->
+          <div class="card builder-canvas-card">
+            <div class="modal-grid-2" style="margin-bottom:12px;">
+              <label>
+                <span>Template Name *</span>
+                <input id="tpl-name" type="text" placeholder="e.g., Rush SEC Production & Slipsheet Workflow" />
+              </label>
+              <label>
+                <span>Category</span>
+                <select id="tpl-category">
+                  <option value="Ingestion">Ingestion</option>
+                  <option value="Production Export">Production Export</option>
+                  <option value="Metadata Overlay">Metadata Overlay</option>
+                  <option value="Rollback">Rollback</option>
+                </select>
+              </label>
+            </div>
+            <label style="display:block;margin-bottom:12px;">
+              <span>Template Description</span>
+              <input id="tpl-desc" type="text" placeholder="Describe when CPU and Project Managers should apply this workflow..." />
+            </label>
+
+            <div class="canvas-drop-header">
+              <strong>Workflow Stage Sequence (Drag to Reorder)</strong>
+              <span id="tpl-stage-count" class="muted" style="font-size:12px;">0 stages</span>
+            </div>
+            <div id="workflow-dropzone" class="workflow-dropzone"></div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;">
+              <span id="tpl-save-msg" class="muted" style="font-size:12.5px;"></span>
+              <button type="button" id="tpl-save-btn" class="btn-primary">Save Workflow Template</button>
+            </div>
+          </div>
+
+          <!-- Right: Saved Templates Library -->
+          <div class="card builder-library">
+            <h3 style="margin:0 0 10px;font-size:14px;">Saved Templates</h3>
+            <div id="saved-templates-list" class="tpl-library-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: CLIENTS & SOW AGREEMENTS (@bruce) -->
       <section id="tab-sows" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
             <h1>Clients &amp; Statement of Work (SOW) Agreements</h1>
-            <p class="muted">Managed by Accounts Receivable (<code>@bruce</code>) &amp; Operations Manager (<code>@pm</code>). SOW rate cards drive real-time revenue &amp; profitability reporting for <code>@ceo</code>.</p>
+            <p class="muted">Managed by Accounts Receivable (<code>@bruce</code>) &amp; Operations Manager (<code>@pm</code>). SOW rate cards drive live revenue &amp; profitability reporting for <code>@ceo</code>.</p>
           </div>
           <button id="refresh-sows" class="btn-secondary">Refresh</button>
         </div>
@@ -354,7 +499,7 @@
         </div>
       </section>
 
-      <!-- Operations & CEO Executive Reports Tab (@pm -> @ceo) -->
+      <!-- TAB 5: OPS & CEO REPORTS (@pm -> @ceo) -->
       <section id="tab-reports" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
@@ -367,7 +512,7 @@
           </div>
         </div>
         <div id="ops-kpis" class="billing-kpi-grid"></div>
-        <div class="modal-grid-2" style="margin-bottom:18px;">
+        <div class="dash-grid-2" style="margin-bottom:18px;">
           <div class="card">
             <h3 style="margin:0 0 10px;font-size:15px;">Revenue Breakdown by Stream (SOW-Backed)</h3>
             <div id="ops-revenue-chart"></div>
@@ -430,12 +575,12 @@
         </div>
       </section>
 
-      <!-- Billing & Volume Telemetry Tab (Zero-PII) -->
+      <!-- TAB 6: BILLING & VOLUME -->
       <section id="tab-billing" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
             <h1>Billing &amp; Hosting Volume Telemetry</h1>
-            <p class="muted">Zero-PII client cost-recovery metrics aggregated from verified Discovery receipts (Raw/Expanded volume, De-NIST &amp; Dedup reduction, ticket load).</p>
+            <p class="muted">Zero-PII client cost-recovery metrics aggregated from verified Discovery receipts.</p>
           </div>
           <button id="refresh-billing" class="btn-secondary">Refresh</button>
         </div>
@@ -459,11 +604,39 @@
         </div>
       </section>
 
-      <!-- Access Directory Tab -->
+      <!-- TAB 7: PROCESSING RECEIPTS -->
+      <section id="tab-receipts" class="tab-panel subpage-scroll hidden">
+        <div class="page-header">
+          <div>
+            <h1>Verified Processing Receipts</h1>
+            <p class="muted">One-way Zero-PII operational telemetry pushed from Tracer Discovery. No filenames, document text, or custodian PII.</p>
+          </div>
+          <button id="refresh-receipts" class="btn-secondary">Refresh</button>
+        </div>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Receipt ID</th>
+                <th>Type</th>
+                <th>Ticket</th>
+                <th>Cross-Ref</th>
+                <th>Matter</th>
+                <th>Operator</th>
+                <th>Status</th>
+                <th>Counts &amp; Volume</th>
+              </tr>
+            </thead>
+            <tbody id="receipts-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 8: STAFF DIRECTORY -->
       <section id="tab-directory" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
-            <h1>Access Directory</h1>
+            <h1>Staff Access Directory</h1>
             <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault).</p>
           </div>
         </div>
@@ -485,7 +658,7 @@
     </main>
   </div>
 
-  <!-- New Ticket Modal with Structured CoC, Priority, SLA & Assignee -->
+  <!-- NEW TICKET MODAL -->
   <div id="ticket-modal" class="modal-backdrop hidden">
     <div class="modal-card modal-wide">
       <div class="modal-header">
@@ -494,6 +667,10 @@
       </div>
       <form id="new-ticket-form" class="modal-form">
         <div class="modal-grid-2">
+          <label>
+            <span>Workflow Template</span>
+            <select id="nt-template"></select>
+          </label>
           <label>
             <span>Matter *</span>
             <select id="nt-matter" required></select>
@@ -531,16 +708,15 @@
 
         <label>
           <span>Title *</span>
-          <input id="nt-title" type="text" placeholder="e.g., Physical Media Intake: Encrypted 2TB USB Drive #EV-2026-041" required />
+          <input id="nt-title" type="text" placeholder="e.g., SEC Production #1: Imaging, Slipsheeting & Load File Export" required />
         </label>
         <label>
-          <span>Operational Instructions *</span>
-          <textarea id="nt-desc" rows="3" placeholder="Scope, Bates range, and handling instructions (no sensitive PII or raw passwords)" required></textarea>
+          <span>Operational &amp; Counsel Instructions *</span>
+          <textarea id="nt-desc" rows="3" placeholder="Scope, Bates prefix, slipsheet rules, and handling instructions (no sensitive PII or raw passwords)" required></textarea>
         </label>
 
-        <!-- Structured Physical Media / Chain-of-Custody Intake Fields (shown for Ingestion) -->
         <div id="coc-section" class="coc-form-box">
-          <div class="coc-form-title">Physical Media &amp; Chain-of-Custody (Zero-PII Metadata)</div>
+          <div class="coc-form-title">Physical Media, Chain-of-Custody &amp; Conversion Markers</div>
           <div class="modal-grid-2">
             <label>
               <span>Carrier &amp; Tracking #</span>
@@ -556,13 +732,13 @@
             </label>
             <label>
               <span>Out-of-Band HSM / Key Vault Ref</span>
-              <input id="nt-hsm" type="text" placeholder="e.g., HSM-VAULT-KEY-041 (never raw password)" />
+              <input id="nt-hsm" type="text" placeholder="e.g., HSM-VAULT-KEY-041" />
             </label>
             <label>
-              <span>Physical-to-Scanned Conversion Required?</span>
+              <span>Physical-to-Scanned Conversion?</span>
               <select id="nt-conv-req">
                 <option value="false">No (Native Electronic ESI)</option>
-                <option value="true">Yes (Paper / Physical Media Scanning)</option>
+                <option value="true">Yes (Paper / Physical Scanning)</option>
               </select>
             </label>
             <label>
@@ -584,9 +760,9 @@
               <input id="nt-pages" type="number" min="0" value="0" />
             </label>
           </div>
-          <label style="margin-bottom:0;">
-            <span>Source Media SHA-256 Hash (Optional)</span>
-            <input id="nt-sha256" type="text" placeholder="64-char hex forensic verification hash" />
+          <label style="margin-top:8px;">
+            <span>Source Media SHA-256 Hash</span>
+            <input id="nt-sha256" type="text" placeholder="64-character hex SHA-256 digest" />
           </label>
         </div>
 

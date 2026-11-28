@@ -6,11 +6,35 @@ const state = {
   receipts: [],
   billing: [],
   sows: [],
+  templates: [],
   opsReport: null,
   directory: [],
   activeMatterFilter: '',
+  activeQuickView: 'all',
+  queueViewMode: 'table',
   selectedTicketId: null,
+  activeIssueTab: 'overview',
+  canvasStages: [
+    { id: 'intake', label: 'CPU Intake', owner: '@cpu', sla_hrs: 2 },
+    { id: 'cpuboss', label: 'CPU Boss Verification', owner: '@cpuboss', sla_hrs: 2 },
+    { id: 'ingest', label: '9-Stage ESI Ingestion', owner: '@disco1', sla_hrs: 8 },
+    { id: 'qa', label: 'Specialist QA Check', owner: '@disco2', sla_hrs: 4 },
+    { id: 'coord', label: 'Coordinator Final Sign-Off', owner: '@coord1', sla_hrs: 2 },
+  ],
 };
+
+const STAGE_PALETTE = [
+  { id: 'intake', label: 'CPU Intake & Instructions', owner: '@cpu', sla_hrs: 2 },
+  { id: 'scan', label: 'Physical Media Scan / OCR', owner: '@cpu', sla_hrs: 12 },
+  { id: 'cpuboss', label: 'CPU Supervisor QC Check', owner: '@cpuboss', sla_hrs: 2 },
+  { id: 'ingest', label: '9-Stage ESI Vault Ingestion', owner: '@disco1', sla_hrs: 8 },
+  { id: 'image', label: 'TIFF Imaging & Slipsheeting', owner: '@disco1', sla_hrs: 8 },
+  { id: 'tag', label: 'Production Set Tagging', owner: '@john', sla_hrs: 4 },
+  { id: 'counsel_qc', label: 'Counsel Pre-Production QC', owner: '@lawyer', sla_hrs: 12 },
+  { id: 'prod_run', label: 'Production Burn & Load Files', owner: '@john', sla_hrs: 6 },
+  { id: 'qa', label: 'Specialist QA Verification', owner: '@disco2', sla_hrs: 4 },
+  { id: 'coord', label: 'Coordinator Final Sign-Off', owner: '@coord1', sla_hrs: 2 },
+];
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,7 +57,7 @@ function formatBytes(bytes) {
 
 function formatUtc(iso) {
   if (!iso) return '—';
-  return iso.replace('T', ' ').replace(/\.\d+Z$/, ' UTC').replace(/Z$/, ' UTC');
+  return iso.replace('T', ' ').replace(/\.\d+(\+00:00|Z)$/, ' UTC').replace(/Z$/, ' UTC');
 }
 
 function statusClass(s) {
@@ -45,7 +69,49 @@ function statusClass(s) {
 function priorityBadge(p) {
   if (p === 'Court/SEC Deadline') return `<span class="badge badge-deadline">${p}</span>`;
   if (p === 'Rush / Same-Day') return `<span class="badge badge-rush">${p}</span>`;
-  return '';
+  return `<span class="badge" style="background:#f3f4f6;color:#4b5563;">Standard</span>`;
+}
+
+function ticketStageInfo(t) {
+  let done = 0;
+  if (t.phase_intake_by) done++;
+  if (t.phase_cpuboss_by) done++;
+  if (t.phase_execution_by) done++;
+  if (t.phase_qa_by) done++;
+  if (t.phase_coord_by) done++;
+  let stageKey = 'intake';
+  let stageLabel = 'CPU Intake / Boss QC';
+  if (t.status === 'Closed') {
+    stageKey = 'closed';
+    stageLabel = 'Closed';
+  } else if (t.phase_qa_by) {
+    stageKey = 'coord';
+    stageLabel = 'Coordinator Sign-Off';
+  } else if (t.phase_execution_by) {
+    stageKey = 'qa';
+    stageLabel = 'Specialist QA (@disco2)';
+  } else if (t.phase_cpuboss_by) {
+    stageKey = 'exec';
+    stageLabel = 'Execution (@disco1/@john)';
+  }
+  return { done, total: 5, pct: Math.round((done / 5) * 100), stageKey, stageLabel };
+}
+
+function initials(email) {
+  const name = (email || '?').split('@')[0];
+  return name.slice(0, 2).toUpperCase();
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll('.nav-item').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+  $(`tab-${tabName}`)?.classList.remove('hidden');
+  if (tabName === 'requests') {
+    $('issue-shell').classList.add('hidden');
+    $('queue-shell').classList.remove('hidden');
+  }
 }
 
 function renderMatters() {
@@ -67,14 +133,17 @@ function renderMatters() {
     btn.addEventListener('click', () => {
       state.activeMatterFilter = btn.dataset.mfilter;
       renderMatters();
-      renderTickets();
+      renderDashboard();
+      renderQueue();
       renderReceiptsTable();
     });
   });
 
-  select.innerHTML = state.matters
-    .map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name}</option>`)
-    .join('');
+  if (select) {
+    select.innerHTML = state.matters
+      .map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name}</option>`)
+      .join('');
+  }
   const sowSelect = $('sow-matter');
   if (sowSelect) {
     sowSelect.innerHTML = state.matters
@@ -101,6 +170,100 @@ function populateAssigneeDropdowns() {
       eligible.map((u) => `<option value="${u.email}">${u.display_name}</option>`).join('');
     fAssignee.value = prev;
   }
+  const ntTpl = $('nt-template');
+  if (ntTpl) {
+    ntTpl.innerHTML =
+      `<option value="">Custom / Ad-Hoc Request</option>` +
+      state.templates.map((t) => `<option value="${t.template_id}">${t.name} (${t.category})</option>`).join('');
+  }
+}
+
+function renderBarChart(containerId, items, formatter) {
+  const el = $(containerId);
+  if (!el) return;
+  if (!items.length) {
+    el.innerHTML = `<div class="muted" style="font-size:12.5px;">No data yet.</div>`;
+    return;
+  }
+  const max = Math.max(...items.map((x) => x.val), 1);
+  el.innerHTML = items
+    .map(
+      (x) => `
+      <div class="ops-bar-row">
+        <div class="ops-bar-head"><span>${x.label}</span><strong>${formatter(x.val)}</strong></div>
+        <div class="ops-bar-track"><div class="ops-bar-fill" style="width:${Math.max(4, Math.round((x.val / max) * 100))}%"></div></div>
+      </div>`
+    )
+    .join('');
+}
+
+function renderDashboard() {
+  const tickets = state.activeMatterFilter
+    ? state.tickets.filter((t) => t.matter_code === state.activeMatterFilter)
+    : state.tickets;
+  const openCount = tickets.filter((t) => t.status !== 'Closed').length;
+  const qaPending = tickets.filter((t) => t.status !== 'Closed' && (!t.phase_qa_by || !t.phase_coord_by)).length;
+  const deadlines = tickets.filter((t) => t.priority === 'Court/SEC Deadline' && t.status !== 'Closed').length;
+  const closedCount = tickets.filter((t) => t.status === 'Closed').length;
+  const estRev = state.opsReport?.company_kpis?.total_estimated_revenue || 0;
+
+  $('dash-kpis').innerHTML = `
+    <div class="dash-kpi"><div class="dash-kpi-val">${openCount}</div><div class="dash-kpi-lbl">Active Service Requests</div><div class="dash-kpi-sub">${closedCount} completed</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">${qaPending}</div><div class="dash-kpi-lbl">Awaiting QA / Coord Sign-Off</div><div class="dash-kpi-sub">5-stage workflow gate</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">${deadlines}</div><div class="dash-kpi-lbl">Court / SEC Deadlines</div><div class="dash-kpi-sub">Priority SLA watch</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">${state.templates.length}</div><div class="dash-kpi-lbl">Workflow Templates</div><div class="dash-kpi-sub">Drag-and-drop builder</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">$${Number(estRev).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="dash-kpi-lbl">SOW-Backed Revenue</div><div class="dash-kpi-sub">${state.sows.length} active SOW(s)</div></div>
+  `;
+
+  const stageCounts = { intake: 0, exec: 0, qa: 0, coord: 0, closed: 0 };
+  tickets.forEach((t) => {
+    const k = ticketStageInfo(t).stageKey;
+    stageCounts[k] = (stageCounts[k] || 0) + 1;
+  });
+  renderBarChart(
+    'dash-stage-bars',
+    [
+      { label: '1. CPU Intake & Boss QC', val: stageCounts.intake },
+      { label: '2. Specialist Execution / Imaging', val: stageCounts.exec },
+      { label: '3. Specialist QA (@disco2)', val: stageCounts.qa },
+      { label: '4. Coordinator Sign-Off (@coord1)', val: stageCounts.coord },
+      { label: '5. Closed & Verified', val: stageCounts.closed },
+    ],
+    (v) => `${v} ticket${v === 1 ? '' : 's'}`
+  );
+
+  const byAssignee = {};
+  tickets.filter((t) => t.status !== 'Closed').forEach((t) => {
+    byAssignee[t.assignee_email] = (byAssignee[t.assignee_email] || 0) + 1;
+  });
+  renderBarChart(
+    'dash-workload-bars',
+    Object.entries(byAssignee).map(([email, val]) => ({ label: email, val })),
+    (v) => `${v} active`
+  );
+
+  const tbody = $('dash-recent-tbody');
+  tbody.innerHTML = tickets.slice(0, 8).length
+    ? tickets
+        .slice(0, 8)
+        .map((t) => {
+          const st = ticketStageInfo(t);
+          return `<tr data-open-tkt="${t.ticket_id}" style="cursor:pointer;">
+            <td><strong>${t.ticket_id}</strong></td>
+            <td>${t.title}</td>
+            <td>#${t.matter_code}</td>
+            <td>${priorityBadge(t.priority)}</td>
+            <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${t.assignee_email}</span></td>
+            <td>${st.stageLabel} (${st.done}/${st.total})</td>
+            <td><span class="badge ${statusClass(t.status)}">${t.status}</span></td>
+          </tr>`;
+        })
+        .join('')
+    : `<tr><td colspan="7" class="muted">No service requests yet. Click "+ New Service Request" to launch a workflow.</td></tr>`;
+
+  tbody.querySelectorAll('tr[data-open-tkt]').forEach((row) => {
+    row.addEventListener('click', () => openTicketIssue(row.dataset.openTkt));
+  });
 }
 
 function getFilteredTickets() {
@@ -111,77 +274,112 @@ function getFilteredTickets() {
   const asg = $('filter-assignee')?.value || '';
   return state.tickets.filter((t) => {
     if (state.activeMatterFilter && t.matter_code !== state.activeMatterFilter) return false;
+    if (state.activeQuickView === 'active' && t.status === 'Closed') return false;
+    if (state.activeQuickView === 'closed' && t.status !== 'Closed') return false;
+    if (state.activeQuickView === 'mine' && t.assignee_email !== state.user?.email) return false;
+    if (state.activeQuickView === 'qa' && (t.status === 'Closed' || (t.phase_qa_by && t.phase_coord_by))) return false;
+    if (state.activeQuickView === 'deadline' && t.priority !== 'Court/SEC Deadline') return false;
     if (st && t.status !== st) return false;
     if (cat && t.category !== cat) return false;
     if (pri && t.priority !== pri) return false;
     if (asg && t.assignee_email !== asg) return false;
     if (q) {
-      const hay = `${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code}`.toLowerCase();
+      const hay = `${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 }
 
-function renderTickets() {
+function renderQueue() {
   const filtered = getFilteredTickets();
   $('badge-requests').textContent = state.tickets.length;
-  const list = $('ticket-list');
+
+  // Table View
+  const tbody = $('queue-tbody');
   if (!filtered.length) {
-    list.innerHTML = `<div class="empty-box">No service requests match the current filters.</div>`;
-    return;
-  }
-  list.innerHTML = filtered
-    .map(
-      (t) => `
-      <div class="ticket-card ${t.ticket_id === state.selectedTicketId ? 'selected' : ''}" data-id="${t.ticket_id}">
-        <div class="ticket-top">
-          <div class="ticket-meta">${t.ticket_id} · #${t.matter_code}</div>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;">
-            ${priorityBadge(t.priority)}
-            ${t.approval_status === 'Pending Approval' ? `<span class="badge badge-open">Pending QC</span>` : ''}
-            <span class="badge ${statusClass(t.status)}">${t.status}</span>
-          </div>
-        </div>
-        <div class="ticket-title">${t.title}</div>
-        <div class="ticket-foot">
-          <span>${t.category}</span>
-          <span>Assignee: ${t.assignee_email}</span>
-          ${t.due_date ? `<span>Due: <strong>${t.due_date}</strong></span>` : ''}
-          <span>${t.receipt_count} receipt${t.receipt_count === 1 ? '' : 's'}</span>
-        </div>
-      </div>`
-    )
-    .join('');
-
-  list.querySelectorAll('.ticket-card').forEach((el) => {
-    el.addEventListener('click', () => {
-      state.selectedTicketId = el.dataset.id;
-      renderTickets();
-      renderTicketDetail();
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">No service requests match the current filters.</td></tr>`;
+  } else {
+    tbody.innerHTML = filtered
+      .map((t) => {
+        const st = ticketStageInfo(t);
+        return `<tr data-open-tkt="${t.ticket_id}">
+          <td><strong>${t.ticket_id}</strong></td>
+          <td>
+            <div style="font-weight:600;color:var(--text);">${t.title}</div>
+            <div class="muted" style="font-size:11.5px;">Matter #${t.matter_code} · ${t.receipt_count} receipt${t.receipt_count === 1 ? '' : 's'}${t.box_id ? ` · Box ${t.box_id}` : ''}</div>
+          </td>
+          <td>${t.category}</td>
+          <td>${priorityBadge(t.priority)}</td>
+          <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${t.assignee_email}</span></td>
+          <td>
+            <div class="prog-wrap">
+              <div class="prog-bar"><div class="prog-fill ${st.done === 5 ? 'done' : ''}" style="width:${st.pct}%"></div></div>
+              <span style="font-size:11.5px;font-weight:600;">${st.done}/5</span>
+            </div>
+          </td>
+          <td>${t.due_date || '—'}</td>
+          <td><span class="badge ${statusClass(t.status)}">${t.status}</span></td>
+        </tr>`;
+      })
+      .join('');
+    tbody.querySelectorAll('tr[data-open-tkt]').forEach((row) => {
+      row.addEventListener('click', () => openTicketIssue(row.dataset.openTkt));
     });
-  });
-
-  if (!state.selectedTicketId || !filtered.some((x) => x.ticket_id === state.selectedTicketId)) {
-    state.selectedTicketId = filtered[0].ticket_id;
-    renderTickets();
-    renderTicketDetail();
   }
+
+  // Kanban View
+  const cols = [
+    { key: 'intake', title: '1. CPU Intake & Boss QC' },
+    { key: 'exec', title: '2. Execution / Imaging' },
+    { key: 'qa', title: '3. Specialist QA (@disco2)' },
+    { key: 'coord', title: '4. Coordinator (@coord1)' },
+    { key: 'closed', title: '5. Closed' },
+  ];
+  const kb = $('queue-kanban-wrap');
+  kb.innerHTML = cols
+    .map((c) => {
+      const items = filtered.filter((t) => ticketStageInfo(t).stageKey === c.key);
+      return `<div class="kanban-col">
+        <div class="kanban-col-head"><span>${c.title}</span><span class="nav-badge">${items.length}</span></div>
+        ${items
+          .map(
+            (t) => `<div class="kanban-card" data-open-tkt="${t.ticket_id}">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <strong style="font-size:12px;color:var(--indigo);">${t.ticket_id}</strong>
+                ${priorityBadge(t.priority)}
+              </div>
+              <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${t.title}</div>
+              <div class="muted" style="font-size:11.5px;">#${t.matter_code} · ${t.category}</div>
+              <div class="muted" style="font-size:11.5px;margin-top:4px;">Assignee: ${t.assignee_email}</div>
+            </div>`
+          )
+          .join('')}
+      </div>`;
+    })
+    .join('');
+  kb.querySelectorAll('.kanban-card[data-open-tkt]').forEach((card) => {
+    card.addEventListener('click', () => openTicketIssue(card.dataset.openTkt));
+  });
+}
+
+async function openTicketIssue(ticketId) {
+  state.selectedTicketId = ticketId;
+  switchTab('requests');
+  $('queue-shell').classList.add('hidden');
+  $('issue-shell').classList.remove('hidden');
+  await renderTicketDetail();
 }
 
 async function renderTicketDetail() {
   const t = state.tickets.find((x) => x.ticket_id === state.selectedTicketId);
   const panel = $('ticket-detail');
-  if (!t) {
-    panel.innerHTML = `<div class="empty-box">Select a service request to inspect Chain-of-Custody metadata, approval gates, and verified Zero-PII receipts.</div>`;
-    return;
-  }
+  if (!t) return;
 
   const linkedReceipts = state.receipts.filter(
     (r) => r.ticket_id === t.ticket_id || r.reference_ticket_id === t.ticket_id
   );
   const comments = await api(`/api/tickets/${t.ticket_id}/comments`).catch(() => []);
-  const hasCoc = t.carrier_tracking || t.evidence_seal_no || t.media_serial_no || t.hsm_key_ref || t.source_sha256;
   let checklist = [];
   try {
     checklist = JSON.parse(t.sec_checklist_json || '[]');
@@ -189,7 +387,7 @@ async function renderTicketDetail() {
 
   const assigneeOpts = state.directory
     .map(
-      (u) => `<option value="${u.email}" ${u.email === t.assignee_email ? 'selected' : ''}>${u.display_name} (${u.email})</option>`
+      (u) => `<option value="${u.email}" ${u.email === t.assignee_email ? 'selected' : ''}>${u.display_name}</option>`
     )
     .join('');
 
@@ -204,19 +402,6 @@ async function renderTicketDetail() {
           <div><strong>Authorized for Discovery Execution:</strong> Approved by <strong>${t.approved_by}</strong> at <code>${formatUtc(t.approved_at)}</code></div>
         </div>`
       : '';
-
-  const cocHtml = hasCoc
-    ? `<div class="coc-card">
-        <strong style="color:var(--indigo);">Physical Media &amp; Chain-of-Custody (Zero-PII)</strong>
-        <div class="coc-grid">
-          <div><strong>Carrier / Tracking:</strong> ${t.carrier_tracking || '—'}</div>
-          <div><strong>Bag / Seal #:</strong> ${t.evidence_seal_no || '—'}</div>
-          <div><strong>Media Serial #:</strong> ${t.media_serial_no || '—'}</div>
-          <div><strong>HSM Key Ref:</strong> <code>${t.hsm_key_ref || '—'}</code></div>
-          ${t.source_sha256 ? `<div style="grid-column:1/-1;word-break:break-all;"><strong>Source SHA-256:</strong> <code>${t.source_sha256}</code></div>` : ''}
-        </div>
-      </div>`
-    : '';
 
   const checklistHtml = checklist.length
     ? `<div class="checklist-box">
@@ -233,165 +418,210 @@ async function renderTicketDetail() {
     : '';
 
   panel.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-      <div class="ticket-meta">${t.ticket_id} · #${t.matter_code} · ${t.category}${t.billing_code ? ` · Billing: ${t.billing_code}` : ''}</div>
-      <button type="button" id="export-audit-btn" class="btn-secondary btn-sm">Export CoC Audit (JSON)</button>
+    <div class="issue-topbar">
+      <div class="brand-row">
+        <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
+        <span class="badge badge-open" style="font-size:12.5px;">${t.ticket_id}</span>
+        <span class="muted">Matter #${t.matter_code} · ${t.category}</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        ${priorityBadge(t.priority)}
+        <span class="badge ${statusClass(t.status)}">${t.status}</span>
+        <button type="button" id="export-audit-btn" class="btn-secondary btn-sm">Export CoC Audit (JSON)</button>
+      </div>
     </div>
-    <h2 style="margin:6px 0 6px;font-size:17.5px;">${t.title}</h2>
-    <p style="margin:0 0 10px;color:#374151;font-size:13px;">${t.description}</p>
-    <div class="muted" style="font-size:11.5px;margin-bottom:10px;">Created ${formatUtc(t.created_at)} by ${t.requester_email}</div>
 
-    ${approvalHtml}
-
-    <div class="detail-controls">
-      <label>
-        <span>Status</span>
-        <select id="status-select">
-          <option ${t.status === 'Open' ? 'selected' : ''}>Open</option>
-          <option ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
-          <option ${t.status === 'Closed' ? 'selected' : ''}>Closed</option>
-        </select>
-      </label>
-      <label>
-        <span>Priority</span>
-        <select id="priority-select">
-          <option ${t.priority === 'Standard' ? 'selected' : ''}>Standard</option>
-          <option ${t.priority === 'Rush / Same-Day' ? 'selected' : ''}>Rush / Same-Day</option>
-          <option ${t.priority === 'Court/SEC Deadline' ? 'selected' : ''}>Court/SEC Deadline</option>
-        </select>
-      </label>
-      <label>
-        <span>SLA Due Date</span>
-        <input id="due-select" type="date" value="${t.due_date || ''}" />
-      </label>
-      <label>
-        <span>Assignee</span>
-        <select id="assignee-select">${assigneeOpts}</select>
-      </label>
-    </div>
     <div id="ticket-detail-error" class="alert-error hidden"></div>
 
-    <!-- 4-Phase Ticket Execution & Mandatory QA Sign-Off Bar -->
+    <!-- 5-Stage Horizontal Workflow Progress Stepper -->
     <div class="qa-phase-box">
-      <div class="qa-phase-title">Ticket Execution &amp; Mandatory QA Sign-Off Workflow</div>
-      <div class="qa-phase-grid">
+      <div class="qa-phase-title">5-Stage Legal Operations Workflow &amp; Mandatory QA Sign-Offs</div>
+      <div class="qa-phase-grid-5">
         <div class="qa-step ${t.phase_intake_by ? 'done' : ''}">
-          <div class="qa-step-name">1. CPU Intake</div>
-          <div class="qa-step-meta">${t.phase_intake_by ? `✓ ${t.phase_intake_by}` : 'Pending (@cpu)'}</div>
+          <div class="qa-step-name">1. CPU Intake (@cpu)</div>
+          <div class="qa-step-meta">${t.phase_intake_by ? `✓ ${t.phase_intake_by}` : 'Pending'}</div>
+        </div>
+        <div class="qa-step ${t.phase_cpuboss_by ? 'done' : ''}">
+          <div class="qa-step-name">2. CPU Boss (@cpuboss)</div>
+          <div class="qa-step-meta">${t.phase_cpuboss_by ? `✓ ${t.phase_cpuboss_by}` : 'Verify @lawyer specs'}</div>
+          ${!t.phase_cpuboss_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="cpuboss">Verify Specs</button>` : ''}
         </div>
         <div class="qa-step ${t.phase_execution_by ? 'done' : ''}">
-          <div class="qa-step-name">2. Execution (@disco1)</div>
-          <div class="qa-step-meta">${t.phase_execution_by ? `✓ ${t.phase_execution_by}` : 'Pending'}</div>
+          <div class="qa-step-name">3. Execution (@disco1/@john)</div>
+          <div class="qa-step-meta">${t.phase_execution_by ? `✓ ${t.phase_execution_by}` : 'Ingest / Image / Run'}</div>
           ${!t.phase_execution_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="execution">Sign Off Execution</button>` : ''}
         </div>
         <div class="qa-step ${t.phase_qa_by ? 'done' : ''}">
-          <div class="qa-step-name">3. Specialist QA (@disco2)</div>
+          <div class="qa-step-name">4. Specialist QA (@disco2)</div>
           <div class="qa-step-meta">${t.phase_qa_by ? `✓ ${t.phase_qa_by}` : 'Required before close'}</div>
           ${!t.phase_qa_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="qa">Sign Off QA</button>` : ''}
         </div>
         <div class="qa-step ${t.phase_coord_by ? 'done' : ''}">
-          <div class="qa-step-name">4. Coordinator (@coord1)</div>
-          <div class="qa-step-meta">${t.phase_coord_by ? `✓ ${t.phase_coord_by}` : 'Final QC required'}</div>
+          <div class="qa-step-name">5. Coordinator (@coord1)</div>
+          <div class="qa-step-meta">${t.phase_coord_by ? `✓ ${t.phase_coord_by}` : 'Final sign-off'}</div>
           ${!t.phase_coord_by ? `<button type="button" class="btn-primary btn-sm" data-phase="coord">Final Sign-Off</button>` : ''}
         </div>
       </div>
     </div>
 
-    <!-- Physical-to-Scanned Media Conversion Data Markers (@cpu) -->
-    <div class="conv-box">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <strong style="font-size:12px;text-transform:uppercase;color:#0369a1;">Physical-to-Scanned Media Conversion Markers (@cpu)</strong>
-        <span class="badge ${t.conversion_stage === 'QC Verified' ? 'badge-closed' : 'badge-open'}">${t.conversion_stage || 'Not Applicable'}</span>
-      </div>
-      <div class="detail-controls" style="margin-bottom:8px;">
-        <label>
-          <span>Media Type</span>
-          <select id="conv-media-type">
-            ${['Electronic Drop', 'Paper Boxes', 'Encrypted HDD', 'USB Flash', 'CD / DVD']
-              .map((opt) => `<option ${t.media_type === opt ? 'selected' : ''}>${opt}</option>`)
-              .join('')}
-          </select>
-        </label>
-        <label>
-          <span>Conversion Stage</span>
-          <select id="conv-stage">
-            ${['Not Applicable', 'Received', 'Prepped', 'Scanned / Imaged', 'OCR Complete', 'QC Verified']
-              .map((opt) => `<option ${t.conversion_stage === opt ? 'selected' : ''}>${opt}</option>`)
-              .join('')}
-          </select>
-        </label>
-        <label>
-          <span>Box / Media ID</span>
-          <input id="conv-box-id" type="text" value="${t.box_id || ''}" placeholder="BOX-2026-014" />
-        </label>
-        <label>
-          <span>Pages Scanned</span>
-          <input id="conv-pages" type="number" min="0" value="${t.pages_scanned || 0}" />
-        </label>
-        <label>
-          <span>Images Created</span>
-          <input id="conv-images" type="number" min="0" value="${t.images_created || 0}" />
-        </label>
-        <div style="display:flex;align-items:flex-end;">
-          <button type="button" id="save-conv-btn" class="btn-secondary btn-sm full-width">Save Conversion Markers</button>
+    ${approvalHtml}
+
+    <div class="issue-layout">
+      <!-- LEFT MAIN WORKSPACE (Tabbed — Not a chat log!) -->
+      <div class="issue-main">
+        <div class="card">
+          <h2 style="margin:0 0 8px;font-size:19px;">${t.title}</h2>
+          <p style="margin:0;color:#374151;font-size:13.5px;white-space:pre-wrap;">${t.description}</p>
+        </div>
+
+        <div class="card">
+          <div class="issue-tabs">
+            <button type="button" class="issue-tab ${state.activeIssueTab === 'overview' ? 'active' : ''}" data-itab="overview">Conversion &amp; Compliance</button>
+            <button type="button" class="issue-tab ${state.activeIssueTab === 'receipts' ? 'active' : ''}" data-itab="receipts">Processing Receipts (${linkedReceipts.length})</button>
+            <button type="button" class="issue-tab ${state.activeIssueTab === 'activity' ? 'active' : ''}" data-itab="activity">Activity &amp; Notes (${comments.length})</button>
+          </div>
+
+          <div id="itab-overview" class="${state.activeIssueTab === 'overview' ? '' : 'hidden'}">
+            <div class="conv-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <strong style="font-size:12px;text-transform:uppercase;color:#0369a1;">Physical-to-Scanned Media Conversion Markers (@cpu)</strong>
+                <span class="badge ${t.conversion_stage === 'QC Verified' ? 'badge-closed' : 'badge-open'}">${t.conversion_stage || 'Not Applicable'}</span>
+              </div>
+              <div class="detail-controls" style="margin-bottom:4px;">
+                <label>
+                  <span>Media Type</span>
+                  <select id="conv-media-type">
+                    ${['Electronic Drop', 'Paper Boxes', 'Encrypted HDD', 'USB Flash', 'CD / DVD']
+                      .map((opt) => `<option ${t.media_type === opt ? 'selected' : ''}>${opt}</option>`)
+                      .join('')}
+                  </select>
+                </label>
+                <label>
+                  <span>Conversion Stage</span>
+                  <select id="conv-stage">
+                    ${['Not Applicable', 'Received', 'Prepped', 'Scanned / Imaged', 'OCR Complete', 'QC Verified']
+                      .map((opt) => `<option ${t.conversion_stage === opt ? 'selected' : ''}>${opt}</option>`)
+                      .join('')}
+                  </select>
+                </label>
+                <label>
+                  <span>Box / Media ID</span>
+                  <input id="conv-box-id" type="text" value="${t.box_id || ''}" placeholder="BOX-2026-014" />
+                </label>
+                <label>
+                  <span>Pages Scanned</span>
+                  <input id="conv-pages" type="number" min="0" value="${t.pages_scanned || 0}" />
+                </label>
+                <label>
+                  <span>Images Created</span>
+                  <input id="conv-images" type="number" min="0" value="${t.images_created || 0}" />
+                </label>
+                <div style="display:flex;align-items:flex-end;">
+                  <button type="button" id="save-conv-btn" class="btn-secondary btn-sm full-width">Save Markers</button>
+                </div>
+              </div>
+            </div>
+            ${checklistHtml}
+          </div>
+
+          <div id="itab-receipts" class="${state.activeIssueTab === 'receipts' ? '' : 'hidden'}">
+            ${
+              linkedReceipts.length === 0
+                ? `<div class="empty-box">No Discovery jobs have been executed under <strong>${t.ticket_id}</strong> yet.</div>`
+                : linkedReceipts
+                    .map(
+                      (r) => `<div class="receipt-mini">
+                        <div style="display:flex;justify-content:space-between;font-weight:600;">
+                          <span>${r.receipt_id} · ${r.kind}</span>
+                          <span class="badge badge-closed">${r.status}</span>
+                        </div>
+                        <div class="muted" style="font-size:12px;">Operator: ${r.operator_email} · ${formatUtc(r.completed_at)}</div>
+                        <div style="margin-top:4px;">Processed: <strong>${r.documents_processed}</strong> · Deduped: <strong>${r.documents_deduplicated}</strong> · De-NIST: <strong>${r.documents_denisted || 0}</strong> · Raw: <strong>${formatBytes(r.raw_bytes)}</strong></div>
+                      </div>`
+                    )
+                    .join('')
+            }
+          </div>
+
+          <div id="itab-activity" class="${state.activeIssueTab === 'activity' ? '' : 'hidden'}">
+            <div>
+              ${
+                comments.length === 0
+                  ? `<div class="muted" style="font-size:12.5px;margin-bottom:10px;">No activity notes yet.</div>`
+                  : comments
+                      .map(
+                        (c) => `<div class="comment-item">
+                          <div class="comment-head">
+                            <span><strong>${c.author_name}</strong> <span class="muted">(${c.author_email})</span></span>
+                            <span class="comment-ts">${formatUtc(c.created_at)}</span>
+                          </div>
+                          <div>${c.body}</div>
+                        </div>`
+                      )
+                      .join('')
+              }
+            </div>
+            <form id="comment-form" class="comment-form">
+              <input id="comment-input" type="text" placeholder="Add timestamped chain-of-custody or operational note..." required />
+              <button type="submit" class="btn-secondary">Post</button>
+            </form>
+          </div>
         </div>
       </div>
-    </div>
 
-    ${cocHtml}
-    ${checklistHtml}
+      <!-- RIGHT STICKY PROPERTIES INSPECTOR -->
+      <aside class="issue-inspector">
+        <div class="inspector-title">Ticket Properties</div>
+        <div class="inspector-row">
+          <label><span>Status</span>
+            <select id="status-select">
+              <option ${t.status === 'Open' ? 'selected' : ''}>Open</option>
+              <option ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+              <option ${t.status === 'Closed' ? 'selected' : ''}>Closed</option>
+            </select>
+          </label>
+        </div>
+        <div class="inspector-row">
+          <label><span>Priority</span>
+            <select id="priority-select">
+              <option ${t.priority === 'Standard' ? 'selected' : ''}>Standard</option>
+              <option ${t.priority === 'Rush / Same-Day' ? 'selected' : ''}>Rush / Same-Day</option>
+              <option ${t.priority === 'Court/SEC Deadline' ? 'selected' : ''}>Court/SEC Deadline</option>
+            </select>
+          </label>
+        </div>
+        <div class="inspector-row">
+          <label><span>Assignee</span>
+            <select id="assignee-select">${assigneeOpts}</select>
+          </label>
+        </div>
+        <div class="inspector-row">
+          <label><span>SLA Due Date</span>
+            <input id="due-select" type="date" value="${t.due_date || ''}" />
+          </label>
+        </div>
 
-    <div class="section-label">
-      <span>VERIFIED PROCESSING RECEIPTS (${linkedReceipts.length})</span>
-      <span style="font-weight:500;">Zero-PII telemetry</span>
+        <div class="inspector-title" style="margin-top:16px;">Chain-of-Custody &amp; Billing</div>
+        <div class="inspector-kv"><span class="muted">Reporter</span><strong>${t.requester_email}</strong></div>
+        <div class="inspector-kv"><span class="muted">Billing Code</span><code>${t.billing_code || '—'}</code></div>
+        <div class="inspector-kv"><span class="muted">Carrier / Drop</span><span>${t.carrier_tracking || '—'}</span></div>
+        <div class="inspector-kv"><span class="muted">Seal #</span><span>${t.evidence_seal_no || '—'}</span></div>
+        <div class="inspector-kv"><span class="muted">HSM Key Ref</span><code>${t.hsm_key_ref || '—'}</code></div>
+        <div class="inspector-kv"><span class="muted">Created</span><span>${formatUtc(t.created_at)}</span></div>
+      </aside>
     </div>
-    ${
-      linkedReceipts.length === 0
-        ? `<div class="empty-box">No jobs have been executed under <strong>${t.ticket_id}</strong> yet.</div>`
-        : linkedReceipts
-            .map(
-              (r) => `
-          <div class="receipt-mini">
-            <div style="display:flex;justify-content:space-between;font-weight:600;">
-              <span>${r.receipt_id} · ${r.kind}</span>
-              <span>${r.status}</span>
-            </div>
-            <div class="muted" style="font-size:12px;">
-              Operator: ${r.operator_email} · ${formatUtc(r.completed_at)}
-              ${r.reference_ticket_id ? ` · Reverts ${r.reference_operation_id} (${r.reference_ticket_id})` : ''}
-            </div>
-            <div style="margin-top:4px;">
-              Processed: <strong>${r.documents_processed}</strong> · Deduped: <strong>${r.documents_deduplicated}</strong> · De-NIST: <strong>${r.documents_denisted || 0}</strong> · Quarantined: <strong>${r.exceptions_quarantined}</strong> · Raw: <strong>${formatBytes(r.raw_bytes)}</strong>
-            </div>
-          </div>`
-            )
-            .join('')
-    }
-
-    <div class="section-label"><span>ACTIVITY &amp; CHAIN-OF-CUSTODY NOTES (${comments.length})</span><span>Immutable UTC Timestamps</span></div>
-    <div>
-      ${
-        comments.length === 0
-          ? `<div class="muted" style="font-size:12.5px;">No activity notes yet.</div>`
-          : comments
-              .map(
-                (c) => `<div class="comment-item">
-                  <div class="comment-head">
-                    <span><strong>${c.author_name}</strong> <span class="muted">(${c.author_email})</span></span>
-                    <span class="comment-ts">${formatUtc(c.created_at)}</span>
-                  </div>
-                  <div>${c.body}</div>
-                </div>`
-              )
-              .join('')
-      }
-    </div>
-    <form id="comment-form" class="comment-form">
-      <input id="comment-input" type="text" placeholder="Add timestamped chain-of-custody or operational note..." required />
-      <button type="submit" class="btn-secondary">Post</button>
-    </form>
   `;
 
+  $('back-to-queue-btn').addEventListener('click', () => {
+    $('issue-shell').classList.add('hidden');
+    $('queue-shell').classList.remove('hidden');
+  });
+  panel.querySelectorAll('.issue-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activeIssueTab = btn.dataset.itab;
+      renderTicketDetail();
+    });
+  });
   $('status-select').addEventListener('change', async (e) => {
     const errEl = $('ticket-detail-error');
     errEl.classList.add('hidden');
@@ -403,6 +633,18 @@ async function renderTicketDetail() {
       errEl.classList.remove('hidden');
       e.target.value = t.status;
     }
+  });
+  $('priority-select').addEventListener('change', async (e) => {
+    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ priority: e.target.value }) });
+    await refreshData();
+  });
+  $('due-select').addEventListener('change', async (e) => {
+    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ due_date: e.target.value }) });
+    await refreshData();
+  });
+  $('assignee-select').addEventListener('change', async (e) => {
+    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ assignee_email: e.target.value }) });
+    await refreshData();
   });
   panel.querySelectorAll('button[data-phase]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -426,18 +668,6 @@ async function renderTicketDetail() {
         conversion_tech: state.user?.email || '',
       }),
     });
-    await refreshData();
-  });
-  $('priority-select').addEventListener('change', async (e) => {
-    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ priority: e.target.value }) });
-    await refreshData();
-  });
-  $('due-select').addEventListener('change', async (e) => {
-    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ due_date: e.target.value }) });
-    await refreshData();
-  });
-  $('assignee-select').addEventListener('change', async (e) => {
-    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ assignee_email: e.target.value }) });
     await refreshData();
   });
   $('approve-ticket-btn')?.addEventListener('click', async () => {
@@ -465,8 +695,7 @@ async function renderTicketDetail() {
       await refreshData();
     });
   });
-
-  $('comment-form').addEventListener('submit', async (e) => {
+  $('comment-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = $('comment-input').value.trim();
     if (!body) return;
@@ -476,6 +705,118 @@ async function renderTicketDetail() {
     });
     await renderTicketDetail();
   });
+}
+
+// ===== DRAG-AND-DROP WORKFLOW TEMPLATE BUILDER =====
+function renderWorkflowBuilder() {
+  if ($('badge-templates')) $('badge-templates').textContent = state.templates.length;
+  const pal = $('stage-palette');
+  if (pal) {
+    pal.innerHTML = STAGE_PALETTE.map(
+      (s, idx) => `
+      <div class="palette-item" draggable="true" data-pal-idx="${idx}">
+        <div><strong>${s.label}</strong><small>${s.owner} · ${s.sla_hrs}h SLA</small></div>
+        <button type="button" class="btn-ghost-sm" data-add-pal="${idx}">+</button>
+      </div>`
+    ).join('');
+    pal.querySelectorAll('.palette-item').forEach((el) => {
+      el.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('text/plain', JSON.stringify({ from: 'palette', idx: Number(el.dataset.palIdx) }));
+      });
+    });
+    pal.querySelectorAll('button[data-add-pal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = STAGE_PALETTE[Number(btn.dataset.addPal)];
+        state.canvasStages.push({ ...s });
+        renderWorkflowBuilder();
+      });
+    });
+  }
+
+  const dz = $('workflow-dropzone');
+  if (dz) {
+    $('tpl-stage-count').textContent = `${state.canvasStages.length} stage${state.canvasStages.length === 1 ? '' : 's'}`;
+    if (!state.canvasStages.length) {
+      dz.innerHTML = `<div class="empty-box">Drag stage blocks from the left palette and drop them here to build a custom workflow.</div>`;
+    } else {
+      dz.innerHTML = state.canvasStages
+        .map(
+          (s, idx) => `
+          <div class="canvas-stage" draggable="true" data-c-idx="${idx}">
+            <span class="canvas-stage-num">${idx + 1}</span>
+            <input type="text" value="${s.label}" data-edit-lbl="${idx}" />
+            <input type="text" value="${s.owner}" data-edit-own="${idx}" />
+            <input type="number" min="1" value="${s.sla_hrs}" data-edit-sla="${idx}" title="SLA Hours" />
+            <button type="button" class="btn-ghost-sm" data-rm-c="${idx}">✕</button>
+          </div>`
+        )
+        .join('');
+
+      dz.querySelectorAll('.canvas-stage').forEach((row) => {
+        row.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/plain', JSON.stringify({ from: 'canvas', idx: Number(row.dataset.cIdx) }));
+        });
+        row.addEventListener('dragover', (e) => e.preventDefault());
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const data = JSON.parse(e.dataTransfer.getData('text/plain') || '{}');
+          const targetIdx = Number(row.dataset.cIdx);
+          if (data.from === 'palette') {
+            state.canvasStages.splice(targetIdx, 0, { ...STAGE_PALETTE[data.idx] });
+          } else if (data.from === 'canvas' && data.idx !== targetIdx) {
+            const [moved] = state.canvasStages.splice(data.idx, 1);
+            state.canvasStages.splice(targetIdx, 0, moved);
+          }
+          renderWorkflowBuilder();
+        });
+      });
+      dz.querySelectorAll('input[data-edit-lbl]').forEach((inp) => {
+        inp.addEventListener('change', () => { state.canvasStages[Number(inp.dataset.editLbl)].label = inp.value; });
+      });
+      dz.querySelectorAll('input[data-edit-own]').forEach((inp) => {
+        inp.addEventListener('change', () => { state.canvasStages[Number(inp.dataset.editOwn)].owner = inp.value; });
+      });
+      dz.querySelectorAll('input[data-edit-sla]').forEach((inp) => {
+        inp.addEventListener('change', () => { state.canvasStages[Number(inp.dataset.editSla)].sla_hrs = Number(inp.value) || 2; });
+      });
+      dz.querySelectorAll('button[data-rm-c]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.canvasStages.splice(Number(btn.dataset.rmC), 1);
+          renderWorkflowBuilder();
+        });
+      });
+    }
+  }
+
+  const lib = $('saved-templates-list');
+  if (lib) {
+    lib.innerHTML = state.templates
+      .map((tpl) => {
+        let stages = [];
+        try { stages = JSON.parse(tpl.stages_json || '[]'); } catch {}
+        return `<div class="tpl-card">
+          <div class="tpl-card-head">
+            <strong style="font-size:13px;">${tpl.name}</strong>
+            <button type="button" class="btn-ghost-sm" data-load-tpl="${tpl.template_id}">Load</button>
+          </div>
+          <div class="muted" style="font-size:11.5px;">${tpl.category} · ${stages.length} stages</div>
+          <div class="tpl-stage-chips">${stages.map((s) => `<span class="tpl-chip">${s.label} (${s.owner})</span>`).join('')}</div>
+        </div>`;
+      })
+      .join('');
+    lib.querySelectorAll('button[data-load-tpl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tpl = state.templates.find((x) => x.template_id === btn.dataset.loadTpl);
+        if (!tpl) return;
+        $('tpl-name').value = `${tpl.name} (Copy)`;
+        $('tpl-category').value = tpl.category;
+        $('tpl-desc').value = tpl.description;
+        try { state.canvasStages = JSON.parse(tpl.stages_json || '[]'); } catch {}
+        renderWorkflowBuilder();
+      });
+    });
+  }
 }
 
 function renderReceiptsTable() {
@@ -530,27 +871,12 @@ function renderBilling() {
       <tr>
         <td><strong>#${b.matter_code} · ${b.matter_name}</strong></td>
         <td>${b.client}</td>
-        <td>${b.open_tickets} open / ${b.total_tickets} total</td>
+        <td>${b.open_tickets} active / ${b.total_tickets} total</td>
         <td>${b.receipt_count}</td>
         <td>${b.total_documents_processed.toLocaleString()}</td>
         <td>${b.total_documents_deduplicated} dup / ${b.total_documents_denisted} NIST</td>
         <td>${formatBytes(b.total_raw_bytes)}</td>
         <td>${formatBytes(b.total_expanded_bytes)}</td>
-      </tr>`
-    )
-    .join('');
-}
-
-function renderDirectory() {
-  $('directory-tbody').innerHTML = state.directory
-    .map(
-      (u) => `
-      <tr>
-        <td><strong>${u.display_name}</strong></td>
-        <td>${u.email}</td>
-        <td>${u.role}</td>
-        <td><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></td>
-        <td><span class="badge ${u.discovery_access ? 'badge-closed' : 'badge-blocked'}">${u.discovery_access ? 'Allowed' : '403 Blocked'}</span></td>
       </tr>`
     )
     .join('');
@@ -575,25 +901,6 @@ function renderSows() {
         <td>$${s.ingestion_rate_per_gb.toFixed(2)}/GB ing · $${s.hosting_rate_per_gb_mo.toFixed(2)}/GB host · $${s.scan_rate_per_page.toFixed(2)}/pg · $${s.production_flat_fee.toFixed(0)} prod</td>
         <td><span class="badge badge-closed">${s.status}</span></td>
       </tr>`
-    )
-    .join('');
-}
-
-function renderBarChart(containerId, items, formatter) {
-  const el = $(containerId);
-  if (!el) return;
-  if (!items.length) {
-    el.innerHTML = `<div class="muted" style="font-size:12.5px;">No activity data yet.</div>`;
-    return;
-  }
-  const max = Math.max(...items.map((x) => x.val), 1);
-  el.innerHTML = items
-    .map(
-      (x) => `
-      <div class="ops-bar-row">
-        <div class="ops-bar-head"><span>${x.label}</span><strong>${formatter(x.val)}</strong></div>
-        <div class="ops-bar-track"><div class="ops-bar-fill" style="width:${Math.max(4, Math.round((x.val / max) * 100))}%"></div></div>
-      </div>`
     )
     .join('');
 }
@@ -626,8 +933,7 @@ function renderOperationsReport() {
     (v) => `${v} actions`
   );
 
-  const empBody = $('ops-employees-tbody');
-  empBody.innerHTML = (rep.employee_daily_stats || []).length
+  $('ops-employees-tbody').innerHTML = (rep.employee_daily_stats || []).length
     ? rep.employee_daily_stats
         .map(
           (e) => `
@@ -645,8 +951,7 @@ function renderOperationsReport() {
         .join('')
     : `<tr><td colspan="8" class="muted">No employee activity logged yet today.</td></tr>`;
 
-  const profBody = $('ops-profit-tbody');
-  profBody.innerHTML = (rep.matter_profitability || []).length
+  $('ops-profit-tbody').innerHTML = (rep.matter_profitability || []).length
     ? rep.matter_profitability
         .map(
           (m) => `
@@ -664,8 +969,7 @@ function renderOperationsReport() {
         .join('')
     : `<tr><td colspan="8" class="muted">No matters synced yet.</td></tr>`;
 
-  const actBody = $('ops-activity-tbody');
-  actBody.innerHTML = (rep.recent_activity || []).length
+  $('ops-activity-tbody').innerHTML = (rep.recent_activity || []).length
     ? rep.recent_activity
         .map(
           (a) => `
@@ -681,13 +985,29 @@ function renderOperationsReport() {
     : `<tr><td colspan="5" class="muted">No daily activity events recorded yet.</td></tr>`;
 }
 
+function renderDirectory() {
+  $('directory-tbody').innerHTML = state.directory
+    .map(
+      (u) => `
+      <tr>
+        <td><strong>${u.display_name}</strong></td>
+        <td>${u.email}</td>
+        <td>${u.role}</td>
+        <td><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></td>
+        <td><span class="badge ${u.discovery_access ? 'badge-closed' : 'badge-blocked'}">${u.discovery_access ? 'Allowed' : '403 Blocked'}</span></td>
+      </tr>`
+    )
+    .join('');
+}
+
 async function refreshData() {
-  const [matters, tickets, receipts, billing, sows, opsReport, directory] = await Promise.all([
+  const [matters, tickets, receipts, billing, sows, templates, opsReport, directory] = await Promise.all([
     api('/api/matters'),
     api('/api/tickets'),
     api('/api/receipts'),
     api('/api/billing/summary'),
     api('/api/sows').catch(() => []),
+    api('/api/templates').catch(() => []),
     api('/api/reports/operations').catch(() => null),
     api('/api/directory'),
   ]);
@@ -696,17 +1016,22 @@ async function refreshData() {
   state.receipts = receipts;
   state.billing = billing;
   state.sows = sows;
+  state.templates = templates;
   state.opsReport = opsReport;
   state.directory = directory;
   populateAssigneeDropdowns();
   renderMatters();
-  renderTickets();
+  renderDashboard();
+  renderQueue();
+  renderWorkflowBuilder();
   renderReceiptsTable();
   renderBilling();
   renderSows();
   renderOperationsReport();
   renderDirectory();
-  if (state.selectedTicketId) await renderTicketDetail();
+  if (state.selectedTicketId && !$('issue-shell').classList.contains('hidden')) {
+    await renderTicketDetail();
+  }
 }
 
 function siblingUrl(targetApp) {
@@ -721,8 +1046,7 @@ function siblingUrl(targetApp) {
     return `${protocol}//${hostname.replace(/^drop\./, `${targetApp}.`)}${port ? ':' + port : ''}`;
   }
   const ports = { desk: '4001', discovery: '4002', drop: '4003' };
-  const targetPort = ports[targetApp] || '4001';
-  return `${protocol}//${hostname}:${targetPort}`;
+  return `${protocol}//${hostname}:${ports[targetApp] || '4001'}`;
 }
 
 function userHasDiscoveryScope(user) {
@@ -737,7 +1061,7 @@ function showHome() {
   $('home-greeting').textContent = `Welcome back, ${state.user.display_name}`;
   $('home-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
   const openCount = state.tickets.filter((t) => t.status !== 'Closed').length;
-  $('hub-desk-stats').innerHTML = `<strong>${openCount}</strong> open requests · <strong>${state.matters.length}</strong> active matters · <strong>${state.receipts.length}</strong> verified receipts`;
+  $('hub-desk-stats').innerHTML = `<strong>${openCount}</strong> open requests · <strong>${state.templates.length}</strong> workflow templates · <strong>${state.sows.length}</strong> active SOWs`;
 
   const hasDisc = userHasDiscoveryScope(state.user);
   const discCard = $('hub-discovery-card');
@@ -773,10 +1097,8 @@ async function bootAuthenticated(goDirectlyToWorkspace = false) {
     const urlParams = new URLSearchParams(window.location.search);
     const deepTicket = urlParams.get('ticket');
     if (deepTicket && state.tickets.some((t) => t.ticket_id === deepTicket)) {
-      state.selectedTicketId = deepTicket;
-      renderTickets();
-      await renderTicketDetail();
       showWorkspace();
+      await openTicketIssue(deepTicket);
     } else if (goDirectlyToWorkspace) {
       showWorkspace();
     } else {
@@ -810,6 +1132,7 @@ async function performLogin() {
   }
 }
 
+// Event Wiring
 $('login-submit').addEventListener('click', performLogin);
 $('login-form').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
@@ -817,28 +1140,107 @@ $('login-form').addEventListener('keydown', (e) => {
     performLogin();
   }
 });
-
 document.querySelectorAll('.sample-card').forEach((btn) => {
   btn.addEventListener('click', () => {
     $('email').value = btn.dataset.email;
     $('password').value = 'tracer-demo';
   });
 });
-
 document.querySelectorAll('.nav-item').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+// Dashboard shortcuts
+$('dash-new-ticket')?.addEventListener('click', () => $('ticket-modal').classList.remove('hidden'));
+$('dash-open-builder')?.addEventListener('click', () => switchTab('templates'));
+$('dash-goto-queue')?.addEventListener('click', () => switchTab('requests'));
+$('dash-goto-reports')?.addEventListener('click', () => switchTab('reports'));
+$('dash-goto-kanban')?.addEventListener('click', () => {
+  switchTab('requests');
+  $('view-kanban-btn').click();
+});
+
+// Queue Table vs Kanban & Quick Pills
+$('view-table-btn')?.addEventListener('click', () => {
+  state.queueViewMode = 'table';
+  $('view-table-btn').classList.add('active');
+  $('view-kanban-btn').classList.remove('active');
+  $('queue-table-wrap').classList.remove('hidden');
+  $('queue-kanban-wrap').classList.add('hidden');
+});
+$('view-kanban-btn')?.addEventListener('click', () => {
+  state.queueViewMode = 'kanban';
+  $('view-kanban-btn').classList.add('active');
+  $('view-table-btn').classList.remove('active');
+  $('queue-table-wrap').classList.add('hidden');
+  $('queue-kanban-wrap').classList.remove('hidden');
+});
+$('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.nav-item').forEach((b) => b.classList.remove('active'));
+    $('queue-quick-pills').querySelectorAll('.q-pill').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
-    $(`tab-${btn.dataset.tab}`).classList.remove('hidden');
+    state.activeQuickView = btn.dataset.qview;
+    renderQueue();
   });
 });
-
 ['filter-search', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
-  $(id)?.addEventListener(id === 'filter-search' ? 'input' : 'change', renderTickets);
+  $(id)?.addEventListener(id === 'filter-search' ? 'input' : 'change', renderQueue);
 });
 
-$('nt-category').addEventListener('change', () => {
+// Workflow Template Builder Drag-and-Drop Dropzone
+const dzEl = $('workflow-dropzone');
+if (dzEl) {
+  dzEl.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dzEl.classList.add('drag-over');
+  });
+  dzEl.addEventListener('dragleave', () => dzEl.classList.remove('drag-over'));
+  dzEl.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dzEl.classList.remove('drag-over');
+    const data = JSON.parse(e.dataTransfer.getData('text/plain') || '{}');
+    if (data.from === 'palette') {
+      state.canvasStages.push({ ...STAGE_PALETTE[data.idx] });
+      renderWorkflowBuilder();
+    }
+  });
+}
+$('tpl-clear-canvas')?.addEventListener('click', () => {
+  state.canvasStages = [];
+  $('tpl-name').value = '';
+  $('tpl-desc').value = '';
+  renderWorkflowBuilder();
+});
+$('tpl-save-btn')?.addEventListener('click', async () => {
+  const name = $('tpl-name').value.trim();
+  const msg = $('tpl-save-msg');
+  if (!name || !state.canvasStages.length) {
+    msg.textContent = 'Enter a template name and add at least one stage.';
+    return;
+  }
+  await api('/api/templates', {
+    method: 'POST',
+    body: JSON.stringify({
+      name,
+      category: $('tpl-category').value,
+      description: $('tpl-desc').value.trim(),
+      stages_json: JSON.stringify(state.canvasStages),
+    }),
+  });
+  msg.textContent = `Saved template "${name}"!`;
+  $('tpl-name').value = '';
+  $('tpl-desc').value = '';
+  await refreshData();
+});
+
+$('nt-template')?.addEventListener('change', (e) => {
+  const tpl = state.templates.find((x) => x.template_id === e.target.value);
+  if (!tpl) return;
+  $('nt-category').value = tpl.category;
+  if (!$('nt-desc').value.trim()) $('nt-desc').value = tpl.description;
+  $('coc-section').classList.toggle('hidden', tpl.category !== 'Ingestion');
+});
+$('nt-category')?.addEventListener('change', () => {
   $('coc-section').classList.toggle('hidden', $('nt-category').value !== 'Ingestion');
 });
 
@@ -863,7 +1265,6 @@ $('open-discovery-btn').addEventListener('click', () => {
 $('open-drop-btn')?.addEventListener('click', () => {
   window.open(siblingUrl('drop'), 'tracer_drop');
 });
-
 $('open-new-ticket').addEventListener('click', () => {
   $('coc-section').classList.toggle('hidden', $('nt-category').value !== 'Ingestion');
   $('ticket-modal').classList.remove('hidden');
@@ -901,7 +1302,6 @@ $('new-sow-form')?.addEventListener('submit', async (e) => {
   $('new-sow-form').reset();
   await refreshData();
 });
-
 $('new-ticket-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const created = await api('/api/tickets', {
@@ -928,8 +1328,8 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
   });
   $('ticket-modal').classList.add('hidden');
   $('new-ticket-form').reset();
-  state.selectedTicketId = created.ticket_id;
   await refreshData();
+  await openTicketIssue(created.ticket_id);
 });
 
 if (state.token) {

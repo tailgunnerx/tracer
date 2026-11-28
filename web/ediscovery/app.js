@@ -856,8 +856,130 @@ document.querySelectorAll('.wb-mode-tab').forEach((btn) => {
     $(`tab-${btn.dataset.tab}`).classList.remove('hidden');
     if (btn.dataset.tab === 'eca') loadEca();
     if (btn.dataset.tab === 'ingest') connectLogWebSocket();
+    if (btn.dataset.tab === 'productions') loadProductions();
     if (btn.dataset.tab === 'members') loadMatterMembers();
   });
+});
+
+async function loadProductions() {
+  if (!state.activeMatterCode) return;
+  try {
+    const list = await api(`/api/productions?matter_code=${encodeURIComponent(state.activeMatterCode)}`);
+    const container = $('productions-list');
+    if (!container) return;
+    if (!list.length) {
+      container.innerHTML = `<div class="muted" style="font-size:12.5px;">No production sets created for Matter #${state.activeMatterCode} yet.</div>`;
+      return;
+    }
+    container.innerHTML = list
+      .map(
+        (p) => `
+        <div class="card" style="padding:14px;background:#f8fafc;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+            <div><strong>${p.prod_id} · ${p.prod_name}</strong> <span class="muted">(${p.ticket_id} · Prefix: ${p.bates_prefix})</span></div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="badge ${p.counsel_qc_status === 'Approved by Counsel' ? 'badge-ok' : 'badge-warn'}">${p.counsel_qc_status}</span>
+              <span class="badge ${p.status === 'PRODUCED' ? 'badge-ok' : 'badge-warn'}">${p.status}</span>
+            </div>
+          </div>
+          <div class="muted" style="font-size:12px;margin-bottom:10px;">
+            Docs: <strong>${p.total_docs}</strong> · Imaged (TIFF): <strong>${p.imaged_count}</strong> · Slipsheeted: <strong>${p.slipsheeted_count}</strong> · Slipsheet Exts: <code>${p.slipsheet_extensions}</code> · Stamp: <code>${p.confidentiality_stamp}</code>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" data-prod-image="${p.prod_id}">1. Run Imaging &amp; Slipsheets (@disco1)</button>
+            <button type="button" class="btn-secondary btn-sm" data-prod-qc="${p.prod_id}">2. Record @lawyer Pre-Production QC</button>
+            <button type="button" class="btn-discovery btn-sm" data-prod-run="${p.prod_id}">3. Execute Production Run (@john)</button>
+            <button type="button" class="btn-secondary btn-sm" data-prod-opt="${p.prod_id}">Download Opticon .OPT</button>
+          </div>
+        </div>`
+      )
+      .join('');
+
+    container.querySelectorAll('button[data-prod-image]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const banner = $('prod-status');
+        banner.classList.remove('hidden', 'err');
+        try {
+          const res = await api(`/api/productions/${btn.dataset.prodImage}/image`, { method: 'POST' });
+          banner.textContent = `Imaged ${res.imaged_count} doc(s) to TIFF and generated ${res.slipsheeted_count} slipsheet(s) on ${res.prod_id}.`;
+          await loadProductions();
+        } catch (err) {
+          banner.classList.add('err');
+          banner.textContent = err.message;
+        }
+      });
+    });
+    container.querySelectorAll('button[data-prod-qc]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const banner = $('prod-status');
+        banner.classList.remove('hidden', 'err');
+        try {
+          const res = await api(`/api/productions/${btn.dataset.prodQc}/counsel-qc`, {
+            method: 'POST',
+            body: JSON.stringify({ approver_label: 'Claire Bennett, Esq. (@lawyer)' }),
+          });
+          banner.textContent = `Pre-Production Counsel QC approved by ${res.counsel_qc_by} on ${res.prod_id}.`;
+          await loadProductions();
+        } catch (err) {
+          banner.classList.add('err');
+          banner.textContent = err.message;
+        }
+      });
+    });
+    container.querySelectorAll('button[data-prod-run]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const banner = $('prod-status');
+        banner.classList.remove('hidden', 'err');
+        try {
+          const res = await api(`/api/productions/${btn.dataset.prodRun}/run`, { method: 'POST' });
+          banner.textContent = `Production ${res.production.prod_id} COMPLETED! Zero-PII receipt (${res.receipt.receipt_id}) pushed to Tracer Desk.`;
+          await loadProductions();
+        } catch (err) {
+          banner.classList.add('err');
+          banner.textContent = err.message;
+        }
+      });
+    });
+    container.querySelectorAll('button[data-prod-opt]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await fetch(`/api/productions/${btn.dataset.prodOpt}/opt`, {
+          headers: { Authorization: `Bearer ${state.token}` },
+        });
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${btn.dataset.prodOpt}.opt`;
+        a.click();
+      });
+    });
+  } catch (err) {
+    console.error('loadProductions failed', err);
+  }
+}
+
+$('prod-create-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const banner = $('prod-status');
+  banner.classList.remove('hidden', 'err');
+  try {
+    const created = await api('/api/productions', {
+      method: 'POST',
+      body: JSON.stringify({
+        ticket_id: $('prod-ticket').value.trim(),
+        matter_code: state.activeMatterCode,
+        prod_name: $('prod-name').value.trim(),
+        bates_prefix: $('prod-prefix').value.trim() || 'PROD',
+        confidentiality_stamp: $('prod-conf').value,
+        slipsheet_extensions: $('prod-slip-exts').value.trim(),
+        slipsheet_text: $('prod-slip-text').value.trim(),
+      }),
+    });
+    banner.textContent = `Tagged ${created.total_docs} document(s) in ${created.prod_id} (${created.prod_name}). Ready for @disco1 imaging & slipsheeting.`;
+    await loadProductions();
+  } catch (err) {
+    banner.classList.add('err');
+    banner.textContent = err.message;
+  }
 });
 
 async function loadMatterMembers() {

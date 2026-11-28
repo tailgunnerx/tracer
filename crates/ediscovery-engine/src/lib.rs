@@ -261,6 +261,48 @@ pub struct UpsertMatterMemberInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProductionSet {
+    pub prod_id: String,
+    pub ticket_id: String,
+    pub matter_code: String,
+    pub prod_name: String,
+    pub bates_prefix: String,
+    pub confidentiality_stamp: String,
+    pub slipsheet_extensions: String,
+    pub slipsheet_text: String,
+    pub status: String,
+    pub total_docs: i64,
+    pub imaged_count: i64,
+    pub slipsheeted_count: i64,
+    pub imaged_by: Option<String>,
+    pub imaged_at: Option<String>,
+    pub counsel_qc_status: String,
+    pub counsel_qc_by: Option<String>,
+    pub counsel_qc_at: Option<String>,
+    pub produced_by: Option<String>,
+    pub produced_at: Option<String>,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateProductionInput {
+    pub ticket_id: String,
+    pub matter_code: String,
+    pub prod_name: String,
+    pub bates_prefix: String,
+    pub confidentiality_stamp: String,
+    pub slipsheet_extensions: String,
+    pub slipsheet_text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProductionRunOutcome {
+    pub production: ProductionSet,
+    pub receipt: OperationalReceiptPayload,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchQuery {
     pub q: Option<String>,
     pub matter_code: Option<String>,
@@ -495,6 +537,43 @@ impl VaultEngine {
                 updated_by TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 UNIQUE(matter_code, email)
+            );
+
+            CREATE TABLE IF NOT EXISTS production_sets (
+                prod_id TEXT PRIMARY KEY,
+                ticket_id TEXT NOT NULL,
+                matter_code TEXT NOT NULL,
+                prod_name TEXT NOT NULL,
+                bates_prefix TEXT NOT NULL DEFAULT 'PROD',
+                confidentiality_stamp TEXT NOT NULL DEFAULT 'CONFIDENTIAL',
+                slipsheet_extensions TEXT NOT NULL DEFAULT 'csv,xlsx,xls,pptx,mp4,wav,zip',
+                slipsheet_text TEXT NOT NULL DEFAULT 'PRODUCED IN NATIVE FORMAT PER COUNSEL SPECS',
+                status TEXT NOT NULL DEFAULT 'TAGGED_FOR_PRODUCTION',
+                total_docs INTEGER NOT NULL DEFAULT 0,
+                imaged_count INTEGER NOT NULL DEFAULT 0,
+                slipsheeted_count INTEGER NOT NULL DEFAULT 0,
+                imaged_by TEXT,
+                imaged_at TEXT,
+                counsel_qc_status TEXT NOT NULL DEFAULT 'Pending Counsel QC',
+                counsel_qc_by TEXT,
+                counsel_qc_at TEXT,
+                produced_by TEXT,
+                produced_at TEXT,
+                created_by TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS production_items (
+                item_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                prod_id TEXT NOT NULL,
+                doc_id TEXT NOT NULL,
+                bates_number TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                file_ext TEXT NOT NULL,
+                render_mode TEXT NOT NULL DEFAULT 'PENDING',
+                slipsheet_reason TEXT NOT NULL DEFAULT '',
+                page_count INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (prod_id) REFERENCES production_sets(prod_id)
             );
             "#,
         )?;
@@ -2311,6 +2390,295 @@ impl VaultEngine {
             .as_bytes(),
         );
         Ok(Some((format!("{}.pdf", bates), pdf)))
+    }
+
+    pub fn list_productions(&self, matter_code: Option<&str>) -> Result<Vec<ProductionSet>> {
+        let conn = self.db.lock().unwrap();
+        let (sql, param) = if let Some(m) = matter_code.filter(|s| !s.trim().is_empty()) {
+            (
+                r#"SELECT prod_id, ticket_id, matter_code, prod_name, bates_prefix, confidentiality_stamp,
+                          slipsheet_extensions, slipsheet_text, status, total_docs, imaged_count, slipsheeted_count,
+                          imaged_by, imaged_at, counsel_qc_status, counsel_qc_by, counsel_qc_at,
+                          produced_by, produced_at, created_by, created_at
+                   FROM production_sets WHERE matter_code = ?1 ORDER BY created_at DESC"#,
+                Some(m.to_string()),
+            )
+        } else {
+            (
+                r#"SELECT prod_id, ticket_id, matter_code, prod_name, bates_prefix, confidentiality_stamp,
+                          slipsheet_extensions, slipsheet_text, status, total_docs, imaged_count, slipsheeted_count,
+                          imaged_by, imaged_at, counsel_qc_status, counsel_qc_by, counsel_qc_at,
+                          produced_by, produced_at, created_by, created_at
+                   FROM production_sets ORDER BY created_at DESC"#,
+                None,
+            )
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let map_row = |r: &rusqlite::Row<'_>| {
+            Ok(ProductionSet {
+                prod_id: r.get(0)?,
+                ticket_id: r.get(1)?,
+                matter_code: r.get(2)?,
+                prod_name: r.get(3)?,
+                bates_prefix: r.get(4)?,
+                confidentiality_stamp: r.get(5)?,
+                slipsheet_extensions: r.get(6)?,
+                slipsheet_text: r.get(7)?,
+                status: r.get(8)?,
+                total_docs: r.get(9)?,
+                imaged_count: r.get(10)?,
+                slipsheeted_count: r.get(11)?,
+                imaged_by: r.get(12)?,
+                imaged_at: r.get(13)?,
+                counsel_qc_status: r.get(14)?,
+                counsel_qc_by: r.get(15)?,
+                counsel_qc_at: r.get(16)?,
+                produced_by: r.get(17)?,
+                produced_at: r.get(18)?,
+                created_by: r.get(19)?,
+                created_at: r.get(20)?,
+            })
+        };
+        let rows = if let Some(m) = param {
+            stmt.query_map(params![m], map_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        } else {
+            stmt.query_map([], map_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        Ok(rows)
+    }
+
+    pub fn create_production_set(
+        &self,
+        operator_email: &str,
+        input: CreateProductionInput,
+    ) -> Result<ProductionSet> {
+        let conn = self.db.lock().unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM production_sets", [], |r| r.get(0))
+            .unwrap_or(0);
+        let prod_id = format!("PROD-2026-{:03}", count + 1);
+        let now = Utc::now().to_rfc3339();
+
+        let docs: Vec<(String, String, String, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT doc_id, control_number, filename, file_ext FROM documents WHERE matter_code = ?1 ORDER BY ingested_at ASC",
+            )?;
+            let mapped = stmt.query_map(params![input.matter_code], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?;
+            mapped.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+
+        let prefix = if input.bates_prefix.trim().is_empty() {
+            "PROD".to_string()
+        } else {
+            input.bates_prefix.trim().to_uppercase()
+        };
+
+        conn.execute(
+            r#"INSERT INTO production_sets
+               (prod_id, ticket_id, matter_code, prod_name, bates_prefix, confidentiality_stamp,
+                slipsheet_extensions, slipsheet_text, status, total_docs, created_by, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'TAGGED_FOR_PRODUCTION', ?9, ?10, ?11)"#,
+            params![
+                prod_id,
+                input.ticket_id.trim(),
+                input.matter_code.trim(),
+                input.prod_name.trim(),
+                prefix,
+                input.confidentiality_stamp.trim(),
+                input.slipsheet_extensions.trim(),
+                input.slipsheet_text.trim(),
+                docs.len() as i64,
+                operator_email,
+                now
+            ],
+        )?;
+
+        for (idx, (doc_id, ctrl, filename, ext)) in docs.iter().enumerate() {
+            let bates = if ctrl.is_empty() {
+                format!("{}_{:08}", prefix, idx + 1)
+            } else {
+                ctrl.clone()
+            };
+            conn.execute(
+                r#"INSERT INTO production_items
+                   (prod_id, doc_id, bates_number, filename, file_ext, render_mode, slipsheet_reason, page_count)
+                   VALUES (?1, ?2, ?3, ?4, ?5, 'PENDING', '', 1)"#,
+                params![prod_id, doc_id, bates, filename, ext],
+            )?;
+        }
+
+        drop(conn);
+        Ok(self
+            .list_productions(Some(&input.matter_code))?
+            .into_iter()
+            .find(|p| p.prod_id == prod_id)
+            .ok_or_else(|| anyhow!("production set not found after insert"))?)
+    }
+
+    /// @disco1: Converts documents in a production set into 300 DPI TIFF/PDF images and slipsheets un-imageable files per @lawyer rules.
+    pub fn image_and_slipsheet_production(
+        &self,
+        prod_id: &str,
+        operator_email: &str,
+    ) -> Result<ProductionSet> {
+        let conn = self.db.lock().unwrap();
+        let (matter_code, slip_exts, slip_text): (String, String, String) = conn.query_row(
+            "SELECT matter_code, slipsheet_extensions, slipsheet_text FROM production_sets WHERE prod_id = ?1",
+            params![prod_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let slip_set: HashSet<String> = slip_exts
+            .split(',')
+            .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        let items: Vec<(i64, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT item_id, file_ext FROM production_items WHERE prod_id = ?1",
+            )?;
+            let mapped = stmt.query_map(params![prod_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            mapped.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+
+        let mut imaged = 0i64;
+        let mut slipsheeted = 0i64;
+        for (item_id, ext) in items {
+            let clean_ext = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+            if slip_set.contains(&clean_ext) {
+                slipsheeted += 1;
+                conn.execute(
+                    "UPDATE production_items SET render_mode = 'SLIPSHEETED', slipsheet_reason = ?1 WHERE item_id = ?2",
+                    params![format!("{} (.{})", slip_text, clean_ext), item_id],
+                )?;
+            } else {
+                imaged += 1;
+                conn.execute(
+                    "UPDATE production_items SET render_mode = 'IMAGED_TIFF', slipsheet_reason = '' WHERE item_id = ?1",
+                    params![item_id],
+                )?;
+            }
+        }
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            r#"UPDATE production_sets
+               SET status = 'IMAGED_AND_SLIPSHEETED', imaged_count = ?1, slipsheeted_count = ?2,
+                   imaged_by = ?3, imaged_at = ?4
+               WHERE prod_id = ?5"#,
+            params![imaged, slipsheeted, operator_email, now, prod_id],
+        )?;
+        drop(conn);
+        self.list_productions(Some(&matter_code))?
+            .into_iter()
+            .find(|p| p.prod_id == prod_id)
+            .ok_or_else(|| anyhow!("production set not found"))
+    }
+
+    /// @john / @lawyer: Records Pre-Production Counsel QC approval before @john runs production.
+    pub fn approve_production_counsel_qc(
+        &self,
+        prod_id: &str,
+        approver_label: &str,
+    ) -> Result<ProductionSet> {
+        let conn = self.db.lock().unwrap();
+        let matter_code: String = conn.query_row(
+            "SELECT matter_code FROM production_sets WHERE prod_id = ?1",
+            params![prod_id],
+            |r| r.get(0),
+        )?;
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE production_sets SET counsel_qc_status = 'Approved by Counsel', counsel_qc_by = ?1, counsel_qc_at = ?2 WHERE prod_id = ?3",
+            params![approver_label, now, prod_id],
+        )?;
+        drop(conn);
+        self.list_productions(Some(&matter_code))?
+            .into_iter()
+            .find(|p| p.prod_id == prod_id)
+            .ok_or_else(|| anyhow!("production set not found"))
+    }
+
+    /// @john: Executes final production run (requires Imaging/Slipsheeting + Counsel Pre-QC approval) & returns Zero-PII receipt.
+    pub fn execute_production_run(
+        &self,
+        prod_id: &str,
+        operator_email: &str,
+    ) -> Result<ProductionRunOutcome> {
+        let started_at = Utc::now();
+        let conn = self.db.lock().unwrap();
+        let (ticket_id, matter_code, status, counsel_qc, total_docs): (String, String, String, String, i64) =
+            conn.query_row(
+                "SELECT ticket_id, matter_code, status, counsel_qc_status, total_docs FROM production_sets WHERE prod_id = ?1",
+                params![prod_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?;
+        if status == "TAGGED_FOR_PRODUCTION" {
+            return Err(anyhow!(
+                "Run Imaging & Slipsheeting (@disco1) before executing final production."
+            ));
+        }
+        if counsel_qc != "Approved by Counsel" {
+            return Err(anyhow!(
+                "Pre-Production Counsel QC (@lawyer) must be approved before @john can run production."
+            ));
+        }
+        let now = Utc::now();
+        conn.execute(
+            "UPDATE production_sets SET status = 'PRODUCED', produced_by = ?1, produced_at = ?2 WHERE prod_id = ?3",
+            params![operator_email, now.to_rfc3339(), prod_id],
+        )?;
+        drop(conn);
+        let prod = self
+            .list_productions(Some(&matter_code))?
+            .into_iter()
+            .find(|p| p.prod_id == prod_id)
+            .ok_or_else(|| anyhow!("production set not found"))?;
+        let receipt = OperationalReceiptPayload {
+            receipt_id: format!("PRD-{}", &Uuid::new_v4().to_string()[..8].to_uppercase()),
+            kind: ReceiptKind::ProductionRun,
+            ticket_id,
+            reference_ticket_id: None,
+            reference_operation_id: Some(prod_id.to_string()),
+            matter_code,
+            operator_email: operator_email.to_string(),
+            status: ReceiptStatus::Completed,
+            documents_processed: total_docs.max(0) as u64,
+            documents_deduplicated: 0,
+            exceptions_quarantined: 0,
+            fields_mutated: 0,
+            raw_bytes: 0,
+            expanded_bytes: 0,
+            documents_denisted: 0,
+            started_at,
+            completed_at: now,
+        };
+        Ok(ProductionRunOutcome {
+            production: prod,
+            receipt,
+        })
+    }
+
+    /// Exports an Opticon (.OPT) image/slipsheet cross-reference load file for a production set.
+    pub fn export_production_opt(&self, prod_id: &str) -> Result<String> {
+        let conn = self.db.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT bates_number, render_mode, page_count FROM production_items WHERE prod_id = ?1 ORDER BY item_id ASC",
+        )?;
+        let rows = stmt.query_map(params![prod_id], |r| {
+            let bates: String = r.get(0)?;
+            let mode: String = r.get(1)?;
+            let pages: i64 = r.get(2)?;
+            let folder = if mode == "SLIPSHEETED" { "SLIPSHEETS" } else { "IMAGES" };
+            Ok(format!(
+                "{bates},VOL001,\\{folder}\\001\\{bates}.tif,Y,,,{pages}"
+            ))
+        })?;
+        let lines = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(lines.join("\r\n") + "\r\n")
     }
 }
 

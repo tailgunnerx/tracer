@@ -147,6 +147,13 @@ pub fn demo_users() -> Vec<DemoUser> {
             scopes: vec![Scope::TicketsRead, Scope::TicketsWrite],
         },
         DemoUser {
+            email: "cpuboss@tracerlegal.com".into(),
+            display_name: "Derek Shaw (@cpuboss)".into(),
+            role: "CPU Supervisor".into(),
+            password: "tracer-demo".into(),
+            scopes: vec![Scope::TicketsRead, Scope::TicketsWrite],
+        },
+        DemoUser {
             email: "bruce@tracerlegal.com".into(),
             display_name: "Bruce Miller (@bruce)".into(),
             role: "Accounts Receivable".into(),
@@ -170,6 +177,19 @@ pub fn demo_users() -> Vec<DemoUser> {
             email: "disco2@tracerlegal.com".into(),
             display_name: "Taylor Kim (@disco2)".into(),
             role: "eDiscovery Specialist #2 (QA)".into(),
+            password: "tracer-demo".into(),
+            scopes: vec![
+                Scope::TicketsRead,
+                Scope::TicketsWrite,
+                Scope::DataRead,
+                Scope::DataWrite,
+                Scope::DataOverlay,
+            ],
+        },
+        DemoUser {
+            email: "john@tracerlegal.com".into(),
+            display_name: "John Carter (@john)".into(),
+            role: "Discovery Production Lead".into(),
             password: "tracer-demo".into(),
             scopes: vec![
                 Scope::TicketsRead,
@@ -215,6 +235,7 @@ pub enum ReceiptKind {
     IngestionBatch,
     MetadataOverlay,
     OverlayRollback,
+    ProductionRun,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
