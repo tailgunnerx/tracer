@@ -5,6 +5,7 @@ members = [
     "crates/ediscovery-engine",
     "crates/ticketing-gateway",
     "crates/ediscovery-gateway",
+    "crates/transfer-gateway",
 ]
 
 [workspace.package]

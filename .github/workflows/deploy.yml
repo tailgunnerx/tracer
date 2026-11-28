@@ -30,7 +30,7 @@ jobs:
 
       - name: Build release binaries
         if: env.ORACLE_HOST != '' && env.ORACLE_SSH_KEY != ''
-        run: cargo build --release --bin ticketing-gateway --bin ediscovery-gateway
+        run: cargo build --release --bin ticketing-gateway --bin ediscovery-gateway --bin transfer-gateway
 
       - name: Stage release bundle
         if: env.ORACLE_HOST != '' && env.ORACLE_SSH_KEY != ''
@@ -38,6 +38,7 @@ jobs:
           mkdir -p dist/bin
           cp target/release/ticketing-gateway dist/bin/
           cp target/release/ediscovery-gateway dist/bin/
+          cp target/release/transfer-gateway dist/bin/
           cp -r web dist/web
 
       - name: Upload bundle to Oracle Cloud VM
@@ -62,11 +63,13 @@ jobs:
             set -e
             sudo install -m 755 /home/ubuntu/tracer-deploy/bin/ticketing-gateway /usr/local/bin/ticketing-gateway
             sudo install -m 755 /home/ubuntu/tracer-deploy/bin/ediscovery-gateway /usr/local/bin/ediscovery-gateway
+            sudo install -m 755 /home/ubuntu/tracer-deploy/bin/transfer-gateway /usr/local/bin/transfer-gateway
             sudo mkdir -p /opt/tracer
             sudo rm -rf /opt/tracer/web
             sudo cp -r /home/ubuntu/tracer-deploy/web /opt/tracer/web
             sudo chown -R tracer:tracer /opt/tracer
-            sudo systemctl restart tracer-desk tracer-discovery
+            sudo systemctl restart tracer-desk tracer-discovery tracer-drop
             sleep 1
             curl -sf http://127.0.0.1:4001/health
             curl -sf http://127.0.0.1:4002/health
+            curl -sf http://127.0.0.1:4003/health

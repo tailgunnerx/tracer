@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tracer Drop — Secure Client &amp; Counsel Transfer Portal</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-row">
+      <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img" />
+      <span class="pill pill-drop">Drop</span>
+      <span class="topbar-sub">Secure Client &amp; Counsel File Transfer (FTP Replacement)</span>
+    </div>
+    <nav class="mode-tabs">
+      <button type="button" class="mode-tab active" data-tab="upload">Client / Counsel Upload</button>
+      <button type="button" class="mode-tab" data-tab="queue">Incoming Drops Queue <span id="drop-count-badge" class="tab-pill">0</span></button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: Write-Only Client / Lawyer Upload Dropzone -->
+    <section id="tab-upload" class="tab-panel">
+      <div class="page-head">
+        <h1>Submit Evidence Package</h1>
+        <p class="muted">Encrypted one-way transfer. Files are immediately hashed (MD5 + SHA-256), archived untouched in <code>00_RAW_IMMUTABLE/</code>, and staged in <code>01_PREP_WORKSPACE/</code> for Windows desktop prep and intake review.</p>
+      </div>
+
+      <div class="card">
+        <form id="drop-form" class="form-grid">
+          <label>
+            <span>Matter ID *</span>
+            <input id="d-matter" type="text" value="1001" required />
+          </label>
+          <label>
+            <span>Submitting Counsel / Sender Name *</span>
+            <input id="d-sender-name" type="text" placeholder="e.g., Claire Bennett, Esq." required />
+          </label>
+          <label>
+            <span>Sender Work Email *</span>
+            <input id="d-sender-email" type="email" placeholder="e.g., cbennett@outsidecounsel.law" required />
+          </label>
+          <label>
+            <span>Custodian / Data Source Label *</span>
+            <input id="d-custodian" type="text" placeholder="e.g., Jeff Dasovich (Enron Gov Affairs)" required />
+          </label>
+          <label>
+            <span>Collection Source Type</span>
+            <select id="d-source">
+              <option>Email Archive (.eml / .pst / .msg)</option>
+              <option>Custodian Laptop / Workstation</option>
+              <option>Cloud Drive / SharePoint Export</option>
+              <option>Opposing Counsel Production</option>
+              <option>Physical Media Forensic Image</option>
+            </select>
+          </label>
+          <label>
+            <span>Deduplication Instruction</span>
+            <select id="d-dedupe">
+              <option>Global (Matter-Wide SHA-256)</option>
+              <option>Custodial Only</option>
+              <option>No Deduplication (Preserve All)</option>
+            </select>
+          </label>
+          <label>
+            <span>Date Range Filter</span>
+            <input id="d-daterange" type="text" value="All Dates" placeholder="e.g., 2024-01-01 to 2026-11-28" />
+          </label>
+          <label>
+            <span>Confidentiality Designation</span>
+            <select id="d-conf">
+              <option>Confidential</option>
+              <option>Highly Confidential — AEO</option>
+              <option>Attorney-Client Privileged (Clawback Hold)</option>
+              <option>Non-Confidential</option>
+            </select>
+          </label>
+          <label>
+            <span>Urgency / Priority</span>
+            <select id="d-urgency">
+              <option value="Standard">Standard</option>
+              <option value="Rush / Same-Day">Rush / Same-Day</option>
+              <option value="Court/SEC Deadline">Court/SEC Deadline</option>
+            </select>
+          </label>
+          <label>
+            <span>Production / Review Deadline</span>
+            <input id="d-deadline" type="date" />
+          </label>
+          <label class="span-2">
+            <span>Legal Handling Rules &amp; Notes (Privilege keywords, Bates instructions, exclusions)</span>
+            <textarea id="d-notes" rows="3" placeholder="e.g., Apply UTC normalization, flag any emails referencing 'settlement' or 'outside counsel' for privilege QC, exclude system files via De-NIST."></textarea>
+          </label>
+          <label class="span-2">
+            <span>Select Files to Transfer (.eml, .zip, .tar, .pdf, .txt, .csv, .png, .jpg) *</span>
+            <input id="d-files" type="file" multiple required />
+          </label>
+          <div class="span-2" style="display:flex;justify-content:flex-end;">
+            <button type="submit" id="drop-submit-btn" class="btn-primary">Upload &amp; Seal Chain-of-Custody Drop →</button>
+          </div>
+        </form>
+
+        <div id="drop-receipt-box" class="receipt-box hidden"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Incoming Drops Queue (Human-in-the-Loop Intake Review & Windows Mount Paths) -->
+    <section id="tab-queue" class="tab-panel hidden">
+      <div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+        <div>
+          <h1>Incoming Drops Queue (Intake &amp; LitSupport Staging)</h1>
+          <p class="muted">Drops are <strong>never</strong> auto-converted to tickets. Review the lawyer's instructions, mount <code>01_PREP_WORKSPACE/</code> locally on Windows if file prep is needed, then click <strong>Convert to Desk Media Ticket</strong>.</p>
+        </div>
+        <button type="button" id="refresh-drops-btn" class="btn-secondary">Refresh Queue</button>
+      </div>
+
+      <div class="windows-tip">
+        <strong>Windows Desktop Editing (SFTP Drive Mount):</strong> LitSupport can mount <code>/data/transfer_staging/</code> as a local Windows drive (<code>Z:\</code>) via SSHFS-Win or WinSCP/SFTP to edit CSVs in Excel, unzip archives, and reorganize folders inside <code>01_PREP_WORKSPACE/</code> while <code>00_RAW_IMMUTABLE/</code> stays untouched.
+      </div>
+
+      <div id="drops-list" class="stack"></div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

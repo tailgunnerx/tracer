@@ -130,6 +130,20 @@ struct UserView {
 }
 
 #[derive(Debug, Deserialize)]
+struct InternalDropTicketRequest {
+    drop_id: String,
+    matter_code: String,
+    title: String,
+    description: String,
+    priority: String,
+    due_date: String,
+    operator_email: String,
+    evidence_seal_no: String,
+    source_sha256: String,
+    billing_code: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct InternalSyncMatterRequest {
     matter_code: String,
     name: String,
@@ -310,6 +324,7 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         )
         .route("/internal/receipts", post(internal_ingest_receipt))
         .route("/internal/matters", post(internal_sync_matter))
+        .route("/internal/drops/ticket", post(internal_drop_ticket))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -943,6 +958,57 @@ async fn list_directory(State(state): State<DeskState>, headers: HeaderMap) -> R
         })
         .collect();
     Json(entries).into_response()
+}
+
+async fn internal_drop_ticket(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    Json(req): Json<InternalDropTicketRequest>,
+) -> Response {
+    if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+    let now = Utc::now().to_rfc3339();
+    // Ensure matter exists in Desk if dropped against a matter code
+    let _ = conn.execute(
+        "INSERT OR IGNORE INTO matters (matter_code, name, client, status, created_at) VALUES (?1, ?2, 'Client', 'Active', ?3)",
+        params![req.matter_code, format!("Matter #{}", req.matter_code), now],
+    );
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
+        .unwrap_or(0);
+    let ticket_id = format!("TKT-{}", 1001 + count);
+    let res = conn.execute(
+        r#"INSERT INTO tickets
+           (ticket_id, matter_code, title, category, description, status, priority, due_date,
+            requester_email, assignee_email, approval_status, carrier_tracking, evidence_seal_no,
+            media_serial_no, hsm_key_ref, source_sha256, billing_code, sec_checklist_json, created_at, updated_at)
+           VALUES (?1, ?2, ?3, 'Ingestion', ?4, 'Open', ?5, ?6, ?7, 'litsupport@tracerlegal.com', 'Not Required',
+                   ?8, ?9, 'Tracer Drop Staging Package', 'N/A (HTTPS Transfer)', ?10, ?11, '[]', ?12, ?12)"#,
+        params![
+            ticket_id,
+            req.matter_code,
+            req.title,
+            req.description,
+            req.priority,
+            req.due_date,
+            req.operator_email,
+            format!("Tracer Drop {}", req.drop_id),
+            req.evidence_seal_no,
+            req.source_sha256,
+            req.billing_code,
+            now
+        ],
+    );
+    match res {
+        Ok(_) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({ "ticket_id": ticket_id, "drop_id": req.drop_id })),
+        )
+            .into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
 }
 
 async fn internal_sync_matter(
