@@ -76,6 +76,10 @@
             <strong>Jordan Brooks</strong>
             <span class="text-danger">Client Reviewer · 403 Blocked here</span>
           </button>
+          <button type="button" class="sample-card" data-email="it@tracerlegal.com">
+            <strong>Devon Park (@IT)</strong>
+            <span>IT &amp; Systems Admin · Clients, Staff &amp; IT Desk</span>
+          </button>
           <button type="button" class="sample-card" data-email="admin@tracerlegal.com">
             <strong>Sam Patel</strong>
             <span>Administrator · Full access</span>
@@ -108,13 +112,16 @@
         <div class="hub-card hub-card-desk">
           <div class="hub-card-top">
             <div class="brand-row">
-              <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
-              <span class="pill pill-desk">Desk</span>
+              <img src="/assets/icons/hub-desk.png" alt="" style="width:60px;height:60px;border-radius:14px;flex-shrink:0;" />
+              <div>
+                <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+                <div style="margin-top:4px;"><span class="pill pill-desk">Desk</span></div>
+              </div>
             </div>
             <span class="badge badge-closed">Authorized</span>
           </div>
           <h2>Ticketing &amp; Workflow Command</h2>
-          <p class="muted">Full legal ops dashboard, ticket queues &amp; Kanban boards, drag-and-drop workflow templates, SOW rate cards, and CEO reports.</p>
+          <p class="muted">Full legal ops dashboard, ticket queues &amp; Kanban boards, drag-and-drop workflow templates, SOW rate cards, IT Helpdesk, and CEO reports.</p>
           <div id="hub-desk-stats" class="hub-stats"></div>
           <div class="hub-actions">
             <button type="button" id="enter-desk-btn" class="btn-primary full-width">Open tracer Desk</button>
@@ -124,8 +131,11 @@
         <div id="hub-discovery-card" class="hub-card hub-card-discovery">
           <div class="hub-card-top">
             <div class="brand-row">
-              <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
-              <span class="pill pill-discovery">Discovery</span>
+              <img src="/assets/icons/hub-discovery.png" alt="" style="width:60px;height:60px;border-radius:14px;flex-shrink:0;" />
+              <div>
+                <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+                <div style="margin-top:4px;"><span class="pill pill-discovery">Discovery</span></div>
+              </div>
             </div>
             <span id="hub-discovery-badge" class="badge badge-closed">Authorized</span>
           </div>
@@ -142,13 +152,16 @@
         <div id="hub-drop-card" class="hub-card hub-card-drop">
           <div class="hub-card-top">
             <div class="brand-row">
-              <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
-              <span class="pill pill-drop">Drop</span>
+              <img src="/assets/icons/hub-drop.png" alt="" style="width:60px;height:60px;border-radius:14px;flex-shrink:0;" />
+              <div>
+                <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+                <div style="margin-top:4px;"><span class="pill pill-drop">Drop</span></div>
+              </div>
             </div>
             <span class="badge badge-closed">Authorized</span>
           </div>
           <h2>Secure Client Transfer &amp; Staging</h2>
-          <p class="muted">Receive write-only counsel evidence drops with automatic MD5/SHA-256 sealing, prep workspace staging, and human-in-the-loop ticket conversion.</p>
+          <p class="muted">Multi-firm segmented SFTP drop portal with automatic MD5/SHA-256 sealing, matter-gated explorer, and human-in-the-loop ticket conversion.</p>
           <div class="hub-stats">
             <span>Opens in dedicated tab (isolated staging gateway)</span>
           </div>
@@ -224,7 +237,9 @@
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="qa">Pending QA &amp; Sign-Off</button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="deadline">Court / SEC Deadlines</button>
           <button type="button" class="flyout-link" data-go-tab="templates">Workflow Templates <span id="badge-templates" class="nav-badge">0</span></button>
+          <button type="button" class="flyout-link" data-go-tab="clients">Client Organizations <span id="badge-clients" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="sows">Clients &amp; SOWs <span id="badge-sows" class="nav-badge">0</span></button>
+          <button type="button" class="flyout-link" data-go-tab="it">Internal IT Helpdesk <span id="badge-it" class="nav-badge">0</span></button>
         </div>
         <div class="flyout-col">
           <div class="flyout-heading">Assets &amp; Connected Portals</div>
@@ -250,6 +265,8 @@
         <div class="workspace-tabbar">
           <button type="button" class="wtab active" data-wtab="dashboard">Dashboard - All Matters</button>
           <button type="button" class="wtab" data-wtab="requests">Jobs &amp; Tickets</button>
+          <button type="button" class="wtab" data-wtab="clients">Clients</button>
+          <button type="button" class="wtab" data-wtab="it">IT Helpdesk</button>
           <button type="button" class="wtab" data-wtab="templates">Workflow Builder</button>
           <button type="button" class="wtab" data-wtab="reports">Ops &amp; CEO Reports</button>
           <button type="button" id="wtab-active-ticket" class="wtab hidden"></button>
@@ -672,13 +689,97 @@
         </div>
       </section>
 
-      <!-- TAB 8: STAFF DIRECTORY -->
+      <!-- TAB: CLIENT ORGANIZATIONS (@IT onboarding) -->
+      <section id="tab-clients" class="tab-panel subpage-scroll hidden">
+        <div class="page-header">
+          <div>
+            <h1>Client Organizations &amp; Law Firm Directory</h1>
+            <p class="muted">Managed by <code>@IT</code> and <code>@bruce</code>. Register client law firms, primary contacts, and SFTP domains before provisioning matters and SOWs.</p>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:18px;max-width:960px;">
+          <h3 style="margin:0 0 10px;font-size:15px;">Onboard New Client Organization</h3>
+          <form id="new-client-form" class="modal-grid-2">
+            <label><span>Client / Law Firm Name *</span><input id="cli-name" type="text" placeholder="e.g., Client Law Firm LLP" required /></label>
+            <label><span>FTP / Email Domain *</span><input id="cli-domain" type="text" placeholder="e.g., lawfirm.example" required /></label>
+            <label><span>Primary Counsel Contact *</span><input id="cli-contact" type="text" placeholder="e.g., Primary Counsel Name" required /></label>
+            <label><span>Contact Email *</span><input id="cli-email" type="email" placeholder="e.g., counsel@lawfirm.example" required /></label>
+            <label><span>Phone</span><input id="cli-phone" type="text" placeholder="e.g., (212) 555-0100" /></label>
+            <label><span>Billing Address</span><input id="cli-addr" type="text" placeholder="e.g., 100 Main St, New York, NY" /></label>
+            <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn-primary">Add Client Organization</button>
+            </div>
+          </form>
+        </div>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead><tr><th>Client ID</th><th>Organization</th><th>FTP Domain</th><th>Primary Contact</th><th>Email</th><th>Phone</th></tr></thead>
+            <tbody id="clients-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB: INTERNAL IT HELPDESK (Non-Billable Staff Support Queue) -->
+      <section id="tab-it" class="tab-panel subpage-scroll hidden">
+        <div class="page-header">
+          <div>
+            <h1>Internal IT Helpdesk (<code>@IT</code>)</h1>
+            <p class="muted">Dedicated internal support queue for Tracer staff (software installs, workstation troubleshooting, SFTP mounts). Excluded from client matters &amp; SOW billing.</p>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:18px;max-width:960px;">
+          <h3 style="margin:0 0 10px;font-size:15px;">Submit Internal IT Support Ticket</h3>
+          <form id="new-it-form" class="modal-grid-2">
+            <label><span>Summary *</span><input id="it-title" type="text" placeholder="e.g., Install SSHFS-Win &amp; OCR utility on Specialist Workstation" required /></label>
+            <label><span>Category</span>
+              <select id="it-cat">
+                <option>Software Install</option>
+                <option>Workstation / Hardware</option>
+                <option>VPN / SFTP Mount</option>
+                <option>Access &amp; Permissions</option>
+                <option>Troubleshooting</option>
+              </select>
+            </label>
+            <label><span>Priority</span>
+              <select id="it-pri"><option>Standard</option><option>Rush / Same-Day</option><option>Critical Outage</option></select>
+            </label>
+            <label><span>Assigned IT Tech</span><input id="it-asg" type="text" value="it@tracerlegal.com" /></label>
+            <label style="grid-column:1/-1;"><span>Details *</span><textarea id="it-desc" rows="2" placeholder="Describe the software needed or issue encountered..." required></textarea></label>
+            <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn-primary">Submit IT Ticket</button>
+            </div>
+          </form>
+        </div>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead><tr><th>IT ID</th><th>Summary</th><th>Category</th><th>Priority</th><th>Requester</th><th>Status</th><th>Resolution Notes</th></tr></thead>
+            <tbody id="it-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 8: STAFF DIRECTORY + LIVE ACCOUNT PROVISIONING (@IT) -->
       <section id="tab-directory" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
-            <h1>Staff Access Directory</h1>
-            <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault).</p>
+            <h1>Staff Access Directory &amp; Provisioning (<code>@IT</code>)</h1>
+            <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault). Accounts provisioned here work immediately for live login.</p>
           </div>
+        </div>
+        <div class="card" style="margin-bottom:18px;max-width:960px;">
+          <h3 style="margin:0 0 10px;font-size:15px;">Provision New Tracer Staff Account</h3>
+          <form id="new-staff-form" class="modal-grid-2">
+            <label><span>Work Email *</span><input id="st-email" type="email" placeholder="e.g., specialist3@tracerlegal.com" required /></label>
+            <label><span>Display Name *</span><input id="st-name" type="text" placeholder="e.g., Full Name (@handle)" required /></label>
+            <label><span>Role Title *</span><input id="st-role" type="text" placeholder="e.g., eDiscovery Specialist" required /></label>
+            <label><span>Initial Password *</span><input id="st-pass" type="text" value="tracer-demo" required /></label>
+            <div style="grid-column:1/-1;display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="st-desk" type="checkbox" checked style="width:auto;" /> <span>tracer Desk Access</span></label>
+              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="st-disc" type="checkbox" style="width:auto;" /> <span>tracer Discovery Access</span></label>
+              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="st-admin" type="checkbox" style="width:auto;" /> <span>Full Admin Scope</span></label>
+              <button type="submit" class="btn-primary" style="margin-left:auto;">Provision Staff Account</button>
+            </div>
+          </form>
         </div>
         <div class="card table-card">
           <table class="data-table">

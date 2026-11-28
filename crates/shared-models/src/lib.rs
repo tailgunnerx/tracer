@@ -220,6 +220,13 @@ pub fn demo_users() -> Vec<DemoUser> {
             scopes: vec![Scope::DataRead, Scope::DataWrite, Scope::DataOverlay],
         },
         DemoUser {
+            email: "it@tracerlegal.com".into(),
+            display_name: "Devon Park (@IT)".into(),
+            role: "IT & Systems Admin".into(),
+            password: "tracer-demo".into(),
+            scopes: vec![Scope::AdminAll],
+        },
+        DemoUser {
             email: "admin@tracerlegal.com".into(),
             display_name: "Sam Patel".into(),
             role: "Administrator".into(),

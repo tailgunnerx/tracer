@@ -6,6 +6,8 @@ const state = {
   receipts: [],
   billing: [],
   sows: [],
+  clients: [],
+  itTickets: [],
   templates: [],
   opsReport: null,
   directory: [],
@@ -1103,6 +1105,83 @@ function renderOperationsReport() {
     : `<tr><td colspan="5" class="muted">No daily activity events recorded yet.</td></tr>`;
 }
 
+function renderClients() {
+  if ($('badge-clients')) $('badge-clients').textContent = state.clients.length;
+  const tbody = $('clients-tbody');
+  if (!tbody) return;
+  if (!state.clients.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">No client organizations onboarded yet. @IT can add clients above.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = state.clients
+    .map(
+      (c) => `
+      <tr>
+        <td><strong>${c.client_id}</strong></td>
+        <td><strong>${c.name}</strong><div class="muted" style="font-size:11.5px;">${c.billing_address || ''}</div></td>
+        <td><code>/${c.firm_domain}/</code></td>
+        <td>${c.primary_contact}</td>
+        <td>${c.contact_email}</td>
+        <td>${c.contact_phone || '—'}</td>
+      </tr>`
+    )
+    .join('');
+}
+
+function renderItTickets() {
+  if ($('badge-it')) $('badge-it').textContent = state.itTickets.filter((x) => x.status !== 'Closed').length;
+  const tbody = $('it-tbody');
+  if (!tbody) return;
+  if (!state.itTickets.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="muted">No internal IT support tickets yet.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = state.itTickets
+    .map(
+      (it) => `
+      <tr>
+        <td><strong>${it.it_ticket_id}</strong></td>
+        <td><strong>${it.title}</strong><div class="muted" style="font-size:11.5px;">${it.description}</div></td>
+        <td>${it.category}</td>
+        <td>${priorityBadge(it.priority)}</td>
+        <td>${it.requester_email}</td>
+        <td>
+          <select data-it-status="${it.it_ticket_id}" style="padding:4px 8px;font-size:12px;">
+            ${['Open', 'In Progress', 'Resolved', 'Closed'].map((s) => `<option ${it.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+        </td>
+        <td>
+          <div style="display:flex;gap:4px;">
+            <input type="text" data-it-notes="${it.it_ticket_id}" value="${(it.resolution_notes || '').replace(/"/g, '&quot;')}" placeholder="Resolution notes..." style="padding:4px 7px;font-size:12px;" />
+            <button type="button" class="btn-secondary btn-sm" data-it-save="${it.it_ticket_id}">Save</button>
+          </div>
+        </td>
+      </tr>`
+    )
+    .join('');
+
+  tbody.querySelectorAll('select[data-it-status]').forEach((sel) => {
+    sel.addEventListener('change', async () => {
+      await api(`/api/it-tickets/${sel.dataset.itStatus}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: sel.value }),
+      });
+      await refreshData();
+    });
+  });
+  tbody.querySelectorAll('button[data-it-save]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.itSave;
+      const inp = tbody.querySelector(`input[data-it-notes="${id}"]`);
+      await api(`/api/it-tickets/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ resolution_notes: inp?.value.trim() || '' }),
+      });
+      await refreshData();
+    });
+  });
+}
+
 function renderDirectory() {
   $('directory-tbody').innerHTML = state.directory
     .map(
@@ -1119,12 +1198,14 @@ function renderDirectory() {
 }
 
 async function refreshData() {
-  const [matters, tickets, receipts, billing, sows, templates, opsReport, directory] = await Promise.all([
+  const [matters, tickets, receipts, billing, sows, clients, itTickets, templates, opsReport, directory] = await Promise.all([
     api('/api/matters'),
     api('/api/tickets'),
     api('/api/receipts'),
     api('/api/billing/summary'),
     api('/api/sows').catch(() => []),
+    api('/api/clients').catch(() => []),
+    api('/api/it-tickets').catch(() => []),
     api('/api/templates').catch(() => []),
     api('/api/reports/operations').catch(() => null),
     api('/api/directory'),
@@ -1134,6 +1215,8 @@ async function refreshData() {
   state.receipts = receipts;
   state.billing = billing;
   state.sows = sows;
+  state.clients = clients;
+  state.itTickets = itTickets;
   state.templates = templates;
   state.opsReport = opsReport;
   state.directory = directory;
@@ -1145,6 +1228,8 @@ async function refreshData() {
   renderReceiptsTable();
   renderBilling();
   renderSows();
+  renderClients();
+  renderItTickets();
   renderOperationsReport();
   renderDirectory();
   if (state.selectedTicketId && !$('issue-shell').classList.contains('hidden')) {
@@ -1468,6 +1553,55 @@ $('export-ceo-report')?.addEventListener('click', () => {
   a.href = URL.createObjectURL(blob);
   a.download = `tracer_ceo_executive_report_${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
+});
+$('new-client-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/api/clients', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: $('cli-name').value.trim(),
+      firm_domain: $('cli-domain').value.trim(),
+      primary_contact: $('cli-contact').value.trim(),
+      contact_email: $('cli-email').value.trim(),
+      contact_phone: $('cli-phone').value.trim(),
+      billing_address: $('cli-addr').value.trim(),
+    }),
+  });
+  $('new-client-form').reset();
+  await refreshData();
+});
+$('new-it-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/api/it-tickets', {
+    method: 'POST',
+    body: JSON.stringify({
+      title: $('it-title').value.trim(),
+      category: $('it-cat').value,
+      priority: $('it-pri').value,
+      assignee_email: $('it-asg').value.trim() || 'it@tracerlegal.com',
+      description: $('it-desc').value.trim(),
+    }),
+  });
+  $('new-it-form').reset();
+  await refreshData();
+});
+$('new-staff-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/api/staff', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: $('st-email').value.trim(),
+      display_name: $('st-name').value.trim(),
+      role: $('st-role').value.trim(),
+      password: $('st-pass').value,
+      desk_access: $('st-desk').checked,
+      discovery_access: $('st-disc').checked,
+      is_admin: $('st-admin').checked,
+    }),
+  });
+  $('new-staff-form').reset();
+  $('st-pass').value = 'tracer-demo';
+  await refreshData();
 });
 $('new-sow-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();

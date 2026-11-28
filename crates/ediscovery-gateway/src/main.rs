@@ -314,11 +314,32 @@ async fn handle_log_socket(mut socket: WebSocket, engine: Arc<VaultEngine>) {
 }
 
 async fn login(State(state): State<DiscoveryState>, Json(req): Json<LoginRequest>) -> Response {
-    let user = demo_users()
+    let mut matched = demo_users()
         .into_iter()
         .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
 
-    let Some(user) = user else {
+    if matched.is_none() {
+        let url = format!(
+            "{}/internal/auth/verify",
+            state.desk_internal_url.trim_end_matches('/')
+        );
+        if let Ok(resp) = state
+            .http
+            .post(&url)
+            .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
+            .json(&serde_json::json!({ "email": req.email.trim(), "password": req.password }))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(u) = resp.json::<shared_models::DemoUser>().await {
+                    matched = Some(u);
+                }
+            }
+        }
+    }
+
+    let Some(user) = matched else {
         return json_error(StatusCode::UNAUTHORIZED, "Invalid work email or password");
     };
 

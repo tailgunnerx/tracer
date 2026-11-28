@@ -111,6 +111,71 @@ pub struct ActivityEvent {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct ClientOrg {
+    pub client_id: String,
+    pub name: String,
+    pub firm_domain: String,
+    pub primary_contact: String,
+    pub contact_email: String,
+    pub contact_phone: String,
+    pub billing_address: String,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateClientRequest {
+    name: String,
+    firm_domain: String,
+    primary_contact: String,
+    contact_email: String,
+    contact_phone: Option<String>,
+    billing_address: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ItTicket {
+    pub it_ticket_id: String,
+    pub title: String,
+    pub category: String,
+    pub priority: String,
+    pub status: String,
+    pub description: String,
+    pub requester_email: String,
+    pub assignee_email: String,
+    pub resolution_notes: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateItTicketRequest {
+    title: String,
+    category: String,
+    priority: Option<String>,
+    description: String,
+    assignee_email: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateItTicketRequest {
+    status: Option<String>,
+    assignee_email: Option<String>,
+    resolution_notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateStaffRequest {
+    email: String,
+    display_name: String,
+    role: String,
+    password: String,
+    desk_access: bool,
+    discovery_access: bool,
+    is_admin: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct WorkflowTemplate {
     pub template_id: String,
     pub name: String,
@@ -435,8 +500,54 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
             created_by TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS clients (
+            client_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            firm_domain TEXT NOT NULL,
+            primary_contact TEXT NOT NULL,
+            contact_email TEXT NOT NULL,
+            contact_phone TEXT NOT NULL DEFAULT '',
+            billing_address TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS it_tickets (
+            it_ticket_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            priority TEXT NOT NULL DEFAULT 'Standard',
+            status TEXT NOT NULL DEFAULT 'Open',
+            description TEXT NOT NULL,
+            requester_email TEXT NOT NULL,
+            assignee_email TEXT NOT NULL DEFAULT 'it@tracerlegal.com',
+            resolution_notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS staff_users (
+            email TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            role TEXT NOT NULL,
+            password TEXT NOT NULL,
+            scopes_json TEXT NOT NULL,
+            created_by TEXT NOT NULL DEFAULT 'system',
+            created_at TEXT NOT NULL
+        );
         "#,
     )?;
+
+    // Seed default staff_users from shared-models demo_users (idempotent)
+    let seed_now = Utc::now().to_rfc3339();
+    for u in demo_users() {
+        let scopes_json = serde_json::to_string(&u.scopes).unwrap_or_else(|_| "[]".into());
+        let _ = conn.execute(
+            "INSERT OR IGNORE INTO staff_users (email, display_name, role, password, scopes_json, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 'system', ?6)",
+            params![u.email, u.display_name, u.role, u.password, scopes_json, seed_now],
+        );
+    }
 
     // Seed 3 standard eDiscovery workflow templates if table is empty
     let tpl_count: i64 = conn
@@ -534,10 +645,15 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/billing/summary", get(billing_summary))
         .route("/api/sows", get(list_sows).post(create_sow))
         .route("/api/sows/:sow_id", patch(update_sow))
+        .route("/api/clients", get(list_clients).post(create_client))
+        .route("/api/it-tickets", get(list_it_tickets).post(create_it_ticket))
+        .route("/api/it-tickets/:it_ticket_id", patch(update_it_ticket))
+        .route("/api/staff", post(create_staff_user))
         .route("/api/templates", get(list_templates).post(create_template))
         .route("/api/templates/:template_id", delete(delete_template))
         .route("/api/reports/operations", get(operations_report))
         .route("/api/directory", get(list_directory))
+        .route("/internal/auth/verify", post(internal_verify_staff))
         .route(
             "/internal/tickets/:ticket_id/validate",
             get(internal_validate_ticket),
@@ -602,10 +718,38 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
-async fn login(State(state): State<DeskState>, Json(req): Json<LoginRequest>) -> Response {
-    let user = demo_users()
+fn find_staff_user(conn: &Connection, email: &str, password: &str) -> Option<shared_models::DemoUser> {
+    let row: Option<(String, String, String, String, String)> = conn
+        .query_row(
+            "SELECT email, display_name, role, password, scopes_json FROM staff_users WHERE lower(email) = lower(?1)",
+            params![email.trim()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()
+        .unwrap_or(None);
+    if let Some((em, dn, rl, pw, sj)) = row {
+        if pw == password {
+            let scopes: Vec<shared_models::Scope> = serde_json::from_str(&sj).unwrap_or_default();
+            return Some(shared_models::DemoUser {
+                email: em,
+                display_name: dn,
+                role: rl,
+                password: pw,
+                scopes,
+            });
+        }
+        return None;
+    }
+    demo_users()
         .into_iter()
-        .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
+        .find(|u| u.email.eq_ignore_ascii_case(email.trim()) && u.password == password)
+}
+
+async fn login(State(state): State<DeskState>, Json(req): Json<LoginRequest>) -> Response {
+    let user = {
+        let conn = state.db.lock().unwrap();
+        find_staff_user(&conn, &req.email, &req.password)
+    };
 
     let Some(user) = user else {
         return json_error(StatusCode::UNAUTHORIZED, "Invalid work email or password");
@@ -1867,20 +2011,320 @@ async fn delete_template(
     Json(serde_json::json!({ "deleted": true })).into_response()
 }
 
+async fn list_clients(State(state): State<DeskState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+    let mut stmt = match conn.prepare(
+        "SELECT client_id, name, firm_domain, primary_contact, contact_email, contact_phone, billing_address, created_by, created_at FROM clients ORDER BY created_at DESC",
+    ) {
+        Ok(s) => s,
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(ClientOrg {
+                client_id: r.get(0)?,
+                name: r.get(1)?,
+                firm_domain: r.get(2)?,
+                primary_contact: r.get(3)?,
+                contact_email: r.get(4)?,
+                contact_phone: r.get(5)?,
+                billing_address: r.get(6)?,
+                created_by: r.get(7)?,
+                created_at: r.get(8)?,
+            })
+        })
+        .and_then(|m| m.collect::<std::result::Result<Vec<_>, _>>());
+    match rows {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn create_client(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateClientRequest>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if req.name.trim().is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "Client name is required");
+    }
+    let conn = state.db.lock().unwrap();
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM clients", [], |r| r.get(0)).unwrap_or(0);
+    let client_id = format!("CLI-{:03}", count + 1);
+    let now = Utc::now().to_rfc3339();
+    let phone = req.contact_phone.unwrap_or_default();
+    let addr = req.billing_address.unwrap_or_default();
+    let res = conn.execute(
+        "INSERT INTO clients (client_id, name, firm_domain, primary_contact, contact_email, contact_phone, billing_address, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![client_id, req.name.trim(), req.firm_domain.trim(), req.primary_contact.trim(), req.contact_email.trim(), phone, addr, claims.email, now],
+    );
+    match res {
+        Ok(_) => {
+            log_activity(
+                &conn,
+                &claims.email,
+                &claims.display_name,
+                &claims.role,
+                "CLIENT_CREATED",
+                None,
+                None,
+                &format!("Onboarded client {} ({})", req.name.trim(), req.firm_domain.trim()),
+            );
+            (
+                StatusCode::CREATED,
+                Json(ClientOrg {
+                    client_id,
+                    name: req.name.trim().into(),
+                    firm_domain: req.firm_domain.trim().into(),
+                    primary_contact: req.primary_contact.trim().into(),
+                    contact_email: req.contact_email.trim().into(),
+                    contact_phone: phone,
+                    billing_address: addr,
+                    created_by: claims.email,
+                    created_at: now,
+                }),
+            )
+                .into_response()
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn list_it_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+    let mut stmt = match conn.prepare(
+        "SELECT it_ticket_id, title, category, priority, status, description, requester_email, assignee_email, resolution_notes, created_at, updated_at FROM it_tickets ORDER BY it_ticket_id DESC",
+    ) {
+        Ok(s) => s,
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(ItTicket {
+                it_ticket_id: r.get(0)?,
+                title: r.get(1)?,
+                category: r.get(2)?,
+                priority: r.get(3)?,
+                status: r.get(4)?,
+                description: r.get(5)?,
+                requester_email: r.get(6)?,
+                assignee_email: r.get(7)?,
+                resolution_notes: r.get(8)?,
+                created_at: r.get(9)?,
+                updated_at: r.get(10)?,
+            })
+        })
+        .and_then(|m| m.collect::<std::result::Result<Vec<_>, _>>());
+    match rows {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn create_it_ticket(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateItTicketRequest>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if req.title.trim().is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "IT ticket title is required");
+    }
+    let conn = state.db.lock().unwrap();
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM it_tickets", [], |r| r.get(0)).unwrap_or(0);
+    let it_ticket_id = format!("IT-{}", 1001 + count);
+    let now = Utc::now().to_rfc3339();
+    let priority = req.priority.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Standard".into());
+    let assignee = req.assignee_email.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "it@tracerlegal.com".into());
+    let res = conn.execute(
+        "INSERT INTO it_tickets (it_ticket_id, title, category, priority, status, description, requester_email, assignee_email, resolution_notes, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'Open', ?5, ?6, ?7, '', ?8, ?8)",
+        params![it_ticket_id, req.title.trim(), req.category.trim(), priority, req.description.trim(), claims.email, assignee, now],
+    );
+    match res {
+        Ok(_) => {
+            log_activity(
+                &conn,
+                &claims.email,
+                &claims.display_name,
+                &claims.role,
+                "IT_TICKET_CREATED",
+                Some(&it_ticket_id),
+                None,
+                &format!("Submitted IT ticket {} ({}) — {}", it_ticket_id, req.category.trim(), req.title.trim()),
+            );
+            (
+                StatusCode::CREATED,
+                Json(ItTicket {
+                    it_ticket_id,
+                    title: req.title.trim().into(),
+                    category: req.category.trim().into(),
+                    priority,
+                    status: "Open".into(),
+                    description: req.description.trim().into(),
+                    requester_email: claims.email,
+                    assignee_email: assignee,
+                    resolution_notes: String::new(),
+                    created_at: now.clone(),
+                    updated_at: now,
+                }),
+            )
+                .into_response()
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn update_it_ticket(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    AxumPath(it_ticket_id): AxumPath<String>,
+    Json(req): Json<UpdateItTicketRequest>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let conn = state.db.lock().unwrap();
+    let now = Utc::now().to_rfc3339();
+    if let Some(ref st) = req.status {
+        let _ = conn.execute("UPDATE it_tickets SET status = ?1, updated_at = ?2 WHERE it_ticket_id = ?3", params![st, now, it_ticket_id]);
+    }
+    if let Some(ref asg) = req.assignee_email {
+        let _ = conn.execute("UPDATE it_tickets SET assignee_email = ?1, updated_at = ?2 WHERE it_ticket_id = ?3", params![asg, now, it_ticket_id]);
+    }
+    if let Some(ref notes) = req.resolution_notes {
+        let _ = conn.execute("UPDATE it_tickets SET resolution_notes = ?1, updated_at = ?2 WHERE it_ticket_id = ?3", params![notes, now, it_ticket_id]);
+    }
+    log_activity(
+        &conn,
+        &claims.email,
+        &claims.display_name,
+        &claims.role,
+        "IT_TICKET_UPDATED",
+        Some(&it_ticket_id),
+        None,
+        &format!("Updated IT ticket {} (status: {})", it_ticket_id, req.status.as_deref().unwrap_or("updated")),
+    );
+    Json(serde_json::json!({ "it_ticket_id": it_ticket_id, "updated_at": now })).into_response()
+}
+
+async fn create_staff_user(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateStaffRequest>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if req.email.trim().is_empty() || req.display_name.trim().is_empty() || req.password.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "email, display_name, and password are required");
+    }
+    let mut scopes = Vec::new();
+    if req.is_admin.unwrap_or(false) {
+        scopes.push(shared_models::Scope::AdminAll);
+    } else {
+        if req.desk_access {
+            scopes.push(shared_models::Scope::TicketsRead);
+            scopes.push(shared_models::Scope::TicketsWrite);
+        }
+        if req.discovery_access {
+            scopes.push(shared_models::Scope::DataRead);
+            scopes.push(shared_models::Scope::DataWrite);
+            scopes.push(shared_models::Scope::DataOverlay);
+        }
+    }
+    let scopes_json = serde_json::to_string(&scopes).unwrap_or_else(|_| "[]".into());
+    let conn = state.db.lock().unwrap();
+    let now = Utc::now().to_rfc3339();
+    let res = conn.execute(
+        r#"INSERT INTO staff_users (email, display_name, role, password, scopes_json, created_by, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+           ON CONFLICT(email) DO UPDATE SET
+            display_name = excluded.display_name,
+            role = excluded.role,
+            password = excluded.password,
+            scopes_json = excluded.scopes_json"#,
+        params![req.email.trim(), req.display_name.trim(), req.role.trim(), req.password, scopes_json, claims.email, now],
+    );
+    match res {
+        Ok(_) => {
+            log_activity(
+                &conn,
+                &claims.email,
+                &claims.display_name,
+                &claims.role,
+                "STAFF_CREATED",
+                None,
+                None,
+                &format!("Provisioned staff account {} ({})", req.display_name.trim(), req.email.trim()),
+            );
+            (
+                StatusCode::CREATED,
+                Json(DirectoryEntry {
+                    email: req.email.trim().into(),
+                    display_name: req.display_name.trim().into(),
+                    role: req.role.trim().into(),
+                    desk_access: scopes.iter().any(|s| s.is_ticketing_scope()),
+                    discovery_access: scopes.iter().any(|s| s.is_data_scope()),
+                }),
+            )
+                .into_response()
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn internal_verify_staff(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    Json(req): Json<LoginRequest>,
+) -> Response {
+    if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+    match find_staff_user(&conn, &req.email, &req.password) {
+        Some(u) => Json(u).into_response(),
+        None => json_error(StatusCode::UNAUTHORIZED, "Invalid credentials"),
+    }
+}
+
 async fn list_directory(State(state): State<DeskState>, headers: HeaderMap) -> Response {
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let entries: Vec<DirectoryEntry> = demo_users()
-        .into_iter()
-        .map(|u| DirectoryEntry {
-            email: u.email,
-            display_name: u.display_name,
-            role: u.role,
-            desk_access: u.scopes.iter().any(|s| s.is_ticketing_scope()),
-            discovery_access: u.scopes.iter().any(|s| s.is_data_scope()),
+    let conn = state.db.lock().unwrap();
+    let entries: Vec<DirectoryEntry> = conn
+        .prepare("SELECT email, display_name, role, scopes_json FROM staff_users ORDER BY created_at ASC")
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                let sj: String = r.get(3)?;
+                let scopes: Vec<shared_models::Scope> = serde_json::from_str(&sj).unwrap_or_default();
+                Ok(DirectoryEntry {
+                    email: r.get(0)?,
+                    display_name: r.get(1)?,
+                    role: r.get(2)?,
+                    desk_access: scopes.iter().any(|sc| sc.is_ticketing_scope()),
+                    discovery_access: scopes.iter().any(|sc| sc.is_data_scope()),
+                })
+            })
+            .and_then(|m| m.collect::<std::result::Result<Vec<_>, _>>())
         })
-        .collect();
+        .unwrap_or_default();
     Json(entries).into_response()
 }
 
