@@ -49,7 +49,7 @@ const state = {
   activeProdFilter: '',
   activeOcrFilter: '',
   activeDateFilter: '',
-  openAccordionGroups: new Set(['Email Properties', 'Work Product / Review']),
+  openAccordionGroups: new Set(),
   selectedDocIds: new Set(),
   advFilters: { author: '', batesSubj: '', resp: '', minBytes: '', maxBytes: '', exclude: '' },
   selectedDoc: null,

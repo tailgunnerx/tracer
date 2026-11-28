@@ -875,7 +875,7 @@ input, select {
 .wb-4panel {
   flex: 1;
   display: grid;
-  grid-template-columns: 260px minmax(480px, 1fr) 275px;
+  grid-template-columns: 212px minmax(480px, 1fr) 275px;
   min-height: 0;
   overflow: hidden;
 }
@@ -902,8 +902,9 @@ input, select {
 .left-tab {
   border: none;
   background: transparent;
-  padding: 10px 8px;
+  padding: 6px 6px;
   font: inherit;
+  font-size: 11.5px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
@@ -1861,7 +1862,20 @@ kbd {
   margin-bottom: 8px;
 }
 
-/* Recommind-Inspired Collapsible Left-Pane Smart-Filter & Analytics Accordion */
+/* Recommind-Inspired Narrow & Compact Left-Pane Smart-Filter & Analytics Accordion */
+.left-search-header {
+  padding: 6px 7px;
+}
+.left-search-wrap {
+  padding: 5px 7px !important;
+}
+.left-search-wrap input {
+  padding: 4px 7px !important;
+  font-size: 11.5px !important;
+}
+.facet-scroll {
+  padding: 4px 6px !important;
+}
 .acc-group {
   border-bottom: 1px solid #e2e8f0;
 }
@@ -1870,17 +1884,18 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 8px 6px;
+  gap: 4px;
+  padding: 4px 5px;
   border: none;
   background: transparent;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.25;
   color: #1e293b;
   cursor: pointer;
   text-align: left;
-  border-radius: 6px;
+  border-radius: 4px;
   transition: background 0.12s;
 }
 .acc-header:hover {
@@ -1889,34 +1904,48 @@ kbd {
 .acc-header-left {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .acc-active-flag {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   color: #b45309;
   background: #fef3c7;
   border: 1px solid #fde68a;
   border-radius: 999px;
-  padding: 0 5px;
+  padding: 0 4px;
 }
 .acc-chev {
-  font-size: 10px;
+  font-size: 9.5px;
   color: #64748b;
   transition: transform 0.14s;
+  flex-shrink: 0;
 }
 .acc-group.open .acc-chev {
   transform: rotate(90deg);
 }
 .acc-body {
   display: none;
-  padding: 2px 4px 8px 10px;
+  padding: 1px 2px 5px 8px;
 }
 .acc-group.open .acc-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+}
+.acc-body .facet-group-title {
+  font-size: 10.5px;
+  color: #64748b;
+  margin: 3px 0 2px;
+}
+.acc-body .facet-btn {
+  padding: 2.5px 5px;
+  font-size: 11px;
+  border-radius: 4px;
 }
 
 /* Bulk Action Bar + Relevance Score + Status Dot Matrix */
