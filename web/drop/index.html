@@ -189,19 +189,32 @@
       </div>
 
       <div id="staff-queue-content" class="hidden">
-        <!-- Step 1: Mandatory Matter Picker Gate (No input/output data shown until Matter is selected) -->
-        <div id="staff-matter-picker" class="card" style="margin-bottom:16px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+        <!-- Step 1: Mandatory Matter Picker Gate (Searchable List — No input/output data shown until Matter is selected) -->
+        <div id="staff-matter-picker" class="card" style="margin-bottom:16px;padding:0;overflow:hidden;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 18px;border-bottom:1px solid var(--border);">
             <div>
-              <h2 style="margin:0 0 4px;font-size:18px;">Select Matter Directory</h2>
-              <p class="muted">Ethical wall enforcement: select a specific Matter first to browse its segmented Incoming (Client Drops) and Outgoing (Productions) FTP folders.</p>
+              <h2 style="margin:0 0 3px;font-size:17px;">Select Matter Directory</h2>
+              <p class="muted">Search and select a Matter to browse its segmented <code>/01_INCOMING/</code> and <code>/02_OUTGOING_PRODUCTIONS/</code> FTP folders.</p>
             </div>
-            <div style="display:flex;gap:8px;">
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="matter-picker-search" type="text" placeholder="Search Matter # or firm domain..." autocomplete="off" style="width:260px;padding:7px 10px;font-size:13px;" />
               <button type="button" id="refresh-matters-btn" class="btn-secondary">↻ Refresh</button>
               <button type="button" id="staff-logout-btn-picker" class="btn-secondary">Disconnect</button>
             </div>
           </div>
-          <div id="staff-matter-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;"></div>
+          <table class="ftp-table">
+            <thead>
+              <tr>
+                <th>Matter #</th>
+                <th>Segmented Firm Folders</th>
+                <th>Incoming Drops</th>
+                <th>Files</th>
+                <th>Total Volume</th>
+                <th style="text-align:right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="staff-matter-tbody"></tbody>
+          </table>
         </div>
 
         <!-- Step 2: Matter-Scoped FTP Explorer (Shown ONLY after a Matter is chosen) -->

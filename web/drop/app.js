@@ -45,8 +45,9 @@ function deskTicketUrl(ticketId) {
 }
 
 function renderMatterPicker() {
-  const grid = $('staff-matter-grid');
-  if (!grid) return;
+  const tbody = $('staff-matter-tbody');
+  if (!tbody) return;
+  const q = ($('matter-picker-search')?.value || '').trim().toLowerCase();
   const byMatter = {};
   allDrops.forEach((d) => {
     if (!byMatter[d.matter_code]) {
@@ -57,39 +58,47 @@ function renderMatterPicker() {
     byMatter[d.matter_code].bytes += Number(d.total_bytes || 0);
     byMatter[d.matter_code].firms.add(firmSegmentOf(d));
   });
-  const matters = Object.values(byMatter);
+  const matters = Object.values(byMatter).filter((m) => {
+    if (!q) return true;
+    const firmList = Array.from(m.firms).join(' ');
+    return `${m.matter_code} ${firmList}`.toLowerCase().includes(q);
+  });
   if (!matters.length) {
-    grid.innerHTML = `<div class="muted">No matter FTP folders have received drops yet.</div>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="muted" style="padding:18px;text-align:center;">No matters match "${q || 'current filter'}".</td></tr>`;
     return;
   }
-  grid.innerHTML = matters
+  tbody.innerHTML = matters
     .map(
       (m) => `
-      <div class="drop-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;border:1px solid var(--border);">
-        <div>
-          <div style="font-size:16px;font-weight:700;color:var(--indigo);">📂 Matter #${m.matter_code}</div>
-          <div class="muted" style="font-size:12.5px;margin-top:4px;">
-            <strong>${m.firms.size}</strong> segmented firm folder(s) · <strong>${m.drops}</strong> drop(s) · <strong>${m.files}</strong> file(s) (${formatBytes(m.bytes)})
-          </div>
-          <div class="muted" style="font-size:11.5px;margin-top:6px;">
-            Contains <code>/01_INCOMING/</code> &amp; <code>/02_OUTGOING_PRODUCTIONS/</code>
-          </div>
-        </div>
-        <button type="button" class="btn-primary btn-open-matter" data-matter="${m.matter_code}" style="width:100%;padding:8px 12px;font-size:13px;">Open Matter #${m.matter_code} FTP →</button>
-      </div>`
+      <tr data-open-matter="${m.matter_code}">
+        <td><strong style="color:var(--indigo);">📂 #${m.matter_code}</strong></td>
+        <td>${Array.from(m.firms).map((f) => `<code>/${f}/</code>`).join(' ')}</td>
+        <td>${m.drops}</td>
+        <td>${m.files}</td>
+        <td>${formatBytes(m.bytes)}</td>
+        <td style="text-align:right;"><button type="button" class="btn-primary btn-open-matter" data-matter="${m.matter_code}" style="padding:5px 11px;font-size:12px;">Open FTP →</button></td>
+      </tr>`
     )
     .join('');
 
-  grid.querySelectorAll('.btn-open-matter').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      selectedMatterCode = btn.dataset.matter;
-      selectedFilter = { type: 'incoming', firm: '', dropId: '', subfolder: '' };
-      $('staff-matter-picker').classList.add('hidden');
-      $('staff-explorer-workspace').classList.remove('hidden');
-      $('active-matter-banner').textContent = `Matter #${selectedMatterCode}`;
-      $('tree-matter-title').textContent = `Matter #${selectedMatterCode} FTP Tree`;
-      renderStaffTree();
-      renderExplorerPane();
+  const openMatter = (code) => {
+    selectedMatterCode = code;
+    selectedFilter = { type: 'incoming', firm: '', dropId: '', subfolder: '' };
+    $('staff-matter-picker').classList.add('hidden');
+    $('staff-explorer-workspace').classList.remove('hidden');
+    $('active-matter-banner').textContent = `Matter #${selectedMatterCode}`;
+    $('tree-matter-title').textContent = `Matter #${selectedMatterCode} FTP Tree`;
+    renderStaffTree();
+    renderExplorerPane();
+  };
+
+  tbody.querySelectorAll('tr[data-open-matter]').forEach((row) => {
+    row.addEventListener('click', () => openMatter(row.dataset.openMatter));
+  });
+  tbody.querySelectorAll('.btn-open-matter').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMatter(btn.dataset.matter);
     });
   });
 }
@@ -328,6 +337,7 @@ async function loadDrops() {
   $(id)?.addEventListener('input', updateLiveFtpPreview);
 });
 $('ftp-tree-filter')?.addEventListener('input', renderStaffTree);
+$('matter-picker-search')?.addEventListener('input', renderMatterPicker);
 
 // Staged file preview inside FTP dropzone
 $('d-files')?.addEventListener('change', () => {
