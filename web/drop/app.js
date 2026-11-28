@@ -34,9 +34,13 @@ function updateLiveFtpPreview() {
 
 function deskTicketUrl(ticketId) {
   const { protocol, hostname, port } = window.location;
-  const host = hostname.startsWith('drop.') ? hostname.replace(/^drop\./, 'desk.') : hostname;
-  const p = hostname.startsWith('drop.') ? (port ? `:${port}` : '') : ':4001';
-  return `${protocol}//${host}${p}/?ticket=${encodeURIComponent(ticketId)}`;
+  if (hostname.startsWith('drop.')) {
+    return `${protocol}//${hostname.replace(/^drop\./, 'desk.')}${port ? `:${port}` : ''}/?ticket=${encodeURIComponent(ticketId)}`;
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname) && hostname !== '127.0.0.1') {
+    return `https://desk.${hostname}.nip.io/?ticket=${encodeURIComponent(ticketId)}`;
+  }
+  return `${protocol}//${hostname}:4001/?ticket=${encodeURIComponent(ticketId)}`;
 }
 
 function renderStaffTree() {
