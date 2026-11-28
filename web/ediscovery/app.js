@@ -315,6 +315,22 @@ function buildMattersList() {
   return Array.from(byCode.values());
 }
 
+function formatAgeSuffix(dateStr) {
+  if (!dateStr) return '';
+  const created = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(created.getTime())) return '';
+  const now = new Date();
+  const diffDays = Math.max(0, Math.floor((now - created) / 86400000));
+  if (diffDays === 0) return '(today)';
+  if (diffDays === 1) return '(1 day)';
+  if (diffDays < 30) return `(${diffDays} days)`;
+  const months = Math.floor(diffDays / 30);
+  if (months === 1) return '(1 month old)';
+  if (months < 12) return `(${months} months old)`;
+  const years = Math.floor(diffDays / 365);
+  return years === 1 ? '(1 year old)' : `(${years} years old)`;
+}
+
 function renderMattersDirectory() {
   const filterText = ($('matters-filter')?.value || '').trim().toLowerCase();
   const allMatters = buildMattersList();
@@ -344,6 +360,7 @@ function renderMattersDirectory() {
       const texts = m.live_docs > 0 ? m.live_text : m.text_files;
       const images = m.live_docs > 0 ? m.live_images : m.image_files;
       const liveTag = m.live_docs > 0 ? `${m.live_docs} live indexed` : 'Vault seeded';
+      const ageSuffix = formatAgeSuffix(m.created_at);
       return `
         <div class="matter-row" data-code="${m.matter_code}">
           <div class="matter-summary">
@@ -357,7 +374,7 @@ function renderMattersDirectory() {
             </div>
             <div class="matter-summary-right">
               <span class="matter-quick-stat"><strong>${totalDocs.toLocaleString()}</strong> docs</span>
-              <span class="matter-quick-stat">Created ${m.created_at}</span>
+              <span class="matter-quick-stat">Created ${m.created_at} <span class="muted">${ageSuffix}</span></span>
               <span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>
               <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}">Open Vault →</button>
             </div>
@@ -386,7 +403,7 @@ function renderMattersDirectory() {
               </div>
             </div>
             <div class="matter-meta-grid">
-              <div><strong>Date Created:</strong> ${m.created_at}</div>
+              <div><strong>Date Created:</strong> ${m.created_at} ${ageSuffix}</div>
               <div><strong>Custodians:</strong> ${m.custodian_count}</div>
               <div><strong>Lead Counsel:</strong> ${m.lead_counsel}</div>
               <div><strong>Bates Prefix:</strong> <code>${m.bates_prefix}</code> · ${liveTag}</div>
