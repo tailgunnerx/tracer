@@ -181,6 +181,10 @@
 
       <div class="card matters-list-card">
         <div class="matters-toolbar">
+          <div class="matters-toolbar-right">
+            <input id="matters-filter" type="text" placeholder="Filter by ID, name, client, or type..." autocomplete="off" />
+            <span id="matters-count-label" class="muted" style="white-space:nowrap;"></span>
+          </div>
           <div class="matters-tabs" role="tablist">
             <button type="button" id="tab-active-matters" class="matters-tab active" data-view="active">
               Active Matters <span id="count-active-matters" class="tab-pill">0</span>
@@ -188,10 +192,6 @@
             <button type="button" id="tab-archived-matters" class="matters-tab" data-view="archived">
               Archived Matters <span id="count-archived-matters" class="tab-pill">0</span>
             </button>
-          </div>
-          <div class="matters-toolbar-right">
-            <input id="matters-filter" type="text" placeholder="Filter by ID, name, client, or type..." autocomplete="off" />
-            <span id="matters-count-label" class="muted" style="white-space:nowrap;"></span>
           </div>
         </div>
         <div id="matters-sort-bar" class="matters-sort-bar">
