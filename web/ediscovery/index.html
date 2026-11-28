@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261128r" />
+  <link rel="stylesheet" href="/styles.css?v=20261128s" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -840,7 +840,7 @@
       <div class="cols-modal-card" style="max-width:960px;max-height:92vh;overflow-y:auto;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <h2 style="margin:0;font-size:16.5px;">Create New Production Set</h2>
-          <button type="button" id="close-create-prod-modal" class="btn-ghost-sm">Close</button>
+          <button type="button" id="close-create-prod-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
         </div>
         <p class="muted" style="font-size:12px;margin:0 0 14px;">Configure Bates prefix, locked Metadata Template, Relativity-standard branding font &amp; size, up to 4 confidentiality lines, and verify the live page preview before creating.</p>
 
@@ -1091,7 +1091,7 @@
     <div class="cols-modal-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <h2 style="margin:0;font-size:16px;">Configure Metadata Columns &amp; Saved Views</h2>
-        <button type="button" id="close-cols-modal" class="btn-ghost-sm">Close</button>
+        <button type="button" id="close-cols-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
       </div>
       <p class="muted" style="font-size:12px;margin:0 0 10px;">Select and reorder metadata fields for the Document Review grid. Save as a personal view or share globally for all team members.</p>
       <div id="cols-checklist" class="cols-checklist"></div>
@@ -1134,7 +1134,7 @@
       <div class="cols-modal-card" style="max-width:560px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <h2 id="inspect-tpl-title" style="margin:0;font-size:16px;">Metadata Template</h2>
-          <button type="button" id="close-inspect-tpl-modal" class="btn-ghost-sm">Close</button>
+          <button type="button" id="close-inspect-tpl-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
         </div>
         <p id="inspect-tpl-desc" class="muted" style="font-size:12px;margin:0 0 12px;"></p>
         <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#047857;margin-bottom:6px;">Included Export Fields (In Order)</div>
@@ -1149,7 +1149,7 @@
       <div class="cols-modal-card" style="max-width:560px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <h2 style="margin:0;font-size:16px;">Create Production Metadata Template</h2>
-          <button type="button" id="close-new-tpl-modal" class="btn-ghost-sm">Close</button>
+          <button type="button" id="close-new-tpl-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
         </div>
         <p class="muted" style="font-size:12px;margin:0 0 12px;">Define a locked, named combination of EDRM metadata header fields for this matter's productions.</p>
         <div style="display:flex;flex-direction:column;gap:10px;">
@@ -1181,7 +1181,7 @@
             <h2 style="margin:0;font-size:16.5px;">Advanced Search Builder</h2>
             <span id="adv-live-hit-badge" class="badge badge-ok" style="font-size:11.5px;">Ready</span>
           </div>
-          <button type="button" id="close-adv-search-modal" class="btn-ghost-sm">Close</button>
+          <button type="button" id="close-adv-search-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
         </div>
 
         <div class="adv-builder-body">
@@ -1237,7 +1237,7 @@
             <h3>Save Search</h3>
             <p class="muted" style="font-size:12px;margin:2px 0 0;">Store this search in the matter's Saved Searches panel for quick reuse.</p>
           </div>
-          <button type="button" id="close-save-search-modal" class="btn-ghost-sm">Close</button>
+          <button type="button" id="close-save-search-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
         </div>
         <form id="save-search-form" style="display:flex;flex-direction:column;gap:12px;margin-top:8px;">
           <div>
