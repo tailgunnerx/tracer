@@ -5,7 +5,11 @@ const state = {
   allDocs: [],
   filters: null,
   mattersViewMode: 'active',
-  archivedMatterIds: new Set(JSON.parse(localStorage.getItem('tracer_archived_matters') || '[1000]')),
+  mattersSortKey: 'created_at',
+  mattersSortDir: 'desc',
+  archivedMatterIds: new Set(
+    JSON.parse(localStorage.getItem('tracer_archived_matters') || '[1000,999,998,997]')
+  ),
   activeMatterCode: '',
   activeMatterName: 'All Matters',
   activeCustodian: '',
@@ -17,70 +21,26 @@ const state = {
 };
 
 const MATTER_CATALOG = [
-  {
-    matter_id: 1001,
-    matter_code: 'MTR-2026-001',
-    name: 'Apex Logistics v. Meridian',
-    client: 'Apex Logistics Inc.',
-    matter_type: 'Commercial Litigation',
-    status: 'Active Review',
-    created_at: '2026-10-14',
-    lead_counsel: 'E. Vance, Esq.',
-    custodian_count: 6,
-    bates_prefix: 'APEX-000001',
-    image_files: 412,
-    text_files: 1284,
-    email_files: 3910,
-    vault_size: '14.6 GB',
-  },
-  {
-    matter_id: 1002,
-    matter_code: 'MAT-2026-ALPHA',
-    name: 'Apex Logistics — Custodian Drop Alpha',
-    client: 'Apex Logistics Inc.',
-    matter_type: 'Contract Dispute',
-    status: 'Ingestion Open',
-    created_at: '2026-11-08',
-    lead_counsel: 'M. Hale, Esq.',
-    custodian_count: 4,
-    bates_prefix: 'ALPH-000001',
-    image_files: 186,
-    text_files: 642,
-    email_files: 1420,
-    vault_size: '6.2 GB',
-  },
-  {
-    matter_id: 1003,
-    matter_code: 'MAT-2026-SEC',
-    name: 'SEC Inquiry — Q3 Revenue Recognition',
-    client: 'Meridian Holdings',
-    matter_type: 'Regulatory / SEC',
-    status: 'Production Ready',
-    created_at: '2026-09-22',
-    lead_counsel: 'S. Patel, Esq.',
-    custodian_count: 11,
-    bates_prefix: 'MSEC-000001',
-    image_files: 924,
-    text_files: 2815,
-    email_files: 8430,
-    vault_size: '38.4 GB',
-  },
-  {
-    matter_id: 1000,
-    matter_code: 'MAT-2025-VGD',
-    name: 'Vanguard Supply v. Crestline',
-    client: 'Vanguard Supply Co.',
-    matter_type: 'Commercial Litigation',
-    status: 'Closed',
-    created_at: '2025-04-12',
-    lead_counsel: 'R. Alvarez, Esq.',
-    custodian_count: 8,
-    bates_prefix: 'VGD-000001',
-    image_files: 615,
-    text_files: 1940,
-    email_files: 5120,
-    vault_size: '21.9 GB',
-  },
+  { matter_id: 1016, matter_code: 'MAT-2026-016', name: 'Northstar Bio v. Helix Pharma', client: 'Northstar Bio', matter_type: 'Patent & IP', status: 'Ingestion Open', created_at: '2026-11-26', lead_counsel: 'K. Morales, Esq.', custodian_count: 5, bates_prefix: 'NSTR-000001', image_files: 145, text_files: 480, email_files: 1620, size_gb: 4.8 },
+  { matter_id: 1015, matter_code: 'MAT-2026-015', name: 'Redwood Capital — Insider Trading Review', client: 'Redwood Capital', matter_type: 'Regulatory / SEC', status: 'Active Review', created_at: '2026-11-24', lead_counsel: 'D. Chen, Esq.', custodian_count: 9, bates_prefix: 'RDWD-000001', image_files: 310, text_files: 920, email_files: 4180, size_gb: 11.3 },
+  { matter_id: 1014, matter_code: 'MAT-2026-014', name: 'Cobalt Freight v. Harborline Logistics', client: 'Cobalt Freight', matter_type: 'Commercial Litigation', status: 'Active Review', created_at: '2026-11-20', lead_counsel: 'E. Vance, Esq.', custodian_count: 7, bates_prefix: 'CBLT-000001', image_files: 520, text_files: 1340, email_files: 3290, size_gb: 16.4 },
+  { matter_id: 1013, matter_code: 'MAT-2026-013', name: 'DOJ Second Request — Atlas / Orbis Merger', client: 'Atlas Holdings', matter_type: 'Antitrust', status: 'Ingestion Open', created_at: '2026-11-15', lead_counsel: 'S. Patel, Esq.', custodian_count: 24, bates_prefix: 'ATLS-000001', image_files: 2140, text_files: 6820, email_files: 19450, size_gb: 82.7 },
+  { matter_id: 1012, matter_code: 'MAT-2026-012', name: 'Kestrel Energy — Environmental Compliance Audit', client: 'Kestrel Energy', matter_type: 'Internal Investigation', status: 'Active Review', created_at: '2026-11-11', lead_counsel: 'M. Hale, Esq.', custodian_count: 12, bates_prefix: 'KSTL-000001', image_files: 890, text_files: 2110, email_files: 5410, size_gb: 24.1 },
+  { matter_id: 1002, matter_code: 'MAT-2026-ALPHA', name: 'Apex Logistics — Custodian Drop Alpha', client: 'Apex Logistics Inc.', matter_type: 'Contract Dispute', status: 'Ingestion Open', created_at: '2026-11-08', lead_counsel: 'M. Hale, Esq.', custodian_count: 4, bates_prefix: 'ALPH-000001', image_files: 186, text_files: 642, email_files: 1420, size_gb: 6.2 },
+  { matter_id: 1011, matter_code: 'MAT-2026-011', name: 'Summit Health v. MedCore Systems', client: 'Summit Health', matter_type: 'Commercial Litigation', status: 'Active Review', created_at: '2026-11-02', lead_counsel: 'L. Brooks, Esq.', custodian_count: 8, bates_prefix: 'SMMT-000001', image_files: 430, text_files: 1590, email_files: 4820, size_gb: 19.5 },
+  { matter_id: 1010, matter_code: 'MAT-2026-010', name: 'Veridian Semiconductors — Trade Secret Claim', client: 'Veridian Semi', matter_type: 'Patent & IP', status: 'Active Review', created_at: '2026-10-25', lead_counsel: 'K. Morales, Esq.', custodian_count: 6, bates_prefix: 'VRDN-000001', image_files: 760, text_files: 3120, email_files: 2940, size_gb: 27.8 },
+  { matter_id: 1001, matter_code: 'MTR-2026-001', name: 'Apex Logistics v. Meridian', client: 'Apex Logistics Inc.', matter_type: 'Commercial Litigation', status: 'Active Review', created_at: '2026-10-14', lead_counsel: 'E. Vance, Esq.', custodian_count: 6, bates_prefix: 'APEX-000001', image_files: 412, text_files: 1284, email_files: 3910, size_gb: 14.6 },
+  { matter_id: 1009, matter_code: 'MAT-2026-009', name: 'Pinnacle Bank — Wire Fraud Subpoena', client: 'Pinnacle Bancorp', matter_type: 'Regulatory / FinCEN', status: 'Production Ready', created_at: '2026-10-05', lead_counsel: 'D. Chen, Esq.', custodian_count: 10, bates_prefix: 'PNCL-000001', image_files: 340, text_files: 1850, email_files: 6120, size_gb: 18.2 },
+  { matter_id: 1003, matter_code: 'MAT-2026-SEC', name: 'SEC Inquiry — Q3 Revenue Recognition', client: 'Meridian Holdings', matter_type: 'Regulatory / SEC', status: 'Production Ready', created_at: '2026-09-22', lead_counsel: 'S. Patel, Esq.', custodian_count: 11, bates_prefix: 'MSEC-000001', image_files: 924, text_files: 2815, email_files: 8430, size_gb: 38.4 },
+  { matter_id: 1008, matter_code: 'MAT-2026-008', name: 'Clearwater Construction v. Bayside Dev', client: 'Clearwater Corp', matter_type: 'Construction Dispute', status: 'Active Review', created_at: '2026-08-30', lead_counsel: 'R. Alvarez, Esq.', custodian_count: 14, bates_prefix: 'CLRW-000001', image_files: 1820, text_files: 2410, email_files: 4670, size_gb: 46.9 },
+  { matter_id: 1007, matter_code: 'MAT-2026-007', name: 'Ironclad Cyber — Incident Response Hold', client: 'Ironclad Systems', matter_type: 'Data Breach / Privacy', status: 'Ingestion Open', created_at: '2026-07-19', lead_counsel: 'L. Brooks, Esq.', custodian_count: 15, bates_prefix: 'IRNC-000001', image_files: 290, text_files: 5340, email_files: 7210, size_gb: 31.2 },
+  { matter_id: 1006, matter_code: 'MAT-2026-006', name: 'Silverline Retail — Wage & Hour Class Action', client: 'Silverline Group', matter_type: 'Employment', status: 'Production Ready', created_at: '2026-06-04', lead_counsel: 'M. Hale, Esq.', custodian_count: 18, bates_prefix: 'SLVL-000001', image_files: 510, text_files: 4120, email_files: 9840, size_gb: 41.0 },
+  { matter_id: 1005, matter_code: 'MAT-2026-005', name: 'Boreal Aviation v. AeroParts International', client: 'Boreal Aviation', matter_type: 'Product Liability', status: 'Active Review', created_at: '2026-03-17', lead_counsel: 'E. Vance, Esq.', custodian_count: 13, bates_prefix: 'BORA-000001', image_files: 2650, text_files: 3780, email_files: 6540, size_gb: 64.5 },
+  { matter_id: 1004, matter_code: 'MAT-2025-004', name: 'Granite Insurance — Reinsurance Arbitration', client: 'Granite Mutual', matter_type: 'Arbitration', status: 'Production Ready', created_at: '2025-11-10', lead_counsel: 'S. Patel, Esq.', custodian_count: 7, bates_prefix: 'GRNT-000001', image_files: 410, text_files: 1920, email_files: 5230, size_gb: 22.6 },
+  { matter_id: 1000, matter_code: 'MAT-2025-VGD', name: 'Vanguard Supply v. Crestline', client: 'Vanguard Supply Co.', matter_type: 'Commercial Litigation', status: 'Closed', created_at: '2025-04-12', lead_counsel: 'R. Alvarez, Esq.', custodian_count: 8, bates_prefix: 'VGD-000001', image_files: 615, text_files: 1940, email_files: 5120, size_gb: 21.9 },
+  { matter_id: 999, matter_code: 'MAT-2025-999', name: 'Pacific Telecom — FCC Licensing Inquiry', client: 'Pacific Telecom', matter_type: 'Regulatory', status: 'Closed', created_at: '2025-01-28', lead_counsel: 'D. Chen, Esq.', custodian_count: 10, bates_prefix: 'PACT-000001', image_files: 320, text_files: 2450, email_files: 6890, size_gb: 29.4 },
+  { matter_id: 998, matter_code: 'MAT-2024-998', name: 'Oakridge Medical — False Claims Settlement', client: 'Oakridge Health', matter_type: 'Healthcare / DOJ', status: 'Closed', created_at: '2024-08-14', lead_counsel: 'L. Brooks, Esq.', custodian_count: 16, bates_prefix: 'OAKR-000001', image_files: 1120, text_files: 4890, email_files: 12300, size_gb: 54.8 },
+  { matter_id: 997, matter_code: 'MAT-2024-997', name: 'Sterling Mining v. Cascade Transport', client: 'Sterling Resources', matter_type: 'Commercial Litigation', status: 'Closed', created_at: '2024-03-09', lead_counsel: 'R. Alvarez, Esq.', custodian_count: 5, bates_prefix: 'STRL-000001', image_files: 280, text_files: 1150, email_files: 3420, size_gb: 12.1 },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -302,7 +262,7 @@ function buildMattersList() {
   for (const m of MATTER_CATALOG) {
     byCode.set(m.matter_code, Object.assign({}, m, { live_docs: 0, live_emails: 0, live_text: 0, live_images: 0, live_bytes: 0 }));
   }
-  let nextAutoId = 1004;
+  let nextAutoId = 1017;
   for (const d of state.allDocs) {
     if (!byCode.has(d.matter_code)) {
       byCode.set(d.matter_code, {
@@ -319,7 +279,7 @@ function buildMattersList() {
         image_files: 0,
         text_files: 0,
         email_files: 0,
-        vault_size: '—',
+        size_gb: 0.1,
         live_docs: 0,
         live_emails: 0,
         live_text: 0,
@@ -375,15 +335,35 @@ function renderMattersDirectory() {
   if ($('count-archived-matters')) $('count-archived-matters').textContent = archivedList.length;
 
   const baseList = state.mattersViewMode === 'archived' ? archivedList : activeList;
-  const matters = filterText
+  const filtered = filterText
     ? baseList.filter(
         (m) =>
           String(m.matter_id).includes(filterText) ||
           m.name.toLowerCase().includes(filterText) ||
           m.matter_code.toLowerCase().includes(filterText) ||
-          m.client.toLowerCase().includes(filterText)
+          m.client.toLowerCase().includes(filterText) ||
+          m.matter_type.toLowerCase().includes(filterText)
       )
     : baseList;
+
+  const getDocsCount = (m) => (m.live_docs > 0 ? m.live_docs : m.email_files + m.text_files + m.image_files);
+  const mult = state.mattersSortDir === 'asc' ? 1 : -1;
+  const matters = [...filtered].sort((a, b) => {
+    const k = state.mattersSortKey;
+    if (k === 'matter_id') return (Number(a.matter_id) - Number(b.matter_id)) * mult;
+    if (k === 'docs') return (getDocsCount(a) - getDocsCount(b)) * mult;
+    if (k === 'size_gb') return ((Number(a.size_gb) || 0) - (Number(b.size_gb) || 0)) * mult;
+    const av = String(a[k] || '').toLowerCase();
+    const bv = String(b[k] || '').toLowerCase();
+    return av.localeCompare(bv) * mult;
+  });
+
+  document.querySelectorAll('#matters-sort-bar .sort-col').forEach((btn) => {
+    const isActive = btn.dataset.sort === state.mattersSortKey;
+    btn.classList.toggle('active', isActive);
+    const ind = btn.querySelector('.sort-ind');
+    if (ind) ind.textContent = isActive ? (state.mattersSortDir === 'asc' ? '▲' : '▼') : '';
+  });
 
   if ($('matters-count-label')) {
     $('matters-count-label').textContent = `${matters.length} of ${baseList.length} ${state.mattersViewMode}`;
@@ -401,32 +381,34 @@ function renderMattersDirectory() {
   list.innerHTML = matters
     .map((m) => {
       const isArchived = state.archivedMatterIds.has(Number(m.matter_id));
-      const totalDocs = m.live_docs > 0 ? m.live_docs : m.email_files + m.text_files + m.image_files;
+      const totalDocs = getDocsCount(m);
       const emails = m.live_docs > 0 ? m.live_emails : m.email_files;
       const texts = m.live_docs > 0 ? m.live_text : m.text_files;
       const images = m.live_docs > 0 ? m.live_images : m.image_files;
       const liveTag = m.live_docs > 0 ? `${m.live_docs} live indexed` : 'Vault seeded';
+      const sizeStr = `${(Number(m.size_gb) || 0).toFixed(1)} GB`;
       const ageSuffix = formatAgeSuffix(m.created_at);
       return `
         <div class="matter-row" data-code="${m.matter_code}">
           <div class="matter-summary">
-            <div class="matter-summary-left">
+            <div class="matter-id-cell">
               <span class="expand-chevron" aria-hidden="true">▸</span>
-              <div>
-                <div class="matter-code">#${m.matter_id} · ${m.matter_type}</div>
-                <div class="matter-title">${m.name}</div>
-                <div class="matter-client">${m.client}</div>
-              </div>
+              <span>${m.matter_id}</span>
             </div>
-            <div class="matter-summary-right">
-              <span class="matter-quick-stat"><strong>${totalDocs.toLocaleString()}</strong> docs</span>
-              <span class="matter-quick-stat">Created ${m.created_at} <span class="muted">${ageSuffix}</span></span>
+            <div class="matter-title" title="${m.name}">${m.name}</div>
+            <div class="matter-client" title="${m.client}">${m.client}</div>
+            <div class="matter-num"><strong>${totalDocs.toLocaleString()}</strong></div>
+            <div class="matter-num">${sizeStr}</div>
+            <div class="matter-date">${m.created_at} <span class="age">${ageSuffix}</span></div>
+            <div>
               ${
                 isArchived
                   ? `<span class="badge badge-archived">Archived</span>`
                   : `<span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>`
               }
-              <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}">Open Vault →</button>
+            </div>
+            <div style="text-align:right;">
+              <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}">Open →</button>
             </div>
           </div>
           <div class="matter-details">
@@ -448,19 +430,20 @@ function renderMattersDirectory() {
                 <div class="metric-lbl">Image Files</div>
               </div>
               <div class="metric-box">
-                <div class="metric-val">${m.vault_size}</div>
+                <div class="metric-val">${sizeStr}</div>
                 <div class="metric-lbl">Native Vault Size</div>
               </div>
             </div>
             <div class="matter-meta-grid">
               <div><strong>Matter ID:</strong> <code>${m.matter_id}</code></div>
+              <div><strong>Type:</strong> ${m.matter_type}</div>
               <div><strong>Date Created:</strong> ${m.created_at} ${ageSuffix}</div>
               <div><strong>Custodians:</strong> ${m.custodian_count}</div>
               <div><strong>Lead Counsel:</strong> ${m.lead_counsel}</div>
               <div><strong>Bates Prefix:</strong> <code>${m.bates_prefix}</code> · ${liveTag}</div>
             </div>
             <div class="matter-detail-actions">
-              <button type="button" class="btn-secondary btn-archive-toggle" data-archive-id="${m.matter_id}">
+              <button type="button" class="btn-secondary btn-sm btn-archive-toggle" data-archive-id="${m.matter_id}">
                 ${isArchived ? 'Restore to Active Matters' : 'Mark as Archived'}
               </button>
             </div>
@@ -550,10 +533,16 @@ function userHasDeskScope(user) {
   return user.scopes.some((s) => s.startsWith('tickets:') || s === 'admin:all');
 }
 
-function showHome() {
+function hideAllDiscoveryViews() {
   $('login-view').classList.add('hidden');
+  $('home-view').classList.add('hidden');
   $('matters-view').classList.add('hidden');
+  $('new-matter-view').classList.add('hidden');
   $('app-view').classList.add('hidden');
+}
+
+function showHome() {
+  hideAllDiscoveryViews();
   $('home-view').classList.remove('hidden');
   $('home-greeting').textContent = `Welcome back, ${state.user.display_name}`;
   $('home-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
@@ -579,18 +568,22 @@ function showHome() {
 }
 
 function showMattersDirectory() {
-  $('login-view').classList.add('hidden');
-  $('home-view').classList.add('hidden');
-  $('app-view').classList.add('hidden');
+  hideAllDiscoveryViews();
   $('matters-view').classList.remove('hidden');
   $('matters-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
   renderMattersDirectory();
 }
 
+function showNewMatterPage() {
+  hideAllDiscoveryViews();
+  $('nm-mockup-banner').classList.add('hidden');
+  $('nm-code').value = generateNextMatterId();
+  $('nm-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
+  $('new-matter-view').classList.remove('hidden');
+}
+
 function showWorkspace() {
-  $('login-view').classList.add('hidden');
-  $('home-view').classList.add('hidden');
-  $('matters-view').classList.add('hidden');
+  hideAllDiscoveryViews();
   $('app-view').classList.remove('hidden');
 }
 
@@ -608,10 +601,8 @@ async function bootAuthenticated(goDirectlyToMatters = false) {
   } catch {
     localStorage.removeItem('tracer_discovery_token');
     state.token = null;
+    hideAllDiscoveryViews();
     $('login-view').classList.remove('hidden');
-    $('home-view').classList.add('hidden');
-    $('matters-view').classList.add('hidden');
-    $('app-view').classList.add('hidden');
   }
 }
 
@@ -671,8 +662,19 @@ $('home-logout-btn').addEventListener('click', () => {
 $('sidebar-home-btn').addEventListener('click', showHome);
 $('home-brand-btn').addEventListener('click', showHome);
 $('matters-brand-btn').addEventListener('click', showHome);
-$('matters-back-hub').addEventListener('click', showHome);
+$('nm-brand-btn').addEventListener('click', showHome);
+$('matters-back-btn').addEventListener('click', showHome);
+$('nm-back-btn').addEventListener('click', showMattersDirectory);
+$('nm-crumb-matters').addEventListener('click', showMattersDirectory);
+$('cancel-matter-setup').addEventListener('click', showMattersDirectory);
+$('cancel-matter-setup-bottom').addEventListener('click', showMattersDirectory);
+$('workspace-back-btn').addEventListener('click', showMattersDirectory);
 $('matters-logout-btn').addEventListener('click', () => {
+  localStorage.removeItem('tracer_discovery_token');
+  state.token = null;
+  location.reload();
+});
+$('nm-logout-btn').addEventListener('click', () => {
   localStorage.removeItem('tracer_discovery_token');
   state.token = null;
   location.reload();
@@ -688,18 +690,24 @@ document.querySelectorAll('.matters-tab').forEach((tab) => {
     renderMattersDirectory();
   });
 });
+document.querySelectorAll('#matters-sort-bar .sort-col').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const key = btn.dataset.sort;
+    if (state.mattersSortKey === key) {
+      state.mattersSortDir = state.mattersSortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      state.mattersSortKey = key;
+      state.mattersSortDir = key === 'name' || key === 'client' || key === 'status' ? 'asc' : 'desc';
+    }
+    renderMattersDirectory();
+  });
+});
 function generateNextMatterId() {
   const maxId = buildMattersList().reduce((max, m) => Math.max(max, Number(m.matter_id) || 1000), 1000);
   return String(maxId + 1);
 }
 
-$('open-new-matter').addEventListener('click', () => {
-  $('nm-mockup-banner').classList.add('hidden');
-  $('nm-code').value = generateNextMatterId();
-  $('new-matter-modal').classList.remove('hidden');
-});
-$('close-matter-modal').addEventListener('click', () => $('new-matter-modal').classList.add('hidden'));
-$('cancel-matter-modal').addEventListener('click', () => $('new-matter-modal').classList.add('hidden'));
+$('open-new-matter').addEventListener('click', showNewMatterPage);
 $('submit-matter-mockup').addEventListener('click', () => {
   const name = $('nm-name').value.trim() || 'Untitled Matter';
   const matterId = $('nm-code').value || generateNextMatterId();
