@@ -1620,6 +1620,81 @@ kbd {
   white-space: nowrap;
 }
 .btn-open-ingest:hover { background: #fef3c7; border-color: #f59e0b; }
+
+/* Master Production Register Sheet */
+.prod-register-card {
+  padding: 0 !important;
+  overflow: hidden;
+}
+.prod-register-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: #f8fafc;
+}
+.prod-register-toolbar input {
+  max-width: 420px;
+  font-size: 12.5px;
+  padding: 6px 10px;
+}
+.prod-sheet-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+.prod-register-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.prod-register-table th {
+  white-space: nowrap;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 10px 12px;
+  border-bottom: 2px solid #cbd5e1;
+  border-right: 1px solid #e2e8f0;
+}
+.prod-register-table td {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  vertical-align: top;
+  border-bottom: 1px solid #e2e8f0;
+  border-right: 1px solid #f1f5f9;
+  white-space: nowrap;
+}
+.prod-register-table tbody tr:hover {
+  background: #f8fafc;
+}
+.prod-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 280px;
+  white-space: normal;
+}
+.prod-meta-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.prod-row-actions {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  max-width: 260px;
+  white-space: normal;
+}
 .admin-subtabs {
   display: inline-flex;
   background: #eef2f6;

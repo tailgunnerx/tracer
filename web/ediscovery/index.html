@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261128" />
+  <link rel="stylesheet" href="/styles.css?v=20261128b" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -710,39 +710,121 @@
       </div>
     </section>
 
-    <!-- TAB 4: Productions (Concordance .dat) & Atomic Metadata Overlays -->
+    <!-- TAB 4: Production Register Sheet (Create Production & Overlays as Secondary Actions) -->
     <section id="tab-productions" class="tab-panel wb-subpage hidden">
       <div class="page-header">
         <div>
-          <h1>Productions, Imaging, Slipsheeting &amp; Metadata Lineage</h1>
-          <p class="muted">Create ticket-locked production sets (<code>@john</code>), run TIFF imaging &amp; counsel-specified slipsheeting (<code>@disco1</code>), capture <code>@lawyer</code> Pre-Production QC, and export Concordance <code>.DAT</code> + Opticon <code>.OPT</code> load files.</p>
+          <h1>Production Register</h1>
+          <p class="muted">Master sheet of all matter productions, Bates ranges, exported metadata header fields, redaction status, and confidentiality stamping.</p>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn-secondary btn-back-to-review">← Back to Review</button>
-          <button type="button" id="export-concordance-btn" class="btn-discovery">Download Concordance .DAT</button>
+          <button type="button" id="toggle-tagged-queue-btn" class="btn-secondary">Tagged Queue (<span id="prod-tagged-count">0</span>)</button>
+          <button type="button" id="toggle-overlays-drawer-btn" class="btn-secondary">Metadata Overlays</button>
+          <button type="button" id="open-create-prod-modal" class="btn-secondary">+ New Production</button>
         </div>
       </div>
 
-      <!-- Production Queue: Documents Tagged for Production -->
-      <div class="card" style="margin-bottom:16px;background:#f8fafc;">
+      <div id="prod-status" class="status-banner hidden" style="margin-bottom:12px;"></div>
+
+      <!-- Collapsible Tagged-for-Production Queue (hidden by default) -->
+      <div id="prod-tagged-drawer" class="card hidden" style="margin-bottom:14px;background:#f8fafc;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <h3 style="margin:0;font-size:14.5px;">Documents Tagged for Production (<span id="prod-tagged-count">0</span>)</h3>
-          <span class="muted" style="font-size:12px;">Tag documents in Review to include them in the next Production Set</span>
+          <h3 style="margin:0;font-size:14px;">Documents Tagged for Production</h3>
+          <button type="button" id="close-tagged-queue-btn" class="btn-ghost-sm">Hide</button>
         </div>
         <div id="prod-tagged-queue" class="muted" style="font-size:12.5px;">No documents tagged for production yet.</div>
       </div>
 
-      <!-- Production Pipeline Workbench (@disco1 Imaging/Slipsheets + @john Production Lead + @lawyer Pre-QC) -->
-      <div class="card" style="margin-bottom:20px;">
-        <h3 style="margin:0 0 12px;font-size:15px;">Create New Production Set (<code>@john</code>)</h3>
+      <!-- Master Production Register Sheet -->
+      <div class="card table-card prod-register-card" style="margin-bottom:18px;">
+        <div class="prod-register-toolbar">
+          <input id="prod-register-filter" type="text" placeholder="Filter productions by ID, name, Bates range, ticket, or stamp..." autocomplete="off" />
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="prod-register-count" class="muted" style="font-size:12px;white-space:nowrap;">0 productions</span>
+            <button type="button" id="export-concordance-btn" class="btn-secondary btn-sm">Matter .DAT</button>
+          </div>
+        </div>
+        <div class="prod-sheet-scroll">
+          <table class="data-table prod-register-table">
+            <thead>
+              <tr>
+                <th>Production ID / Name</th>
+                <th>Bates Range</th>
+                <th>Docs / Imaging</th>
+                <th>Metadata Header Fields Used</th>
+                <th>Redactions</th>
+                <th>Confidentiality Stamping</th>
+                <th>Counsel QC</th>
+                <th>Status</th>
+                <th>Export / Pipeline</th>
+              </tr>
+            </thead>
+            <tbody id="productions-list"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Collapsible Atomic Metadata Overlays Section (hidden by default) -->
+      <div id="overlays-drawer" class="hidden">
+        <div class="card" style="margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="margin:0;font-size:15px;">Apply Ticket-Locked Atomic Metadata Overlay</h3>
+            <button type="button" id="close-overlays-drawer-btn" class="btn-ghost-sm">Hide</button>
+          </div>
+          <form id="overlay-form" class="ingest-grid">
+            <label>
+              <span>Open Desk Ticket ID</span>
+              <input id="ov-ticket" type="text" value="TKT-1002" required />
+            </label>
+            <label>
+              <span>Document ID</span>
+              <input id="ov-doc" type="text" placeholder="DOC-..." required />
+            </label>
+            <label>
+              <span>Metadata Field</span>
+              <select id="ov-field">
+                <option value="custodian">custodian</option>
+                <option value="privilege_tag">privilege_tag</option>
+                <option value="review_status">review_status</option>
+                <option value="responsiveness">responsiveness</option>
+                <option value="subject">subject</option>
+              </select>
+            </label>
+            <label>
+              <span>New Value</span>
+              <input id="ov-val" type="text" placeholder="e.g., Attorney-Client Privileged" required />
+            </label>
+            <label>
+              <span>Overlay Description</span>
+              <input id="ov-desc" type="text" value="Counsel metadata update" required />
+            </label>
+            <div style="display:flex;align-items:flex-end;">
+              <button type="submit" class="btn-primary full-width">Apply Atomic Overlay</button>
+            </div>
+          </form>
+          <div id="overlay-status" class="status-banner hidden"></div>
+        </div>
+        <div id="overlays-list" class="stack"></div>
+      </div>
+    </section>
+
+    <!-- Secondary Modal: Create New Production Set (only opened on deliberate click) -->
+    <div id="create-prod-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:640px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h2 style="margin:0;font-size:16px;">Create New Production Set</h2>
+          <button type="button" id="close-create-prod-modal" class="btn-ghost-sm">Close</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:0 0 14px;">Configure Bates numbering, confidentiality stamping, and slipsheet rules for documents tagged for production in this matter.</p>
         <form id="prod-create-form" class="ingest-grid">
           <label>
             <span>Open Production Ticket ID *</span>
-            <input id="prod-ticket" type="text" placeholder="e.g., TKT-1010" required />
+            <input id="prod-ticket" type="text" placeholder="e.g., TKT-1005" required />
           </label>
           <label>
             <span>Production Set Name *</span>
-            <input id="prod-name" type="text" placeholder="e.g., SEC Rolling Production Vol. 001" required />
+            <input id="prod-name" type="text" placeholder="e.g., Rolling Production Vol. 002" required />
           </label>
           <label>
             <span>Production Bates Prefix *</span>
@@ -758,59 +840,20 @@
             </select>
           </label>
           <label>
-            <span>Slipsheet Extensions (per <code>@lawyer</code>)</span>
+            <span>Slipsheet Extensions</span>
             <input id="prod-slip-exts" type="text" value="csv,xlsx,xls,pptx,mp4,wav,zip" />
           </label>
           <label>
             <span>Slipsheet Burn-In Text</span>
             <input id="prod-slip-text" type="text" value="PRODUCED IN NATIVE FORMAT PER COUNSEL SPECS" />
           </label>
-          <div style="display:flex;align-items:flex-end;">
-            <button type="submit" class="btn-discovery full-width">Tag Matter Docs for Production</button>
+          <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+            <button type="button" id="cancel-create-prod-btn" class="btn-secondary">Cancel</button>
+            <button type="submit" class="btn-discovery">Create Production Set</button>
           </div>
         </form>
-        <div id="prod-status" class="status-banner hidden"></div>
-        <div id="productions-list" class="stack" style="margin-top:14px;"></div>
       </div>
-
-      <div class="card" style="margin-bottom:20px;">
-        <h3 style="margin:0 0 12px;font-size:15px;">Apply Ticket-Locked Atomic Metadata Overlay</h3>
-        <form id="overlay-form" class="ingest-grid">
-          <label>
-            <span>Open Desk Ticket ID</span>
-            <input id="ov-ticket" type="text" value="TKT-1002" required />
-          </label>
-          <label>
-            <span>Document ID</span>
-            <input id="ov-doc" type="text" placeholder="DOC-..." required />
-          </label>
-          <label>
-            <span>Metadata Field</span>
-            <select id="ov-field">
-              <option value="custodian">custodian</option>
-              <option value="privilege_tag">privilege_tag</option>
-              <option value="review_status">review_status</option>
-              <option value="responsiveness">responsiveness</option>
-              <option value="subject">subject</option>
-            </select>
-          </label>
-          <label>
-            <span>New Value</span>
-            <input id="ov-val" type="text" placeholder="e.g., Attorney-Client Privileged" required />
-          </label>
-          <label>
-            <span>Overlay Description</span>
-            <input id="ov-desc" type="text" value="Counsel metadata update" required />
-          </label>
-          <div style="display:flex;align-items:flex-end;">
-            <button type="submit" class="btn-primary full-width">Apply Atomic Overlay</button>
-          </div>
-        </form>
-        <div id="overlay-status" class="status-banner hidden"></div>
-      </div>
-
-      <div id="overlays-list" class="stack"></div>
-    </section>
+    </div>
 
     <!-- TAB 5: MATTER ADMIN CONSOLE (Users & Permissions, Tag Trees, Exclusionary Rules, Review Workflows) -->
     <section id="tab-members" class="tab-panel wb-subpage hidden">
@@ -1004,6 +1047,6 @@
     <button type="button" class="ctx-item" data-ctx="copy-sha256">Copy SHA-256 Hash</button>
   </div>
 
-  <script src="/app.js?v=20261128"></script>
+  <script src="/app.js?v=20261128b"></script>
 </body>
 </html>

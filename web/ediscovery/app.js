@@ -1406,131 +1406,219 @@ $('btn-tag-production')?.addEventListener('click', async () => {
   await toggleProductionTag(state.selectedDoc.doc_id);
 });
 
+const DEFAULT_PROD_EXPORT_HEADERS = [
+  'BEGDOC', 'ENDDOC', 'BEGATTACH', 'ENDATTACH', 'CUSTODIAN', 'AUTHOR',
+  'SUBJECT', 'SENT_DATE', 'FILENAME', 'MD5', 'SHA256', 'CONFIDENTIALITY',
+  'NATIVE_LINK', 'TEXT_LINK', 'IMAGE_LINK',
+];
+
+$('open-create-prod-modal')?.addEventListener('click', () => {
+  $('create-prod-modal')?.classList.remove('hidden');
+});
+$('close-create-prod-modal')?.addEventListener('click', () => {
+  $('create-prod-modal')?.classList.add('hidden');
+});
+$('cancel-create-prod-btn')?.addEventListener('click', () => {
+  $('create-prod-modal')?.classList.add('hidden');
+});
+$('toggle-tagged-queue-btn')?.addEventListener('click', () => {
+  $('prod-tagged-drawer')?.classList.toggle('hidden');
+});
+$('close-tagged-queue-btn')?.addEventListener('click', () => {
+  $('prod-tagged-drawer')?.classList.add('hidden');
+});
+$('toggle-overlays-drawer-btn')?.addEventListener('click', () => {
+  $('overlays-drawer')?.classList.toggle('hidden');
+});
+$('close-overlays-drawer-btn')?.addEventListener('click', () => {
+  $('overlays-drawer')?.classList.add('hidden');
+});
+$('prod-register-filter')?.addEventListener('input', () => renderProductionRegister());
+
 async function loadProductions() {
   if (!state.activeMatterCode) return;
   await refreshProductionTaggedQueue();
+  try {
+    state.productions = await api(`/api/productions?matter_code=${encodeURIComponent(state.activeMatterCode)}`);
+    renderProductionRegister();
+  } catch (err) {
+    console.error('loadProductions failed', err);
+  }
+}
+
+function renderProductionRegister() {
+  const container = $('productions-list');
+  if (!container) return;
   const activeMatter = (state.matters || []).find((m) => m.matter_code === state.activeMatterCode);
   const counselDefault = activeMatter?.lead_counsel
     ? `${activeMatter.lead_counsel} (${activeMatter.client || 'Outside Counsel'})`
     : 'Lead Counsel (@lawyer)';
-  try {
-    const list = await api(`/api/productions?matter_code=${encodeURIComponent(state.activeMatterCode)}`);
-    const container = $('productions-list');
-    if (!container) return;
-    if (!list.length) {
-      container.innerHTML = `<div class="muted" style="font-size:12.5px;">No production sets created for Matter #${state.activeMatterCode} yet.</div>`;
-      return;
-    }
-    container.innerHTML = list
-      .map(
-        (p) => `
-        <div class="card" style="padding:14px;background:#f8fafc;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
-            <div><strong>${p.prod_id} · ${p.prod_name}</strong> <span class="muted">(${p.ticket_id} · Prefix: ${p.bates_prefix})</span></div>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <span class="badge ${p.counsel_qc_status === 'Approved by Counsel' ? 'badge-ok' : 'badge-warn'}">${p.counsel_qc_status}${p.counsel_qc_by ? ` — ${p.counsel_qc_by}` : ''}</span>
-              <span class="badge ${p.status === 'PRODUCED' ? 'badge-ok' : 'badge-warn'}">${p.status}</span>
-            </div>
-          </div>
-          <div class="muted" style="font-size:12px;margin-bottom:10px;">
-            Docs: <strong>${p.total_docs}</strong> · Imaged/Stamped: <strong>${p.imaged_count}</strong> · Slipsheeted: <strong>${p.slipsheeted_count}</strong> · Slipsheet Exts: <code>${p.slipsheet_extensions}</code> · Stamp: <code>${p.confidentiality_stamp}</code>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-secondary btn-sm" data-prod-image="${p.prod_id}">1. Run Imaging &amp; Slipsheets (@disco1)</button>
-            <button type="button" class="btn-secondary btn-sm" data-prod-qc="${p.prod_id}">2. Record Counsel Pre-Production QC</button>
-            <button type="button" class="btn-discovery btn-sm" data-prod-run="${p.prod_id}">3. Execute Production Run (@john)</button>
-            <button type="button" class="btn-secondary btn-sm" data-prod-csv="${p.prod_id}">Download Metadata .CSV</button>
-            <button type="button" class="btn-secondary btn-sm" data-prod-opt="${p.prod_id}">Download Opticon .OPT</button>
-            <button type="button" class="btn-primary btn-sm" data-prod-zip="${p.prod_id}">Download Full Production Package (.ZIP)</button>
-          </div>
-        </div>`
-      )
-      .join('');
 
-    container.querySelectorAll('button[data-prod-image]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const banner = $('prod-status');
-        banner.classList.remove('hidden', 'err');
-        try {
-          const res = await api(`/api/productions/${btn.dataset.prodImage}/image`, { method: 'POST' });
-          banner.textContent = `Imaged & stamped ${res.imaged_count} doc(s) and generated ${res.slipsheeted_count} slipsheet(s) on ${res.prod_id}.`;
-          await loadProductions();
-        } catch (err) {
-          banner.classList.add('err');
-          banner.textContent = err.message;
-        }
-      });
-    });
-    container.querySelectorAll('button[data-prod-qc]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const banner = $('prod-status');
-        banner.classList.remove('hidden', 'err');
-        try {
-          const res = await api(`/api/productions/${btn.dataset.prodQc}/counsel-qc`, {
-            method: 'POST',
-            body: JSON.stringify({ approver_label: counselDefault }),
-          });
-          banner.textContent = `Pre-Production Counsel QC approved by ${res.counsel_qc_by} on ${res.prod_id}.`;
-          await loadProductions();
-        } catch (err) {
-          banner.classList.add('err');
-          banner.textContent = err.message;
-        }
-      });
-    });
-    container.querySelectorAll('button[data-prod-run]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const banner = $('prod-status');
-        banner.classList.remove('hidden', 'err');
-        try {
-          const res = await api(`/api/productions/${btn.dataset.prodRun}/run`, { method: 'POST' });
-          banner.textContent = `Production ${res.production.prod_id} COMPLETED! Zero-PII receipt (${res.receipt.receipt_id}) pushed to Tracer Desk. Deliverable .ZIP ready for download.`;
-          await loadProductions();
-        } catch (err) {
-          banner.classList.add('err');
-          banner.textContent = err.message;
-        }
-      });
-    });
-    container.querySelectorAll('button[data-prod-csv]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const res = await fetch(`/api/productions/${btn.dataset.prodCsv}/csv`, {
-          headers: { Authorization: `Bearer ${state.token}` },
-        });
-        const blob = await res.blob();
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${btn.dataset.prodCsv}_METADATA.csv`;
-        a.click();
-      });
-    });
-    container.querySelectorAll('button[data-prod-opt]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const res = await fetch(`/api/productions/${btn.dataset.prodOpt}/opt`, {
-          headers: { Authorization: `Bearer ${state.token}` },
-        });
-        const blob = await res.blob();
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${btn.dataset.prodOpt}.opt`;
-        a.click();
-      });
-    });
-    container.querySelectorAll('button[data-prod-zip]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const res = await fetch(`/api/productions/${btn.dataset.prodZip}/package`, {
-          headers: { Authorization: `Bearer ${state.token}` },
-        });
-        const blob = await res.blob();
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${btn.dataset.prodZip}_DELIVERABLE.zip`;
-        a.click();
-      });
-    });
-  } catch (err) {
-    console.error('loadProductions failed', err);
+  const q = ($('prod-register-filter')?.value || '').trim().toLowerCase();
+  const allProds = state.productions || [];
+  const list = q
+    ? allProds.filter(
+        (p) =>
+          (p.prod_id || '').toLowerCase().includes(q) ||
+          (p.prod_name || '').toLowerCase().includes(q) ||
+          (p.bates_prefix || '').toLowerCase().includes(q) ||
+          (p.ticket_id || '').toLowerCase().includes(q) ||
+          (p.confidentiality_stamp || '').toLowerCase().includes(q)
+      )
+    : allProds;
+
+  if ($('prod-register-count')) {
+    $('prod-register-count').textContent = `${list.length} production${list.length === 1 ? '' : 's'}`;
   }
+
+  if (!list.length) {
+    container.innerHTML = `<tr><td colspan="9" class="muted" style="text-align:center;padding:24px;">No production sets for Matter #${state.activeMatterCode} yet. Click <strong>+ New Production</strong> in the top right when ready to create one.</td></tr>`;
+    return;
+  }
+
+  container.innerHTML = list
+    .map((p) => {
+      const prefix = (p.bates_prefix || 'PROD').replace(/_+$/, '');
+      const total = Math.max(0, Number(p.total_docs) || 0);
+      const batesRange =
+        total > 0
+          ? `${prefix}_${String(1).padStart(8, '0')} – ${prefix}_${String(total).padStart(8, '0')}`
+          : `${prefix}_00000000 (0 docs)`;
+      const hasRedactions = /redact/i.test(p.confidentiality_stamp || '');
+      const redactionBadge = hasRedactions
+        ? `<span class="badge badge-warn">Redacted</span>`
+        : `<span class="badge" style="background:#f1f5f9;color:#475569;">None (0)</span>`;
+      const metaPreview = DEFAULT_PROD_EXPORT_HEADERS.slice(0, 6)
+        .map((h) => `<span class="prod-meta-chip">${h}</span>`)
+        .join('') + `<span class="prod-meta-chip" title="${DEFAULT_PROD_EXPORT_HEADERS.join(', ')}">+${DEFAULT_PROD_EXPORT_HEADERS.length - 6} fields</span>`;
+      const isProduced = p.status === 'PRODUCED';
+      const isImaged = p.status === 'IMAGED_AND_SLIPSHEETED' || isProduced;
+      const isQcApproved = p.counsel_qc_status === 'Approved by Counsel';
+
+      return `
+        <tr>
+          <td>
+            <div style="font-weight:700;color:#0f172a;">${p.prod_id}</div>
+            <div style="font-size:12px;color:#334155;white-space:normal;max-width:220px;">${p.prod_name}</div>
+            <div class="muted" style="font-size:11px;margin-top:2px;">Ticket <code>${p.ticket_id}</code></div>
+          </td>
+          <td>
+            <code style="font-weight:600;color:#0f172a;">${batesRange}</code>
+            <div class="muted" style="font-size:11px;margin-top:2px;">Prefix: <code>${prefix}</code></div>
+          </td>
+          <td>
+            <div><strong>${total}</strong> doc${total === 1 ? '' : 's'}</div>
+            <div class="muted" style="font-size:11px;">${p.imaged_count || 0} imaged · ${p.slipsheeted_count || 0} slipsheet</div>
+          </td>
+          <td>
+            <div class="prod-meta-chips" title="${DEFAULT_PROD_EXPORT_HEADERS.join(', ')}">${metaPreview}</div>
+          </td>
+          <td>${redactionBadge}</td>
+          <td>
+            <span class="badge" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;">${p.confidentiality_stamp || 'None'}</span>
+          </td>
+          <td>
+            <span class="badge ${isQcApproved ? 'badge-ok' : 'badge-warn'}">${p.counsel_qc_status}</span>
+            ${p.counsel_qc_by ? `<div class="muted" style="font-size:11px;margin-top:2px;white-space:normal;max-width:170px;">${p.counsel_qc_by}</div>` : ''}
+          </td>
+          <td>
+            <span class="badge ${isProduced ? 'badge-ok' : 'badge-warn'}">${p.status}</span>
+          </td>
+          <td>
+            <div class="prod-row-actions">
+              ${!isImaged ? `<button type="button" class="btn-secondary btn-sm" data-prod-image="${p.prod_id}">1. Image</button>` : ''}
+              ${!isQcApproved ? `<button type="button" class="btn-secondary btn-sm" data-prod-qc="${p.prod_id}">2. Counsel QC</button>` : ''}
+              ${!isProduced ? `<button type="button" class="btn-discovery btn-sm" data-prod-run="${p.prod_id}">3. Run</button>` : ''}
+              <button type="button" class="btn-secondary btn-sm" data-prod-csv="${p.prod_id}">.CSV</button>
+              <button type="button" class="btn-secondary btn-sm" data-prod-opt="${p.prod_id}">.OPT</button>
+              <button type="button" class="btn-primary btn-sm" data-prod-zip="${p.prod_id}">Export .ZIP</button>
+            </div>
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  container.querySelectorAll('button[data-prod-image]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const banner = $('prod-status');
+      banner.classList.remove('hidden', 'err');
+      try {
+        const res = await api(`/api/productions/${btn.dataset.prodImage}/image`, { method: 'POST' });
+        banner.textContent = `Imaged & stamped ${res.imaged_count} doc(s) and generated ${res.slipsheeted_count} slipsheet(s) on ${res.prod_id}.`;
+        await loadProductions();
+      } catch (err) {
+        banner.classList.add('err');
+        banner.textContent = err.message;
+      }
+    });
+  });
+  container.querySelectorAll('button[data-prod-qc]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const banner = $('prod-status');
+      banner.classList.remove('hidden', 'err');
+      try {
+        const res = await api(`/api/productions/${btn.dataset.prodQc}/counsel-qc`, {
+          method: 'POST',
+          body: JSON.stringify({ approver_label: counselDefault }),
+        });
+        banner.textContent = `Pre-Production Counsel QC approved by ${res.counsel_qc_by} on ${res.prod_id}.`;
+        await loadProductions();
+      } catch (err) {
+        banner.classList.add('err');
+        banner.textContent = err.message;
+      }
+    });
+  });
+  container.querySelectorAll('button[data-prod-run]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const banner = $('prod-status');
+      banner.classList.remove('hidden', 'err');
+      try {
+        const res = await api(`/api/productions/${btn.dataset.prodRun}/run`, { method: 'POST' });
+        banner.textContent = `Production ${res.production.prod_id} COMPLETED! Zero-PII receipt (${res.receipt.receipt_id}) pushed to Tracer Desk. Deliverable .ZIP ready for download.`;
+        await loadProductions();
+      } catch (err) {
+        banner.classList.add('err');
+        banner.textContent = err.message;
+      }
+    });
+  });
+  container.querySelectorAll('button[data-prod-csv]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await fetch(`/api/productions/${btn.dataset.prodCsv}/csv`, {
+        headers: { Authorization: `Bearer ${state.token}` },
+      });
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${btn.dataset.prodCsv}_METADATA.csv`;
+      a.click();
+    });
+  });
+  container.querySelectorAll('button[data-prod-opt]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await fetch(`/api/productions/${btn.dataset.prodOpt}/opt`, {
+        headers: { Authorization: `Bearer ${state.token}` },
+      });
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${btn.dataset.prodOpt}.opt`;
+      a.click();
+    });
+  });
+  container.querySelectorAll('button[data-prod-zip]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await fetch(`/api/productions/${btn.dataset.prodZip}/package`, {
+        headers: { Authorization: `Bearer ${state.token}` },
+      });
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${btn.dataset.prodZip}_DELIVERABLE.zip`;
+      a.click();
+    });
+  });
 }
 
 $('prod-create-form')?.addEventListener('submit', async (e) => {
@@ -1550,7 +1638,8 @@ $('prod-create-form')?.addEventListener('submit', async (e) => {
         slipsheet_text: $('prod-slip-text').value.trim(),
       }),
     });
-    banner.textContent = `Tagged ${created.total_docs} document(s) in ${created.prod_id} (${created.prod_name}). Ready for @disco1 imaging & slipsheeting.`;
+    banner.textContent = `Created ${created.prod_id} (${created.prod_name}) with ${created.total_docs} document(s). Ready for imaging & slipsheeting.`;
+    $('create-prod-modal')?.classList.add('hidden');
     await loadProductions();
   } catch (err) {
     banner.classList.add('err');
