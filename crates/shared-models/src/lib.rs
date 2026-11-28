@@ -204,6 +204,12 @@ pub struct OperationalReceiptPayload {
     pub documents_deduplicated: u64,
     pub exceptions_quarantined: u64,
     pub fields_mutated: u64,
+    #[serde(default)]
+    pub raw_bytes: u64,
+    #[serde(default)]
+    pub expanded_bytes: u64,
+    #[serde(default)]
+    pub documents_denisted: u64,
     pub started_at: DateTime<Utc>,
     pub completed_at: DateTime<Utc>,
 }

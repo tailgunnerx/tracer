@@ -7,14 +7,14 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div id="login-view" class="login-shell">
+  <div id="login-view" class="login-shell hidden">
     <div class="login-card">
       <div class="brand-row">
         <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img" />
         <span class="pill pill-desk">Desk</span>
       </div>
       <p class="subtitle">Legal Operations &amp; Service Management</p>
-      <p class="lead">Coordinate litigation support requests, ingestion tracking, and verified operational receipts.</p>
+      <p class="lead">Coordinate litigation support requests, chain-of-custody intake, approval gates, and verified operational receipts.</p>
 
       <div class="security-callout">
         <span class="shield-icon" aria-hidden="true">🛡️</span>
@@ -88,7 +88,7 @@
             <span class="badge badge-closed">Authorized</span>
           </div>
           <h2>Ticketing &amp; Legal Operations</h2>
-          <p class="muted">Manage matters, litigation support service requests, access directory, and verified Zero-PII processing receipts.</p>
+          <p class="muted">Manage matters, physical media chain-of-custody intake, QC approval gates, Zero-PII billing telemetry, and processing receipts.</p>
           <div id="hub-desk-stats" class="hub-stats"></div>
           <div class="hub-actions">
             <button type="button" id="enter-desk-btn" class="btn-primary full-width">Open tracer Desk</button>
@@ -126,24 +126,29 @@
         <div class="sidebar-sub">Legal Operations</div>
       </div>
 
-      <div class="nav-section">
-        <div class="nav-heading">Workspace</div>
-        <button class="nav-item active" data-tab="requests">
-          <span>Service Requests</span>
-          <span id="badge-requests" class="nav-badge">0</span>
-        </button>
-        <button class="nav-item" data-tab="receipts">
-          <span>Processing Receipts</span>
-          <span id="badge-receipts" class="nav-badge">0</span>
-        </button>
-        <button class="nav-item" data-tab="directory">
-          <span>Access Directory</span>
-        </button>
-      </div>
+      <div class="sidebar-scroll">
+        <div class="nav-section">
+          <div class="nav-heading">Workspace</div>
+          <button class="nav-item active" data-tab="requests">
+            <span>Service Requests</span>
+            <span id="badge-requests" class="nav-badge">0</span>
+          </button>
+          <button class="nav-item" data-tab="receipts">
+            <span>Processing Receipts</span>
+            <span id="badge-receipts" class="nav-badge">0</span>
+          </button>
+          <button class="nav-item" data-tab="billing">
+            <span>Billing &amp; Volume</span>
+          </button>
+          <button class="nav-item" data-tab="directory">
+            <span>Access Directory</span>
+          </button>
+        </div>
 
-      <div class="nav-section">
-        <div class="nav-heading">Active Matters</div>
-        <div id="matters-rail" class="matters-list"></div>
+        <div class="nav-section">
+          <div class="nav-heading">Active Matters</div>
+          <div id="matters-rail" class="matters-list"></div>
+        </div>
       </div>
 
       <div class="sidebar-footer">
@@ -156,29 +161,56 @@
     </aside>
 
     <main class="main-canvas">
-      <div style="margin-bottom:14px;">
-        <button type="button" id="desk-back-btn" class="btn-secondary" style="padding:5px 11px;font-size:12.5px;">← Back</button>
-      </div>
-      <!-- Service Requests Tab -->
-      <section id="tab-requests" class="tab-panel">
-        <div class="page-header">
+      <!-- Service Requests Tab (Independent Dual-Scroll Panes) -->
+      <section id="tab-requests" class="tab-panel requests-panel">
+        <div class="page-header compact-header">
           <div>
-            <h1>Service Requests</h1>
-            <p class="muted">Every ingestion batch, metadata overlay, and rollback in Tracer Discovery is tied to an authorized request ID.</p>
+            <div class="brand-row" style="margin-bottom:4px;">
+              <button type="button" id="desk-back-btn" class="btn-secondary btn-sm">← Back</button>
+              <h1>Service Requests</h1>
+            </div>
+            <p class="muted">Every ingestion batch, metadata overlay, rollback, and production in Tracer Discovery is locked to an authorized Desk ticket.</p>
           </div>
           <button id="open-new-ticket" class="btn-primary">+ New Request</button>
         </div>
 
+        <!-- Search & Multi-Facet Filter Bar -->
+        <div class="filter-bar">
+          <input id="filter-search" type="text" placeholder="Search Ticket ID, title, tracking #, seal #..." autocomplete="off" />
+          <select id="filter-status">
+            <option value="">All Statuses</option>
+            <option value="Open">Open</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Closed">Closed</option>
+          </select>
+          <select id="filter-category">
+            <option value="">All Categories</option>
+            <option value="Ingestion">Ingestion</option>
+            <option value="Metadata Overlay">Metadata Overlay</option>
+            <option value="Rollback">Rollback</option>
+            <option value="Production Export">Production Export</option>
+          </select>
+          <select id="filter-priority">
+            <option value="">All Priorities</option>
+            <option value="Court/SEC Deadline">Court/SEC Deadline</option>
+            <option value="Rush / Same-Day">Rush / Same-Day</option>
+            <option value="Standard">Standard</option>
+          </select>
+          <select id="filter-assignee">
+            <option value="">All Assignees</option>
+          </select>
+        </div>
+
         <div class="split-layout">
-          <div id="ticket-list" class="ticket-list"></div>
-          <div id="ticket-detail" class="card detail-panel">
-            <div class="empty-state">Select a service request to inspect verified Zero-PII receipts and activity notes.</div>
+          <div id="ticket-list" class="ticket-list-scroll"></div>
+          <div id="ticket-detail" class="card detail-panel-scroll">
+            <div class="empty-box">Select a service request to inspect Chain-of-Custody intake metadata, QC approval gates, verified Zero-PII receipts, and UTC-timestamped activity notes.</div>
           </div>
         </div>
       </section>
 
       <!-- Processing Receipts Tab -->
-      <section id="tab-receipts" class="tab-panel hidden">
+      <section id="tab-receipts" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
             <h1>Verified Processing Receipts</h1>
@@ -193,11 +225,11 @@
                 <th>Receipt ID</th>
                 <th>Type</th>
                 <th>Ticket</th>
-                <th>Cross-Ref Ticket</th>
+                <th>Cross-Ref</th>
                 <th>Matter</th>
                 <th>Operator</th>
                 <th>Status</th>
-                <th>Counts</th>
+                <th>Counts &amp; Volume</th>
               </tr>
             </thead>
             <tbody id="receipts-tbody"></tbody>
@@ -205,8 +237,37 @@
         </div>
       </section>
 
+      <!-- Billing & Volume Telemetry Tab (Zero-PII) -->
+      <section id="tab-billing" class="tab-panel subpage-scroll hidden">
+        <div class="page-header">
+          <div>
+            <h1>Billing &amp; Hosting Volume Telemetry</h1>
+            <p class="muted">Zero-PII client cost-recovery metrics aggregated from verified Discovery receipts (Raw/Expanded volume, De-NIST &amp; Dedup reduction, ticket load).</p>
+          </div>
+          <button id="refresh-billing" class="btn-secondary">Refresh</button>
+        </div>
+        <div id="billing-kpis" class="billing-kpi-grid"></div>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Matter</th>
+                <th>Client</th>
+                <th>Tickets (Open / Total)</th>
+                <th>Receipts</th>
+                <th>Docs Processed</th>
+                <th>Deduped / De-NISTed</th>
+                <th>Raw Ingested</th>
+                <th>Expanded Hosted</th>
+              </tr>
+            </thead>
+            <tbody id="billing-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Access Directory Tab -->
-      <section id="tab-directory" class="tab-panel hidden">
+      <section id="tab-directory" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
             <h1>Access Directory</h1>
@@ -231,38 +292,89 @@
     </main>
   </div>
 
-  <!-- New Ticket Modal -->
+  <!-- New Ticket Modal with Structured CoC, Priority, SLA & Assignee -->
   <div id="ticket-modal" class="modal-backdrop hidden">
-    <div class="modal-card">
+    <div class="modal-card modal-wide">
       <div class="modal-header">
         <h2>New Service Request</h2>
         <button id="close-modal" class="btn-ghost-sm">✕</button>
       </div>
       <form id="new-ticket-form" class="modal-form">
+        <div class="modal-grid-2">
+          <label>
+            <span>Matter *</span>
+            <select id="nt-matter" required></select>
+          </label>
+          <label>
+            <span>Category *</span>
+            <select id="nt-category">
+              <option value="Ingestion">Ingestion</option>
+              <option value="Metadata Overlay">Metadata Overlay</option>
+              <option value="Rollback">Rollback</option>
+              <option value="Production Export">Production Export</option>
+            </select>
+          </label>
+          <label>
+            <span>Priority *</span>
+            <select id="nt-priority">
+              <option value="Standard">Standard</option>
+              <option value="Rush / Same-Day">Rush / Same-Day</option>
+              <option value="Court/SEC Deadline">Court/SEC Deadline</option>
+            </select>
+          </label>
+          <label>
+            <span>SLA Due Date</span>
+            <input id="nt-due" type="date" />
+          </label>
+          <label>
+            <span>Assignee</span>
+            <select id="nt-assignee"></select>
+          </label>
+          <label>
+            <span>Billing / Phase Code</span>
+            <input id="nt-billing" type="text" placeholder="e.g., L310-INGEST" />
+          </label>
+        </div>
+
         <label>
-          <span>Matter</span>
-          <select id="nt-matter"></select>
+          <span>Title *</span>
+          <input id="nt-title" type="text" placeholder="e.g., Physical Media Intake: Encrypted 2TB USB Drive #EV-2026-041" required />
         </label>
         <label>
-          <span>Category</span>
-          <select id="nt-category">
-            <option value="Ingestion">Ingestion</option>
-            <option value="Metadata Overlay">Metadata Overlay</option>
-            <option value="Rollback">Rollback</option>
-            <option value="Production Export">Production Export</option>
-          </select>
+          <span>Operational Instructions *</span>
+          <textarea id="nt-desc" rows="3" placeholder="Scope, Bates range, and handling instructions (no sensitive PII or raw passwords)" required></textarea>
         </label>
-        <label>
-          <span>Title</span>
-          <input id="nt-title" type="text" placeholder="e.g., Ingest Custodian Drop #2" required />
-        </label>
-        <label>
-          <span>Instructions</span>
-          <textarea id="nt-desc" rows="3" placeholder="Scope and operational notes (no sensitive PII required)" required></textarea>
-        </label>
+
+        <!-- Structured Physical Media / Chain-of-Custody Intake Fields (shown for Ingestion) -->
+        <div id="coc-section" class="coc-form-box">
+          <div class="coc-form-title">Physical Media &amp; Chain-of-Custody (Zero-PII Metadata)</div>
+          <div class="modal-grid-2">
+            <label>
+              <span>Carrier &amp; Tracking #</span>
+              <input id="nt-carrier" type="text" placeholder="e.g., FedEx 7749-8821-0041" />
+            </label>
+            <label>
+              <span>Tamper-Evident Bag / Seal #</span>
+              <input id="nt-seal" type="text" placeholder="e.g., SL-884129" />
+            </label>
+            <label>
+              <span>Media Type &amp; Serial #</span>
+              <input id="nt-serial" type="text" placeholder="e.g., Encrypted 2TB USB · SN-9941A" />
+            </label>
+            <label>
+              <span>Out-of-Band HSM / Key Vault Ref</span>
+              <input id="nt-hsm" type="text" placeholder="e.g., HSM-VAULT-KEY-041 (never raw password)" />
+            </label>
+          </div>
+          <label style="margin-bottom:0;">
+            <span>Source Media SHA-256 Hash (Optional)</span>
+            <input id="nt-sha256" type="text" placeholder="64-char hex forensic verification hash" />
+          </label>
+        </div>
+
         <div class="modal-actions">
           <button type="button" id="cancel-modal" class="btn-secondary">Cancel</button>
-          <button type="submit" class="btn-primary">Create Request</button>
+          <button type="submit" class="btn-primary">Create Service Request</button>
         </div>
       </form>
     </div>

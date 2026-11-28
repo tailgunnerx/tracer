@@ -766,6 +766,7 @@ impl VaultEngine {
 
         for (filename, bytes) in files {
             counters.total_items += 1;
+            counters.raw_bytes += bytes.len() as u64;
             self.process_item_recursive(
                 job_id,
                 &batch_id,
@@ -881,6 +882,9 @@ impl VaultEngine {
             documents_deduplicated: counters.deduplicated,
             exceptions_quarantined: counters.quarantined,
             fields_mutated: 0,
+            raw_bytes: counters.raw_bytes,
+            expanded_bytes: counters.expanded_bytes,
+            documents_denisted: counters.denisted,
             started_at,
             completed_at,
         };
@@ -1183,6 +1187,7 @@ impl VaultEngine {
         }
 
         counters.processed += 1;
+        counters.expanded_bytes += bytes.len() as u64;
         self.emit_log(
             job_id,
             batch_id,
@@ -1935,6 +1940,9 @@ impl VaultEngine {
             documents_deduplicated: 0,
             exceptions_quarantined: 0,
             fields_mutated: mutated,
+            raw_bytes: 0,
+            expanded_bytes: 0,
+            documents_denisted: 0,
             started_at,
             completed_at,
         };
@@ -2005,6 +2013,9 @@ impl VaultEngine {
             documents_deduplicated: 0,
             exceptions_quarantined: 0,
             fields_mutated: reverted,
+            raw_bytes: 0,
+            expanded_bytes: 0,
+            documents_denisted: 0,
             started_at,
             completed_at,
         };
@@ -2075,6 +2086,8 @@ struct BatchCounters {
     denisted: u64,
     ocr_queued: u64,
     quarantined: u64,
+    raw_bytes: u64,
+    expanded_bytes: u64,
 }
 
 fn map_document_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentRecord> {
