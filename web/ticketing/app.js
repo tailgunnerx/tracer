@@ -1146,14 +1146,14 @@ function renderItTickets() {
         <td>${priorityBadge(it.priority)}</td>
         <td>${it.requester_email}</td>
         <td>
-          <select data-it-status="${it.it_ticket_id}" style="padding:4px 8px;font-size:12px;">
+          <select data-it-status="${it.it_ticket_id}" style="padding:5px 8px;font-size:12px;width:120px;min-width:120px;">
             ${['Open', 'In Progress', 'Resolved', 'Closed'].map((s) => `<option ${it.status === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
         </td>
         <td>
-          <div style="display:flex;gap:4px;">
-            <input type="text" data-it-notes="${it.it_ticket_id}" value="${(it.resolution_notes || '').replace(/"/g, '&quot;')}" placeholder="Resolution notes..." style="padding:4px 7px;font-size:12px;" />
-            <button type="button" class="btn-secondary btn-sm" data-it-save="${it.it_ticket_id}">Save</button>
+          <div style="display:flex;gap:6px;align-items:center;min-width:260px;">
+            <input type="text" data-it-notes="${it.it_ticket_id}" value="${(it.resolution_notes || '').replace(/"/g, '&quot;')}" placeholder="Resolution notes..." style="padding:5px 8px;font-size:12px;flex:1;min-width:190px;" />
+            <button type="button" class="btn-secondary btn-sm" style="flex-shrink:0;" data-it-save="${it.it_ticket_id}">Save</button>
           </div>
         </td>
       </tr>`
