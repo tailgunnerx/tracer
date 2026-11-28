@@ -802,7 +802,7 @@ async fn set_doc_production_tag(
 async fn list_production_tagged(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
-    Query(p): Query<MatterParam>,
+    Query(p): Query<FilterParams>,
 ) -> Response {
     if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
