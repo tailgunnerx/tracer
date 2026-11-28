@@ -1512,7 +1512,11 @@ function renderProductionRegister() {
           </td>
           <td style="text-align:right;">
             <strong>${total.toLocaleString()}</strong>
-            <div class="muted" style="font-size:11px;">natives</div>
+            <div class="muted" style="font-size:11px;">total</div>
+          </td>
+          <td style="text-align:right;">
+            <strong>${total.toLocaleString()}</strong>
+            <div class="muted" style="font-size:11px;">native files</div>
           </td>
           <td style="text-align:right;">
             <strong>${textCount.toLocaleString()}</strong>
@@ -1531,10 +1535,6 @@ function renderProductionRegister() {
           <td>${redactionBadge}</td>
           <td>
             <span class="badge" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;">${p.confidentiality_stamp || 'None'}</span>
-          </td>
-          <td>
-            <span class="badge ${isQcApproved ? 'badge-ok' : 'badge-warn'}">${p.counsel_qc_status}</span>
-            ${p.counsel_qc_by ? `<div class="muted" style="font-size:11px;margin-top:2px;white-space:normal;max-width:170px;">${p.counsel_qc_by}</div>` : ''}
           </td>
           <td>
             <span class="badge ${isProduced ? 'badge-ok' : 'badge-warn'}">${p.status}</span>
