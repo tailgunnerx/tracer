@@ -3014,7 +3014,7 @@ impl VaultEngine {
             for (doc_id, bates, ext, mode, slip_reason) in &items {
                 if let Some((doc, text)) = self.get_document(doc_id)? {
                     let clean_ext = if ext.is_empty() { "bin" } else { ext.as_str() };
-                    let native_bytes = std::fs::read(&doc.vault_path)
+                    let native_bytes = std::fs::read(self.blobs_dir.join(&doc.sha256))
                         .unwrap_or_else(|_| text.as_bytes().to_vec());
                     let img_dir = if mode == "SLIPSHEETED" { "SLIPSHEETS" } else { "IMAGES" };
                     let stamped_pdf = Self::build_stamped_production_pdf(
