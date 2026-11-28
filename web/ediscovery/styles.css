@@ -985,6 +985,7 @@ input, select {
 .wb-center-top {
   height: 46%;
   min-height: 150px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -1348,12 +1349,80 @@ kbd {
   scrollbar-width: thin;
 }
 .doc-grid-scroll {
-  overflow-x: auto !important;
+  overflow-x: scroll !important;
   overflow-y: auto;
+  min-width: 0;
+  scrollbar-width: auto;
 }
-.review-grid-table th,
+.doc-grid-scroll::-webkit-scrollbar {
+  height: 10px;
+  width: 10px;
+}
+.doc-grid-scroll::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+.doc-grid-scroll::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 999px;
+  border: 2px solid #f1f5f9;
+}
+.doc-grid-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+.review-grid-table {
+  width: max-content !important;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.review-grid-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.review-grid-table th {
+  white-space: nowrap;
+  min-width: 135px;
+  background: #f8fafc;
+  border-bottom: 2px solid #cbd5e1;
+  border-right: 1px solid #e2e8f0;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s, color 0.12s;
+}
+.review-grid-table th[data-col="subject"] {
+  min-width: 240px;
+}
+.review-grid-table th:hover {
+  background: #eff6ff;
+  color: #1e40af;
+}
+.review-grid-table th.sorted {
+  background: #ecfdf5;
+  color: #047857;
+}
+.review-grid-table th.drag-over {
+  box-shadow: inset 3px 0 0 #059669;
+  background: #ecfdf5;
+}
+.th-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.th-sort-ind {
+  font-size: 10px;
+  opacity: 0.55;
+}
+.review-grid-table th.sorted .th-sort-ind {
+  opacity: 1;
+  color: #047857;
+}
 .review-grid-table td {
   white-space: nowrap;
+  border-right: 1px solid #f1f5f9;
 }
 .cols-modal-backdrop {
   position: fixed;

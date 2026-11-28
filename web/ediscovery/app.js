@@ -33,6 +33,8 @@ const state = {
   gridViews: [],
   activeColumns: JSON.parse(localStorage.getItem('tracer_active_cols') || 'null') || [...DEFAULT_COLS],
   draftColumns: [...DEFAULT_COLS],
+  docSortKey: 'control_number',
+  docSortDir: 'asc',
   filters: null,
   mattersViewMode: 'active',
   mattersSortKey: 'matter_id',
@@ -191,14 +193,70 @@ function renderDocs() {
     .filter(Boolean);
   const thead = $('docs-thead');
   if (thead) {
-    thead.innerHTML = `<tr>${cols.map((c) => `<th>${c.label}</th>`).join('')}</tr>`;
+    thead.innerHTML = `<tr>${cols
+      .map((c) => {
+        const isSorted = state.docSortKey === c.key;
+        const ind = isSorted ? (state.docSortDir === 'asc' ? '▲' : '▼') : '⇅';
+        return `<th class="grid-th ${isSorted ? 'sorted' : ''}" data-col="${c.key}" draggable="true" title="Click to sort · Drag to reorder · Scroll wheel to pan · Right-click for options">
+          <span class="th-inner"><span>${c.label}</span><span class="th-sort-ind">${ind}</span></span>
+        </th>`;
+      })
+      .join('')}</tr>`;
+
+    let dragColKey = null;
+    thead.querySelectorAll('th.grid-th').forEach((th) => {
+      th.addEventListener('click', () => {
+        const k = th.dataset.col;
+        if (state.docSortKey === k) {
+          state.docSortDir = state.docSortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          state.docSortKey = k;
+          state.docSortDir = 'asc';
+        }
+        renderDocs();
+      });
+      th.addEventListener('dragstart', (e) => {
+        dragColKey = th.dataset.col;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', dragColKey);
+      });
+      th.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        th.classList.add('drag-over');
+      });
+      th.addEventListener('dragleave', () => th.classList.remove('drag-over'));
+      th.addEventListener('drop', (e) => {
+        e.preventDefault();
+        th.classList.remove('drag-over');
+        const targetKey = th.dataset.col;
+        if (!dragColKey || dragColKey === targetKey) return;
+        const fromIdx = state.activeColumns.indexOf(dragColKey);
+        const toIdx = state.activeColumns.indexOf(targetKey);
+        if (fromIdx >= 0 && toIdx >= 0) {
+          state.activeColumns.splice(fromIdx, 1);
+          state.activeColumns.splice(toIdx, 0, dragColKey);
+          localStorage.setItem('tracer_active_cols', JSON.stringify(state.activeColumns));
+          renderDocs();
+        }
+      });
+    });
   }
+
+  const sortedDocs = [...state.docs].sort((a, b) => {
+    const k = state.docSortKey || 'control_number';
+    const mult = state.docSortDir === 'asc' ? 1 : -1;
+    if (k === 'byte_size') return ((Number(a[k]) || 0) - (Number(b[k]) || 0)) * mult;
+    const av = String(a[k] || '').toLowerCase();
+    const bv = String(b[k] || '').toLowerCase();
+    return av.localeCompare(bv, undefined, { numeric: true }) * mult;
+  });
+
   const tbody = $('docs-tbody');
-  if (!state.docs.length) {
+  if (!sortedDocs.length) {
     tbody.innerHTML = `<tr><td colspan="${cols.length}" class="muted">No published documents in Review yet (or none match the active filters). Publish a Job ID from the matter's <strong>Ingest</strong> app to promote documents into Review.</td></tr>`;
     return;
   }
-  tbody.innerHTML = state.docs
+  tbody.innerHTML = sortedDocs
     .map(
       (d) => `<tr data-id="${d.doc_id}" class="${state.selectedDoc?.doc_id === d.doc_id ? 'selected' : ''}">
         ${cols.map((c) => `<td>${c.render(d)}</td>`).join('')}
@@ -208,25 +266,21 @@ function renderDocs() {
 
   tbody.querySelectorAll('tr[data-id]').forEach((tr) => {
     tr.addEventListener('click', () => openDocument(tr.dataset.id));
-    tr.addEventListener('contextmenu', async (e) => {
-      e.preventDefault();
-      const docId = tr.dataset.id;
-      await openDocument(docId);
-      showDocContextMenu(e.clientX, e.clientY, state.selectedDoc);
-    });
   });
 }
 
+let ctxMenuOpenedAt = 0;
+let ctxActiveColKey = null;
+
 function hideDocContextMenu() {
+  if (Date.now() - ctxMenuOpenedAt < 180) return;
   $('doc-context-menu')?.classList.add('hidden');
 }
 
-function showDocContextMenu(x, y, doc) {
-  const menu = $('doc-context-menu');
-  if (!menu || !doc) return;
-  $('ctx-header').textContent = `${doc.control_number || doc.doc_id} — ${doc.filename}`;
+function positionContextMenu(menu, x, y) {
   menu.classList.remove('hidden');
-  const mw = menu.offsetWidth || 250;
+  ctxMenuOpenedAt = Date.now();
+  const mw = menu.offsetWidth || 255;
   const mh = menu.offsetHeight || 340;
   const left = Math.min(x, window.innerWidth - mw - 10);
   const top = Math.min(y, window.innerHeight - mh - 10);
@@ -234,53 +288,178 @@ function showDocContextMenu(x, y, doc) {
   menu.style.top = `${Math.max(8, top)}px`;
 }
 
+function showDocContextMenu(x, y, doc, colKey = null) {
+  const menu = $('doc-context-menu');
+  if (!menu) return;
+  ctxActiveColKey = colKey;
+
+  if (colKey) {
+    const colDef = ALL_METADATA_COLS.find((c) => c.key === colKey);
+    const label = colDef ? colDef.label : colKey;
+    menu.innerHTML = `
+      <div class="ctx-header">Column: ${label}</div>
+      <button type="button" class="ctx-item" data-ctx="col-sort-asc">Sort Ascending (A → Z)</button>
+      <button type="button" class="ctx-item" data-ctx="col-sort-desc">Sort Descending (Z → A)</button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-item" data-ctx="col-hide">Hide "${label}" Column</button>
+      <button type="button" class="ctx-item" data-ctx="col-config">Configure Columns / Saved Views...</button>
+    `;
+    positionContextMenu(menu, x, y);
+    return;
+  }
+
+  if (!doc) {
+    menu.innerHTML = `
+      <div class="ctx-header">Document Review Grid</div>
+      <button type="button" class="ctx-item" data-ctx="col-config">Configure Metadata Columns / Views...</button>
+      <button type="button" class="ctx-item" data-ctx="go-ingest">Open Ingest Holding (Publish Job IDs)</button>
+      <button type="button" class="ctx-item" data-ctx="refresh-grid">Refresh Document Grid</button>
+    `;
+    positionContextMenu(menu, x, y);
+    return;
+  }
+
+  menu.innerHTML = `
+    <div id="ctx-header" class="ctx-header">${doc.control_number || doc.doc_id} — ${doc.filename}</div>
+    <button type="button" class="ctx-item" data-ctx="open">Open Document Preview</button>
+    <button type="button" class="ctx-item" data-ctx="popout">Pop Out to Second Window</button>
+    <button type="button" class="ctx-item" data-ctx="family">Inspect Family Tree</button>
+    <button type="button" class="ctx-item" data-ctx="metadata">View EDRM Metadata</button>
+    <div class="ctx-sep"></div>
+    <button type="button" class="ctx-item" data-ctx="code-responsive">Code: Responsive <span class="ctx-key">R</span></button>
+    <button type="button" class="ctx-item" data-ctx="code-nonresp">Code: Non-Responsive <span class="ctx-key">N</span></button>
+    <button type="button" class="ctx-item" data-ctx="code-priv">Code: Attorney-Client Privileged <span class="ctx-key">P</span></button>
+    <button type="button" class="ctx-item" data-ctx="code-hot">Code: Hot / Key Document <span class="ctx-key">H</span></button>
+    <div class="ctx-sep"></div>
+    <button type="button" class="ctx-item" data-ctx="pdf">Download Bates-Stamped PDF</button>
+    <button type="button" class="ctx-item" data-ctx="copy-bates">Copy Control / Bates Number</button>
+    <button type="button" class="ctx-item" data-ctx="copy-sha256">Copy SHA-256 Hash</button>
+  `;
+  positionContextMenu(menu, x, y);
+}
+
+// Horizontal wheel-panning on the metadata header bar
+$('docs-thead')?.addEventListener(
+  'wheel',
+  (e) => {
+    const scroller = document.querySelector('.doc-grid-scroll');
+    if (!scroller) return;
+    if (Math.abs(e.deltaY) > 0 || Math.abs(e.deltaX) > 0) {
+      e.preventDefault();
+      scroller.scrollLeft += e.deltaY || e.deltaX;
+    }
+  },
+  { passive: false }
+);
+
+// Delegated right-click context menu across the entire Review workspace
+$('tab-search')?.addEventListener('contextmenu', (e) => {
+  const th = e.target.closest('th[data-col]');
+  if (th) {
+    e.preventDefault();
+    showDocContextMenu(e.clientX, e.clientY, null, th.dataset.col);
+    return;
+  }
+  const tr = e.target.closest('tr[data-id]');
+  if (tr) {
+    e.preventDefault();
+    const docId = tr.dataset.id;
+    const doc = state.docs.find((x) => x.doc_id === docId) || state.selectedDoc;
+    if (doc) state.selectedDoc = doc;
+    showDocContextMenu(e.clientX, e.clientY, doc);
+    openDocument(docId).catch(() => {});
+    return;
+  }
+  if (e.target.closest('#doc-viewer') || e.target.closest('.doc-grid-scroll')) {
+    e.preventDefault();
+    showDocContextMenu(e.clientX, e.clientY, state.selectedDoc);
+  }
+});
+
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#doc-context-menu')) hideDocContextMenu();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') hideDocContextMenu();
-});
-window.addEventListener('scroll', hideDocContextMenu, true);
-
-$('doc-context-menu')?.querySelectorAll('.ctx-item').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    const action = btn.dataset.ctx;
-    const d = state.selectedDoc;
+  if (e.key === 'Escape') {
+    ctxMenuOpenedAt = 0;
     hideDocContextMenu();
-    if (!d) return;
-    if (action === 'open') {
-      state.viewerTab = 'native';
-      renderDocumentPreview();
-    } else if (action === 'popout') {
-      $('btn-popout')?.click();
-    } else if (action === 'family') {
-      document.querySelector('.left-tab[data-left="family"]')?.click();
-    } else if (action === 'metadata') {
-      document.querySelector('.viewer-tab[data-vtab="metadata"]')?.click();
-    } else if (action === 'code-responsive') {
-      if ($('code-status')) $('code-status').value = 'Reviewed';
-      if ($('code-resp')) $('code-resp').value = 'Responsive';
-      $('save-coding-btn')?.click();
-    } else if (action === 'code-nonresp') {
-      if ($('code-status')) $('code-status').value = 'Reviewed';
-      if ($('code-resp')) $('code-resp').value = 'Non-Responsive';
-      $('save-coding-btn')?.click();
-    } else if (action === 'code-priv') {
-      if ($('code-status')) $('code-status').value = 'Reviewed';
-      if ($('code-priv')) $('code-priv').value = 'Attorney-Client Privileged';
-      $('save-coding-btn')?.click();
-    } else if (action === 'code-hot') {
-      if ($('code-status')) $('code-status').value = 'Reviewed';
-      if ($('code-resp')) $('code-resp').value = 'Hot / Key Document';
-      $('save-coding-btn')?.click();
-    } else if (action === 'pdf') {
-      $('btn-export-pdf')?.click();
-    } else if (action === 'copy-bates') {
-      await navigator.clipboard?.writeText(d.control_number || d.doc_id).catch(() => {});
-    } else if (action === 'copy-sha256') {
-      await navigator.clipboard?.writeText(d.sha256 || '').catch(() => {});
+  }
+});
+
+$('doc-context-menu')?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.ctx-item');
+  if (!btn) return;
+  const action = btn.dataset.ctx;
+  const d = state.selectedDoc;
+  ctxMenuOpenedAt = 0;
+  hideDocContextMenu();
+
+  if (action === 'col-sort-asc' && ctxActiveColKey) {
+    state.docSortKey = ctxActiveColKey;
+    state.docSortDir = 'asc';
+    renderDocs();
+    return;
+  }
+  if (action === 'col-sort-desc' && ctxActiveColKey) {
+    state.docSortKey = ctxActiveColKey;
+    state.docSortDir = 'desc';
+    renderDocs();
+    return;
+  }
+  if (action === 'col-hide' && ctxActiveColKey) {
+    if (state.activeColumns.length > 1) {
+      state.activeColumns = state.activeColumns.filter((k) => k !== ctxActiveColKey);
+      localStorage.setItem('tracer_active_cols', JSON.stringify(state.activeColumns));
+      renderDocs();
     }
-  });
+    return;
+  }
+  if (action === 'col-config') {
+    $('open-cols-modal')?.click();
+    return;
+  }
+  if (action === 'go-ingest') {
+    switchMatterApp('ingest');
+    return;
+  }
+  if (action === 'refresh-grid') {
+    await loadDocuments();
+    return;
+  }
+
+  if (!d) return;
+  if (action === 'open') {
+    state.viewerTab = 'native';
+    renderDocumentPreview();
+  } else if (action === 'popout') {
+    $('btn-popout')?.click();
+  } else if (action === 'family') {
+    document.querySelector('.left-tab[data-left="family"]')?.click();
+  } else if (action === 'metadata') {
+    document.querySelector('.viewer-tab[data-vtab="metadata"]')?.click();
+  } else if (action === 'code-responsive') {
+    if ($('code-status')) $('code-status').value = 'Reviewed';
+    if ($('code-resp')) $('code-resp').value = 'Responsive';
+    $('save-coding-btn')?.click();
+  } else if (action === 'code-nonresp') {
+    if ($('code-status')) $('code-status').value = 'Reviewed';
+    if ($('code-resp')) $('code-resp').value = 'Non-Responsive';
+    $('save-coding-btn')?.click();
+  } else if (action === 'code-priv') {
+    if ($('code-status')) $('code-status').value = 'Reviewed';
+    if ($('code-priv')) $('code-priv').value = 'Attorney-Client Privileged';
+    $('save-coding-btn')?.click();
+  } else if (action === 'code-hot') {
+    if ($('code-status')) $('code-status').value = 'Reviewed';
+    if ($('code-resp')) $('code-resp').value = 'Hot Doc';
+    $('save-coding-btn')?.click();
+  } else if (action === 'pdf') {
+    $('btn-export-pdf')?.click();
+  } else if (action === 'copy-bates') {
+    await navigator.clipboard?.writeText(d.control_number || d.doc_id).catch(() => {});
+  } else if (action === 'copy-sha256') {
+    await navigator.clipboard?.writeText(d.sha256 || '').catch(() => {});
+  }
 });
 
 function renderDocumentPreview() {
