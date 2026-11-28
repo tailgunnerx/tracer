@@ -1560,8 +1560,47 @@ $('save-new-tpl-btn')?.addEventListener('click', () => {
   renderProdTemplatesTab();
 });
 
+function updateStampPreview() {
+  const prefix = (($('prod-prefix')?.value || 'TRCR_PROD').trim().replace(/_+$/, '') || 'TRCR_PROD').toUpperCase();
+  const font = $('prod-stamp-font')?.value || 'Arial';
+  const size = Math.max(8, Math.min(30, Number($('prod-stamp-size')?.value) || 10));
+  const confLines = [1, 2, 3, 4]
+    .map((i) => ($(`prod-conf-${i}`)?.value || '').trim())
+    .filter(Boolean);
+
+  const fontCss =
+    font === 'Times New Roman'
+      ? '"Times New Roman", Georgia, serif'
+      : font === 'Courier New'
+      ? '"Courier New", Courier, monospace'
+      : 'Arial, Helvetica, sans-serif';
+  // Scale preview font proportionally for the miniature letter sheet (~0.62x)
+  const scaledPx = Math.max(6.5, size * 0.72);
+
+  if ($('stamp-preview-meta')) $('stamp-preview-meta').textContent = `${font} · ${size}pt · ${confLines.length} line${confLines.length === 1 ? '' : 's'}`;
+  const confEl = $('stamp-preview-conf');
+  const batesEl = $('stamp-preview-bates');
+  if (confEl) {
+    confEl.style.fontFamily = fontCss;
+    confEl.style.fontSize = `${scaledPx}px`;
+    confEl.textContent = confLines.join('\n') || '(No confidentiality stamp)';
+    confEl.style.opacity = confLines.length ? '1' : '0.35';
+  }
+  if (batesEl) {
+    batesEl.style.fontFamily = fontCss;
+    batesEl.style.fontSize = `${scaledPx}px`;
+    batesEl.textContent = `${prefix}_00000001`;
+  }
+}
+
+['prod-prefix', 'prod-stamp-font', 'prod-stamp-size', 'prod-conf-1', 'prod-conf-2', 'prod-conf-3', 'prod-conf-4'].forEach((id) => {
+  $(id)?.addEventListener('input', updateStampPreview);
+  $(id)?.addEventListener('change', updateStampPreview);
+});
+
 $('open-create-prod-modal')?.addEventListener('click', () => {
   populateProdTemplateSelect();
+  updateStampPreview();
   $('create-prod-modal')?.classList.remove('hidden');
 });
 $('close-create-prod-modal')?.addEventListener('click', () => {
@@ -1686,7 +1725,14 @@ function renderProductionRegister() {
           </td>
           <td>${redactionBadge}</td>
           <td>
-            <span class="badge" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;">${p.confidentiality_stamp || 'None'}</span>
+            <div style="display:flex;flex-direction:column;gap:3px;max-width:240px;white-space:normal;">
+              ${(p.confidentiality_stamp || 'None')
+                .split('\n')
+                .filter(Boolean)
+                .map((ln) => `<span class="badge" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;width:fit-content;">${ln}</span>`)
+                .join('')}
+              <span class="muted" style="font-size:10.5px;">${p.stamp_font || 'Arial'} · ${p.stamp_font_size || 10}pt</span>
+            </div>
           </td>
           <td>
             <span class="badge ${isProduced ? 'badge-ok' : 'badge-warn'}">${p.status}</span>
@@ -1796,6 +1842,10 @@ $('prod-create-form')?.addEventListener('submit', async (e) => {
   const banner = $('prod-status');
   banner.classList.remove('hidden', 'err');
   try {
+    const confLines = [1, 2, 3, 4]
+      .map((i) => ($(`prod-conf-${i}`)?.value || '').trim())
+      .filter(Boolean)
+      .join('\n');
     const created = await api('/api/productions', {
       method: 'POST',
       body: JSON.stringify({
@@ -1803,7 +1853,9 @@ $('prod-create-form')?.addEventListener('submit', async (e) => {
         matter_code: state.activeMatterCode,
         prod_name: $('prod-name').value.trim(),
         bates_prefix: $('prod-prefix').value.trim() || 'PROD',
-        confidentiality_stamp: $('prod-conf').value,
+        confidentiality_stamp: confLines,
+        stamp_font: $('prod-stamp-font')?.value || 'Arial',
+        stamp_font_size: Math.max(8, Math.min(30, Number($('prod-stamp-size')?.value) || 10)),
         slipsheet_extensions: $('prod-slip-exts').value.trim(),
         slipsheet_text: $('prod-slip-text').value.trim(),
       }),

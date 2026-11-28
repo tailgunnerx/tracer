@@ -834,53 +834,105 @@
       </div>
     </section>
 
-    <!-- Secondary Modal: Create New Production Set (only opened on deliberate click) -->
+    <!-- Secondary Modal: Create New Production Set (with Font, Size, 4-Line Stamping & Live Preview) -->
     <div id="create-prod-modal" class="cols-modal-backdrop hidden">
-      <div class="cols-modal-card" style="max-width:640px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <h2 style="margin:0;font-size:16px;">Create New Production Set</h2>
+      <div class="cols-modal-card" style="max-width:960px;max-height:92vh;overflow-y:auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h2 style="margin:0;font-size:16.5px;">Create New Production Set</h2>
           <button type="button" id="close-create-prod-modal" class="btn-ghost-sm">Close</button>
         </div>
-        <p class="muted" style="font-size:12px;margin:0 0 14px;">Configure Bates numbering, confidentiality stamping, and slipsheet rules for documents tagged for production in this matter.</p>
-        <form id="prod-create-form" class="ingest-grid">
-          <label>
-            <span>Open Production Ticket ID *</span>
-            <input id="prod-ticket" type="text" placeholder="e.g., TKT-1005" required />
-          </label>
-          <label>
-            <span>Production Set Name *</span>
-            <input id="prod-name" type="text" placeholder="e.g., Rolling Production Vol. 002" required />
-          </label>
-          <label>
-            <span>Production Bates Prefix *</span>
-            <input id="prod-prefix" type="text" value="TRCR" required />
-          </label>
-          <label>
-            <span>Metadata Export Template *</span>
-            <select id="prod-template-select" required></select>
-          </label>
-          <label>
-            <span>Confidentiality Endorsement</span>
-            <select id="prod-conf">
-              <option>CONFIDENTIAL</option>
-              <option>CONFIDENTIAL — FTC SECOND REQUEST</option>
-              <option>HIGHLY CONFIDENTIAL — AEO</option>
-              <option>PRIVILEGED / REDACTED</option>
-            </select>
-          </label>
-          <label>
-            <span>Slipsheet Extensions</span>
-            <input id="prod-slip-exts" type="text" value="csv,xlsx,xls,pptx,mp4,wav,zip" />
-          </label>
-          <label>
-            <span>Slipsheet Burn-In Text</span>
-            <input id="prod-slip-text" type="text" value="PRODUCED IN NATIVE FORMAT PER COUNSEL SPECS" />
-          </label>
-          <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
-            <button type="button" id="cancel-create-prod-btn" class="btn-secondary">Cancel</button>
-            <button type="submit" class="btn-discovery">Create Production Set</button>
+        <p class="muted" style="font-size:12px;margin:0 0 14px;">Configure Bates prefix, locked Metadata Template, Relativity-standard branding font &amp; size, up to 4 confidentiality lines, and verify the live page preview before creating.</p>
+
+        <div class="prod-create-split">
+          <form id="prod-create-form" class="prod-create-fields">
+            <div class="ingest-grid" style="grid-template-columns:1fr 1fr;gap:10px;">
+              <label>
+                <span>Open Production Ticket ID *</span>
+                <input id="prod-ticket" type="text" placeholder="e.g., TKT-1005" required />
+              </label>
+              <label>
+                <span>Production Set Name *</span>
+                <input id="prod-name" type="text" placeholder="e.g., Rolling Production Vol. 002" required />
+              </label>
+              <label>
+                <span>Production Bates Prefix *</span>
+                <input id="prod-prefix" type="text" value="TRCR_PROD" required />
+              </label>
+              <label>
+                <span>Metadata Export Template *</span>
+                <select id="prod-template-select" required></select>
+              </label>
+              <label>
+                <span>Branding Font (Relativity Default: Arial)</span>
+                <select id="prod-stamp-font">
+                  <option value="Arial" selected>Arial (Relativity Standard)</option>
+                  <option value="Times New Roman">Times New Roman (Legal Serif)</option>
+                  <option value="Courier New">Courier New (Monospace)</option>
+                </select>
+              </label>
+              <label>
+                <span>Branding Font Size (8–30 pt)</span>
+                <input id="prod-stamp-size" type="number" min="8" max="30" value="10" />
+              </label>
+            </div>
+
+            <div style="margin-top:10px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+              <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:8px;">Confidentiality Stamping (Up to 4 Stacked Lines — Bottom Left)</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <input id="prod-conf-1" type="text" value="CONFIDENTIAL" placeholder="Line 1 (e.g., CONFIDENTIAL)" />
+                <input id="prod-conf-2" type="text" value="" placeholder="Line 2 (e.g., SUBJECT TO PROTECTIVE ORDER)" />
+                <input id="prod-conf-3" type="text" value="" placeholder="Line 3 (e.g., ATTORNEYS' EYES ONLY)" />
+                <input id="prod-conf-4" type="text" value="" placeholder="Line 4 (Optional Case / Docket Ref)" />
+              </div>
+            </div>
+
+            <div class="ingest-grid" style="grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;">
+              <label>
+                <span>Slipsheet Extensions</span>
+                <input id="prod-slip-exts" type="text" value="csv,xlsx,xls,pptx,mp4,wav,zip" />
+              </label>
+              <label>
+                <span>Slipsheet Burn-In Text</span>
+                <input id="prod-slip-text" type="text" value="PRODUCED IN NATIVE FORMAT PER COUNSEL SPECS" />
+              </label>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+              <button type="button" id="cancel-create-prod-btn" class="btn-secondary">Cancel</button>
+              <button type="submit" class="btn-discovery">Create Production Set</button>
+            </div>
+          </form>
+
+          <!-- Live Page Branding Preview Window -->
+          <div class="stamp-preview-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="font-size:12.5px;color:#0f172a;">Live Stamping Preview (300 DPI Letter)</strong>
+              <span id="stamp-preview-meta" class="muted" style="font-size:11px;">Arial · 10pt</span>
+            </div>
+            <div class="stamp-page-sheet">
+              <div class="stamp-page-body">
+                <div style="font-weight:700;font-size:10px;color:#0f172a;border-bottom:1px solid #cbd5e1;padding-bottom:4px;margin-bottom:6px;">
+                  RE: Q4 Committee Pricing Summary
+                </div>
+                <div style="font-size:8.5px;color:#475569;line-height:1.45;margin-bottom:8px;">
+                  From: Custodian Name &lt;custodian@client.example&gt;<br/>
+                  Date: Nov 26, 2026 · Matter Vault Document Preview
+                </div>
+                <div class="stamp-skeleton-line" style="width:92%;"></div>
+                <div class="stamp-skeleton-line" style="width:86%;"></div>
+                <div class="stamp-skeleton-line" style="width:95%;"></div>
+                <div class="stamp-skeleton-line" style="width:74%;"></div>
+                <div class="stamp-skeleton-line" style="width:88%;margin-top:10px;"></div>
+                <div class="stamp-skeleton-line" style="width:82%;"></div>
+                <div class="stamp-skeleton-line" style="width:60%;"></div>
+              </div>
+              <div class="stamp-page-footer">
+                <div id="stamp-preview-conf" class="stamp-preview-conf">CONFIDENTIAL</div>
+                <div id="stamp-preview-bates" class="stamp-preview-bates">TRCR_PROD_00000001</div>
+              </div>
+            </div>
           </div>
-        </form>
+        </div>
       </div>
     </div>
 
@@ -1120,6 +1172,6 @@
       </div>
     </div>
 
-  <script src="/app.js?v=20261128f"></script>
+  <script src="/app.js?v=20261128g"></script>
 </body>
 </html>

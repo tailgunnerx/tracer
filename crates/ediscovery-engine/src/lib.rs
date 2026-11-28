@@ -276,6 +276,8 @@ pub struct ProductionSet {
     pub prod_name: String,
     pub bates_prefix: String,
     pub confidentiality_stamp: String,
+    pub stamp_font: String,
+    pub stamp_font_size: i64,
     pub slipsheet_extensions: String,
     pub slipsheet_text: String,
     pub status: String,
@@ -293,6 +295,13 @@ pub struct ProductionSet {
     pub created_at: String,
 }
 
+fn default_stamp_font() -> String {
+    "Arial".to_string()
+}
+fn default_stamp_font_size() -> i64 {
+    10
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateProductionInput {
     pub ticket_id: String,
@@ -300,6 +309,10 @@ pub struct CreateProductionInput {
     pub prod_name: String,
     pub bates_prefix: String,
     pub confidentiality_stamp: String,
+    #[serde(default = "default_stamp_font")]
+    pub stamp_font: String,
+    #[serde(default = "default_stamp_font_size")]
+    pub stamp_font_size: i64,
     pub slipsheet_extensions: String,
     pub slipsheet_text: String,
 }
@@ -634,6 +647,8 @@ impl VaultEngine {
             "ALTER TABLE quarantine_exceptions ADD COLUMN stack_trace TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE quarantine_exceptions ADD COLUMN remediation_status TEXT NOT NULL DEFAULT 'QUARANTINED'",
             "ALTER TABLE quarantine_exceptions ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE production_sets ADD COLUMN stamp_font TEXT NOT NULL DEFAULT 'Arial'",
+            "ALTER TABLE production_sets ADD COLUMN stamp_font_size INTEGER NOT NULL DEFAULT 10",
         ];
         for sql in migrations {
             let _ = conn.execute(sql, []);
@@ -2471,6 +2486,7 @@ impl VaultEngine {
         let (sql, param) = if let Some(m) = matter_code.filter(|s| !s.trim().is_empty()) {
             (
                 r#"SELECT prod_id, ticket_id, matter_code, prod_name, bates_prefix, confidentiality_stamp,
+                          COALESCE(stamp_font, 'Arial'), COALESCE(stamp_font_size, 10),
                           slipsheet_extensions, slipsheet_text, status, total_docs, imaged_count, slipsheeted_count,
                           imaged_by, imaged_at, counsel_qc_status, counsel_qc_by, counsel_qc_at,
                           produced_by, produced_at, created_by, created_at
@@ -2480,6 +2496,7 @@ impl VaultEngine {
         } else {
             (
                 r#"SELECT prod_id, ticket_id, matter_code, prod_name, bates_prefix, confidentiality_stamp,
+                          COALESCE(stamp_font, 'Arial'), COALESCE(stamp_font_size, 10),
                           slipsheet_extensions, slipsheet_text, status, total_docs, imaged_count, slipsheeted_count,
                           imaged_by, imaged_at, counsel_qc_status, counsel_qc_by, counsel_qc_at,
                           produced_by, produced_at, created_by, created_at
@@ -2496,21 +2513,23 @@ impl VaultEngine {
                 prod_name: r.get(3)?,
                 bates_prefix: r.get(4)?,
                 confidentiality_stamp: r.get(5)?,
-                slipsheet_extensions: r.get(6)?,
-                slipsheet_text: r.get(7)?,
-                status: r.get(8)?,
-                total_docs: r.get(9)?,
-                imaged_count: r.get(10)?,
-                slipsheeted_count: r.get(11)?,
-                imaged_by: r.get(12)?,
-                imaged_at: r.get(13)?,
-                counsel_qc_status: r.get(14)?,
-                counsel_qc_by: r.get(15)?,
-                counsel_qc_at: r.get(16)?,
-                produced_by: r.get(17)?,
-                produced_at: r.get(18)?,
-                created_by: r.get(19)?,
-                created_at: r.get(20)?,
+                stamp_font: r.get(6)?,
+                stamp_font_size: r.get(7)?,
+                slipsheet_extensions: r.get(8)?,
+                slipsheet_text: r.get(9)?,
+                status: r.get(10)?,
+                total_docs: r.get(11)?,
+                imaged_count: r.get(12)?,
+                slipsheeted_count: r.get(13)?,
+                imaged_by: r.get(14)?,
+                imaged_at: r.get(15)?,
+                counsel_qc_status: r.get(16)?,
+                counsel_qc_by: r.get(17)?,
+                counsel_qc_at: r.get(18)?,
+                produced_by: r.get(19)?,
+                produced_at: r.get(20)?,
+                created_by: r.get(21)?,
+                created_at: r.get(22)?,
             })
         };
         let rows = if let Some(m) = param {
@@ -2560,11 +2579,18 @@ impl VaultEngine {
             input.bates_prefix.trim().trim_end_matches('_').to_uppercase()
         };
 
+        let stamp_font = if input.stamp_font.trim().is_empty() {
+            "Arial".to_string()
+        } else {
+            input.stamp_font.trim().to_string()
+        };
+        let stamp_font_size = input.stamp_font_size.clamp(8, 30);
+
         conn.execute(
             r#"INSERT INTO production_sets
                (prod_id, ticket_id, matter_code, prod_name, bates_prefix, confidentiality_stamp,
-                slipsheet_extensions, slipsheet_text, status, total_docs, created_by, created_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'TAGGED_FOR_PRODUCTION', ?9, ?10, ?11)"#,
+                stamp_font, stamp_font_size, slipsheet_extensions, slipsheet_text, status, total_docs, created_by, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'TAGGED_FOR_PRODUCTION', ?11, ?12, ?13)"#,
             params![
                 prod_id,
                 input.ticket_id.trim(),
@@ -2572,6 +2598,8 @@ impl VaultEngine {
                 input.prod_name.trim(),
                 prefix,
                 input.confidentiality_stamp.trim(),
+                stamp_font,
+                stamp_font_size,
                 input.slipsheet_extensions.trim(),
                 input.slipsheet_text.trim(),
                 docs.len() as i64,
@@ -2799,6 +2827,8 @@ impl VaultEngine {
         doc: &DocumentRecord,
         prod_bates: &str,
         conf_stamp: &str,
+        stamp_font: &str,
+        stamp_font_size: i64,
         slipsheet_reason: &str,
         text: &str,
     ) -> Vec<u8> {
@@ -2810,6 +2840,15 @@ impl VaultEngine {
                 .replace('(', "\\(")
                 .replace(')', "\\)")
         };
+
+        let pdf_stamp_font = if stamp_font.to_ascii_lowercase().contains("times") {
+            "/Times-Bold"
+        } else if stamp_font.to_ascii_lowercase().contains("courier") {
+            "/Courier-Bold"
+        } else {
+            "/Helvetica-Bold"
+        };
+        let stamp_pt = stamp_font_size.clamp(8, 30) as f32;
 
         let mut body_lines: Vec<String> = vec![
             format!("Subject:   {}", doc.subject),
@@ -2823,7 +2862,7 @@ impl VaultEngine {
             body_lines.push(format!("SLIPSHEET PLACEHOLDER: {}", slipsheet_reason));
             body_lines.push(format!("Native File Produced: NATIVES/{}.{}", prod_bates, doc.file_ext));
         } else {
-            for raw_line in text.lines().take(38) {
+            for raw_line in text.lines().take(36) {
                 let clean: String = raw_line
                     .chars()
                     .map(|c| if c.is_ascii() && !c.is_control() { c } else { ' ' })
@@ -2833,38 +2872,28 @@ impl VaultEngine {
                 } else {
                     for chunk in clean.as_bytes().chunks(84) {
                         body_lines.push(String::from_utf8_lossy(chunk).to_string());
-                        if body_lines.len() >= 45 {
+                        if body_lines.len() >= 42 {
                             break;
                         }
                     }
                 }
-                if body_lines.len() >= 45 {
+                if body_lines.len() >= 42 {
                     break;
                 }
             }
         }
 
         let bates_esc = esc(prod_bates);
-        let conf_esc = esc(if conf_stamp.trim().is_empty() {
-            "CONFIDENTIAL"
-        } else {
-            conf_stamp
-        });
+        let conf_lines: Vec<String> = conf_stamp
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .take(4)
+            .collect();
 
         let mut stream = String::new();
-        // Top header bar + subtle rule
-        stream.push_str("0.12 0.25 0.50 rg\n");
-        stream.push_str("BT\n/F2 10 Tf\n42 762 Td\n(TRACER DISCOVERY - CERTIFIED PRODUCTION IMAGE) Tj\nET\n");
-        stream.push_str("0.40 0.45 0.52 rg\n");
-        stream.push_str(&format!(
-            "BT\n/F2 9 Tf\n410 762 Td\n(BATES: {}) Tj\nET\n",
-            bates_esc
-        ));
-        stream.push_str("0.80 0.84 0.88 RG 0.75 w 42 754 m 570 754 l S\n");
-
-        // Document body text (Courier 9pt, safely bounded above footer)
         stream.push_str("0.08 0.10 0.14 rg\n");
-        stream.push_str("BT\n/F1 9 Tf\n42 738 Td\n13.5 TL\n");
+        stream.push_str("BT\n/F1 9 Tf\n42 744 Td\n13.5 TL\n");
         for (i, line) in body_lines.iter().enumerate() {
             let escaped = esc(line);
             if i == 0 {
@@ -2875,39 +2904,49 @@ impl VaultEngine {
         }
         stream.push_str("ET\n");
 
-        // Pinned bottom endorsement bar (always at bottom of page: y = 24..58)
-        stream.push_str("0.65 0.70 0.78 RG 1.0 w 42 60 m 570 60 l S\n");
+        let line_h = stamp_pt * 1.25;
+        let rule_y = 28.0 + (conf_lines.len().max(1) as f32 * line_h) + 12.0;
+        stream.push_str(&format!("0.70 0.74 0.80 RG 0.75 w 42 {:.1} m 570 {:.1} l S\n", rule_y, rule_y));
 
-        // Bottom-Left Confidentiality Endorsement (Bold Helvetica 10pt, crimson/navy)
-        stream.push_str("0.68 0.10 0.12 rg\n");
-        stream.push_str(&format!(
-            "BT\n/F2 10 Tf\n42 36 Td\n({}) Tj\nET\n",
-            conf_esc
-        ));
+        // Bottom-Left: Up to 4 stacked confidentiality lines
+        stream.push_str("0.10 0.12 0.16 rg\n");
+        let num_conf = conf_lines.len();
+        for (idx, line) in conf_lines.iter().enumerate() {
+            let ly = 26.0 + ((num_conf - 1 - idx) as f32 * line_h);
+            stream.push_str(&format!(
+                "BT\n/F2 {:.1} Tf\n42 {:.1} Td\n({}) Tj\nET\n",
+                stamp_pt,
+                ly,
+                esc(line)
+            ));
+        }
 
-        // Bottom-Right Bordered Bates Stamp Box + Bold 11pt Bates Number
-        stream.push_str("0.96 0.97 0.99 rg 0.12 0.25 0.50 RG 1.2 w 390 26 180 26 re B\n");
-        stream.push_str("0.06 0.12 0.28 rg\n");
+        // Bottom-Right: Clean right-aligned Bates stamp
+        let approx_w = (prod_bates.len() as f32) * stamp_pt * 0.60;
+        let bx = (570.0 - approx_w).max(320.0);
         stream.push_str(&format!(
-            "BT\n/F2 11 Tf\n402 35 Td\n({}) Tj\nET\n",
-            bates_esc
+            "BT\n/F2 {:.1} Tf\n{:.1} 26 Td\n({}) Tj\nET\n",
+            stamp_pt, bx, bates_esc
         ));
 
         let obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
         let obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
         let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 6 0 R >> >> /Contents 5 0 R >>\nendobj\n";
-        let obj4 = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n";
+        let obj4 = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
         let obj5 = format!(
             "5 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
             stream.len(),
             stream
         );
-        let obj6 = "6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n";
+        let obj6 = format!(
+            "6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont {} >>\nendobj\n",
+            pdf_stamp_font
+        );
 
         let mut pdf = Vec::new();
         pdf.extend_from_slice(b"%PDF-1.4\n");
         let mut offsets = Vec::new();
-        for obj in [obj1, obj2, obj3, obj4, obj5.as_str(), obj6] {
+        for obj in [obj1, obj2, obj3, obj4, obj5.as_str(), obj6.as_str()] {
             offsets.push(pdf.len());
             pdf.extend_from_slice(obj.as_bytes());
         }
@@ -3006,19 +3045,21 @@ impl VaultEngine {
         use std::io::Write;
         let use_pdf = image_format.eq_ignore_ascii_case("pdf");
         let img_ext = if use_pdf { "pdf" } else { "tif" };
-        let (ticket_id, matter_code, prod_name, conf_stamp, counsel_qc_by, items): (
+        let (ticket_id, matter_code, prod_name, conf_stamp, stamp_font, stamp_font_size, counsel_qc_by, items): (
             String,
             String,
             String,
             String,
+            String,
+            i64,
             Option<String>,
             Vec<(String, String, String, String, String)>,
         ) = {
             let conn = self.db.lock().unwrap();
-            let (tkt, mc, pname, conf, qc): (String, String, String, String, Option<String>) = conn.query_row(
-                "SELECT ticket_id, matter_code, prod_name, confidentiality_stamp, counsel_qc_by FROM production_sets WHERE prod_id = ?1",
+            let (tkt, mc, pname, conf, sfont, ssize, qc): (String, String, String, String, String, i64, Option<String>) = conn.query_row(
+                "SELECT ticket_id, matter_code, prod_name, confidentiality_stamp, COALESCE(stamp_font, 'Arial'), COALESCE(stamp_font_size, 10), counsel_qc_by FROM production_sets WHERE prod_id = ?1",
                 params![prod_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
             )?;
             let mut stmt = conn.prepare(
                 "SELECT doc_id, bates_number, file_ext, render_mode, slipsheet_reason FROM production_items WHERE prod_id = ?1 ORDER BY item_id ASC",
@@ -3028,7 +3069,7 @@ impl VaultEngine {
                     Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            (tkt, mc, pname, conf, qc, rows)
+            (tkt, mc, pname, conf, sfont, ssize, qc, rows)
         };
 
         let csv_content = self.export_production_csv(prod_id, img_ext)?;
@@ -3078,6 +3119,8 @@ impl VaultEngine {
                             &doc,
                             bates,
                             &conf_stamp,
+                            &stamp_font,
+                            stamp_font_size,
                             slip_reason,
                             &text,
                         )
@@ -3086,6 +3129,8 @@ impl VaultEngine {
                             &doc,
                             bates,
                             &conf_stamp,
+                            &stamp_font,
+                            stamp_font_size,
                             slip_reason,
                             &text,
                         )
