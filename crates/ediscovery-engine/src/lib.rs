@@ -2237,7 +2237,7 @@ impl VaultEngine {
 
     /// Generates a real single-page PDF 1.4 document with Bates & Privilege endorsement + extracted text.
     pub fn generate_document_pdf(&self, doc_id: &str) -> Result<Option<(String, Vec<u8>)>> {
-        let Some((doc, text)) = self.get_document_with_text(doc_id)? else {
+        let Some((doc, text)) = self.get_document(doc_id)? else {
             return Ok(None);
         };
         let bates = if doc.control_number.is_empty() {
