@@ -1531,7 +1531,7 @@ $('desk-back-btn').addEventListener('click', showHome);
 $('enter-desk-btn').addEventListener('click', showWorkspace);
 $('open-discovery-btn').addEventListener('click', () => {
   if (!userHasDiscoveryScope(state.user)) return;
-  window.open(siblingUrl('discovery'), 'tracer_discovery');
+  window.open(`${siblingUrl('discovery')}/?view=matters`, 'tracer_discovery');
 });
 $('open-drop-btn')?.addEventListener('click', () => {
   window.open(siblingUrl('drop'), 'tracer_drop');
@@ -1652,8 +1652,9 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
   await openTicketIssue(created.ticket_id);
 });
 
+const _deskDirectLaunch = new URLSearchParams(window.location.search).get('view') === 'desk';
 if (state.token) {
-  bootAuthenticated();
+  bootAuthenticated(_deskDirectLaunch);
 } else {
   $('login-view').classList.remove('hidden');
 }

@@ -1323,7 +1323,7 @@ async function performLogin() {
     $('password').value = '';
     state.token = res.token;
     localStorage.setItem('tracer_discovery_token', res.token);
-    await bootAuthenticated();
+    await bootAuthenticated(_discDirectLaunch);
   } catch (err) {
     $('login-error').textContent = err.message;
     $('login-error').classList.remove('hidden');
@@ -2262,7 +2262,8 @@ $('overlay-form').addEventListener('submit', async (e) => {
   }
 });
 
-if (state.token) bootAuthenticated();
+const _discDirectLaunch = new URLSearchParams(window.location.search).get('view') === 'matters';
+if (state.token) bootAuthenticated(_discDirectLaunch);
 
 // Matter Admin Sub-Tabs, Tag Tree, Exclusionary Rules & Review Workflows (per-matter persisted)
 function matterAdminKey(suffix) {
