@@ -81,6 +81,8 @@ const state = {
   openAccordionGroups: new Set(),
   selectedDocIds: new Set(),
   colWidths: JSON.parse(localStorage.getItem('tracer_col_widths') || '{}'),
+  advSearchTree: null,
+  advIncludeFamily: false,
   advFilters: { author: '', batesSubj: '', resp: '', minBytes: '', maxBytes: '', exclude: '' },
   selectedDoc: null,
   selectedDocText: '',
@@ -1100,6 +1102,15 @@ async function loadDocuments() {
       const yr = dt ? dt[1] : 'Undated';
       return yr === state.activeDateFilter;
     });
+  }
+  if (state.advSearchTree) {
+    const allPublished = fetched;
+    let matched = allPublished.filter((d) => evalAdvGroup(state.advSearchTree, d));
+    if (state.advIncludeFamily) {
+      const famIds = new Set(matched.map((d) => d.family_id).filter(Boolean));
+      matched = allPublished.filter((d) => famIds.has(d.family_id));
+    }
+    fetched = matched;
   }
   state.docs = fetched;
   renderDocs();
@@ -2553,36 +2564,327 @@ $('nm-logout-btn').addEventListener('click', () => {
   location.reload();
 });
 $('enter-discovery-btn').addEventListener('click', showMattersDirectory);
-function buildAdvQueryString() {
-  const parts = [];
-  const all = ($('adv-all')?.value || '').trim();
-  const phrase = ($('adv-phrase')?.value || '').trim();
-  const any = ($('adv-any')?.value || '').trim();
-  if (all) parts.push(all);
-  if (phrase) parts.push(`"${phrase.replace(/"/g, '')}"`);
-  if (any) {
-    const orTerms = any.split(/\s+/).filter(Boolean);
-    if (orTerms.length > 1) parts.push(`(${orTerms.join(' OR ')})`);
-    else if (orTerms.length === 1) parts.push(orTerms[0]);
+// Wide Side-by-Side Advanced Search Builder (Categorized Field Palette + Nested Boolean AND/OR/NOT Canvas)
+const ADV_FIELD_CATALOG = [
+  { cat: 'Text & Content', key: 'full_text', label: 'Full Text (Body)', kind: 'text' },
+  { cat: 'Text & Content', key: 'subject', label: 'Subject / Title', kind: 'text' },
+  { cat: 'Text & Content', key: 'filename', label: 'Filename', kind: 'text' },
+  { cat: 'Email Headers', key: 'custodian', label: 'Custodian', kind: 'text' },
+  { cat: 'Email Headers', key: 'author', label: 'Author / From', kind: 'text' },
+  { cat: 'Email Headers', key: 'sent_date', label: 'Sent Date', kind: 'date' },
+  { cat: 'File & System', key: 'magic_file_type', label: 'MIME / Magic Type', kind: 'text' },
+  { cat: 'File & System', key: 'file_ext', label: 'File Extension', kind: 'text' },
+  { cat: 'File & System', key: 'byte_size', label: 'Size (Bytes)', kind: 'num' },
+  { cat: 'File & System', key: 'md5', label: 'MD5 Hash', kind: 'text' },
+  { cat: 'File & System', key: 'sha256', label: 'SHA-256 Hash', kind: 'text' },
+  { cat: 'Review & Work Product', key: 'review_status', label: 'Review Status', kind: 'enum', options: ['Unreviewed', 'Reviewed', 'Needs QC', 'Flagged'] },
+  { cat: 'Review & Work Product', key: 'responsiveness', label: 'Responsiveness', kind: 'enum', options: ['Pending', 'Responsive', 'Non-Responsive', 'Hot Doc'] },
+  { cat: 'Review & Work Product', key: 'privilege_tag', label: 'Privilege Tag', kind: 'enum', options: ['None', 'Attorney-Client Privileged', 'Work Product', 'Confidential'] },
+  { cat: 'Review & Work Product', key: 'ocr_status', label: 'OCR Status', kind: 'enum', options: ['NOT_REQUIRED', 'COMPLETED', 'QUEUED_FOR_OCR'] },
+  { cat: 'Production & Batch', key: 'control_number', label: 'Control / Bates #', kind: 'text' },
+  { cat: 'Production & Batch', key: 'prod_tagged', label: 'Tagged for Production', kind: 'enum', options: ['Yes', 'No'] },
+  { cat: 'Production & Batch', key: 'batch_id', label: 'Job / Batch ID', kind: 'text' },
+  { cat: 'Production & Batch', key: 'ticket_id', label: 'Desk Ticket ID', kind: 'text' },
+];
+
+function opsForKind(kind) {
+  if (kind === 'num') return [
+    ['gt', '> Greater than'], ['gte', '>= At least'], ['lt', '< Less than'], ['lte', '<= At most'], ['eq', '= Equals'],
+  ];
+  if (kind === 'enum') return [['eq', 'is'], ['neq', 'is not']];
+  if (kind === 'date') return [['contains', 'contains / year'], ['after', 'after'], ['before', 'before'], ['empty', 'is empty']];
+  return [
+    ['contains', 'contains'], ['not_contains', 'does not contain'], ['phrase', 'exact phrase'],
+    ['eq', 'equals'], ['starts', 'starts with'], ['empty', 'is empty'], ['not_empty', 'is not empty'],
+  ];
+}
+
+let advIdSeq = 1;
+function newAdvCondition(fieldKey = 'full_text') {
+  const f = ADV_FIELD_CATALOG.find((x) => x.key === fieldKey) || ADV_FIELD_CATALOG[0];
+  return {
+    type: 'cond',
+    id: `c${advIdSeq++}`,
+    field: f.key,
+    op: opsForKind(f.kind)[0][0],
+    value: f.options ? f.options[0] : '',
+  };
+}
+function newAdvGroup(logic = 'AND') {
+  return { type: 'group', id: `g${advIdSeq++}`, logic, negate: false, items: [newAdvCondition('full_text')] };
+}
+
+let advDraftTree = newAdvGroup('AND');
+let advActiveGroupId = advDraftTree.id;
+
+function findAdvGroup(node, id) {
+  if (!node || node.type !== 'group') return null;
+  if (node.id === id) return node;
+  for (const it of node.items) {
+    if (it.type === 'group') {
+      const found = findAdvGroup(it, id);
+      if (found) return found;
+    }
   }
-  return parts.join(' ').trim();
+  return null;
+}
+
+function getDocFieldVal(d, field) {
+  if (field === 'full_text') return `${d.subject || ''} ${d.filename || ''} ${d.text_preview || ''}`;
+  if (field === 'prod_tagged') return (state.prodTaggedIds || new Set()).has(d.doc_id) ? 'Yes' : 'No';
+  return d[field] == null ? '' : String(d[field]);
+}
+
+function evalAdvCond(c, d) {
+  const raw = getDocFieldVal(d, c.field);
+  const val = (c.value || '').trim();
+  if (c.op === 'empty') return raw.trim() === '';
+  if (c.op === 'not_empty') return raw.trim() !== '';
+  if (!val) return true;
+  if (c.field === 'byte_size') {
+    const n = Number(raw) || 0;
+    const t = Number(val) || 0;
+    if (c.op === 'gt') return n > t;
+    if (c.op === 'gte') return n >= t;
+    if (c.op === 'lt') return n < t;
+    if (c.op === 'lte') return n <= t;
+    return n === t;
+  }
+  const lr = raw.toLowerCase();
+  const lv = val.toLowerCase();
+  if (c.op === 'eq') return lr === lv;
+  if (c.op === 'neq') return lr !== lv;
+  if (c.op === 'starts') return lr.startsWith(lv);
+  if (c.op === 'not_contains') return !lr.includes(lv);
+  if (c.op === 'after') return new Date(raw) > new Date(val);
+  if (c.op === 'before') return new Date(raw) < new Date(val);
+  return lr.includes(lv);
+}
+
+function evalAdvGroup(g, d) {
+  if (!g || !g.items || !g.items.length) return true;
+  const results = g.items.map((it) => (it.type === 'group' ? evalAdvGroup(it, d) : evalAdvCond(it, d)));
+  const raw = g.logic === 'OR' ? results.some(Boolean) : results.every(Boolean);
+  return g.negate ? !raw : raw;
+}
+
+function formatAdvGroupExpr(g) {
+  if (!g || !g.items.length) return '';
+  const parts = g.items
+    .map((it) => {
+      if (it.type === 'group') {
+        const sub = formatAdvGroupExpr(it);
+        return sub ? `(${sub})` : '';
+      }
+      const f = ADV_FIELD_CATALOG.find((x) => x.key === it.field);
+      const lbl = f ? f.label : it.field;
+      if (it.op === 'empty') return `${lbl} IS EMPTY`;
+      if (it.op === 'not_empty') return `${lbl} IS NOT EMPTY`;
+      if (!(it.value || '').trim()) return '';
+      return `${lbl} ${it.op.toUpperCase()} "${it.value.trim()}"`;
+    })
+    .filter(Boolean);
+  if (!parts.length) return '';
+  const joined = parts.join(` ${g.logic} `);
+  return g.negate ? `NOT (${joined})` : joined;
+}
+
+function renderAdvFieldPalette() {
+  const box = $('adv-palette-list');
+  if (!box) return;
+  const q = ($('adv-palette-filter')?.value || '').trim().toLowerCase();
+  const cats = {};
+  ADV_FIELD_CATALOG.forEach((f) => {
+    if (q && !f.label.toLowerCase().includes(q) && !f.cat.toLowerCase().includes(q)) return;
+    if (!cats[f.cat]) cats[f.cat] = [];
+    cats[f.cat].push(f);
+  });
+  box.innerHTML = Object.entries(cats)
+    .map(
+      ([cat, fields]) => `
+      <div class="adv-pal-cat">${cat}</div>
+      ${fields
+        .map(
+          (f) => `<button type="button" class="adv-pal-field" data-add-field="${f.key}">
+            <span>${f.label}</span><span class="adv-pal-plus">+</span>
+          </button>`
+        )
+        .join('')}`
+    )
+    .join('');
+  box.querySelectorAll('.adv-pal-field').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = findAdvGroup(advDraftTree, advActiveGroupId) || advDraftTree;
+      target.items.push(newAdvCondition(btn.dataset.addField));
+      renderAdvBuilderCanvas();
+    });
+  });
+}
+
+function renderAdvGroupHtml(g, depth = 0) {
+  const isActive = g.id === advActiveGroupId;
+  const rowsHtml = g.items
+    .map((it, idx) => {
+      if (it.type === 'group') return renderAdvGroupHtml(it, depth + 1);
+      const f = ADV_FIELD_CATALOG.find((x) => x.key === it.field) || ADV_FIELD_CATALOG[0];
+      const ops = opsForKind(f.kind);
+      const hideVal = it.op === 'empty' || it.op === 'not_empty';
+      const valControl = f.options
+        ? `<select class="adv-val-inp" data-cid="${it.id}">${f.options.map((o) => `<option value="${o}" ${it.value === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
+        : `<input class="adv-val-inp" data-cid="${it.id}" type="${f.kind === 'num' ? 'number' : 'text'}" value="${(it.value || '').replace(/"/g, '&quot;')}" placeholder="Enter value..." ${hideVal ? 'disabled' : ''} />`;
+      return `
+        <div class="adv-cond-row" data-cid="${it.id}">
+          <span class="adv-conn-pill ${idx === 0 ? '' : g.logic === 'OR' ? 'or' : 'and'}">${idx === 0 ? 'WHERE' : g.logic}</span>
+          <select class="adv-field-sel" data-cid="${it.id}">
+            ${ADV_FIELD_CATALOG.map((opt) => `<option value="${opt.key}" ${opt.key === it.field ? 'selected' : ''}>${opt.label}</option>`).join('')}
+          </select>
+          <select class="adv-op-sel" data-cid="${it.id}">
+            ${ops.map(([k, lbl]) => `<option value="${k}" ${k === it.op ? 'selected' : ''}>${lbl}</option>`).join('')}
+          </select>
+          ${valControl}
+          <button type="button" class="btn-ghost-sm adv-rm-cond" data-gid="${g.id}" data-cid="${it.id}" title="Remove condition" style="padding:2px 6px;">×</button>
+        </div>`;
+    })
+    .join('');
+
+  return `
+    <div class="adv-bool-group ${depth > 0 ? 'nested' : ''} ${isActive ? 'active-target' : ''}" data-gid="${g.id}">
+      <div class="adv-group-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:11.5px;color:#334155;">${depth === 0 ? 'Root Group' : 'Nested Group ( )'}</strong>
+          <select class="adv-grp-logic" data-gid="${g.id}" style="width:auto;padding:3px 7px;font-size:11.5px;">
+            <option value="AND" ${g.logic === 'AND' ? 'selected' : ''}>Match ALL (AND)</option>
+            <option value="OR" ${g.logic === 'OR' ? 'selected' : ''}>Match ANY (OR)</option>
+          </select>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;margin:0;cursor:pointer;">
+            <input type="checkbox" class="adv-grp-neg" data-gid="${g.id}" ${g.negate ? 'checked' : ''} style="width:auto;" />
+            <span>NOT (Exclude)</span>
+          </label>
+        </div>
+        <div style="display:flex;gap:5px;">
+          <button type="button" class="btn-ghost-sm adv-grp-add-c" data-gid="${g.id}" style="font-size:11px;">+ Row</button>
+          ${depth > 0 ? `<button type="button" class="btn-ghost-sm adv-grp-rm" data-gid="${g.id}" style="color:#b91c1c;font-size:11px;">Remove Group</button>` : ''}
+        </div>
+      </div>
+      ${rowsHtml || `<div class="muted" style="font-size:11.5px;padding:4px 0;">Click a metadata field on the left or "+ Row" to add a condition.</div>`}
+    </div>`;
+}
+
+function removeAdvItem(parent, targetId) {
+  parent.items = parent.items.filter((it) => it.id !== targetId);
+  parent.items.forEach((it) => {
+    if (it.type === 'group') removeAdvItem(it, targetId);
+  });
+}
+
+function findAdvCond(node, cid) {
+  for (const it of node.items) {
+    if (it.type === 'cond' && it.id === cid) return it;
+    if (it.type === 'group') {
+      const f = findAdvCond(it, cid);
+      if (f) return f;
+    }
+  }
+  return null;
 }
 
 function updateAdvQueryPreview() {
-  const q = buildAdvQueryString();
-  const extras = [];
-  if ($('adv-exclude')?.value.trim()) extras.push(`NOT (${$('adv-exclude').value.trim()})`);
-  if ($('adv-custodian')?.value.trim()) extras.push(`custodian:${$('adv-custodian').value.trim()}`);
-  if ($('adv-author')?.value.trim()) extras.push(`author:${$('adv-author').value.trim()}`);
-  if ($('adv-ext')?.value.trim()) extras.push(`ext:.${$('adv-ext').value.trim().replace(/^\./, '')}`);
-  if ($('adv-bates-subj')?.value.trim()) extras.push(`bates/subj:"${$('adv-bates-subj').value.trim()}"`);
-  if ($('adv-status')?.value) extras.push(`status:${$('adv-status').value}`);
-  if ($('adv-priv')?.value) extras.push(`privilege:${$('adv-priv').value}`);
-  if ($('adv-resp')?.value) extras.push(`resp:${$('adv-resp').value}`);
-  const full = [q, ...extras].filter(Boolean).join(' AND ');
-  if ($('adv-query-preview')) $('adv-query-preview').textContent = full || '(All published documents)';
+  const expr = formatAdvGroupExpr(advDraftTree);
+  if ($('adv-query-preview')) $('adv-query-preview').textContent = expr || '(All published documents)';
 }
 
+async function previewAdvHitCount() {
+  const badge = $('adv-live-hit-badge');
+  if (badge) badge.textContent = 'Counting...';
+  const params = new URLSearchParams();
+  if (state.activeMatterCode) params.set('matter_code', state.activeMatterCode);
+  params.set('published_only', 'true');
+  try {
+    const pool = await api(`/api/documents?${params.toString()}`);
+    let matched = pool.filter((d) => evalAdvGroup(advDraftTree, d));
+    if ($('adv-include-family')?.checked) {
+      const fams = new Set(matched.map((d) => d.family_id).filter(Boolean));
+      matched = pool.filter((d) => fams.has(d.family_id));
+    }
+    if (badge) badge.textContent = `${matched.length.toLocaleString()} of ${pool.length.toLocaleString()} docs match`;
+  } catch {
+    if (badge) badge.textContent = 'Ready';
+  }
+}
+
+function renderAdvBuilderCanvas() {
+  const canvas = $('adv-groups-canvas');
+  if (!canvas) return;
+  canvas.innerHTML = renderAdvGroupHtml(advDraftTree, 0);
+  updateAdvQueryPreview();
+
+  canvas.querySelectorAll('.adv-bool-group').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      advActiveGroupId = el.dataset.gid;
+      canvas.querySelectorAll('.adv-bool-group').forEach((g) => g.classList.toggle('active-target', g.dataset.gid === advActiveGroupId));
+    });
+  });
+  canvas.querySelectorAll('.adv-grp-logic').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const g = findAdvGroup(advDraftTree, sel.dataset.gid);
+      if (g) { g.logic = sel.value; renderAdvBuilderCanvas(); }
+    });
+  });
+  canvas.querySelectorAll('.adv-grp-neg').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const g = findAdvGroup(advDraftTree, cb.dataset.gid);
+      if (g) { g.negate = cb.checked; updateAdvQueryPreview(); }
+    });
+  });
+  canvas.querySelectorAll('.adv-grp-add-c').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const g = findAdvGroup(advDraftTree, btn.dataset.gid);
+      if (g) { g.items.push(newAdvCondition('full_text')); advActiveGroupId = g.id; renderAdvBuilderCanvas(); }
+    });
+  });
+  canvas.querySelectorAll('.adv-grp-rm').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      removeAdvItem(advDraftTree, btn.dataset.gid);
+      if (advActiveGroupId === btn.dataset.gid) advActiveGroupId = advDraftTree.id;
+      renderAdvBuilderCanvas();
+    });
+  });
+  canvas.querySelectorAll('.adv-rm-cond').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      removeAdvItem(advDraftTree, btn.dataset.cid);
+      renderAdvBuilderCanvas();
+    });
+  });
+  canvas.querySelectorAll('.adv-field-sel').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const c = findAdvCond(advDraftTree, sel.dataset.cid);
+      if (c) {
+        const f = ADV_FIELD_CATALOG.find((x) => x.key === sel.value) || ADV_FIELD_CATALOG[0];
+        c.field = f.key;
+        c.op = opsForKind(f.kind)[0][0];
+        c.value = f.options ? f.options[0] : '';
+        renderAdvBuilderCanvas();
+      }
+    });
+  });
+  canvas.querySelectorAll('.adv-op-sel').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const c = findAdvCond(advDraftTree, sel.dataset.cid);
+      if (c) { c.op = sel.value; renderAdvBuilderCanvas(); }
+    });
+  });
+  canvas.querySelectorAll('.adv-val-inp').forEach((inp) => {
+    const sync = () => {
+      const c = findAdvCond(advDraftTree, inp.dataset.cid);
+      if (c) { c.value = inp.value; updateAdvQueryPreview(); }
+    };
+    inp.addEventListener('input', sync);
+    inp.addEventListener('change', sync);
+  });
+}
+
+$('adv-palette-filter')?.addEventListener('input', renderAdvFieldPalette);
 $('left-search-form')?.addEventListener('submit', (e) => {
   e.preventDefault();
   if ($('search-q')) $('search-q').value = $('left-search-q').value;
@@ -2596,64 +2898,57 @@ $('left-search-q')?.addEventListener('input', () => {
 });
 
 $('open-adv-search-modal')?.addEventListener('click', () => {
-  if ($('adv-custodian') && state.activeCustodian) $('adv-custodian').value = state.activeCustodian;
-  if ($('adv-ext') && state.activeFileExt) $('adv-ext').value = state.activeFileExt;
-  if ($('adv-status')) $('adv-status').value = state.activeReviewStatus || '';
-  if ($('adv-priv')) $('adv-priv').value = state.activePrivilege || '';
-  updateAdvQueryPreview();
+  renderAdvFieldPalette();
+  renderAdvBuilderCanvas();
+  previewAdvHitCount();
   $('adv-search-modal')?.classList.remove('hidden');
 });
 $('close-adv-search-modal')?.addEventListener('click', () => $('adv-search-modal')?.classList.add('hidden'));
-
-['adv-all', 'adv-phrase', 'adv-any', 'adv-exclude', 'adv-custodian', 'adv-author', 'adv-ext', 'adv-bates-subj', 'adv-status', 'adv-priv', 'adv-resp', 'adv-min-bytes', 'adv-max-bytes'].forEach((id) => {
-  $(id)?.addEventListener('input', updateAdvQueryPreview);
-  $(id)?.addEventListener('change', updateAdvQueryPreview);
+$('adv-add-cond-btn')?.addEventListener('click', () => {
+  const target = findAdvGroup(advDraftTree, advActiveGroupId) || advDraftTree;
+  target.items.push(newAdvCondition('full_text'));
+  renderAdvBuilderCanvas();
 });
-
+$('adv-add-group-btn')?.addEventListener('click', () => {
+  const target = findAdvGroup(advDraftTree, advActiveGroupId) || advDraftTree;
+  const sub = newAdvGroup('OR');
+  target.items.push(sub);
+  advActiveGroupId = sub.id;
+  renderAdvBuilderCanvas();
+});
+$('adv-preview-count-btn')?.addEventListener('click', previewAdvHitCount);
 $('adv-reset-btn')?.addEventListener('click', () => {
-  $('adv-search-form')?.reset();
-  state.activeCustodian = '';
-  state.activeFileExt = '';
-  state.activeReviewStatus = '';
-  state.activePrivilege = '';
-  state.advFilters = { author: '', batesSubj: '', resp: '', minBytes: '', maxBytes: '', exclude: '' };
-  if ($('search-q')) $('search-q').value = '';
-  if ($('left-search-q')) $('left-search-q').value = '';
-  updateAdvQueryPreview();
+  advDraftTree = newAdvGroup('AND');
+  advActiveGroupId = advDraftTree.id;
+  state.advSearchTree = null;
+  state.advIncludeFamily = false;
+  if ($('adv-include-family')) $('adv-include-family').checked = false;
+  renderAdvBuilderCanvas();
+  previewAdvHitCount();
   loadDocuments();
 });
-
-$('adv-search-form')?.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const q = buildAdvQueryString();
-  if ($('search-q')) $('search-q').value = q;
-  if ($('left-search-q')) $('left-search-q').value = q;
-  state.activeCustodian = ($('adv-custodian')?.value || '').trim();
-  state.activeFileExt = ($('adv-ext')?.value || '').trim().replace(/^\./, '');
-  state.activeReviewStatus = $('adv-status')?.value || '';
-  state.activePrivilege = $('adv-priv')?.value || '';
-  state.advFilters = {
-    author: ($('adv-author')?.value || '').trim(),
-    batesSubj: ($('adv-bates-subj')?.value || '').trim(),
-    resp: $('adv-resp')?.value || '',
-    minBytes: $('adv-min-bytes')?.value || '',
-    maxBytes: $('adv-max-bytes')?.value || '',
-    exclude: ($('adv-exclude')?.value || '').trim(),
-  };
+$('adv-run-search-btn')?.addEventListener('click', () => {
+  const expr = formatAdvGroupExpr(advDraftTree);
+  state.advSearchTree = expr ? JSON.parse(JSON.stringify(advDraftTree)) : null;
+  state.advIncludeFamily = Boolean($('adv-include-family')?.checked);
   $('adv-search-modal')?.classList.add('hidden');
   loadDocuments();
 });
-
 $('adv-save-search-btn')?.addEventListener('click', () => {
-  const q = buildAdvQueryString();
-  if ($('search-q')) $('search-q').value = q;
-  if ($('left-search-q')) $('left-search-q').value = q;
-  state.activeCustodian = ($('adv-custodian')?.value || '').trim();
-  state.activeFileExt = ($('adv-ext')?.value || '').trim().replace(/^\./, '');
-  state.activeReviewStatus = $('adv-status')?.value || '';
-  state.activePrivilege = $('adv-priv')?.value || '';
-  $('adv-search-modal')?.classList.add('hidden');
-  saveCurrentSearch();
+  const expr = formatAdvGroupExpr(advDraftTree);
+  const name = prompt('Name for this Advanced Saved Search:', expr.slice(0, 40) || 'Custom Boolean Search');
+  if (!name || !name.trim()) return;
+  state.savedSearches.unshift({
+    name: name.trim(),
+    q: expr,
+    custodian: '',
+    ext: '',
+    priv: '',
+    status: '',
+    advTree: JSON.parse(JSON.stringify(advDraftTree)),
+  });
+  localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+  renderSavedSearches();
 });
 
 $('matters-filter')?.addEventListener('input', renderMattersDirectory);
