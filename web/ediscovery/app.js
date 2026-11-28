@@ -45,6 +45,7 @@ const state = {
   activeFileExt: '',
   activePrivilege: '',
   activeReviewStatus: '',
+  advFilters: { author: '', batesSubj: '', resp: '', minBytes: '', maxBytes: '', exclude: '' },
   selectedDoc: null,
   selectedDocText: '',
   viewerTab: 'native',
@@ -816,7 +817,39 @@ async function loadDocuments() {
   if (state.activeReviewStatus) params.set('review_status', state.activeReviewStatus);
   if (state.activePrivilege) params.set('privilege_tag', state.activePrivilege);
   params.set('published_only', 'true');
-  state.docs = await api(`/api/documents?${params.toString()}`);
+  let fetched = await api(`/api/documents?${params.toString()}`);
+  const af = state.advFilters || {};
+  if (af.author) {
+    const t = af.author.toLowerCase();
+    fetched = fetched.filter((d) => (d.author || '').toLowerCase().includes(t));
+  }
+  if (af.batesSubj) {
+    const t = af.batesSubj.toLowerCase();
+    fetched = fetched.filter(
+      (d) =>
+        (d.control_number || '').toLowerCase().includes(t) ||
+        (d.doc_id || '').toLowerCase().includes(t) ||
+        (d.subject || '').toLowerCase().includes(t) ||
+        (d.filename || '').toLowerCase().includes(t)
+    );
+  }
+  if (af.resp) {
+    fetched = fetched.filter((d) => (d.responsiveness || '') === af.resp);
+  }
+  if (af.minBytes !== '' && !Number.isNaN(Number(af.minBytes))) {
+    fetched = fetched.filter((d) => (Number(d.byte_size) || 0) >= Number(af.minBytes));
+  }
+  if (af.maxBytes !== '' && !Number.isNaN(Number(af.maxBytes))) {
+    fetched = fetched.filter((d) => (Number(d.byte_size) || 0) <= Number(af.maxBytes));
+  }
+  if (af.exclude) {
+    const exTerms = af.exclude.toLowerCase().split(/\s+/).filter(Boolean);
+    fetched = fetched.filter((d) => {
+      const hay = `${d.subject || ''} ${d.filename || ''} ${d.text_preview || ''}`.toLowerCase();
+      return !exTerms.some((term) => hay.includes(term));
+    });
+  }
+  state.docs = fetched;
   renderDocs();
   renderSmartFilters();
   renderSavedSearches();
@@ -2268,6 +2301,109 @@ $('nm-logout-btn').addEventListener('click', () => {
   location.reload();
 });
 $('enter-discovery-btn').addEventListener('click', showMattersDirectory);
+function buildAdvQueryString() {
+  const parts = [];
+  const all = ($('adv-all')?.value || '').trim();
+  const phrase = ($('adv-phrase')?.value || '').trim();
+  const any = ($('adv-any')?.value || '').trim();
+  if (all) parts.push(all);
+  if (phrase) parts.push(`"${phrase.replace(/"/g, '')}"`);
+  if (any) {
+    const orTerms = any.split(/\s+/).filter(Boolean);
+    if (orTerms.length > 1) parts.push(`(${orTerms.join(' OR ')})`);
+    else if (orTerms.length === 1) parts.push(orTerms[0]);
+  }
+  return parts.join(' ').trim();
+}
+
+function updateAdvQueryPreview() {
+  const q = buildAdvQueryString();
+  const extras = [];
+  if ($('adv-exclude')?.value.trim()) extras.push(`NOT (${$('adv-exclude').value.trim()})`);
+  if ($('adv-custodian')?.value.trim()) extras.push(`custodian:${$('adv-custodian').value.trim()}`);
+  if ($('adv-author')?.value.trim()) extras.push(`author:${$('adv-author').value.trim()}`);
+  if ($('adv-ext')?.value.trim()) extras.push(`ext:.${$('adv-ext').value.trim().replace(/^\./, '')}`);
+  if ($('adv-bates-subj')?.value.trim()) extras.push(`bates/subj:"${$('adv-bates-subj').value.trim()}"`);
+  if ($('adv-status')?.value) extras.push(`status:${$('adv-status').value}`);
+  if ($('adv-priv')?.value) extras.push(`privilege:${$('adv-priv').value}`);
+  if ($('adv-resp')?.value) extras.push(`resp:${$('adv-resp').value}`);
+  const full = [q, ...extras].filter(Boolean).join(' AND ');
+  if ($('adv-query-preview')) $('adv-query-preview').textContent = full || '(All published documents)';
+}
+
+$('left-search-form')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if ($('search-q')) $('search-q').value = $('left-search-q').value;
+  loadDocuments();
+});
+$('search-q')?.addEventListener('input', () => {
+  if ($('left-search-q')) $('left-search-q').value = $('search-q').value;
+});
+$('left-search-q')?.addEventListener('input', () => {
+  if ($('search-q')) $('search-q').value = $('left-search-q').value;
+});
+
+$('open-adv-search-modal')?.addEventListener('click', () => {
+  if ($('adv-custodian') && state.activeCustodian) $('adv-custodian').value = state.activeCustodian;
+  if ($('adv-ext') && state.activeFileExt) $('adv-ext').value = state.activeFileExt;
+  if ($('adv-status')) $('adv-status').value = state.activeReviewStatus || '';
+  if ($('adv-priv')) $('adv-priv').value = state.activePrivilege || '';
+  updateAdvQueryPreview();
+  $('adv-search-modal')?.classList.remove('hidden');
+});
+$('close-adv-search-modal')?.addEventListener('click', () => $('adv-search-modal')?.classList.add('hidden'));
+
+['adv-all', 'adv-phrase', 'adv-any', 'adv-exclude', 'adv-custodian', 'adv-author', 'adv-ext', 'adv-bates-subj', 'adv-status', 'adv-priv', 'adv-resp', 'adv-min-bytes', 'adv-max-bytes'].forEach((id) => {
+  $(id)?.addEventListener('input', updateAdvQueryPreview);
+  $(id)?.addEventListener('change', updateAdvQueryPreview);
+});
+
+$('adv-reset-btn')?.addEventListener('click', () => {
+  $('adv-search-form')?.reset();
+  state.activeCustodian = '';
+  state.activeFileExt = '';
+  state.activeReviewStatus = '';
+  state.activePrivilege = '';
+  state.advFilters = { author: '', batesSubj: '', resp: '', minBytes: '', maxBytes: '', exclude: '' };
+  if ($('search-q')) $('search-q').value = '';
+  if ($('left-search-q')) $('left-search-q').value = '';
+  updateAdvQueryPreview();
+  loadDocuments();
+});
+
+$('adv-search-form')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = buildAdvQueryString();
+  if ($('search-q')) $('search-q').value = q;
+  if ($('left-search-q')) $('left-search-q').value = q;
+  state.activeCustodian = ($('adv-custodian')?.value || '').trim();
+  state.activeFileExt = ($('adv-ext')?.value || '').trim().replace(/^\./, '');
+  state.activeReviewStatus = $('adv-status')?.value || '';
+  state.activePrivilege = $('adv-priv')?.value || '';
+  state.advFilters = {
+    author: ($('adv-author')?.value || '').trim(),
+    batesSubj: ($('adv-bates-subj')?.value || '').trim(),
+    resp: $('adv-resp')?.value || '',
+    minBytes: $('adv-min-bytes')?.value || '',
+    maxBytes: $('adv-max-bytes')?.value || '',
+    exclude: ($('adv-exclude')?.value || '').trim(),
+  };
+  $('adv-search-modal')?.classList.add('hidden');
+  loadDocuments();
+});
+
+$('adv-save-search-btn')?.addEventListener('click', () => {
+  const q = buildAdvQueryString();
+  if ($('search-q')) $('search-q').value = q;
+  if ($('left-search-q')) $('left-search-q').value = q;
+  state.activeCustodian = ($('adv-custodian')?.value || '').trim();
+  state.activeFileExt = ($('adv-ext')?.value || '').trim().replace(/^\./, '');
+  state.activeReviewStatus = $('adv-status')?.value || '';
+  state.activePrivilege = $('adv-priv')?.value || '';
+  $('adv-search-modal')?.classList.add('hidden');
+  saveCurrentSearch();
+});
+
 $('matters-filter')?.addEventListener('input', renderMattersDirectory);
 document.querySelectorAll('.matters-tab').forEach((tab) => {
   tab.addEventListener('click', () => {

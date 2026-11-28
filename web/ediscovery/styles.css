@@ -1807,6 +1807,59 @@ kbd {
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* Comprehensive Left-Pane Search Bar + Gear Button + Advanced Search Modal */
+.left-search-header {
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--border);
+  background: #f8fafc;
+}
+.left-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+.left-search-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.btn-gear-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.btn-gear-icon:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.adv-search-section {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px;
+}
+.adv-search-heading {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #334155;
+  margin-bottom: 8px;
+}
 .admin-subtabs {
   display: inline-flex;
   background: #eef2f6;

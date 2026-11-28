@@ -371,12 +371,20 @@
 
     <!-- TAB 1: 4-Panel Document Review Workbench -->
     <section id="tab-search" class="tab-panel wb-4panel">
-      <!-- PANEL 1 (LEFT): Metadata Search, Saved Searches & Family Tree -->
+      <!-- PANEL 1 (LEFT): Comprehensive Search + Gear Advanced Options, Metadata & Saved Searches -->
       <aside class="wb-left">
-        <div class="left-switcher left-switcher-3">
+        <div class="left-search-header">
+          <form id="left-search-form" class="left-search-bar">
+            <input id="left-search-q" type="text" placeholder="Search full text, boolean (AND/OR/NOT)..." autocomplete="off" />
+            <button type="button" id="open-adv-search-modal" class="btn-gear-icon" title="Advanced Search Options" aria-label="Advanced Search Options">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <button type="submit" class="btn-discovery btn-sm" style="padding:5px 10px;">Go</button>
+          </form>
+        </div>
+        <div class="left-switcher">
           <button type="button" class="left-tab active" data-left="metadata">Metadata</button>
           <button type="button" class="left-tab" data-left="saved">Saved</button>
-          <button type="button" class="left-tab" data-left="family">Family Tree</button>
         </div>
 
         <div id="left-pane-metadata" class="left-pane">
@@ -401,15 +409,6 @@
             <button type="button" id="save-current-from-saved" class="btn-discovery btn-sm full-width">+ Save Current Search</button>
           </div>
           <div id="saved-searches-list" class="saved-scroll"></div>
-        </div>
-
-        <div id="left-pane-family" class="left-pane hidden">
-          <div class="left-search-wrap">
-            <strong style="font-size:12px;">Parent-Child Family Hierarchy</strong>
-          </div>
-          <div id="family-tree-list" class="saved-scroll">
-            <div class="muted" style="font-size:12px;">Select a document to inspect its email/attachment family tree.</div>
-          </div>
         </div>
       </aside>
 
@@ -1172,6 +1171,112 @@
       </div>
     </div>
 
-  <script src="/app.js?v=20261128i"></script>
+    <!-- Modal: Advanced Search Builder (Gear Icon) -->
+    <div id="adv-search-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:700px;max-height:92vh;overflow-y:auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h2 style="margin:0;font-size:16.5px;">Advanced Search Builder</h2>
+          <button type="button" id="close-adv-search-modal" class="btn-ghost-sm">Close</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:0 0 14px;">Combine full-text boolean terms, exact phrases, exclusions, metadata field filters, and date ranges across this matter's published documents.</p>
+
+        <form id="adv-search-form" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="adv-search-section">
+            <div class="adv-search-heading">1. Full-Text &amp; Boolean Criteria</div>
+            <div class="ingest-grid" style="grid-template-columns:1fr 1fr;gap:10px;">
+              <label>
+                <span>All of these words (AND)</span>
+                <input id="adv-all" type="text" placeholder="e.g., pricing rebate schedule" />
+              </label>
+              <label>
+                <span>Exact phrase ("...")</span>
+                <input id="adv-phrase" type="text" placeholder="e.g., FTC Second Request" />
+              </label>
+              <label>
+                <span>Any of these words (OR)</span>
+                <input id="adv-any" type="text" placeholder="e.g., settlement exclusivity merger" />
+              </label>
+              <label>
+                <span>Exclude these words (NOT)</span>
+                <input id="adv-exclude" type="text" placeholder="e.g., newsletter unsubscribe" />
+              </label>
+            </div>
+          </div>
+
+          <div class="adv-search-section">
+            <div class="adv-search-heading">2. Metadata Field &amp; Date Filters</div>
+            <div class="ingest-grid" style="grid-template-columns:1fr 1fr;gap:10px;">
+              <label>
+                <span>Custodian</span>
+                <input id="adv-custodian" type="text" placeholder="e.g., Dr. Marcus Thorne" />
+              </label>
+              <label>
+                <span>Author / Sender</span>
+                <input id="adv-author" type="text" placeholder="e.g., mthorne@..." />
+              </label>
+              <label>
+                <span>File Extension</span>
+                <input id="adv-ext" type="text" placeholder="e.g., eml, pdf, xlsx" />
+              </label>
+              <label>
+                <span>Control / Bates # or Subject Contains</span>
+                <input id="adv-bates-subj" type="text" placeholder="e.g., SKVP_00000001 or Oncology" />
+              </label>
+              <label>
+                <span>Review Status</span>
+                <select id="adv-status">
+                  <option value="">Any Status</option>
+                  <option value="Unreviewed">Unreviewed</option>
+                  <option value="Reviewed">Reviewed</option>
+                  <option value="Needs QC">Needs QC</option>
+                  <option value="Flagged">Flagged</option>
+                </select>
+              </label>
+              <label>
+                <span>Privilege Tag</span>
+                <select id="adv-priv">
+                  <option value="">Any Privilege</option>
+                  <option value="None">None</option>
+                  <option value="Attorney-Client Privileged">Attorney-Client Privileged</option>
+                  <option value="Work Product">Work Product</option>
+                  <option value="Confidential">Confidential</option>
+                </select>
+              </label>
+              <label>
+                <span>Responsiveness</span>
+                <select id="adv-resp">
+                  <option value="">Any Responsiveness</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Responsive">Responsive</option>
+                  <option value="Non-Responsive">Non-Responsive</option>
+                  <option value="Hot Doc">Hot Doc</option>
+                </select>
+              </label>
+              <label>
+                <span>Min / Max Size (Bytes)</span>
+                <div style="display:flex;gap:6px;">
+                  <input id="adv-min-bytes" type="number" min="0" placeholder="Min" />
+                  <input id="adv-max-bytes" type="number" min="0" placeholder="Max" />
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:12px;">
+            <span class="muted">Compiled Query:</span> <code id="adv-query-preview">(All published documents)</code>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+            <button type="button" id="adv-reset-btn" class="btn-secondary">Reset All</button>
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="adv-save-search-btn" class="btn-secondary">Save Search</button>
+              <button type="submit" class="btn-discovery">Run Advanced Search</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+  <script src="/app.js?v=20261128j"></script>
 </body>
 </html>
