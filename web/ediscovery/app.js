@@ -4,6 +4,8 @@ const state = {
   docs: [],
   allDocs: [],
   filters: null,
+  mattersViewMode: 'active',
+  archivedMatterIds: new Set(JSON.parse(localStorage.getItem('tracer_archived_matters') || '[1000]')),
   activeMatterCode: '',
   activeMatterName: 'All Matters',
   activeCustodian: '',
@@ -62,6 +64,22 @@ const MATTER_CATALOG = [
     text_files: 2815,
     email_files: 8430,
     vault_size: '38.4 GB',
+  },
+  {
+    matter_id: 1000,
+    matter_code: 'MAT-2025-VGD',
+    name: 'Vanguard Supply v. Crestline',
+    client: 'Vanguard Supply Co.',
+    matter_type: 'Commercial Litigation',
+    status: 'Closed',
+    created_at: '2025-04-12',
+    lead_counsel: 'R. Alvarez, Esq.',
+    custodian_count: 8,
+    bates_prefix: 'VGD-000001',
+    image_files: 615,
+    text_files: 1940,
+    email_files: 5120,
+    vault_size: '21.9 GB',
   },
 ];
 
@@ -336,30 +354,53 @@ function formatAgeSuffix(dateStr) {
   return years === 1 ? '(1 year old)' : `(${years} years old)`;
 }
 
+function toggleArchiveMatter(matterId) {
+  const id = Number(matterId);
+  if (state.archivedMatterIds.has(id)) {
+    state.archivedMatterIds.delete(id);
+  } else {
+    state.archivedMatterIds.add(id);
+  }
+  localStorage.setItem('tracer_archived_matters', JSON.stringify(Array.from(state.archivedMatterIds)));
+  renderMattersDirectory();
+}
+
 function renderMattersDirectory() {
   const filterText = ($('matters-filter')?.value || '').trim().toLowerCase();
   const allMatters = buildMattersList();
+  const activeList = allMatters.filter((m) => !state.archivedMatterIds.has(Number(m.matter_id)));
+  const archivedList = allMatters.filter((m) => state.archivedMatterIds.has(Number(m.matter_id)));
+
+  if ($('count-active-matters')) $('count-active-matters').textContent = activeList.length;
+  if ($('count-archived-matters')) $('count-archived-matters').textContent = archivedList.length;
+
+  const baseList = state.mattersViewMode === 'archived' ? archivedList : activeList;
   const matters = filterText
-    ? allMatters.filter(
+    ? baseList.filter(
         (m) =>
+          String(m.matter_id).includes(filterText) ||
           m.name.toLowerCase().includes(filterText) ||
           m.matter_code.toLowerCase().includes(filterText) ||
           m.client.toLowerCase().includes(filterText)
       )
-    : allMatters;
+    : baseList;
 
   if ($('matters-count-label')) {
-    $('matters-count-label').textContent = `${matters.length} of ${allMatters.length} matters`;
+    $('matters-count-label').textContent = `${matters.length} of ${baseList.length} ${state.mattersViewMode}`;
   }
 
   const list = $('matters-grid');
   if (!matters.length) {
-    list.innerHTML = `<div style="padding:20px;" class="muted">No matters match "${filterText}".</div>`;
+    const emptyMsg = filterText
+      ? `No ${state.mattersViewMode} matters match "${filterText}".`
+      : `No ${state.mattersViewMode} matters.`;
+    list.innerHTML = `<div style="padding:20px;" class="muted">${emptyMsg}</div>`;
     return;
   }
 
   list.innerHTML = matters
     .map((m) => {
+      const isArchived = state.archivedMatterIds.has(Number(m.matter_id));
       const totalDocs = m.live_docs > 0 ? m.live_docs : m.email_files + m.text_files + m.image_files;
       const emails = m.live_docs > 0 ? m.live_emails : m.email_files;
       const texts = m.live_docs > 0 ? m.live_text : m.text_files;
@@ -380,7 +421,11 @@ function renderMattersDirectory() {
             <div class="matter-summary-right">
               <span class="matter-quick-stat"><strong>${totalDocs.toLocaleString()}</strong> docs</span>
               <span class="matter-quick-stat">Created ${m.created_at} <span class="muted">${ageSuffix}</span></span>
-              <span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>
+              ${
+                isArchived
+                  ? `<span class="badge badge-archived">Archived</span>`
+                  : `<span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>`
+              }
               <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}">Open Vault →</button>
             </div>
           </div>
@@ -414,6 +459,11 @@ function renderMattersDirectory() {
               <div><strong>Lead Counsel:</strong> ${m.lead_counsel}</div>
               <div><strong>Bates Prefix:</strong> <code>${m.bates_prefix}</code> · ${liveTag}</div>
             </div>
+            <div class="matter-detail-actions">
+              <button type="button" class="btn-secondary btn-archive-toggle" data-archive-id="${m.matter_id}">
+                ${isArchived ? 'Restore to Active Matters' : 'Mark as Archived'}
+              </button>
+            </div>
           </div>
         </div>`;
     })
@@ -430,6 +480,13 @@ function renderMattersDirectory() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName);
+    });
+  });
+
+  list.querySelectorAll('.btn-archive-toggle').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleArchiveMatter(btn.dataset.archiveId);
     });
   });
 }
@@ -623,6 +680,14 @@ $('matters-logout-btn').addEventListener('click', () => {
 $('enter-discovery-btn').addEventListener('click', showMattersDirectory);
 $('switch-matter-btn').addEventListener('click', showMattersDirectory);
 $('matters-filter').addEventListener('input', renderMattersDirectory);
+document.querySelectorAll('.matters-tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.matters-tab').forEach((t) => t.classList.remove('active'));
+    tab.classList.add('active');
+    state.mattersViewMode = tab.dataset.view;
+    renderMattersDirectory();
+  });
+});
 function generateNextMatterId() {
   const maxId = buildMattersList().reduce((max, m) => Math.max(max, Number(m.matter_id) || 1000), 1000);
   return String(maxId + 1);
