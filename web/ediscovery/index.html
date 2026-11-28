@@ -315,220 +315,311 @@
     </main>
   </div>
 
-  <div id="app-view" class="app-shell hidden">
-    <aside class="sidebar">
-      <div class="sidebar-header">
+  <div id="app-view" class="workbench-shell hidden">
+    <!-- Top Workspace Navigation Bar -->
+    <header class="wb-topbar">
+      <div class="brand-row">
         <button type="button" id="sidebar-home-btn" class="brand-btn" title="Back to Tracer Home">
           <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
           <span class="pill pill-discovery">Discovery</span>
         </button>
-        <div class="sidebar-sub">Evidence Vault</div>
-        <div id="active-matter-box" class="active-matter-box">
-          <div class="active-matter-label">Active Matter</div>
-          <div id="active-matter-name" class="active-matter-name">All Matters</div>
-          <button type="button" id="switch-matter-btn" class="link-btn">← Switch Matter</button>
-        </div>
+        <span class="topbar-sep">/</span>
+        <button type="button" id="workspace-back-btn" class="btn-secondary btn-sm">← Back to Matters</button>
+        <span id="active-matter-name" class="active-matter-pill">All Matters</span>
       </div>
 
-      <div class="nav-section">
-        <div class="nav-heading">Workspace</div>
-        <button class="nav-item active" data-tab="search">
-          <span>Document Search</span>
-          <span id="badge-docs" class="nav-badge">0</span>
-        </button>
-        <button class="nav-item" data-tab="ingest">
-          <span>Ingestion &amp; Jobs</span>
-          <span id="badge-batches" class="nav-badge">0</span>
-        </button>
-        <button class="nav-item" data-tab="overlays">
-          <span>Metadata Overlays</span>
-          <span id="badge-overlays" class="nav-badge">0</span>
-        </button>
-        <button class="nav-item" data-tab="exceptions">
-          <span>Quarantine Exceptions</span>
-          <span id="badge-exceptions" class="nav-badge">0</span>
-        </button>
-      </div>
+      <nav class="wb-mode-tabs">
+        <button class="wb-mode-tab active" data-tab="search">Document Review <span id="badge-docs" class="tab-pill">0</span></button>
+        <button class="wb-mode-tab" data-tab="ingest">Ingestion &amp; Jobs <span id="badge-batches" class="tab-pill">0</span></button>
+        <button class="wb-mode-tab" data-tab="overlays">Metadata Overlays <span id="badge-overlays" class="tab-pill">0</span></button>
+        <button class="wb-mode-tab" data-tab="exceptions">Quarantine <span id="badge-exceptions" class="tab-pill">0</span></button>
+      </nav>
 
-      <div class="nav-section">
-        <div class="nav-heading">Smart Filters</div>
-        <div id="smart-filters" class="facet-box"></div>
-      </div>
-
-      <div class="sidebar-footer">
-        <div class="user-meta">
-          <div id="user-name" class="user-name"></div>
-          <div id="user-role" class="user-role"></div>
-        </div>
+      <div class="home-user-bar">
+        <span id="user-name" class="user-name"></span>
+        <span id="user-role" class="user-role"></span>
         <button id="logout-btn" class="btn-ghost-sm">Sign out</button>
       </div>
-    </aside>
+    </header>
 
-    <main class="main-canvas">
-      <div class="workspace-back-bar">
-        <button type="button" id="workspace-back-btn" class="btn-secondary btn-sm">← Back to Matters</button>
-      </div>
-      <!-- Document Search Tab -->
-      <section id="tab-search" class="tab-panel">
-        <div class="page-header">
-          <div>
-            <h1>Evidence Search &amp; Review</h1>
-            <p class="muted">Tantivy full-text index with Recommind-style Smart Filters and immutable SHA-256 lineage.</p>
-          </div>
-          <form id="search-form" class="search-bar">
-            <input id="search-q" type="text" placeholder="Full-text search (e.g., settlement, privilege, meridian)..." />
-            <button type="submit" class="btn-primary">Search</button>
-            <button type="button" id="clear-filters" class="btn-secondary">Reset</button>
-          </form>
+    <!-- TAB 1: 4-Panel Document Review Workbench -->
+    <section id="tab-search" class="tab-panel wb-4panel">
+      <!-- PANEL 1 (LEFT): Metadata Search & Saved Searches -->
+      <aside class="wb-left">
+        <div class="left-switcher">
+          <button type="button" class="left-tab active" data-left="metadata">Metadata Search</button>
+          <button type="button" class="left-tab" data-left="saved">Saved Searches</button>
         </div>
 
-        <div class="review-split">
-          <div class="card table-card">
-            <table class="data-table">
+        <div id="left-pane-metadata" class="left-pane">
+          <div class="left-search-wrap">
+            <input id="meta-narrow-input" type="text" placeholder="Filter metadata facets..." autocomplete="off" />
+          </div>
+          <div id="smart-filters" class="facet-scroll"></div>
+          <div class="criteria-footer">
+            <div class="criteria-title">Active Criteria</div>
+            <div id="active-criteria-chips" class="criteria-chips">
+              <span class="muted" style="font-size:11.5px;">No active filters</span>
+            </div>
+            <div class="criteria-actions">
+              <button type="button" id="clear-filters" class="btn-secondary btn-sm">Reset</button>
+              <button type="button" id="save-search-btn" class="btn-discovery btn-sm">Save Search</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="left-pane-saved" class="left-pane hidden">
+          <div class="left-search-wrap">
+            <button type="button" id="save-current-from-saved" class="btn-discovery btn-sm full-width">+ Save Current Search</button>
+          </div>
+          <div id="saved-searches-list" class="saved-scroll"></div>
+        </div>
+      </aside>
+
+      <!-- PANEL 2 & 3 (CENTER): Scalable Document List (Top) + Document Preview (Bottom) -->
+      <div class="wb-center">
+        <!-- Top Center: Search Bar + Document Metadata Grid -->
+        <div id="center-top" class="wb-center-top">
+          <div class="center-toolbar">
+            <form id="search-form" class="wb-search-form">
+              <input id="search-q" type="text" placeholder="Full-text Tantivy search (e.g., settlement, privilege, meridian)..." />
+              <button type="submit" class="btn-primary btn-sm">Search</button>
+            </form>
+            <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 documents</span>
+          </div>
+          <div class="doc-grid-scroll">
+            <table class="data-table compact-table">
               <thead>
                 <tr>
                   <th>Doc ID</th>
                   <th>Subject / File</th>
                   <th>Custodian</th>
+                  <th>Author</th>
                   <th>Type</th>
+                  <th>Sent Date</th>
                   <th>Status</th>
                   <th>Privilege</th>
+                  <th>Responsive</th>
+                  <th>Ticket</th>
                 </tr>
               </thead>
               <tbody id="docs-tbody"></tbody>
             </table>
           </div>
-          <div id="doc-viewer" class="card viewer-panel">
-            <div class="empty-box">Select a document to inspect full text, SHA-256 hash, family lineage, and coding.</div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Ingestion & Jobs Tab -->
-      <section id="tab-ingest" class="tab-panel hidden">
-        <div class="page-header">
-          <div>
-            <h1>Native Rust Ingestion</h1>
-            <p class="muted">Every batch validates an open Desk Ticket ID, deduplicates via SHA-256, quarantines corrupt/zero-byte/unsupported files, and pushes a Zero-PII receipt back to Desk.</p>
-          </div>
         </div>
 
-        <div class="card" style="margin-bottom:20px;">
-          <form id="ingest-form" class="ingest-grid">
-            <label>
-              <span>Open Desk Ticket ID</span>
-              <input id="ing-ticket" type="text" value="TKT-1001" required />
-            </label>
-            <label>
-              <span>Matter Code</span>
-              <input id="ing-matter" type="text" value="MAT-2026-ALPHA" required />
-            </label>
-            <label>
-              <span>Default Custodian</span>
-              <input id="ing-custodian" type="text" value="Elena Vance" required />
-            </label>
-            <label>
-              <span>Evidence Files (.zip, .eml, .txt, .csv, .json)</span>
-              <input id="ing-files" type="file" multiple required />
-            </label>
-            <div style="display:flex;align-items:flex-end;">
-              <button type="submit" class="btn-primary full-width">Run Ticket-Locked Ingestion</button>
+        <!-- Horizontal Drag Resizer -->
+        <div id="center-resizer" class="wb-resizer" title="Drag to resize Document List & Preview"></div>
+
+        <!-- Bottom Center: Document Preview & Actions -->
+        <div id="center-bottom" class="wb-center-bottom">
+          <div class="preview-toolbar">
+            <div class="preview-title-wrap">
+              <strong id="preview-doc-label">Document Preview</strong>
+              <span id="preview-doc-meta" class="muted" style="font-size:12px;"></span>
             </div>
-          </form>
-          <div id="ingest-status" class="status-banner hidden"></div>
-        </div>
-
-        <div class="card table-card">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Batch ID</th>
-                <th>Ticket</th>
-                <th>Matter</th>
-                <th>Operator</th>
-                <th>Status</th>
-                <th>Processed</th>
-                <th>Deduped</th>
-                <th>Quarantined</th>
-              </tr>
-            </thead>
-            <tbody id="batches-tbody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Metadata Overlays & Lineage Tab -->
-      <section id="tab-overlays" class="tab-panel hidden">
-        <div class="page-header">
-          <div>
-            <h1>Atomic Metadata Overlays &amp; 1-Click Rollback</h1>
-            <p class="muted">Every overlay records exact field-level <code>old_value → new_value</code> diffs so any bad overlay can be reverted deterministically.</p>
+            <div class="preview-actions">
+              <button type="button" id="btn-redact" class="btn-tool" title="Toggle redaction overlay mode">Redact</button>
+              <button type="button" id="btn-ocr" class="btn-tool" title="Run OCR text extraction">OCR File</button>
+              <button type="button" id="btn-convert-img" class="btn-tool" title="Convert document to TIFF/PNG page image">Convert to Image</button>
+              <button type="button" id="btn-popout" class="btn-tool btn-tool-accent" title="Pop out document preview into a separate window">Pop Out ↗</button>
+            </div>
+          </div>
+          <div id="preview-action-banner" class="preview-banner hidden"></div>
+          <div id="doc-viewer" class="preview-body">
+            <div class="empty-box">Select a document from the grid above to preview full text, inspect SHA-256 lineage, redact, OCR, convert to image, or pop out to a second monitor.</div>
           </div>
         </div>
+      </div>
 
-        <div class="card" style="margin-bottom:20px;">
-          <form id="overlay-form" class="ingest-grid">
+      <!-- PANEL 4 (RIGHT): Review Coding & Tagging -->
+      <aside class="wb-right">
+        <div class="right-header">
+          <strong>Review Coding &amp; Tags</strong>
+          <span id="coding-doc-id" class="muted" style="font-size:11.5px;">No doc selected</span>
+        </div>
+        <div class="right-scroll">
+          <div class="coding-group">
             <label>
-              <span>Open Desk Ticket ID</span>
-              <input id="ov-ticket" type="text" value="TKT-1002" required />
-            </label>
-            <label>
-              <span>Document ID</span>
-              <input id="ov-doc" type="text" placeholder="DOC-..." required />
-            </label>
-            <label>
-              <span>Metadata Field</span>
-              <select id="ov-field">
-                <option value="custodian">custodian</option>
-                <option value="privilege_tag">privilege_tag</option>
-                <option value="review_status">review_status</option>
-                <option value="responsiveness">responsiveness</option>
-                <option value="subject">subject</option>
+              <span>Review Status</span>
+              <select id="code-status">
+                <option value="Unreviewed">Unreviewed</option>
+                <option value="Reviewed">Reviewed</option>
+                <option value="Needs QC">Needs QC</option>
+                <option value="Flagged">Flagged</option>
               </select>
             </label>
             <label>
-              <span>New Value</span>
-              <input id="ov-val" type="text" placeholder="e.g., Attorney-Client Privileged" required />
+              <span>Responsiveness</span>
+              <select id="code-resp">
+                <option value="Pending">Pending</option>
+                <option value="Responsive">Responsive</option>
+                <option value="Non-Responsive">Non-Responsive</option>
+                <option value="Hot Doc">Hot Doc</option>
+              </select>
             </label>
             <label>
-              <span>Overlay Description</span>
-              <input id="ov-desc" type="text" value="Counsel metadata update" required />
+              <span>Privilege Tag</span>
+              <select id="code-priv">
+                <option value="None">None</option>
+                <option value="Attorney-Client Privileged">Attorney-Client Privileged</option>
+                <option value="Work Product">Work Product</option>
+                <option value="Confidential">Confidential</option>
+              </select>
             </label>
-            <div style="display:flex;align-items:flex-end;">
-              <button type="submit" class="btn-primary full-width">Apply Atomic Overlay</button>
+          </div>
+
+          <div class="coding-group">
+            <div class="coding-heading">Issue &amp; Workflow Tags</div>
+            <div id="issue-tags-list" class="issue-tags">
+              <label class="tag-check"><input type="checkbox" value="Issue #1 — Contract Breach" /> <span>Issue #1 — Contract Breach</span></label>
+              <label class="tag-check"><input type="checkbox" value="Issue #2 — Royalty Schedule" /> <span>Issue #2 — Royalty Schedule</span></label>
+              <label class="tag-check"><input type="checkbox" value="Depo Prep" /> <span>Depo Prep</span></label>
+              <label class="tag-check"><input type="checkbox" value="Hot Docs" /> <span>Hot Docs</span></label>
+              <label class="tag-check"><input type="checkbox" value="Needs Redaction" /> <span>Needs Redaction</span></label>
             </div>
-          </form>
-          <div id="overlay-status" class="status-banner hidden"></div>
-        </div>
+            <div class="add-tag-row">
+              <input id="custom-tag-input" type="text" placeholder="Add custom tag..." />
+              <button type="button" id="add-custom-tag-btn" class="btn-secondary btn-sm">+</button>
+            </div>
+          </div>
 
-        <div id="overlays-list" class="stack"></div>
-      </section>
-
-      <!-- Quarantine Exceptions Tab -->
-      <section id="tab-exceptions" class="tab-panel hidden">
-        <div class="page-header">
-          <div>
-            <h1>Quarantine Exceptions</h1>
-            <p class="muted">Corrupt archives, zero-byte files, and unsupported formats isolated cleanly without crashing ingestion.</p>
+          <div class="coding-group">
+            <label>
+              <span>Authorized Desk Ticket ID</span>
+              <input id="code-ticket" type="text" value="TKT-1002" />
+            </label>
+            <button type="button" id="save-coding-btn" class="btn-discovery full-width">Save Coding &amp; Tags</button>
+            <div id="coding-status-msg" class="coding-msg hidden"></div>
           </div>
         </div>
-        <div class="card table-card">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Exception ID</th>
-                <th>Batch</th>
-                <th>Ticket</th>
-                <th>Error Code</th>
-                <th>Source Item</th>
-                <th>Detail</th>
-              </tr>
-            </thead>
-            <tbody id="exceptions-tbody"></tbody>
-          </table>
+      </aside>
+    </section>
+
+    <!-- TAB 2: Ingestion & Jobs -->
+    <section id="tab-ingest" class="tab-panel wb-subpage hidden">
+      <div class="page-header">
+        <div>
+          <h1>Native Rust Ingestion</h1>
+          <p class="muted">Every batch validates an open Desk Ticket ID, deduplicates via SHA-256, quarantines corrupt/zero-byte/unsupported files, and pushes a Zero-PII receipt back to Desk.</p>
         </div>
-      </section>
-    </main>
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <form id="ingest-form" class="ingest-grid">
+          <label>
+            <span>Open Desk Ticket ID</span>
+            <input id="ing-ticket" type="text" value="TKT-1001" required />
+          </label>
+          <label>
+            <span>Matter Code</span>
+            <input id="ing-matter" type="text" value="MAT-2026-ALPHA" required />
+          </label>
+          <label>
+            <span>Default Custodian</span>
+            <input id="ing-custodian" type="text" value="Elena Vance" required />
+          </label>
+          <label>
+            <span>Evidence Files (.zip, .eml, .txt, .csv, .json)</span>
+            <input id="ing-files" type="file" multiple required />
+          </label>
+          <div style="display:flex;align-items:flex-end;">
+            <button type="submit" class="btn-primary full-width">Run Ticket-Locked Ingestion</button>
+          </div>
+        </form>
+        <div id="ingest-status" class="status-banner hidden"></div>
+      </div>
+
+      <div class="card table-card">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Batch ID</th>
+              <th>Ticket</th>
+              <th>Matter</th>
+              <th>Operator</th>
+              <th>Status</th>
+              <th>Processed</th>
+              <th>Deduped</th>
+              <th>Quarantined</th>
+            </tr>
+          </thead>
+          <tbody id="batches-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: Metadata Overlays & Lineage -->
+    <section id="tab-overlays" class="tab-panel wb-subpage hidden">
+      <div class="page-header">
+        <div>
+          <h1>Atomic Metadata Overlays &amp; 1-Click Rollback</h1>
+          <p class="muted">Every overlay records exact field-level <code>old_value → new_value</code> diffs so any bad overlay can be reverted deterministically.</p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <form id="overlay-form" class="ingest-grid">
+          <label>
+            <span>Open Desk Ticket ID</span>
+            <input id="ov-ticket" type="text" value="TKT-1002" required />
+          </label>
+          <label>
+            <span>Document ID</span>
+            <input id="ov-doc" type="text" placeholder="DOC-..." required />
+          </label>
+          <label>
+            <span>Metadata Field</span>
+            <select id="ov-field">
+              <option value="custodian">custodian</option>
+              <option value="privilege_tag">privilege_tag</option>
+              <option value="review_status">review_status</option>
+              <option value="responsiveness">responsiveness</option>
+              <option value="subject">subject</option>
+            </select>
+          </label>
+          <label>
+            <span>New Value</span>
+            <input id="ov-val" type="text" placeholder="e.g., Attorney-Client Privileged" required />
+          </label>
+          <label>
+            <span>Overlay Description</span>
+            <input id="ov-desc" type="text" value="Counsel metadata update" required />
+          </label>
+          <div style="display:flex;align-items:flex-end;">
+            <button type="submit" class="btn-primary full-width">Apply Atomic Overlay</button>
+          </div>
+        </form>
+        <div id="overlay-status" class="status-banner hidden"></div>
+      </div>
+
+      <div id="overlays-list" class="stack"></div>
+    </section>
+
+    <!-- TAB 4: Quarantine Exceptions -->
+    <section id="tab-exceptions" class="tab-panel wb-subpage hidden">
+      <div class="page-header">
+        <div>
+          <h1>Quarantine Exceptions</h1>
+          <p class="muted">Corrupt archives, zero-byte files, and unsupported formats isolated cleanly without crashing ingestion.</p>
+        </div>
+      </div>
+      <div class="card table-card">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Exception ID</th>
+              <th>Batch</th>
+              <th>Ticket</th>
+              <th>Error Code</th>
+              <th>Source Item</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody id="exceptions-tbody"></tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
   <script src="/app.js"></script>
