@@ -1472,7 +1472,7 @@ function renderProductionRegister() {
   }
 
   if (!list.length) {
-    container.innerHTML = `<tr><td colspan="9" class="muted" style="text-align:center;padding:24px;">No production sets for Matter #${state.activeMatterCode} yet. Click <strong>+ New Production</strong> in the top right when ready to create one.</td></tr>`;
+    container.innerHTML = `<tr><td colspan="12" class="muted" style="text-align:center;padding:24px;">No production sets for Matter #${state.activeMatterCode} yet. Click <strong>+ New Production</strong> in the top right when ready to create one.</td></tr>`;
     return;
   }
 
@@ -1480,6 +1480,10 @@ function renderProductionRegister() {
     .map((p) => {
       const prefix = (p.bates_prefix || 'PROD').replace(/_+$/, '');
       const total = Math.max(0, Number(p.total_docs) || 0);
+      const imagedOnly = Math.max(0, Number(p.imaged_count) || 0);
+      const slipsheets = Math.max(0, Number(p.slipsheeted_count) || 0);
+      const totalImages = imagedOnly + slipsheets;
+      const textCount = total;
       const batesRange =
         total > 0
           ? `${prefix}_${String(1).padStart(8, '0')} – ${prefix}_${String(total).padStart(8, '0')}`
@@ -1506,9 +1510,20 @@ function renderProductionRegister() {
             <code style="font-weight:600;color:#0f172a;">${batesRange}</code>
             <div class="muted" style="font-size:11px;margin-top:2px;">Prefix: <code>${prefix}</code></div>
           </td>
-          <td>
-            <div><strong>${total}</strong> doc${total === 1 ? '' : 's'}</div>
-            <div class="muted" style="font-size:11px;">${p.imaged_count || 0} imaged · ${p.slipsheeted_count || 0} slipsheet</div>
+          <td style="text-align:right;">
+            <strong>${total.toLocaleString()}</strong>
+            <div class="muted" style="font-size:11px;">natives</div>
+          </td>
+          <td style="text-align:right;">
+            <strong>${textCount.toLocaleString()}</strong>
+            <div class="muted" style="font-size:11px;">.txt files</div>
+          </td>
+          <td style="text-align:right;">
+            <strong>${totalImages.toLocaleString()}</strong>
+            <div class="muted" style="font-size:11px;">${imagedOnly} img + ${slipsheets} slip</div>
+          </td>
+          <td style="text-align:right;">
+            <span class="badge ${slipsheets > 0 ? 'badge-warn' : ''}" style="${slipsheets === 0 ? 'background:#f1f5f9;color:#475569;' : ''}">${slipsheets.toLocaleString()}</span>
           </td>
           <td>
             <div class="prod-meta-chips" title="${DEFAULT_PROD_EXPORT_HEADERS.join(', ')}">${metaPreview}</div>
