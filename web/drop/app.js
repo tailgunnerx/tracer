@@ -1,12 +1,35 @@
 const $ = (id) => document.getElementById(id);
 let staffToken = localStorage.getItem('tracer_drop_staff_token');
 let lastReceipt = null;
+let allDrops = [];
+let selectedFilter = { type: 'all', firm: '', matter: '', dropId: '', subfolder: '' };
 
 function formatBytes(b) {
   const n = Number(b) || 0;
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB (${n.toLocaleString()} bytes)`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MB (${n.toLocaleString()} bytes)`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function slugify(s, fallback) {
+  const clean = (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return clean || fallback;
+}
+
+function firmSegmentOf(drop) {
+  const email = (drop.sender_email || '').trim();
+  const domain = email.includes('@') ? email.split('@')[1].toLowerCase() : '';
+  return domain || slugify(drop.sender_name, 'unassigned-firm');
+}
+
+function updateLiveFtpPreview() {
+  const firmSlug = slugify($('d-firm')?.value || $('d-sender-email')?.value.split('@')[1], 'client-firm');
+  const matter = ($('d-matter')?.value || '1001').trim() || '1001';
+  if ($('live-ftp-path')) {
+    $('live-ftp-path').textContent = `/tracer-ftp/clients/${firmSlug}/Matter_${matter}/incoming/`;
+  }
+  if ($('tree-firm-node')) $('tree-firm-node').textContent = `🏢 /${firmSlug}/`;
+  if ($('tree-matter-node')) $('tree-matter-node').textContent = `📂 Matter_${matter}/`;
 }
 
 function deskTicketUrl(ticketId) {
@@ -16,82 +39,178 @@ function deskTicketUrl(ticketId) {
   return `${protocol}//${host}${p}/?ticket=${encodeURIComponent(ticketId)}`;
 }
 
-async function loadDrops() {
-  if (!staffToken) {
-    $('staff-login-gate').classList.remove('hidden');
-    $('staff-queue-content').classList.add('hidden');
-    $('drop-count-badge').textContent = '🔒';
-    return;
-  }
-  const res = await fetch('/api/drops', {
-    headers: { Authorization: `Bearer ${staffToken}` },
+function renderStaffTree() {
+  const treeEl = $('staff-folder-tree');
+  if (!treeEl) return;
+  const q = ($('ftp-tree-filter')?.value || '').trim().toLowerCase();
+  const filtered = allDrops.filter((d) => {
+    if (!q) return true;
+    return `${firmSegmentOf(d)} ${d.matter_code} ${d.drop_id} ${d.sender_name} ${d.custodian_label}`.toLowerCase().includes(q);
   });
-  if (res.status === 401) {
-    staffToken = null;
-    localStorage.removeItem('tracer_drop_staff_token');
-    $('staff-login-gate').classList.remove('hidden');
-    $('staff-queue-content').classList.add('hidden');
-    return;
-  }
-  const drops = await res.json();
-  $('staff-login-gate').classList.add('hidden');
-  $('staff-queue-content').classList.remove('hidden');
-  $('drop-count-badge').textContent = drops.length;
 
-  const el = $('drops-list');
-  if (!drops.length) {
-    el.innerHTML = `<div class="card"><p class="muted">No incoming data drops yet.</p></div>`;
-    return;
+  // Group by Firm Segment -> Matter -> Drops
+  const firms = {};
+  filtered.forEach((d) => {
+    const firm = firmSegmentOf(d);
+    if (!firms[firm]) firms[firm] = {};
+    if (!firms[firm][d.matter_code]) firms[firm][d.matter_code] = [];
+    firms[firm][d.matter_code].push(d);
+  });
+
+  let html = `<button type="button" class="ftree-btn ${selectedFilter.type === 'all' ? 'active' : ''}" data-sel-type="all">
+    <span>📁 /tracer-ftp/clients/ (All Firms)</span><span class="tab-pill">${filtered.length}</span>
+  </button>`;
+
+  Object.entries(firms).forEach(([firm, matters]) => {
+    const firmCount = Object.values(matters).reduce((s, arr) => s + arr.length, 0);
+    const isFirmActive = selectedFilter.type === 'firm' && selectedFilter.firm === firm;
+    html += `<button type="button" class="ftree-btn ftree-firm ${isFirmActive ? 'active' : ''}" data-sel-type="firm" data-firm="${firm}">
+      <span>🏢 /${firm}/</span><span class="tab-pill">${firmCount}</span>
+    </button>`;
+
+    Object.entries(matters).forEach(([matter, drops]) => {
+      const isMatActive = selectedFilter.type === 'matter' && selectedFilter.firm === firm && selectedFilter.matter === matter;
+      html += `<button type="button" class="ftree-btn ftree-matter ${isMatActive ? 'active' : ''}" data-sel-type="matter" data-firm="${firm}" data-matter="${matter}">
+        <span>📂 Matter_${matter}/</span><span class="tab-pill">${drops.length}</span>
+      </button>`;
+
+      drops.forEach((d) => {
+        const isDropActive = selectedFilter.type === 'drop' && selectedFilter.dropId === d.drop_id;
+        html += `<button type="button" class="ftree-btn ftree-drop ${isDropActive ? 'active' : ''}" data-sel-type="drop" data-firm="${firm}" data-matter="${matter}" data-drop="${d.drop_id}">
+          <span>📦 ${d.drop_id}/</span><span class="muted" style="font-size:10.5px;">${d.file_count}f</span>
+        </button>`;
+        const isRaw = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '00_RAW_IMMUTABLE';
+        const isPrep = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '01_PREP_WORKSPACE';
+        html += `<button type="button" class="ftree-btn ftree-sub ${isRaw ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-matter="${matter}" data-drop="${d.drop_id}" data-sub="00_RAW_IMMUTABLE">
+          <span>🔒 00_RAW_IMMUTABLE/</span>
+        </button>`;
+        html += `<button type="button" class="ftree-btn ftree-sub ${isPrep ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-matter="${matter}" data-drop="${d.drop_id}" data-sub="01_PREP_WORKSPACE">
+          <span>✏️ 01_PREP_WORKSPACE/</span>
+        </button>`;
+      });
+    });
+  });
+
+  treeEl.innerHTML = html;
+  treeEl.querySelectorAll('.ftree-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedFilter = {
+        type: btn.dataset.selType,
+        firm: btn.dataset.firm || '',
+        matter: btn.dataset.matter || '',
+        dropId: btn.dataset.drop || '',
+        subfolder: btn.dataset.sub || '',
+      };
+      renderStaffTree();
+      renderExplorerPane();
+    });
+  });
+}
+
+function renderExplorerPane() {
+  const matching = allDrops.filter((d) => {
+    if (selectedFilter.firm && firmSegmentOf(d) !== selectedFilter.firm) return false;
+    if (selectedFilter.matter && d.matter_code !== selectedFilter.matter) return false;
+    if (selectedFilter.dropId && d.drop_id !== selectedFilter.dropId) return false;
+    return true;
+  });
+
+  // Update breadcrumb
+  let path = '/tracer-ftp/clients/';
+  if (selectedFilter.firm) path += `${selectedFilter.firm}/`;
+  if (selectedFilter.matter) path += `Matter_${selectedFilter.matter}/`;
+  if (selectedFilter.dropId) path += `${selectedFilter.dropId}/`;
+  if (selectedFilter.subfolder) path += `${selectedFilter.subfolder}/`;
+  $('ftp-breadcrumb').textContent = path;
+
+  const actionsEl = $('ftp-folder-actions');
+  const activeDrop = selectedFilter.dropId ? allDrops.find((x) => x.drop_id === selectedFilter.dropId) : null;
+  if (activeDrop) {
+    actionsEl.innerHTML = activeDrop.linked_ticket_id
+      ? `<a href="${deskTicketUrl(activeDrop.linked_ticket_id)}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;padding:6px 12px;">Desk Ticket ${activeDrop.linked_ticket_id} ↗</a>`
+      : `<button type="button" class="btn-primary btn-convert-drop" data-drop="${activeDrop.drop_id}" style="padding:6px 12px;font-size:12.5px;">Convert to Desk Media Ticket →</button>`;
+  } else {
+    actionsEl.innerHTML = `<span class="muted" style="font-size:12px;">${matching.length} drop package(s)</span>`;
   }
-  el.innerHTML = drops
+
+  // Render FTP file listing table
+  const tbody = $('ftp-files-tbody');
+  const rows = [];
+  matching.forEach((d) => {
+    const firm = firmSegmentOf(d);
+    const folderLabel = selectedFilter.subfolder || '01_PREP_WORKSPACE';
+    const isRaw = folderLabel === '00_RAW_IMMUTABLE';
+    (d.files || []).forEach((f) => {
+      rows.push(`
+        <tr data-pick-drop="${d.drop_id}" data-pick-firm="${firm}" data-pick-matter="${d.matter_code}">
+          <td><strong>📄 ${f.filename}</strong><div class="muted" style="font-size:11px;">${d.drop_id}</div></td>
+          <td><code>/${firm}/</code></td>
+          <td>#${d.matter_code}</td>
+          <td><span class="badge ${isRaw ? 'badge-wait' : 'badge-done'}">${isRaw ? '🔒 Read-Only Raw' : '✏️ Editable Prep'}</span></td>
+          <td>${formatBytes(f.byte_size)}</td>
+          <td><code>${(f.sha256 || '').slice(0, 14)}…</code></td>
+          <td>${d.linked_ticket_id ? `<a href="${deskTicketUrl(d.linked_ticket_id)}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;">${d.linked_ticket_id} ↗</a>` : `<span class="badge badge-wait">Awaiting Intake</span>`}</td>
+        </tr>`);
+    });
+  });
+
+  tbody.innerHTML = rows.length
+    ? rows.join('')
+    : `<tr><td colspan="7" class="muted" style="padding:18px;text-align:center;">No files in this directory segment yet.</td></tr>`;
+
+  tbody.querySelectorAll('tr[data-pick-drop]').forEach((tr) => {
+    tr.addEventListener('click', () => {
+      selectedFilter = {
+        type: 'drop',
+        firm: tr.dataset.pickFirm,
+        matter: tr.dataset.pickMatter,
+        dropId: tr.dataset.pickDrop,
+        subfolder: selectedFilter.subfolder || '',
+      };
+      renderStaffTree();
+      renderExplorerPane();
+    });
+  });
+
+  // Render detailed inspector for selected drop (or all matching drops)
+  const insp = $('ftp-drop-inspector');
+  const inspectList = activeDrop ? [activeDrop] : matching.slice(0, 5);
+  insp.innerHTML = inspectList
     .map(
       (d) => `
-      <div class="drop-card">
+      <div class="drop-card" style="margin-bottom:12px;">
         <div class="drop-top">
           <div>
-            <strong style="font-size:15.5px;">${d.drop_id}</strong> · Matter <strong>#${d.matter_code}</strong> · ${d.drop_intent || d.collection_source}
+            <strong style="font-size:15px;">📦 ${d.drop_id}</strong> · Firm <code>/${firmSegmentOf(d)}/</code> · Matter <strong>#${d.matter_code}</strong>
             <div class="muted" style="font-size:12px;">Submitted by ${d.sender_name} (${d.sender_email}) · ${d.created_at}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             ${
               d.linked_ticket_id
                 ? `<a href="${deskTicketUrl(d.linked_ticket_id)}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;">Ticket ${d.linked_ticket_id} ↗</a>`
-                : `<span class="badge badge-wait">Awaiting Intake Review</span>
-                   <button type="button" class="btn-primary btn-convert-drop" data-drop="${d.drop_id}" style="padding:6px 12px;font-size:12.5px;">Convert to Desk Media Ticket →</button>`
+                : `<button type="button" class="btn-primary btn-convert-drop" data-drop="${d.drop_id}" style="padding:6px 12px;font-size:12.5px;">Convert to Desk Media Ticket →</button>`
             }
           </div>
         </div>
         <div class="meta-grid">
           <div><strong>Custodian / Source:</strong> ${d.custodian_label}</div>
           <div><strong>Volume:</strong> ${d.file_count} file(s) · ${formatBytes(d.total_bytes)}</div>
-          <div><strong>Subpoena Ref:</strong> ${d.subpoena_ref || '—'}</div>
-          <div><strong>HSM Key Ref:</strong> <code>${d.hsm_key_ref || 'None'}</code></div>
-          <div><strong>TZ Normalization:</strong> ${d.source_timezone || 'UTC'} → ${d.target_timezone || 'UTC'}</div>
+          <div><strong>Ref #:</strong> ${d.subpoena_ref || '—'}</div>
           <div><strong>Processing:</strong> De-NIST ${d.denist_enabled ? 'ON' : 'OFF'} · OCR ${d.ocr_enabled ? 'ON' : 'OFF'} · ${d.dedupe_preference}</div>
-          <div><strong>Date Range:</strong> ${d.date_range_filter} (${d.date_filter_scope || 'Family-Inclusive'})</div>
           <div><strong>Confidentiality:</strong> ${d.confidentiality_tier}</div>
-          <div><strong>Urgency / Deadline:</strong> ${d.urgency}${d.deadline_date ? ` (Due ${d.deadline_date})` : ''}</div>
+          <div><strong>Urgency:</strong> ${d.urgency}${d.deadline_date ? ` (Due ${d.deadline_date})` : ''}</div>
         </div>
         ${d.handling_notes ? `<div style="font-size:12.5px;margin-bottom:8px;"><strong>Counsel Instructions:</strong> ${d.handling_notes}</div>` : ''}
-        <div class="file-chip-list">
-          ${(d.files || [])
-            .map(
-              (f) => `<div class="file-chip" style="word-break:break-all;">
-                <strong>${f.filename}</strong> (${f.byte_size.toLocaleString()} bytes) · MD5: <code>${f.md5}</code> · SHA-256: <code>${f.sha256}</code>
-              </div>`
-            )
-            .join('')}
-        </div>
-        <div class="path-box">
-          <div><strong>Immutable Raw Vault:</strong> <code>${d.raw_path}</code></div>
-          <div><strong>Editable Windows Prep Workspace:</strong> <code>${d.prep_path}</code></div>
+        <div class="path-box" style="margin-bottom:0;">
+          <div><strong>🔒 Immutable Raw Vault:</strong> <code>${d.raw_path}</code></div>
+          <div><strong>✏️ Editable Windows Prep Workspace:</strong> <code>${d.prep_path}</code></div>
           <div><strong>Manifest SHA-256:</strong> <code>${d.manifest_sha256}</code></div>
         </div>
       </div>`
     )
     .join('');
 
-  el.querySelectorAll('.btn-convert-drop').forEach((btn) => {
+  document.querySelectorAll('.btn-convert-drop').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!confirm(`Convert ${btn.dataset.drop} into an actionable Media Intake Ticket in tracer Desk?`)) return;
       btn.disabled = true;
@@ -115,6 +234,58 @@ async function loadDrops() {
       }
     });
   });
+}
+
+async function loadDrops() {
+  if (!staffToken) {
+    $('staff-login-gate').classList.remove('hidden');
+    $('staff-queue-content').classList.add('hidden');
+    $('drop-count-badge').textContent = '🔒';
+    return;
+  }
+  const res = await fetch('/api/drops', {
+    headers: { Authorization: `Bearer ${staffToken}` },
+  });
+  if (res.status === 401) {
+    staffToken = null;
+    localStorage.removeItem('tracer_drop_staff_token');
+    $('staff-login-gate').classList.remove('hidden');
+    $('staff-queue-content').classList.add('hidden');
+    return;
+  }
+  allDrops = await res.json();
+  $('staff-login-gate').classList.add('hidden');
+  $('staff-queue-content').classList.remove('hidden');
+  $('drop-count-badge').textContent = allDrops.length;
+  renderStaffTree();
+  renderExplorerPane();
+}
+
+// Live FTP folder path updates
+['d-firm', 'd-matter', 'd-sender-email'].forEach((id) => {
+  $(id)?.addEventListener('input', updateLiveFtpPreview);
+});
+$('ftp-tree-filter')?.addEventListener('input', renderStaffTree);
+
+// Staged file preview inside FTP dropzone
+$('d-files')?.addEventListener('change', () => {
+  const files = Array.from($('d-files').files || []);
+  const el = $('staged-files-preview');
+  if (!files.length) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.classList.remove('hidden');
+  el.innerHTML =
+    `<div style="font-weight:600;margin-bottom:4px;">Staged for FTP Transfer (${files.length} file${files.length === 1 ? '' : 's'}):</div>` +
+    files.map((f) => `<div>📄 ${f.name} <span class="muted">(${formatBytes(f.size)})</span></div>`).join('');
+});
+
+const ftpDz = $('ftp-dropzone');
+if (ftpDz) {
+  ftpDz.addEventListener('dragover', (e) => { e.preventDefault(); ftpDz.classList.add('drag-over'); });
+  ftpDz.addEventListener('dragleave', () => ftpDz.classList.remove('drag-over'));
+  ftpDz.addEventListener('drop', () => ftpDz.classList.remove('drag-over'));
 }
 
 document.querySelectorAll('.mode-tab').forEach((btn) => {
@@ -155,7 +326,9 @@ $('staff-logout-btn').addEventListener('click', () => {
 $('refresh-drops-btn').addEventListener('click', loadDrops);
 $('drop-clear-btn').addEventListener('click', () => {
   $('drop-form').reset();
+  $('staged-files-preview').classList.add('hidden');
   $('drop-receipt-box').classList.add('hidden');
+  updateLiveFtpPreview();
 });
 
 $('drop-form').addEventListener('submit', async (e) => {
@@ -164,12 +337,15 @@ $('drop-form').addEventListener('submit', async (e) => {
   const submitBtn = $('drop-submit-btn');
   submitBtn.disabled = true;
   box.classList.remove('hidden', 'err');
-  box.textContent = 'Uploading, computing full MD5 + SHA-256 hashes, and sealing immutable staging archive...';
+  box.textContent = 'Uploading to segmented FTP directory, computing full MD5 + SHA-256 hashes, and sealing immutable archive...';
+
+  const firmName = ($('d-firm')?.value || '').trim();
+  const senderLabel = firmName ? `${$('d-sender-name').value.trim()} (${firmName})` : $('d-sender-name').value.trim();
 
   const fd = new FormData();
   fd.append('matter_code', $('d-matter').value.trim());
   fd.append('subpoena_ref', $('d-subpoena').value.trim());
-  fd.append('sender_name', $('d-sender-name').value.trim());
+  fd.append('sender_name', senderLabel);
   fd.append('sender_email', $('d-sender-email').value.trim());
   fd.append('custodian_label', $('d-custodian').value.trim());
   fd.append('drop_intent', $('d-intent').value);
@@ -202,13 +378,13 @@ $('drop-form').addEventListener('submit', async (e) => {
       .join('');
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <strong>Chain-of-Custody Transfer Sealed: ${data.drop_id}</strong>
+        <strong>FTP Transfer Sealed: ${data.drop_id}</strong>
         <button type="button" id="download-coc-receipt" class="btn-secondary" style="padding:5px 10px;font-size:12px;">Download CoC Receipt (JSON)</button>
       </div>
-      <div style="margin-top:6px;">Matter <strong>#${data.matter_code}</strong> · <strong>${data.file_count}</strong> file(s) · ${formatBytes(data.total_bytes)}</div>
+      <div style="margin-top:6px;">Directory: <code>${$('live-ftp-path').textContent}${data.drop_id}/</code> · <strong>${data.file_count}</strong> file(s) · ${formatBytes(data.total_bytes)}</div>
       <div style="word-break:break-all;">Manifest SHA-256: <code>${data.manifest_sha256}</code></div>
       ${filesHtml}
-      <div style="margin-top:6px;">Status: <strong>Awaiting Intake PM Review</strong> (no ticket auto-created).</div>
+      <div style="margin-top:6px;">Status: <strong>Awaiting Intake Review</strong> (no ticket auto-created).</div>
     `;
     $('download-coc-receipt').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(lastReceipt, null, 2)], { type: 'application/json' });
@@ -219,6 +395,7 @@ $('drop-form').addEventListener('submit', async (e) => {
     });
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
     $('d-files').value = '';
+    $('staged-files-preview').classList.add('hidden');
   } catch (err) {
     box.classList.add('err');
     box.textContent = err.message;
@@ -226,3 +403,5 @@ $('drop-form').addEventListener('submit', async (e) => {
     submitBtn.disabled = false;
   }
 });
+
+updateLiveFtpPreview();
