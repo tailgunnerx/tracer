@@ -724,6 +724,9 @@ function siblingUrl(targetApp) {
   if (hostname.startsWith('drop.')) {
     return `${protocol}//${hostname.replace(/^drop\./, `${targetApp}.`)}${port ? ':' + port : ''}`;
   }
+  if (hostname !== 'localhost' && hostname !== '127.0.0.1' && !/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
+    return `${protocol}//${targetApp}.${hostname}${port ? ':' + port : ''}`;
+  }
   const ports = { desk: '4001', discovery: '4002', drop: '4003' };
   const targetPort = ports[targetApp] || '4002';
   return `${protocol}//${hostname}:${targetPort}`;
