@@ -851,6 +851,24 @@
     </section>
   </div>
 
+  <!-- Right-Click Context Menu for Document Review Grid -->
+  <div id="doc-context-menu" class="ctx-menu hidden" role="menu" aria-label="Document Actions">
+    <div id="ctx-header" class="ctx-header">Document Actions</div>
+    <button type="button" class="ctx-item" data-ctx="open">Open Document Preview</button>
+    <button type="button" class="ctx-item" data-ctx="popout">Pop Out to Second Window</button>
+    <button type="button" class="ctx-item" data-ctx="family">Inspect Family Tree</button>
+    <button type="button" class="ctx-item" data-ctx="metadata">View EDRM Metadata</button>
+    <div class="ctx-sep"></div>
+    <button type="button" class="ctx-item" data-ctx="code-responsive">Code: Responsive <span class="ctx-key">R</span></button>
+    <button type="button" class="ctx-item" data-ctx="code-nonresp">Code: Non-Responsive <span class="ctx-key">N</span></button>
+    <button type="button" class="ctx-item" data-ctx="code-priv">Code: Attorney-Client Privileged <span class="ctx-key">P</span></button>
+    <button type="button" class="ctx-item" data-ctx="code-hot">Code: Hot / Key Document <span class="ctx-key">H</span></button>
+    <div class="ctx-sep"></div>
+    <button type="button" class="ctx-item" data-ctx="pdf">Download Bates-Stamped PDF</button>
+    <button type="button" class="ctx-item" data-ctx="copy-bates">Copy Control / Bates Number</button>
+    <button type="button" class="ctx-item" data-ctx="copy-sha256">Copy SHA-256 Hash</button>
+  </div>
+
   <script src="/app.js"></script>
 </body>
 </html>

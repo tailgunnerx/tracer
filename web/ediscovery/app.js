@@ -182,8 +182,80 @@ function renderDocs() {
 
   tbody.querySelectorAll('tr[data-id]').forEach((tr) => {
     tr.addEventListener('click', () => openDocument(tr.dataset.id));
+    tr.addEventListener('contextmenu', async (e) => {
+      e.preventDefault();
+      const docId = tr.dataset.id;
+      await openDocument(docId);
+      showDocContextMenu(e.clientX, e.clientY, state.selectedDoc);
+    });
   });
 }
+
+function hideDocContextMenu() {
+  $('doc-context-menu')?.classList.add('hidden');
+}
+
+function showDocContextMenu(x, y, doc) {
+  const menu = $('doc-context-menu');
+  if (!menu || !doc) return;
+  $('ctx-header').textContent = `${doc.control_number || doc.doc_id} — ${doc.filename}`;
+  menu.classList.remove('hidden');
+  const mw = menu.offsetWidth || 250;
+  const mh = menu.offsetHeight || 340;
+  const left = Math.min(x, window.innerWidth - mw - 10);
+  const top = Math.min(y, window.innerHeight - mh - 10);
+  menu.style.left = `${Math.max(8, left)}px`;
+  menu.style.top = `${Math.max(8, top)}px`;
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#doc-context-menu')) hideDocContextMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') hideDocContextMenu();
+});
+window.addEventListener('scroll', hideDocContextMenu, true);
+
+$('doc-context-menu')?.querySelectorAll('.ctx-item').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const action = btn.dataset.ctx;
+    const d = state.selectedDoc;
+    hideDocContextMenu();
+    if (!d) return;
+    if (action === 'open') {
+      state.viewerTab = 'native';
+      renderDocumentPreview();
+    } else if (action === 'popout') {
+      $('btn-popout')?.click();
+    } else if (action === 'family') {
+      document.querySelector('.left-tab[data-left="family"]')?.click();
+    } else if (action === 'metadata') {
+      document.querySelector('.viewer-tab[data-vtab="metadata"]')?.click();
+    } else if (action === 'code-responsive') {
+      if ($('code-status')) $('code-status').value = 'Reviewed';
+      if ($('code-resp')) $('code-resp').value = 'Responsive';
+      $('save-coding-btn')?.click();
+    } else if (action === 'code-nonresp') {
+      if ($('code-status')) $('code-status').value = 'Reviewed';
+      if ($('code-resp')) $('code-resp').value = 'Non-Responsive';
+      $('save-coding-btn')?.click();
+    } else if (action === 'code-priv') {
+      if ($('code-status')) $('code-status').value = 'Reviewed';
+      if ($('code-priv')) $('code-priv').value = 'Attorney-Client Privileged';
+      $('save-coding-btn')?.click();
+    } else if (action === 'code-hot') {
+      if ($('code-status')) $('code-status').value = 'Reviewed';
+      if ($('code-resp')) $('code-resp').value = 'Hot / Key Document';
+      $('save-coding-btn')?.click();
+    } else if (action === 'pdf') {
+      $('btn-export-pdf')?.click();
+    } else if (action === 'copy-bates') {
+      await navigator.clipboard?.writeText(d.control_number || d.doc_id).catch(() => {});
+    } else if (action === 'copy-sha256') {
+      await navigator.clipboard?.writeText(d.sha256 || '').catch(() => {});
+    }
+  });
+});
 
 function renderDocumentPreview() {
   const d = state.selectedDoc;

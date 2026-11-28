@@ -1271,3 +1271,66 @@ kbd {
 .bar-meta { display: flex; justify-content: space-between; margin-bottom: 4px; }
 .bar-track { height: 8px; background: #eef2f6; border-radius: 999px; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--emerald); border-radius: 999px; }
+
+/* Right-Click Context Menu (Document Review Grid) */
+.ctx-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 245px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ctx-header {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  padding: 5px 10px 6px;
+  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctx-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #1e293b;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ctx-item:hover {
+  background: #eff6ff;
+  color: #1e40af;
+}
+.ctx-sep {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 4px 6px;
+}
+.ctx-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
