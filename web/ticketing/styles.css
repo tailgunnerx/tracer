@@ -950,3 +950,11 @@ input:focus, select:focus, textarea:focus {
 .issue-inspector {
   padding: 14px;
 }
+
+/* Prevent pill badges (Priority / Status) from wrapping & splitting borders */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  line-height: 1.25;
+}
