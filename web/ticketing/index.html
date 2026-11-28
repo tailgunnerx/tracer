@@ -37,19 +37,35 @@
       </div>
 
       <div class="sample-section">
-        <div class="sample-label">Sample workspace accounts</div>
+        <div class="sample-label">Tracer staff workspace accounts (password: <code>tracer-demo</code>)</div>
         <div class="sample-grid">
           <button type="button" class="sample-card" data-email="pm@ops.local">
-            <strong>Maya Lin</strong>
-            <span>Project Manager · Desk only</span>
+            <strong>Morgan Vance (@pm)</strong>
+            <span>Operations Manager · Desk + CEO Reports</span>
           </button>
-          <button type="button" class="sample-card" data-email="litsupport@tracerlegal.com">
-            <strong>Alex Rivera</strong>
-            <span>LitSupport · Desk + Discovery</span>
+          <button type="button" class="sample-card" data-email="cpu@tracerlegal.com">
+            <strong>Maya Lin (@cpu)</strong>
+            <span>CPU Ticket Maker · Desk + Drop</span>
+          </button>
+          <button type="button" class="sample-card" data-email="bruce@tracerlegal.com">
+            <strong>Bruce Miller (@bruce)</strong>
+            <span>Accounts Receivable · Clients &amp; SOWs</span>
+          </button>
+          <button type="button" class="sample-card" data-email="disco1@tracerlegal.com">
+            <strong>Alex Rivera (@disco1)</strong>
+            <span>eDiscovery Specialist #1 · Desk + Discovery</span>
+          </button>
+          <button type="button" class="sample-card" data-email="disco2@tracerlegal.com">
+            <strong>Taylor Kim (@disco2)</strong>
+            <span>eDiscovery Specialist #2 (QA) · Desk + Discovery</span>
+          </button>
+          <button type="button" class="sample-card" data-email="coord1@tracerlegal.com">
+            <strong>Casey Morales (@coord1)</strong>
+            <span>Project Coordinator · Final QC Sign-Off</span>
           </button>
           <button type="button" class="sample-card sample-blocked" data-email="reviewer@vault.local">
             <strong>Jordan Brooks</strong>
-            <span class="text-danger">Discovery only · Blocked here</span>
+            <span class="text-danger">Client Reviewer · 403 Blocked here</span>
           </button>
           <button type="button" class="sample-card" data-email="admin@tracerlegal.com">
             <strong>Sam Patel</strong>
@@ -155,6 +171,13 @@
             <span>Processing Receipts</span>
             <span id="badge-receipts" class="nav-badge">0</span>
           </button>
+          <button class="nav-item" data-tab="sows">
+            <span>Clients &amp; SOWs</span>
+            <span id="badge-sows" class="nav-badge">0</span>
+          </button>
+          <button class="nav-item" data-tab="reports">
+            <span>Ops &amp; CEO Reports</span>
+          </button>
           <button class="nav-item" data-tab="billing">
             <span>Billing &amp; Volume</span>
           </button>
@@ -255,6 +278,158 @@
         </div>
       </section>
 
+      <!-- Clients & SOW Agreements Tab (@bruce Accounts Receivable) -->
+      <section id="tab-sows" class="tab-panel subpage-scroll hidden">
+        <div class="page-header">
+          <div>
+            <h1>Clients &amp; Statement of Work (SOW) Agreements</h1>
+            <p class="muted">Managed by Accounts Receivable (<code>@bruce</code>) &amp; Operations Manager (<code>@pm</code>). SOW rate cards drive real-time revenue &amp; profitability reporting for <code>@ceo</code>.</p>
+          </div>
+          <button id="refresh-sows" class="btn-secondary">Refresh</button>
+        </div>
+
+        <div class="card" style="margin-bottom:18px;">
+          <h3 style="margin:0 0 10px;font-size:15px;">Create New Client SOW Agreement</h3>
+          <form id="new-sow-form" class="modal-grid-2">
+            <label>
+              <span>Client / Law Firm Name *</span>
+              <input id="sow-client" type="text" placeholder="e.g., Apex Bio Therapeutics / Bennett &amp; Cole LLP" required />
+            </label>
+            <label>
+              <span>Matter *</span>
+              <select id="sow-matter" required></select>
+            </label>
+            <label>
+              <span>Law Firm Billing Contact *</span>
+              <input id="sow-contact" type="text" placeholder="e.g., Claire Bennett, Esq. (cbennett@outsidecounsel.law)" required />
+            </label>
+            <label>
+              <span>SOW Status</span>
+              <select id="sow-status">
+                <option value="Active">Active</option>
+                <option value="Draft">Draft</option>
+                <option value="Amended">Amended</option>
+              </select>
+            </label>
+            <label>
+              <span>Ingestion Rate ($ / GB)</span>
+              <input id="sow-ing" type="number" step="0.01" value="125.00" required />
+            </label>
+            <label>
+              <span>Hosting Rate ($ / GB / Mo)</span>
+              <input id="sow-host" type="number" step="0.01" value="18.00" required />
+            </label>
+            <label>
+              <span>Physical Scan / OCR Rate ($ / Page)</span>
+              <input id="sow-scan" type="number" step="0.01" value="0.12" required />
+            </label>
+            <label>
+              <span>Production Deliverable Flat Fee ($)</span>
+              <input id="sow-prod" type="number" step="0.01" value="350.00" required />
+            </label>
+            <label style="grid-column:1/-1;">
+              <span>SOW Scope, Volume Tiers &amp; Billing Notes</span>
+              <input id="sow-notes" type="text" placeholder="e.g., Net-30 terms, 1 GB minimum ingestion unit, SEC delivery formatting included." />
+            </label>
+            <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn-primary">Save Client SOW Agreement</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>SOW ID</th>
+                <th>Client</th>
+                <th>Matter</th>
+                <th>Billing Contact</th>
+                <th>Rate Card (Ingest / Host / Scan / Prod)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="sows-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Operations & CEO Executive Reports Tab (@pm -> @ceo) -->
+      <section id="tab-reports" class="tab-panel subpage-scroll hidden">
+        <div class="page-header">
+          <div>
+            <h1>Manager Operations &amp; CEO Profitability Reports</h1>
+            <p class="muted">Real-time employee daily activity, ticket QA throughput, and SOW-backed revenue metrics prepared by <code>@pm</code> for <code>@ceo</code>.</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="refresh-reports" class="btn-secondary">Refresh</button>
+            <button id="export-ceo-report" class="btn-primary">Export Executive Brief (JSON)</button>
+          </div>
+        </div>
+        <div id="ops-kpis" class="billing-kpi-grid"></div>
+        <div class="modal-grid-2" style="margin-bottom:18px;">
+          <div class="card">
+            <h3 style="margin:0 0 10px;font-size:15px;">Revenue Breakdown by Stream (SOW-Backed)</h3>
+            <div id="ops-revenue-chart"></div>
+          </div>
+          <div class="card">
+            <h3 style="margin:0 0 10px;font-size:15px;">Daily Employee Activity &amp; Throughput</h3>
+            <div id="ops-employee-chart"></div>
+          </div>
+        </div>
+        <div class="card table-card" style="margin-bottom:18px;">
+          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Employee Daily Scorecard (Who Created, Signed QA, &amp; Completed What)</h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th>Role</th>
+                <th>Created</th>
+                <th>QA / Phases Signed</th>
+                <th>Conversions</th>
+                <th>Receipts</th>
+                <th>Closed</th>
+                <th>Last Active (UTC)</th>
+              </tr>
+            </thead>
+            <tbody id="ops-employees-tbody"></tbody>
+          </table>
+        </div>
+        <div class="card table-card" style="margin-bottom:18px;">
+          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Matter Profitability &amp; SOW Revenue Summary</h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Matter</th>
+                <th>Client</th>
+                <th>SOW</th>
+                <th>Tickets</th>
+                <th>Pages Scanned</th>
+                <th>Ingest + Host Rev</th>
+                <th>Scan + Prod Rev</th>
+                <th>Total Est. Revenue</th>
+              </tr>
+            </thead>
+            <tbody id="ops-profit-tbody"></tbody>
+          </table>
+        </div>
+        <div class="card table-card">
+          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Live Daily Activity Log (Audit Trail)</h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Timestamp (UTC)</th>
+                <th>Employee</th>
+                <th>Action</th>
+                <th>Ref</th>
+                <th>Summary</th>
+              </tr>
+            </thead>
+            <tbody id="ops-activity-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Billing & Volume Telemetry Tab (Zero-PII) -->
       <section id="tab-billing" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
@@ -271,7 +446,7 @@
               <tr>
                 <th>Matter</th>
                 <th>Client</th>
-                <th>Tickets (Open / Total)</th>
+                <th>Tickets (Active / Total)</th>
                 <th>Receipts</th>
                 <th>Docs Processed</th>
                 <th>Deduped / De-NISTed</th>
@@ -382,6 +557,31 @@
             <label>
               <span>Out-of-Band HSM / Key Vault Ref</span>
               <input id="nt-hsm" type="text" placeholder="e.g., HSM-VAULT-KEY-041 (never raw password)" />
+            </label>
+            <label>
+              <span>Physical-to-Scanned Conversion Required?</span>
+              <select id="nt-conv-req">
+                <option value="false">No (Native Electronic ESI)</option>
+                <option value="true">Yes (Paper / Physical Media Scanning)</option>
+              </select>
+            </label>
+            <label>
+              <span>Media / Box Type</span>
+              <select id="nt-media-type">
+                <option value="Electronic Drop">Electronic Drop</option>
+                <option value="Paper Boxes">Paper Boxes</option>
+                <option value="Encrypted HDD">Encrypted HDD</option>
+                <option value="USB Flash">USB Flash</option>
+                <option value="CD / DVD">CD / DVD</option>
+              </select>
+            </label>
+            <label>
+              <span>Box / Media Barcode ID</span>
+              <input id="nt-box-id" type="text" placeholder="e.g., BOX-2026-014" />
+            </label>
+            <label>
+              <span>Initial Pages Scanned</span>
+              <input id="nt-pages" type="number" min="0" value="0" />
             </label>
           </div>
           <label style="margin-bottom:0;">

@@ -7,10 +7,11 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Multipart, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use ediscovery_engine::{
-    CreateMatterInput, DedupeScope, IngestionOptions, OverlayRowInput, SearchQuery, VaultEngine,
+    CreateMatterInput, DedupeScope, IngestionOptions, OverlayRowInput, SearchQuery,
+    UpsertMatterMemberInput, VaultEngine,
 };
 use futures_util::SinkExt;
 use serde::{Deserialize, Serialize};
@@ -121,9 +122,18 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/matters", get(list_matters).post(create_matter))
         .route("/api/matters/next-id", get(next_matter_id))
         .route("/api/matters/:matter_id", patch(update_matter_archive))
+        .route(
+            "/api/matters/:matter_code/members",
+            get(list_matter_members).post(upsert_matter_member),
+        )
+        .route(
+            "/api/matters/:matter_code/members/:member_id",
+            delete(delete_matter_member),
+        )
         .route("/api/documents", get(list_documents))
         .route("/api/documents/:doc_id", get(get_document))
         .route("/api/documents/:doc_id/family", get(get_document_family))
+        .route("/api/documents/:doc_id/pdf", get(export_document_pdf))
         .route("/api/filters", get(get_filters))
         .route("/api/eca", get(get_eca))
         .route("/api/productions/concordance", get(export_concordance))
@@ -530,6 +540,85 @@ async fn export_concordance(
             dat,
         )
             .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn export_document_pdf(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.generate_document_pdf(&doc_id) {
+        Ok(Some((filename, bytes))) => {
+            let disp = format!("attachment; filename=\"{}\"", filename);
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, "application/pdf".to_string()),
+                    (header::CONTENT_DISPOSITION, disp),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Document not found"),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn list_matter_members(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.list_matter_members(&matter_code) {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn upsert_matter_member(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+    Json(req): Json<UpsertMatterMemberInput>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if !req.ticket_id.trim().is_empty() {
+        if let Err(resp) = validate_open_ticket(&state, &req.ticket_id).await {
+            return resp;
+        }
+    }
+    match state
+        .engine
+        .upsert_matter_member(&matter_code, &claims.email, req)
+    {
+        Ok(m) => (StatusCode::CREATED, Json(m)).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn delete_matter_member(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath((matter_code, member_id)): AxumPath<(String, i64)>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.delete_matter_member(&matter_code, member_id) {
+        Ok(true) => Json(serde_json::json!({ "deleted": true })).into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Matter member not found"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

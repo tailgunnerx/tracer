@@ -26,7 +26,7 @@
       <div id="login-form" class="login-form" role="region" aria-label="Sign in">
         <label>
           <span>Work email</span>
-          <input id="email" type="text" inputmode="email" value="litsupport@tracerlegal.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
+          <input id="email" type="text" inputmode="email" value="disco1@tracerlegal.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
         </label>
         <label>
           <span>Password</span>
@@ -37,19 +37,35 @@
       </div>
 
       <div class="sample-section">
-        <div class="sample-label">Sample workspace accounts</div>
+        <div class="sample-label">Tracer staff &amp; client accounts (password: <code>tracer-demo</code>)</div>
         <div class="sample-grid">
-          <button type="button" class="sample-card sample-blocked" data-email="pm@ops.local">
-            <strong>Maya Lin</strong>
-            <span class="text-danger">Desk only · 403 Blocked here</span>
+          <button type="button" class="sample-card" data-email="disco1@tracerlegal.com">
+            <strong>Alex Rivera (@disco1)</strong>
+            <span>eDiscovery Specialist #1 · Desk + Discovery</span>
           </button>
-          <button type="button" class="sample-card" data-email="litsupport@tracerlegal.com">
-            <strong>Alex Rivera</strong>
-            <span>LitSupport · Desk + Discovery</span>
+          <button type="button" class="sample-card" data-email="disco2@tracerlegal.com">
+            <strong>Taylor Kim (@disco2)</strong>
+            <span>eDiscovery Specialist #2 (QA) · Desk + Discovery</span>
+          </button>
+          <button type="button" class="sample-card" data-email="coord1@tracerlegal.com">
+            <strong>Casey Morales (@coord1)</strong>
+            <span>Project Coordinator · Desk + Discovery</span>
           </button>
           <button type="button" class="sample-card" data-email="reviewer@vault.local">
             <strong>Jordan Brooks</strong>
-            <span>Reviewer · Discovery only</span>
+            <span>Client Reviewer · Discovery only</span>
+          </button>
+          <button type="button" class="sample-card sample-blocked" data-email="cpu@tracerlegal.com">
+            <strong>Maya Lin (@cpu)</strong>
+            <span class="text-danger">CPU Intake · 403 Blocked here</span>
+          </button>
+          <button type="button" class="sample-card sample-blocked" data-email="bruce@tracerlegal.com">
+            <strong>Bruce Miller (@bruce)</strong>
+            <span class="text-danger">Accounts Receivable · 403 Blocked here</span>
+          </button>
+          <button type="button" class="sample-card sample-blocked" data-email="pm@ops.local">
+            <strong>Morgan Vance (@pm)</strong>
+            <span class="text-danger">Operations Manager · 403 Blocked here</span>
           </button>
           <button type="button" class="sample-card" data-email="admin@tracerlegal.com">
             <strong>Sam Patel</strong>
@@ -350,6 +366,7 @@
         <button class="wb-mode-tab" data-tab="eca">Early Case Assessment</button>
         <button class="wb-mode-tab active" data-tab="search">Document Review <span id="badge-docs" class="tab-pill">0</span></button>
         <button class="wb-mode-tab" data-tab="productions">Productions &amp; Overlays <span id="badge-overlays" class="tab-pill">0</span></button>
+        <button class="wb-mode-tab" data-tab="members">Matter Users &amp; Permissions <span id="badge-members" class="tab-pill">0</span></button>
       </nav>
 
       <div class="home-user-bar">
@@ -448,6 +465,7 @@
               <button type="button" class="viewer-tab" data-vtab="image">Page Image</button>
             </div>
             <div class="preview-actions">
+              <button type="button" id="btn-export-pdf" class="btn-tool" title="Download Bates-stamped PDF">Download PDF</button>
               <button type="button" id="btn-ocr" class="btn-tool" title="Run OCR text extraction">OCR File</button>
               <button type="button" id="btn-popout" class="btn-tool btn-tool-accent" title="Pop out document preview into a separate window">Pop Out ↗</button>
             </div>
@@ -721,6 +739,74 @@
       </div>
 
       <div id="overlays-list" class="stack"></div>
+    </section>
+
+    <!-- TAB 5: Matter Users & Client Staff Permissions (@lawyer admin requests) -->
+    <section id="tab-members" class="tab-panel wb-subpage hidden">
+      <div class="page-header">
+        <div>
+          <h1>Matter Users &amp; Granular Permissions</h1>
+          <p class="muted">Provision outside counsel reviewers, paralegals, and law firm staff requested by <code>@lawyer</code>. Control View, Coding, Redaction, PDF Export, and Matter Admin rights.</p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <h3 style="margin:0 0 12px;font-size:15px;">Add or Update Matter User Permissions</h3>
+        <form id="member-form" class="ingest-grid">
+          <label>
+            <span>User Work Email *</span>
+            <input id="mem-email" type="email" placeholder="e.g., paralegal@outsidecounsel.law" required />
+          </label>
+          <label>
+            <span>Display Name *</span>
+            <input id="mem-name" type="text" placeholder="e.g., Marcus Vance" required />
+          </label>
+          <label>
+            <span>Organization / Law Firm</span>
+            <input id="mem-org" type="text" value="Bennett &amp; Cole LLP" />
+          </label>
+          <label>
+            <span>Role Label</span>
+            <select id="mem-role">
+              <option>Senior Associate</option>
+              <option>Contract Reviewer</option>
+              <option>Paralegal</option>
+              <option>Lead Counsel (Matter Admin)</option>
+            </select>
+          </label>
+          <label>
+            <span>Desk Ticket Ref (Optional)</span>
+            <input id="mem-ticket" type="text" placeholder="e.g., TKT-1009" />
+          </label>
+          <div style="grid-column:1/-1;display:flex;gap:18px;flex-wrap:wrap;padding:6px 0;">
+            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-view" type="checkbox" checked style="width:auto;" /> <span>View Docs</span></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-code" type="checkbox" checked style="width:auto;" /> <span>Apply Coding</span></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-redact" type="checkbox" style="width:auto;" /> <span>Apply Redactions</span></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-pdf" type="checkbox" checked style="width:auto;" /> <span>Export PDF</span></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-admin" type="checkbox" style="width:auto;" /> <span>Matter Admin</span></label>
+          </div>
+          <div>
+            <button type="submit" class="btn-discovery">Save User &amp; Permissions</button>
+          </div>
+        </form>
+        <div id="member-status" class="status-banner hidden"></div>
+      </div>
+
+      <div class="card table-card">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Organization</th>
+              <th>Role</th>
+              <th>Permissions</th>
+              <th>Ticket Ref</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="members-tbody"></tbody>
+        </table>
+      </div>
     </section>
   </div>
 

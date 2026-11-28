@@ -5,6 +5,8 @@ const state = {
   tickets: [],
   receipts: [],
   billing: [],
+  sows: [],
+  opsReport: null,
   directory: [],
   activeMatterFilter: '',
   selectedTicketId: null,
@@ -73,6 +75,12 @@ function renderMatters() {
   select.innerHTML = state.matters
     .map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name}</option>`)
     .join('');
+  const sowSelect = $('sow-matter');
+  if (sowSelect) {
+    sowSelect.innerHTML = state.matters
+      .map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name} (${m.client})</option>`)
+      .join('');
+  }
 }
 
 function populateAssigneeDropdowns() {
@@ -81,7 +89,7 @@ function populateAssigneeDropdowns() {
   if (ntAssignee) {
     ntAssignee.innerHTML = eligible
       .map(
-        (u) => `<option value="${u.email}" ${u.email === 'litsupport@tracerlegal.com' ? 'selected' : ''}>${u.display_name} (${u.role})</option>`
+        (u) => `<option value="${u.email}" ${u.email === 'disco1@tracerlegal.com' ? 'selected' : ''}>${u.display_name} (${u.role})</option>`
       )
       .join('');
   }
@@ -261,6 +269,74 @@ async function renderTicketDetail() {
         <select id="assignee-select">${assigneeOpts}</select>
       </label>
     </div>
+    <div id="ticket-detail-error" class="alert-error hidden"></div>
+
+    <!-- 4-Phase Ticket Execution & Mandatory QA Sign-Off Bar -->
+    <div class="qa-phase-box">
+      <div class="qa-phase-title">Ticket Execution &amp; Mandatory QA Sign-Off Workflow</div>
+      <div class="qa-phase-grid">
+        <div class="qa-step ${t.phase_intake_by ? 'done' : ''}">
+          <div class="qa-step-name">1. CPU Intake</div>
+          <div class="qa-step-meta">${t.phase_intake_by ? `✓ ${t.phase_intake_by}` : 'Pending (@cpu)'}</div>
+        </div>
+        <div class="qa-step ${t.phase_execution_by ? 'done' : ''}">
+          <div class="qa-step-name">2. Execution (@disco1)</div>
+          <div class="qa-step-meta">${t.phase_execution_by ? `✓ ${t.phase_execution_by}` : 'Pending'}</div>
+          ${!t.phase_execution_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="execution">Sign Off Execution</button>` : ''}
+        </div>
+        <div class="qa-step ${t.phase_qa_by ? 'done' : ''}">
+          <div class="qa-step-name">3. Specialist QA (@disco2)</div>
+          <div class="qa-step-meta">${t.phase_qa_by ? `✓ ${t.phase_qa_by}` : 'Required before close'}</div>
+          ${!t.phase_qa_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="qa">Sign Off QA</button>` : ''}
+        </div>
+        <div class="qa-step ${t.phase_coord_by ? 'done' : ''}">
+          <div class="qa-step-name">4. Coordinator (@coord1)</div>
+          <div class="qa-step-meta">${t.phase_coord_by ? `✓ ${t.phase_coord_by}` : 'Final QC required'}</div>
+          ${!t.phase_coord_by ? `<button type="button" class="btn-primary btn-sm" data-phase="coord">Final Sign-Off</button>` : ''}
+        </div>
+      </div>
+    </div>
+
+    <!-- Physical-to-Scanned Media Conversion Data Markers (@cpu) -->
+    <div class="conv-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong style="font-size:12px;text-transform:uppercase;color:#0369a1;">Physical-to-Scanned Media Conversion Markers (@cpu)</strong>
+        <span class="badge ${t.conversion_stage === 'QC Verified' ? 'badge-closed' : 'badge-open'}">${t.conversion_stage || 'Not Applicable'}</span>
+      </div>
+      <div class="detail-controls" style="margin-bottom:8px;">
+        <label>
+          <span>Media Type</span>
+          <select id="conv-media-type">
+            ${['Electronic Drop', 'Paper Boxes', 'Encrypted HDD', 'USB Flash', 'CD / DVD']
+              .map((opt) => `<option ${t.media_type === opt ? 'selected' : ''}>${opt}</option>`)
+              .join('')}
+          </select>
+        </label>
+        <label>
+          <span>Conversion Stage</span>
+          <select id="conv-stage">
+            ${['Not Applicable', 'Received', 'Prepped', 'Scanned / Imaged', 'OCR Complete', 'QC Verified']
+              .map((opt) => `<option ${t.conversion_stage === opt ? 'selected' : ''}>${opt}</option>`)
+              .join('')}
+          </select>
+        </label>
+        <label>
+          <span>Box / Media ID</span>
+          <input id="conv-box-id" type="text" value="${t.box_id || ''}" placeholder="BOX-2026-014" />
+        </label>
+        <label>
+          <span>Pages Scanned</span>
+          <input id="conv-pages" type="number" min="0" value="${t.pages_scanned || 0}" />
+        </label>
+        <label>
+          <span>Images Created</span>
+          <input id="conv-images" type="number" min="0" value="${t.images_created || 0}" />
+        </label>
+        <div style="display:flex;align-items:flex-end;">
+          <button type="button" id="save-conv-btn" class="btn-secondary btn-sm full-width">Save Conversion Markers</button>
+        </div>
+      </div>
+    </div>
 
     ${cocHtml}
     ${checklistHtml}
@@ -317,7 +393,39 @@ async function renderTicketDetail() {
   `;
 
   $('status-select').addEventListener('change', async (e) => {
-    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ status: e.target.value }) });
+    const errEl = $('ticket-detail-error');
+    errEl.classList.add('hidden');
+    try {
+      await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ status: e.target.value }) });
+      await refreshData();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+      e.target.value = t.status;
+    }
+  });
+  panel.querySelectorAll('button[data-phase]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/api/tickets/${t.ticket_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ complete_phase: btn.dataset.phase }),
+      });
+      await refreshData();
+    });
+  });
+  $('save-conv-btn')?.addEventListener('click', async () => {
+    await api(`/api/tickets/${t.ticket_id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        conversion_required: $('conv-stage').value !== 'Not Applicable',
+        media_type: $('conv-media-type').value,
+        conversion_stage: $('conv-stage').value,
+        box_id: $('conv-box-id').value.trim(),
+        pages_scanned: Number($('conv-pages').value) || 0,
+        images_created: Number($('conv-images').value) || 0,
+        conversion_tech: state.user?.email || '',
+      }),
+    });
     await refreshData();
   });
   $('priority-select').addEventListener('change', async (e) => {
@@ -448,24 +556,155 @@ function renderDirectory() {
     .join('');
 }
 
+function renderSows() {
+  if ($('badge-sows')) $('badge-sows').textContent = state.sows.length;
+  const tbody = $('sows-tbody');
+  if (!tbody) return;
+  if (!state.sows.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">No Client SOW agreements created yet. Accounts Receivable (@bruce) can create one above.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = state.sows
+    .map(
+      (s) => `
+      <tr>
+        <td><strong>${s.sow_id}</strong></td>
+        <td>${s.client_name}</td>
+        <td>#${s.matter_code}</td>
+        <td>${s.billing_contact}</td>
+        <td>$${s.ingestion_rate_per_gb.toFixed(2)}/GB ing · $${s.hosting_rate_per_gb_mo.toFixed(2)}/GB host · $${s.scan_rate_per_page.toFixed(2)}/pg · $${s.production_flat_fee.toFixed(0)} prod</td>
+        <td><span class="badge badge-closed">${s.status}</span></td>
+      </tr>`
+    )
+    .join('');
+}
+
+function renderBarChart(containerId, items, formatter) {
+  const el = $(containerId);
+  if (!el) return;
+  if (!items.length) {
+    el.innerHTML = `<div class="muted" style="font-size:12.5px;">No activity data yet.</div>`;
+    return;
+  }
+  const max = Math.max(...items.map((x) => x.val), 1);
+  el.innerHTML = items
+    .map(
+      (x) => `
+      <div class="ops-bar-row">
+        <div class="ops-bar-head"><span>${x.label}</span><strong>${formatter(x.val)}</strong></div>
+        <div class="ops-bar-track"><div class="ops-bar-fill" style="width:${Math.max(4, Math.round((x.val / max) * 100))}%"></div></div>
+      </div>`
+    )
+    .join('');
+}
+
+function renderOperationsReport() {
+  const rep = state.opsReport;
+  if (!rep || !$('ops-kpis')) return;
+  const k = rep.company_kpis;
+  $('ops-kpis').innerHTML = `
+    <div class="billing-kpi"><div class="billing-kpi-val">$${Number(k.total_estimated_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="billing-kpi-lbl">Est. Billable Revenue (SOW-Backed)</div></div>
+    <div class="billing-kpi"><div class="billing-kpi-val">${k.closed_tickets} / ${k.total_tickets}</div><div class="billing-kpi-lbl">Tickets Completed / Total</div></div>
+    <div class="billing-kpi"><div class="billing-kpi-val">${k.qa_signed_tickets} QA · ${k.coord_signed_tickets} Coord</div><div class="billing-kpi-lbl">Mandatory QA Sign-Offs</div></div>
+    <div class="billing-kpi"><div class="billing-kpi-val">${k.total_pages_scanned.toLocaleString()} pgs · ${k.active_sows} SOWs</div><div class="billing-kpi-lbl">Physical Scans &amp; Active SOWs</div></div>
+  `;
+
+  renderBarChart(
+    'ops-revenue-chart',
+    [
+      { label: 'Ingestion Processing', val: k.estimated_ingestion_revenue || 0 },
+      { label: 'Monthly Vault Hosting', val: k.estimated_hosting_revenue || 0 },
+      { label: 'Physical Scan / OCR Conversion', val: k.estimated_conversion_revenue || 0 },
+      { label: 'Production Deliverables', val: k.estimated_production_revenue || 0 },
+    ],
+    (v) => `$${Number(v).toFixed(2)}`
+  );
+
+  renderBarChart(
+    'ops-employee-chart',
+    (rep.employee_daily_stats || []).map((e) => ({ label: `${e.actor_name} (${e.actor_role})`, val: e.total_actions })),
+    (v) => `${v} actions`
+  );
+
+  const empBody = $('ops-employees-tbody');
+  empBody.innerHTML = (rep.employee_daily_stats || []).length
+    ? rep.employee_daily_stats
+        .map(
+          (e) => `
+          <tr>
+            <td><strong>${e.actor_name}</strong><div class="muted" style="font-size:11.5px;">${e.actor_email}</div></td>
+            <td>${e.actor_role}</td>
+            <td>${e.tickets_created}</td>
+            <td>${e.phases_signed}</td>
+            <td>${e.conversion_updates}</td>
+            <td>${e.receipts_processed}</td>
+            <td>${e.tickets_closed}</td>
+            <td><code>${formatUtc(e.last_active_utc)}</code></td>
+          </tr>`
+        )
+        .join('')
+    : `<tr><td colspan="8" class="muted">No employee activity logged yet today.</td></tr>`;
+
+  const profBody = $('ops-profit-tbody');
+  profBody.innerHTML = (rep.matter_profitability || []).length
+    ? rep.matter_profitability
+        .map(
+          (m) => `
+          <tr>
+            <td><strong>#${m.matter_code} · ${m.matter_name}</strong></td>
+            <td>${m.client}</td>
+            <td><code>${m.sow_id}</code></td>
+            <td>${m.ticket_count}</td>
+            <td>${m.pages_scanned.toLocaleString()}</td>
+            <td>$${(m.ingestion_revenue + m.hosting_revenue).toFixed(2)}</td>
+            <td>$${(m.conversion_revenue + m.production_revenue).toFixed(2)}</td>
+            <td><strong>$${m.total_revenue.toFixed(2)}</strong></td>
+          </tr>`
+        )
+        .join('')
+    : `<tr><td colspan="8" class="muted">No matters synced yet.</td></tr>`;
+
+  const actBody = $('ops-activity-tbody');
+  actBody.innerHTML = (rep.recent_activity || []).length
+    ? rep.recent_activity
+        .map(
+          (a) => `
+          <tr>
+            <td><code>${formatUtc(a.created_at)}</code></td>
+            <td><strong>${a.actor_name}</strong></td>
+            <td><span class="badge badge-open">${a.action_type}</span></td>
+            <td>${a.ticket_id || (a.matter_code ? '#' + a.matter_code : '—')}</td>
+            <td>${a.summary}</td>
+          </tr>`
+        )
+        .join('')
+    : `<tr><td colspan="5" class="muted">No daily activity events recorded yet.</td></tr>`;
+}
+
 async function refreshData() {
-  const [matters, tickets, receipts, billing, directory] = await Promise.all([
+  const [matters, tickets, receipts, billing, sows, opsReport, directory] = await Promise.all([
     api('/api/matters'),
     api('/api/tickets'),
     api('/api/receipts'),
     api('/api/billing/summary'),
+    api('/api/sows').catch(() => []),
+    api('/api/reports/operations').catch(() => null),
     api('/api/directory'),
   ]);
   state.matters = matters;
   state.tickets = tickets;
   state.receipts = receipts;
   state.billing = billing;
+  state.sows = sows;
+  state.opsReport = opsReport;
   state.directory = directory;
   populateAssigneeDropdowns();
   renderMatters();
   renderTickets();
   renderReceiptsTable();
   renderBilling();
+  renderSows();
+  renderOperationsReport();
   renderDirectory();
   if (state.selectedTicketId) await renderTicketDetail();
 }
@@ -633,6 +872,35 @@ $('close-modal').addEventListener('click', () => $('ticket-modal').classList.add
 $('cancel-modal').addEventListener('click', () => $('ticket-modal').classList.add('hidden'));
 $('refresh-receipts').addEventListener('click', refreshData);
 $('refresh-billing').addEventListener('click', refreshData);
+$('refresh-sows')?.addEventListener('click', refreshData);
+$('refresh-reports')?.addEventListener('click', refreshData);
+$('export-ceo-report')?.addEventListener('click', () => {
+  if (!state.opsReport) return;
+  const blob = new Blob([JSON.stringify(state.opsReport, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tracer_ceo_executive_report_${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+});
+$('new-sow-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/api/sows', {
+    method: 'POST',
+    body: JSON.stringify({
+      client_name: $('sow-client').value.trim(),
+      matter_code: $('sow-matter').value,
+      billing_contact: $('sow-contact').value.trim(),
+      status: $('sow-status').value,
+      ingestion_rate_per_gb: Number($('sow-ing').value),
+      hosting_rate_per_gb_mo: Number($('sow-host').value),
+      scan_rate_per_page: Number($('sow-scan').value),
+      production_flat_fee: Number($('sow-prod').value),
+      notes: $('sow-notes').value.trim(),
+    }),
+  });
+  $('new-sow-form').reset();
+  await refreshData();
+});
 
 $('new-ticket-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -652,6 +920,10 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
       media_serial_no: $('nt-serial').value.trim(),
       hsm_key_ref: $('nt-hsm').value.trim(),
       source_sha256: $('nt-sha256').value.trim(),
+      conversion_required: $('nt-conv-req')?.value === 'true',
+      media_type: $('nt-media-type')?.value || '',
+      box_id: $('nt-box-id')?.value.trim() || '',
+      pages_scanned: Number($('nt-pages')?.value) || 0,
     }),
   });
   $('ticket-modal').classList.add('hidden');

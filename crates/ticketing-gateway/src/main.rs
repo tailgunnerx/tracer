@@ -57,9 +57,69 @@ pub struct Ticket {
     pub source_sha256: String,
     pub billing_code: String,
     pub sec_checklist_json: String,
+    pub conversion_required: bool,
+    pub media_type: String,
+    pub conversion_stage: String,
+    pub box_id: String,
+    pub pages_scanned: i64,
+    pub images_created: i64,
+    pub conversion_tech: String,
+    pub phase_intake_by: Option<String>,
+    pub phase_intake_at: Option<String>,
+    pub phase_execution_by: Option<String>,
+    pub phase_execution_at: Option<String>,
+    pub phase_qa_by: Option<String>,
+    pub phase_qa_at: Option<String>,
+    pub phase_coord_by: Option<String>,
+    pub phase_coord_at: Option<String>,
     pub receipt_count: i64,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ClientSow {
+    pub sow_id: String,
+    pub client_name: String,
+    pub matter_code: String,
+    pub billing_contact: String,
+    pub status: String,
+    pub ingestion_rate_per_gb: f64,
+    pub hosting_rate_per_gb_mo: f64,
+    pub scan_rate_per_page: f64,
+    pub pm_hourly_rate: f64,
+    pub production_flat_fee: f64,
+    pub notes: String,
+    pub created_by: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ActivityEvent {
+    pub event_id: i64,
+    pub actor_email: String,
+    pub actor_name: String,
+    pub actor_role: String,
+    pub action_type: String,
+    pub ticket_id: Option<String>,
+    pub matter_code: Option<String>,
+    pub summary: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EmployeeActivityRow {
+    pub actor_email: String,
+    pub actor_name: String,
+    pub actor_role: String,
+    pub tickets_created: i64,
+    pub tickets_closed: i64,
+    pub phases_signed: i64,
+    pub conversion_updates: i64,
+    pub receipts_processed: i64,
+    pub total_actions: i64,
+    pub last_active_utc: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -166,6 +226,13 @@ struct CreateTicketRequest {
     hsm_key_ref: Option<String>,
     source_sha256: Option<String>,
     billing_code: Option<String>,
+    conversion_required: Option<bool>,
+    media_type: Option<String>,
+    conversion_stage: Option<String>,
+    box_id: Option<String>,
+    pages_scanned: Option<i64>,
+    images_created: Option<i64>,
+    conversion_tech: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -176,6 +243,40 @@ struct UpdateTicketRequest {
     assignee_email: Option<String>,
     approve: Option<bool>,
     sec_checklist_json: Option<String>,
+    conversion_required: Option<bool>,
+    media_type: Option<String>,
+    conversion_stage: Option<String>,
+    box_id: Option<String>,
+    pages_scanned: Option<i64>,
+    images_created: Option<i64>,
+    conversion_tech: Option<String>,
+    complete_phase: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateSowRequest {
+    client_name: String,
+    matter_code: String,
+    billing_contact: String,
+    status: Option<String>,
+    ingestion_rate_per_gb: Option<f64>,
+    hosting_rate_per_gb_mo: Option<f64>,
+    scan_rate_per_page: Option<f64>,
+    pm_hourly_rate: Option<f64>,
+    production_flat_fee: Option<f64>,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateSowRequest {
+    billing_contact: Option<String>,
+    status: Option<String>,
+    ingestion_rate_per_gb: Option<f64>,
+    hosting_rate_per_gb_mo: Option<f64>,
+    scan_rate_per_page: Option<f64>,
+    pm_hourly_rate: Option<f64>,
+    production_flat_fee: Option<f64>,
+    notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -274,6 +375,35 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
             completed_at TEXT NOT NULL,
             received_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS client_sows (
+            sow_id TEXT PRIMARY KEY,
+            client_name TEXT NOT NULL,
+            matter_code TEXT NOT NULL,
+            billing_contact TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Active',
+            ingestion_rate_per_gb REAL NOT NULL DEFAULT 125.0,
+            hosting_rate_per_gb_mo REAL NOT NULL DEFAULT 18.0,
+            scan_rate_per_page REAL NOT NULL DEFAULT 0.12,
+            pm_hourly_rate REAL NOT NULL DEFAULT 225.0,
+            production_flat_fee REAL NOT NULL DEFAULT 350.0,
+            notes TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS activity_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor_email TEXT NOT NULL,
+            actor_name TEXT NOT NULL,
+            actor_role TEXT NOT NULL,
+            action_type TEXT NOT NULL,
+            ticket_id TEXT,
+            matter_code TEXT,
+            summary TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
         "#,
     )?;
 
@@ -291,6 +421,21 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         "ALTER TABLE tickets ADD COLUMN source_sha256 TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE tickets ADD COLUMN billing_code TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE tickets ADD COLUMN sec_checklist_json TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE tickets ADD COLUMN conversion_required INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE tickets ADD COLUMN media_type TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE tickets ADD COLUMN conversion_stage TEXT NOT NULL DEFAULT 'Not Applicable'",
+        "ALTER TABLE tickets ADD COLUMN box_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE tickets ADD COLUMN pages_scanned INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE tickets ADD COLUMN images_created INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE tickets ADD COLUMN conversion_tech TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE tickets ADD COLUMN phase_intake_by TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_intake_at TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_execution_by TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_execution_at TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_qa_by TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_qa_at TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_coord_by TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_coord_at TEXT",
         "ALTER TABLE operational_receipts ADD COLUMN documents_denisted INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE operational_receipts ADD COLUMN raw_bytes INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE operational_receipts ADD COLUMN expanded_bytes INTEGER NOT NULL DEFAULT 0",
@@ -317,6 +462,9 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         )
         .route("/api/receipts", get(list_receipts))
         .route("/api/billing/summary", get(billing_summary))
+        .route("/api/sows", get(list_sows).post(create_sow))
+        .route("/api/sows/:sow_id", patch(update_sow))
+        .route("/api/reports/operations", get(operations_report))
         .route("/api/directory", get(list_directory))
         .route(
             "/internal/tickets/:ticket_id/validate",
@@ -463,6 +611,34 @@ async fn list_matters(State(state): State<DeskState>, headers: HeaderMap) -> Res
     }
 }
 
+fn log_activity(
+    conn: &Connection,
+    actor_email: &str,
+    actor_name: &str,
+    actor_role: &str,
+    action_type: &str,
+    ticket_id: Option<&str>,
+    matter_code: Option<&str>,
+    summary: &str,
+) {
+    let now = Utc::now().to_rfc3339();
+    let _ = conn.execute(
+        r#"INSERT INTO activity_events
+           (actor_email, actor_name, actor_role, action_type, ticket_id, matter_code, summary, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"#,
+        params![
+            actor_email,
+            actor_name,
+            actor_role,
+            action_type,
+            ticket_id,
+            matter_code,
+            summary,
+            now
+        ],
+    );
+}
+
 fn map_ticket_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Ticket> {
     Ok(Ticket {
         ticket_id: r.get(0)?,
@@ -485,9 +661,24 @@ fn map_ticket_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Ticket> {
         source_sha256: r.get(17)?,
         billing_code: r.get(18)?,
         sec_checklist_json: r.get(19)?,
-        receipt_count: r.get(20)?,
-        created_at: r.get(21)?,
-        updated_at: r.get(22)?,
+        conversion_required: r.get::<_, i64>(20)? != 0,
+        media_type: r.get(21)?,
+        conversion_stage: r.get(22)?,
+        box_id: r.get(23)?,
+        pages_scanned: r.get(24)?,
+        images_created: r.get(25)?,
+        conversion_tech: r.get(26)?,
+        phase_intake_by: r.get(27)?,
+        phase_intake_at: r.get(28)?,
+        phase_execution_by: r.get(29)?,
+        phase_execution_at: r.get(30)?,
+        phase_qa_by: r.get(31)?,
+        phase_qa_at: r.get(32)?,
+        phase_coord_by: r.get(33)?,
+        phase_coord_at: r.get(34)?,
+        receipt_count: r.get(35)?,
+        created_at: r.get(36)?,
+        updated_at: r.get(37)?,
     })
 }
 
@@ -502,6 +693,10 @@ async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Res
                   t.approval_status, t.approved_by, t.approved_at,
                   t.carrier_tracking, t.evidence_seal_no, t.media_serial_no,
                   t.hsm_key_ref, t.source_sha256, t.billing_code, t.sec_checklist_json,
+                  t.conversion_required, t.media_type, t.conversion_stage, t.box_id,
+                  t.pages_scanned, t.images_created, t.conversion_tech,
+                  t.phase_intake_by, t.phase_intake_at, t.phase_execution_by, t.phase_execution_at,
+                  t.phase_qa_by, t.phase_qa_at, t.phase_coord_by, t.phase_coord_at,
                   (SELECT COUNT(*) FROM operational_receipts r
                    WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id) AS receipt_count,
                   t.created_at, t.updated_at
@@ -544,7 +739,7 @@ async fn create_ticket(
     let assignee = req
         .assignee_email
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "litsupport@tracerlegal.com".into());
+        .unwrap_or_else(|| "disco1@tracerlegal.com".into());
     let needs_approval = matches!(
         req.category.as_str(),
         "Metadata Overlay" | "Rollback" | "Production Export"
@@ -565,15 +760,27 @@ async fn create_ticket(
     let hsm_key_ref = req.hsm_key_ref.unwrap_or_default();
     let source_sha256 = req.source_sha256.unwrap_or_default();
     let billing_code = req.billing_code.unwrap_or_default();
+    let conversion_required = req.conversion_required.unwrap_or(false);
+    let media_type = req.media_type.unwrap_or_default();
+    let conversion_stage = req.conversion_stage.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+        if conversion_required { "Received".into() } else { "Not Applicable".into() }
+    });
+    let box_id = req.box_id.unwrap_or_default();
+    let pages_scanned = req.pages_scanned.unwrap_or(0);
+    let images_created = req.images_created.unwrap_or(0);
+    let conversion_tech = req.conversion_tech.unwrap_or_default();
 
     let res = conn.execute(
         r#"INSERT INTO tickets
            (ticket_id, matter_code, title, category, description, status, priority, due_date,
             requester_email, assignee_email, approval_status, approved_by, approved_at,
             carrier_tracking, evidence_seal_no, media_serial_no, hsm_key_ref, source_sha256,
-            billing_code, sec_checklist_json, created_at, updated_at)
+            billing_code, sec_checklist_json, conversion_required, media_type, conversion_stage,
+            box_id, pages_scanned, images_created, conversion_tech,
+            phase_intake_by, phase_intake_at, created_at, updated_at)
            VALUES (?1, ?2, ?3, ?4, ?5, 'Open', ?6, ?7, ?8, ?9, ?10, NULL, NULL,
-                   ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?18)"#,
+                   ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
+                   ?21, ?22, ?23, ?24, ?25, ?26, ?26, ?26)"#,
         params![
             ticket_id,
             req.matter_code,
@@ -592,39 +799,74 @@ async fn create_ticket(
             source_sha256,
             billing_code,
             checklist,
+            if conversion_required { 1 } else { 0 },
+            media_type,
+            conversion_stage,
+            box_id,
+            pages_scanned,
+            images_created,
+            conversion_tech,
+            claims.email,
             now
         ],
     );
     match res {
-        Ok(_) => (
-            StatusCode::CREATED,
-            Json(Ticket {
-                ticket_id,
-                matter_code: req.matter_code,
-                title: req.title,
-                category: req.category,
-                description: req.description,
-                status: "Open".into(),
-                priority,
-                due_date,
-                requester_email: claims.email,
-                assignee_email: assignee,
-                approval_status,
-                approved_by: None,
-                approved_at: None,
-                carrier_tracking,
-                evidence_seal_no,
-                media_serial_no,
-                hsm_key_ref,
-                source_sha256,
-                billing_code,
-                sec_checklist_json: checklist,
-                receipt_count: 0,
-                created_at: now.clone(),
-                updated_at: now,
-            }),
-        )
-            .into_response(),
+        Ok(_) => {
+            log_activity(
+                &conn,
+                &claims.email,
+                &claims.display_name,
+                &claims.role,
+                "TICKET_CREATED",
+                Some(&ticket_id),
+                Some(&req.matter_code),
+                &format!("Created {} ({}) — {}", ticket_id, req.category, req.title),
+            );
+            (
+                StatusCode::CREATED,
+                Json(Ticket {
+                    ticket_id,
+                    matter_code: req.matter_code,
+                    title: req.title,
+                    category: req.category,
+                    description: req.description,
+                    status: "Open".into(),
+                    priority,
+                    due_date,
+                    requester_email: claims.email.clone(),
+                    assignee_email: assignee,
+                    approval_status,
+                    approved_by: None,
+                    approved_at: None,
+                    carrier_tracking,
+                    evidence_seal_no,
+                    media_serial_no,
+                    hsm_key_ref,
+                    source_sha256,
+                    billing_code,
+                    sec_checklist_json: checklist,
+                    conversion_required,
+                    media_type,
+                    conversion_stage,
+                    box_id,
+                    pages_scanned,
+                    images_created,
+                    conversion_tech,
+                    phase_intake_by: Some(claims.email),
+                    phase_intake_at: Some(now.clone()),
+                    phase_execution_by: None,
+                    phase_execution_at: None,
+                    phase_qa_by: None,
+                    phase_qa_at: None,
+                    phase_coord_by: None,
+                    phase_coord_at: None,
+                    receipt_count: 0,
+                    created_at: now.clone(),
+                    updated_at: now,
+                }),
+            )
+                .into_response()
+        }
         Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
@@ -642,14 +884,48 @@ async fn update_ticket(
     let conn = state.db.lock().unwrap();
     let now = Utc::now().to_rfc3339();
 
+    let meta: Option<(String, String, Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT matter_code, category, phase_qa_by, phase_coord_by FROM tickets WHERE ticket_id = ?1",
+            params![ticket_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .unwrap_or(None);
+
+    let Some((matter_code, category, qa_by, coord_by)) = meta else {
+        return json_error(StatusCode::NOT_FOUND, "Ticket not found");
+    };
+
     if let Some(ref st) = req.status {
         if !matches!(st.as_str(), "Open" | "In Progress" | "Closed") {
             return json_error(StatusCode::BAD_REQUEST, "Invalid ticket status");
+        }
+        if st == "Closed"
+            && matches!(category.as_str(), "Ingestion" | "Metadata Overlay" | "Production Export")
+            && (qa_by.is_none() || coord_by.is_none())
+        {
+            return json_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "QA Gate: Cannot close ticket until Specialist QA (@disco2) and Coordinator Final Sign-Off (@coord1) are completed.",
+            );
         }
         let _ = conn.execute(
             "UPDATE tickets SET status = ?1, updated_at = ?2 WHERE ticket_id = ?3",
             params![st, now, ticket_id],
         );
+        if st == "Closed" {
+            log_activity(
+                &conn,
+                &claims.email,
+                &claims.display_name,
+                &claims.role,
+                "TICKET_CLOSED",
+                Some(&ticket_id),
+                Some(&matter_code),
+                &format!("Closed {} after full QA & Coordinator sign-off", ticket_id),
+            );
+        }
     }
     if let Some(ref pr) = req.priority {
         let _ = conn.execute(
@@ -669,6 +945,114 @@ async fn update_ticket(
             params![asg, now, ticket_id],
         );
     }
+    if req.conversion_required.is_some()
+        || req.media_type.is_some()
+        || req.conversion_stage.is_some()
+        || req.box_id.is_some()
+        || req.pages_scanned.is_some()
+        || req.images_created.is_some()
+        || req.conversion_tech.is_some()
+    {
+        if let Some(cr) = req.conversion_required {
+            let _ = conn.execute(
+                "UPDATE tickets SET conversion_required = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+                params![if cr { 1 } else { 0 }, now, ticket_id],
+            );
+        }
+        if let Some(ref mt) = req.media_type {
+            let _ = conn.execute(
+                "UPDATE tickets SET media_type = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+                params![mt, now, ticket_id],
+            );
+        }
+        if let Some(ref cs) = req.conversion_stage {
+            let _ = conn.execute(
+                "UPDATE tickets SET conversion_stage = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+                params![cs, now, ticket_id],
+            );
+        }
+        if let Some(ref bid) = req.box_id {
+            let _ = conn.execute(
+                "UPDATE tickets SET box_id = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+                params![bid, now, ticket_id],
+            );
+        }
+        if let Some(pg) = req.pages_scanned {
+            let _ = conn.execute(
+                "UPDATE tickets SET pages_scanned = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+                params![pg, now, ticket_id],
+            );
+        }
+        if let Some(im) = req.images_created {
+            let _ = conn.execute(
+                "UPDATE tickets SET images_created = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+                params![im, now, ticket_id],
+            );
+        }
+        if let Some(ref ct) = req.conversion_tech {
+            let _ = conn.execute(
+                "UPDATE tickets SET conversion_tech = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+                params![ct, now, ticket_id],
+            );
+        }
+        log_activity(
+            &conn,
+            &claims.email,
+            &claims.display_name,
+            &claims.role,
+            "CONVERSION_UPDATED",
+            Some(&ticket_id),
+            Some(&matter_code),
+            &format!(
+                "Updated physical conversion markers on {} (stage: {}, pages: {})",
+                ticket_id,
+                req.conversion_stage.as_deref().unwrap_or("updated"),
+                req.pages_scanned.unwrap_or(0)
+            ),
+        );
+    }
+    if let Some(ref phase) = req.complete_phase {
+        let (col_by, col_at, action_type, label) = match phase.as_str() {
+            "execution" => (
+                "phase_execution_by",
+                "phase_execution_at",
+                "PHASE_EXECUTION_SIGNED",
+                "Specialist Execution (@disco1)",
+            ),
+            "qa" => (
+                "phase_qa_by",
+                "phase_qa_at",
+                "PHASE_QA_SIGNED",
+                "Specialist QA Check (@disco2)",
+            ),
+            "coord" => (
+                "phase_coord_by",
+                "phase_coord_at",
+                "PHASE_COORD_SIGNED",
+                "Project Coordinator Final Sign-Off (@coord1)",
+            ),
+            _ => return json_error(StatusCode::BAD_REQUEST, "Unknown phase (expected execution, qa, or coord)"),
+        };
+        let sql = format!(
+            "UPDATE tickets SET {col_by} = ?1, {col_at} = ?2, status = CASE WHEN status = 'Open' THEN 'In Progress' ELSE status END, updated_at = ?2 WHERE ticket_id = ?3"
+        );
+        let _ = conn.execute(&sql, params![claims.email, now, ticket_id]);
+        let note = format!("{} signed off by {} ({}) at {} UTC.", label, claims.display_name, claims.email, now);
+        let _ = conn.execute(
+            "INSERT INTO ticket_comments (ticket_id, author_email, author_name, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![ticket_id, claims.email, claims.display_name, note, now],
+        );
+        log_activity(
+            &conn,
+            &claims.email,
+            &claims.display_name,
+            &claims.role,
+            action_type,
+            Some(&ticket_id),
+            Some(&matter_code),
+            &format!("Signed off {} on {}", label, ticket_id),
+        );
+    }
     if req.approve == Some(true) {
         let _ = conn.execute(
             "UPDATE tickets SET approval_status = 'Approved', approved_by = ?1, approved_at = ?2, updated_at = ?2 WHERE ticket_id = ?3",
@@ -683,6 +1067,16 @@ async fn update_ticket(
                 format!("QC / Lead Counsel Approval Gate signed off by {} ({}) at {} UTC.", claims.display_name, claims.email, now),
                 now
             ],
+        );
+        log_activity(
+            &conn,
+            &claims.email,
+            &claims.display_name,
+            &claims.role,
+            "PHASE_QA_SIGNED",
+            Some(&ticket_id),
+            Some(&matter_code),
+            &format!("Approved QC Gate on {}", ticket_id),
         );
     }
     if let Some(ref chk) = req.sec_checklist_json {
@@ -711,6 +1105,10 @@ async fn export_ticket_audit(
                       t.approval_status, t.approved_by, t.approved_at,
                       t.carrier_tracking, t.evidence_seal_no, t.media_serial_no,
                       t.hsm_key_ref, t.source_sha256, t.billing_code, t.sec_checklist_json,
+                      t.conversion_required, t.media_type, t.conversion_stage, t.box_id,
+                      t.pages_scanned, t.images_created, t.conversion_tech,
+                      t.phase_intake_by, t.phase_intake_at, t.phase_execution_by, t.phase_execution_at,
+                      t.phase_qa_by, t.phase_qa_at, t.phase_coord_by, t.phase_coord_at,
                       (SELECT COUNT(*) FROM operational_receipts r
                        WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id),
                       t.created_at, t.updated_at
@@ -943,6 +1341,364 @@ async fn billing_summary(State(state): State<DeskState>, headers: HeaderMap) -> 
     }
 }
 
+async fn list_sows(State(state): State<DeskState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+    let mut stmt = match conn.prepare(
+        r#"SELECT sow_id, client_name, matter_code, billing_contact, status,
+                  ingestion_rate_per_gb, hosting_rate_per_gb_mo, scan_rate_per_page,
+                  pm_hourly_rate, production_flat_fee, notes, created_by, created_at, updated_at
+           FROM client_sows ORDER BY created_at DESC"#,
+    ) {
+        Ok(s) => s,
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(ClientSow {
+                sow_id: r.get(0)?,
+                client_name: r.get(1)?,
+                matter_code: r.get(2)?,
+                billing_contact: r.get(3)?,
+                status: r.get(4)?,
+                ingestion_rate_per_gb: r.get(5)?,
+                hosting_rate_per_gb_mo: r.get(6)?,
+                scan_rate_per_page: r.get(7)?,
+                pm_hourly_rate: r.get(8)?,
+                production_flat_fee: r.get(9)?,
+                notes: r.get(10)?,
+                created_by: r.get(11)?,
+                created_at: r.get(12)?,
+                updated_at: r.get(13)?,
+            })
+        })
+        .and_then(|m| m.collect::<std::result::Result<Vec<_>, _>>());
+
+    match rows {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn create_sow(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateSowRequest>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if req.client_name.trim().is_empty() || req.matter_code.trim().is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "client_name and matter_code are required");
+    }
+    let conn = state.db.lock().unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM client_sows", [], |r| r.get(0))
+        .unwrap_or(0);
+    let sow_id = format!("SOW-2026-{:03}", count + 1);
+    let now = Utc::now().to_rfc3339();
+    let status = req.status.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Active".into());
+    let ing = req.ingestion_rate_per_gb.unwrap_or(125.0);
+    let host = req.hosting_rate_per_gb_mo.unwrap_or(18.0);
+    let scan = req.scan_rate_per_page.unwrap_or(0.12);
+    let pm = req.pm_hourly_rate.unwrap_or(225.0);
+    let prod = req.production_flat_fee.unwrap_or(350.0);
+    let notes = req.notes.unwrap_or_default();
+
+    let res = conn.execute(
+        r#"INSERT INTO client_sows
+           (sow_id, client_name, matter_code, billing_contact, status,
+            ingestion_rate_per_gb, hosting_rate_per_gb_mo, scan_rate_per_page,
+            pm_hourly_rate, production_flat_fee, notes, created_by, created_at, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)"#,
+        params![
+            sow_id,
+            req.client_name.trim(),
+            req.matter_code.trim(),
+            req.billing_contact.trim(),
+            status,
+            ing,
+            host,
+            scan,
+            pm,
+            prod,
+            notes,
+            claims.email,
+            now
+        ],
+    );
+    match res {
+        Ok(_) => {
+            log_activity(
+                &conn,
+                &claims.email,
+                &claims.display_name,
+                &claims.role,
+                "SOW_CREATED",
+                None,
+                Some(req.matter_code.trim()),
+                &format!("Created {} for {} (Matter #{})", sow_id, req.client_name.trim(), req.matter_code.trim()),
+            );
+            (
+                StatusCode::CREATED,
+                Json(ClientSow {
+                    sow_id,
+                    client_name: req.client_name.trim().into(),
+                    matter_code: req.matter_code.trim().into(),
+                    billing_contact: req.billing_contact.trim().into(),
+                    status,
+                    ingestion_rate_per_gb: ing,
+                    hosting_rate_per_gb_mo: host,
+                    scan_rate_per_page: scan,
+                    pm_hourly_rate: pm,
+                    production_flat_fee: prod,
+                    notes,
+                    created_by: claims.email,
+                    created_at: now.clone(),
+                    updated_at: now,
+                }),
+            )
+                .into_response()
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn update_sow(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    AxumPath(sow_id): AxumPath<String>,
+    Json(req): Json<UpdateSowRequest>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let conn = state.db.lock().unwrap();
+    let now = Utc::now().to_rfc3339();
+    if let Some(ref bc) = req.billing_contact {
+        let _ = conn.execute("UPDATE client_sows SET billing_contact = ?1, updated_at = ?2 WHERE sow_id = ?3", params![bc, now, sow_id]);
+    }
+    if let Some(ref st) = req.status {
+        let _ = conn.execute("UPDATE client_sows SET status = ?1, updated_at = ?2 WHERE sow_id = ?3", params![st, now, sow_id]);
+    }
+    if let Some(v) = req.ingestion_rate_per_gb {
+        let _ = conn.execute("UPDATE client_sows SET ingestion_rate_per_gb = ?1, updated_at = ?2 WHERE sow_id = ?3", params![v, now, sow_id]);
+    }
+    if let Some(v) = req.hosting_rate_per_gb_mo {
+        let _ = conn.execute("UPDATE client_sows SET hosting_rate_per_gb_mo = ?1, updated_at = ?2 WHERE sow_id = ?3", params![v, now, sow_id]);
+    }
+    if let Some(v) = req.scan_rate_per_page {
+        let _ = conn.execute("UPDATE client_sows SET scan_rate_per_page = ?1, updated_at = ?2 WHERE sow_id = ?3", params![v, now, sow_id]);
+    }
+    if let Some(v) = req.pm_hourly_rate {
+        let _ = conn.execute("UPDATE client_sows SET pm_hourly_rate = ?1, updated_at = ?2 WHERE sow_id = ?3", params![v, now, sow_id]);
+    }
+    if let Some(v) = req.production_flat_fee {
+        let _ = conn.execute("UPDATE client_sows SET production_flat_fee = ?1, updated_at = ?2 WHERE sow_id = ?3", params![v, now, sow_id]);
+    }
+    if let Some(ref n) = req.notes {
+        let _ = conn.execute("UPDATE client_sows SET notes = ?1, updated_at = ?2 WHERE sow_id = ?3", params![n, now, sow_id]);
+    }
+    log_activity(
+        &conn,
+        &claims.email,
+        &claims.display_name,
+        &claims.role,
+        "SOW_UPDATED",
+        None,
+        None,
+        &format!("Updated SOW pricing/terms on {}", sow_id),
+    );
+    Json(serde_json::json!({ "sow_id": sow_id, "updated_at": now })).into_response()
+}
+
+async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+
+    let total_tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0)).unwrap_or(0);
+    let open_tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE status = 'Open'", [], |r| r.get(0)).unwrap_or(0);
+    let in_progress_tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE status = 'In Progress'", [], |r| r.get(0)).unwrap_or(0);
+    let closed_tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE status = 'Closed'", [], |r| r.get(0)).unwrap_or(0);
+    let qa_signed_tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE phase_qa_by IS NOT NULL", [], |r| r.get(0)).unwrap_or(0);
+    let coord_signed_tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE phase_coord_by IS NOT NULL", [], |r| r.get(0)).unwrap_or(0);
+    let total_pages_scanned: i64 = conn.query_row("SELECT COALESCE(SUM(pages_scanned), 0) FROM tickets", [], |r| r.get(0)).unwrap_or(0);
+    let active_sows: i64 = conn.query_row("SELECT COUNT(*) FROM client_sows WHERE status = 'Active'", [], |r| r.get(0)).unwrap_or(0);
+
+    let (total_docs_indexed, total_raw_bytes, total_expanded_bytes): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT COALESCE(SUM(documents_processed),0), COALESCE(SUM(raw_bytes),0), COALESCE(SUM(expanded_bytes),0) FROM operational_receipts",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap_or((0, 0, 0));
+
+    // Per-matter revenue calculation using SOW rates (or default rates when no SOW yet)
+    let mut matter_profitability = Vec::new();
+    let mut est_ing_rev = 0.0_f64;
+    let mut est_host_rev = 0.0_f64;
+    let mut est_conv_rev = 0.0_f64;
+    let mut est_prod_rev = 0.0_f64;
+
+    if let Ok(mut stmt) = conn.prepare(
+        r#"SELECT m.matter_code, m.name, m.client,
+                  COALESCE((SELECT s.sow_id FROM client_sows s WHERE s.matter_code = m.matter_code ORDER BY s.created_at DESC LIMIT 1), 'Standard Rate'),
+                  COALESCE((SELECT s.ingestion_rate_per_gb FROM client_sows s WHERE s.matter_code = m.matter_code ORDER BY s.created_at DESC LIMIT 1), 125.0),
+                  COALESCE((SELECT s.hosting_rate_per_gb_mo FROM client_sows s WHERE s.matter_code = m.matter_code ORDER BY s.created_at DESC LIMIT 1), 18.0),
+                  COALESCE((SELECT s.scan_rate_per_page FROM client_sows s WHERE s.matter_code = m.matter_code ORDER BY s.created_at DESC LIMIT 1), 0.12),
+                  COALESCE((SELECT s.production_flat_fee FROM client_sows s WHERE s.matter_code = m.matter_code ORDER BY s.created_at DESC LIMIT 1), 350.0),
+                  COALESCE((SELECT SUM(r.raw_bytes) FROM operational_receipts r WHERE r.matter_code = m.matter_code), 0),
+                  COALESCE((SELECT SUM(r.expanded_bytes) FROM operational_receipts r WHERE r.matter_code = m.matter_code), 0),
+                  COALESCE((SELECT SUM(t.pages_scanned) FROM tickets t WHERE t.matter_code = m.matter_code), 0),
+                  COALESCE((SELECT COUNT(*) FROM tickets t WHERE t.matter_code = m.matter_code AND t.category = 'Production Export'), 0),
+                  COALESCE((SELECT COUNT(*) FROM tickets t WHERE t.matter_code = m.matter_code), 0)
+           FROM matters m ORDER BY m.created_at DESC"#,
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            let matter_code: String = r.get(0)?;
+            let name: String = r.get(1)?;
+            let client: String = r.get(2)?;
+            let sow_id: String = r.get(3)?;
+            let ing_rate: f64 = r.get(4)?;
+            let host_rate: f64 = r.get(5)?;
+            let scan_rate: f64 = r.get(6)?;
+            let prod_fee: f64 = r.get(7)?;
+            let raw_b: i64 = r.get(8)?;
+            let exp_b: i64 = r.get(9)?;
+            let pages: i64 = r.get(10)?;
+            let prod_cnt: i64 = r.get(11)?;
+            let tkt_cnt: i64 = r.get(12)?;
+
+            // Minimum 1 GB billable unit if any data ingested for realistic vendor billing
+            let billable_ing_gb = if raw_b > 0 { (raw_b as f64 / 1_073_741_824.0).max(1.0) } else { 0.0 };
+            let billable_host_gb = if exp_b > 0 { (exp_b as f64 / 1_073_741_824.0).max(1.0) } else { 0.0 };
+            let ing_rev = billable_ing_gb * ing_rate;
+            let host_rev = billable_host_gb * host_rate;
+            let conv_rev = (pages as f64) * scan_rate;
+            let prod_rev = (prod_cnt as f64) * prod_fee;
+            let total_rev = ing_rev + host_rev + conv_rev + prod_rev;
+
+            Ok((
+                serde_json::json!({
+                    "matter_code": matter_code,
+                    "matter_name": name,
+                    "client": client,
+                    "sow_id": sow_id,
+                    "ticket_count": tkt_cnt,
+                    "pages_scanned": pages,
+                    "ingestion_revenue": (ing_rev * 100.0).round() / 100.0,
+                    "hosting_revenue": (host_rev * 100.0).round() / 100.0,
+                    "conversion_revenue": (conv_rev * 100.0).round() / 100.0,
+                    "production_revenue": (prod_rev * 100.0).round() / 100.0,
+                    "total_revenue": (total_rev * 100.0).round() / 100.0,
+                }),
+                ing_rev,
+                host_rev,
+                conv_rev,
+                prod_rev,
+            ))
+        }) {
+            for row in rows.flatten() {
+                matter_profitability.push(row.0);
+                est_ing_rev += row.1;
+                est_host_rev += row.2;
+                est_conv_rev += row.3;
+                est_prod_rev += row.4;
+            }
+        }
+    }
+
+    // Employee daily activity summary
+    let employee_daily_stats: Vec<EmployeeActivityRow> = conn
+        .prepare(
+            r#"SELECT actor_email, actor_name, actor_role,
+                      SUM(CASE WHEN action_type = 'TICKET_CREATED' THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN action_type = 'TICKET_CLOSED' THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN action_type IN ('PHASE_EXECUTION_SIGNED','PHASE_QA_SIGNED','PHASE_COORD_SIGNED') THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN action_type = 'CONVERSION_UPDATED' THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN action_type = 'RECEIPT_INGESTED' THEN 1 ELSE 0 END),
+                      COUNT(*),
+                      MAX(created_at)
+               FROM activity_events
+               GROUP BY actor_email
+               ORDER BY COUNT(*) DESC"#,
+        )
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok(EmployeeActivityRow {
+                    actor_email: r.get(0)?,
+                    actor_name: r.get(1)?,
+                    actor_role: r.get(2)?,
+                    tickets_created: r.get(3)?,
+                    tickets_closed: r.get(4)?,
+                    phases_signed: r.get(5)?,
+                    conversion_updates: r.get(6)?,
+                    receipts_processed: r.get(7)?,
+                    total_actions: r.get(8)?,
+                    last_active_utc: r.get(9)?,
+                })
+            })
+            .and_then(|m| m.collect::<std::result::Result<Vec<_>, _>>())
+        })
+        .unwrap_or_default();
+
+    let recent_activity: Vec<ActivityEvent> = conn
+        .prepare(
+            r#"SELECT event_id, actor_email, actor_name, actor_role, action_type, ticket_id, matter_code, summary, created_at
+               FROM activity_events ORDER BY event_id DESC LIMIT 50"#,
+        )
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok(ActivityEvent {
+                    event_id: r.get(0)?,
+                    actor_email: r.get(1)?,
+                    actor_name: r.get(2)?,
+                    actor_role: r.get(3)?,
+                    action_type: r.get(4)?,
+                    ticket_id: r.get(5)?,
+                    matter_code: r.get(6)?,
+                    summary: r.get(7)?,
+                    created_at: r.get(8)?,
+                })
+            })
+            .and_then(|m| m.collect::<std::result::Result<Vec<_>, _>>())
+        })
+        .unwrap_or_default();
+
+    let total_est_rev = est_ing_rev + est_host_rev + est_conv_rev + est_prod_rev;
+    Json(serde_json::json!({
+        "generated_at_utc": Utc::now().to_rfc3339(),
+        "company_kpis": {
+            "total_tickets": total_tickets,
+            "open_tickets": open_tickets,
+            "in_progress_tickets": in_progress_tickets,
+            "closed_tickets": closed_tickets,
+            "qa_signed_tickets": qa_signed_tickets,
+            "coord_signed_tickets": coord_signed_tickets,
+            "total_pages_scanned": total_pages_scanned,
+            "total_docs_indexed": total_docs_indexed,
+            "total_raw_bytes": total_raw_bytes,
+            "total_expanded_bytes": total_expanded_bytes,
+            "active_sows": active_sows,
+            "estimated_ingestion_revenue": (est_ing_rev * 100.0).round() / 100.0,
+            "estimated_hosting_revenue": (est_host_rev * 100.0).round() / 100.0,
+            "estimated_conversion_revenue": (est_conv_rev * 100.0).round() / 100.0,
+            "estimated_production_revenue": (est_prod_rev * 100.0).round() / 100.0,
+            "total_estimated_revenue": (total_est_rev * 100.0).round() / 100.0,
+        },
+        "employee_daily_stats": employee_daily_stats,
+        "matter_profitability": matter_profitability,
+        "recent_activity": recent_activity
+    }))
+    .into_response()
+}
+
 async fn list_directory(State(state): State<DeskState>, headers: HeaderMap) -> Response {
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
@@ -983,9 +1739,11 @@ async fn internal_drop_ticket(
         r#"INSERT INTO tickets
            (ticket_id, matter_code, title, category, description, status, priority, due_date,
             requester_email, assignee_email, approval_status, carrier_tracking, evidence_seal_no,
-            media_serial_no, hsm_key_ref, source_sha256, billing_code, sec_checklist_json, created_at, updated_at)
-           VALUES (?1, ?2, ?3, 'Ingestion', ?4, 'Open', ?5, ?6, ?7, 'litsupport@tracerlegal.com', 'Not Required',
-                   ?8, ?9, 'Tracer Drop Staging Package', 'N/A (HTTPS Transfer)', ?10, ?11, '[]', ?12, ?12)"#,
+            media_serial_no, hsm_key_ref, source_sha256, billing_code, sec_checklist_json,
+            phase_intake_by, phase_intake_at, created_at, updated_at)
+           VALUES (?1, ?2, ?3, 'Ingestion', ?4, 'Open', ?5, ?6, ?7, 'disco1@tracerlegal.com', 'Not Required',
+                   ?8, ?9, 'Tracer Drop Staging Package', 'N/A (HTTPS Transfer)', ?10, ?11, '[]',
+                   ?7, ?12, ?12, ?12)"#,
         params![
             ticket_id,
             req.matter_code,
@@ -1002,11 +1760,23 @@ async fn internal_drop_ticket(
         ],
     );
     match res {
-        Ok(_) => (
-            StatusCode::CREATED,
-            Json(serde_json::json!({ "ticket_id": ticket_id, "drop_id": req.drop_id })),
-        )
-            .into_response(),
+        Ok(_) => {
+            log_activity(
+                &conn,
+                &req.operator_email,
+                &req.operator_email,
+                "CPU Intake",
+                "TICKET_CREATED",
+                Some(&ticket_id),
+                Some(&req.matter_code),
+                &format!("Converted {} into Ingestion Ticket {}", req.drop_id, ticket_id),
+            );
+            (
+                StatusCode::CREATED,
+                Json(serde_json::json!({ "ticket_id": ticket_id, "drop_id": req.drop_id })),
+            )
+                .into_response()
+        }
         Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
@@ -1157,11 +1927,31 @@ async fn internal_ingest_receipt(
     );
 
     match res {
-        Ok(_) => (
-            StatusCode::ACCEPTED,
-            Json(serde_json::json!({ "accepted": true, "receipt_id": payload.receipt_id })),
-        )
-            .into_response(),
+        Ok(_) => {
+            let actor = demo_users()
+                .into_iter()
+                .find(|u| u.email.eq_ignore_ascii_case(&payload.operator_email));
+            let actor_name = actor.as_ref().map(|u| u.display_name.as_str()).unwrap_or(&payload.operator_email);
+            let actor_role = actor.as_ref().map(|u| u.role.as_str()).unwrap_or("eDiscovery Specialist");
+            log_activity(
+                &conn,
+                &payload.operator_email,
+                actor_name,
+                actor_role,
+                "RECEIPT_INGESTED",
+                Some(&payload.ticket_id),
+                Some(&payload.matter_code),
+                &format!(
+                    "{} completed on {} ({} docs processed, {} fields mutated)",
+                    kind_str, payload.ticket_id, payload.documents_processed, payload.fields_mutated
+                ),
+            );
+            (
+                StatusCode::ACCEPTED,
+                Json(serde_json::json!({ "accepted": true, "receipt_id": payload.receipt_id })),
+            )
+                .into_response()
+        }
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

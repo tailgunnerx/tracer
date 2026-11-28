@@ -129,20 +129,60 @@ pub struct DemoUser {
     pub scopes: Vec<Scope>,
 }
 
-/// Shared demo directory matching the approved Tracer login personas.
+/// Shared directory matching the Tracer Legal Operations org chart.
 pub fn demo_users() -> Vec<DemoUser> {
     vec![
         DemoUser {
             email: "pm@ops.local".into(),
-            display_name: "Maya Lin".into(),
-            role: "Project Manager".into(),
+            display_name: "Morgan Vance (@pm)".into(),
+            role: "Operations Manager".into(),
             password: "tracer-demo".into(),
             scopes: vec![Scope::TicketsRead, Scope::TicketsWrite],
         },
         DemoUser {
-            email: "litsupport@tracerlegal.com".into(),
-            display_name: "Alex Rivera".into(),
-            role: "LitSupport".into(),
+            email: "cpu@tracerlegal.com".into(),
+            display_name: "Maya Lin (@cpu)".into(),
+            role: "CPU Ticket Maker".into(),
+            password: "tracer-demo".into(),
+            scopes: vec![Scope::TicketsRead, Scope::TicketsWrite],
+        },
+        DemoUser {
+            email: "bruce@tracerlegal.com".into(),
+            display_name: "Bruce Miller (@bruce)".into(),
+            role: "Accounts Receivable".into(),
+            password: "tracer-demo".into(),
+            scopes: vec![Scope::TicketsRead, Scope::TicketsWrite],
+        },
+        DemoUser {
+            email: "disco1@tracerlegal.com".into(),
+            display_name: "Alex Rivera (@disco1)".into(),
+            role: "eDiscovery Specialist #1".into(),
+            password: "tracer-demo".into(),
+            scopes: vec![
+                Scope::TicketsRead,
+                Scope::TicketsWrite,
+                Scope::DataRead,
+                Scope::DataWrite,
+                Scope::DataOverlay,
+            ],
+        },
+        DemoUser {
+            email: "disco2@tracerlegal.com".into(),
+            display_name: "Taylor Kim (@disco2)".into(),
+            role: "eDiscovery Specialist #2 (QA)".into(),
+            password: "tracer-demo".into(),
+            scopes: vec![
+                Scope::TicketsRead,
+                Scope::TicketsWrite,
+                Scope::DataRead,
+                Scope::DataWrite,
+                Scope::DataOverlay,
+            ],
+        },
+        DemoUser {
+            email: "coord1@tracerlegal.com".into(),
+            display_name: "Casey Morales (@coord1)".into(),
+            role: "Project Coordinator".into(),
             password: "tracer-demo".into(),
             scopes: vec![
                 Scope::TicketsRead,
@@ -155,7 +195,7 @@ pub fn demo_users() -> Vec<DemoUser> {
         DemoUser {
             email: "reviewer@vault.local".into(),
             display_name: "Jordan Brooks".into(),
-            role: "eDiscovery Reviewer".into(),
+            role: "Client Reviewer (Discovery Only)".into(),
             password: "tracer-demo".into(),
             scopes: vec![Scope::DataRead, Scope::DataWrite, Scope::DataOverlay],
         },

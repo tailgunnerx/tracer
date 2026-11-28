@@ -229,6 +229,38 @@ pub struct FamilyNode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatterMember {
+    pub member_id: i64,
+    pub matter_code: String,
+    pub email: String,
+    pub display_name: String,
+    pub organization: String,
+    pub role_label: String,
+    pub can_view: bool,
+    pub can_code: bool,
+    pub can_redact: bool,
+    pub can_export_pdf: bool,
+    pub can_manage_users: bool,
+    pub ticket_id: String,
+    pub updated_by: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertMatterMemberInput {
+    pub email: String,
+    pub display_name: String,
+    pub organization: String,
+    pub role_label: String,
+    pub can_view: bool,
+    pub can_code: bool,
+    pub can_redact: bool,
+    pub can_export_pdf: bool,
+    pub can_manage_users: bool,
+    pub ticket_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchQuery {
     pub q: Option<String>,
     pub matter_code: Option<String>,
@@ -445,6 +477,24 @@ impl VaultEngine {
                 old_value TEXT NOT NULL,
                 new_value TEXT NOT NULL,
                 FOREIGN KEY (overlay_id) REFERENCES metadata_overlays(overlay_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS matter_members (
+                member_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                matter_code TEXT NOT NULL,
+                email TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                organization TEXT NOT NULL DEFAULT 'Client Law Firm',
+                role_label TEXT NOT NULL DEFAULT 'Reviewer',
+                can_view INTEGER NOT NULL DEFAULT 1,
+                can_code INTEGER NOT NULL DEFAULT 1,
+                can_redact INTEGER NOT NULL DEFAULT 0,
+                can_export_pdf INTEGER NOT NULL DEFAULT 0,
+                can_manage_users INTEGER NOT NULL DEFAULT 0,
+                ticket_id TEXT NOT NULL DEFAULT '',
+                updated_by TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(matter_code, email)
             );
             "#,
         )?;
@@ -2075,6 +2125,192 @@ impl VaultEngine {
             ov.diffs = drows.collect::<std::result::Result<Vec<_>, _>>()?;
         }
         Ok(overlays)
+    }
+
+    pub fn list_matter_members(&self, matter_code: &str) -> Result<Vec<MatterMember>> {
+        let conn = self.db.lock().unwrap();
+        let mut stmt = conn.prepare(
+            r#"SELECT member_id, matter_code, email, display_name, organization, role_label,
+                      can_view, can_code, can_redact, can_export_pdf, can_manage_users,
+                      ticket_id, updated_by, updated_at
+               FROM matter_members WHERE matter_code = ?1 ORDER BY member_id ASC"#,
+        )?;
+        let rows = stmt.query_map(params![matter_code], |r| {
+            Ok(MatterMember {
+                member_id: r.get(0)?,
+                matter_code: r.get(1)?,
+                email: r.get(2)?,
+                display_name: r.get(3)?,
+                organization: r.get(4)?,
+                role_label: r.get(5)?,
+                can_view: r.get::<_, i64>(6)? != 0,
+                can_code: r.get::<_, i64>(7)? != 0,
+                can_redact: r.get::<_, i64>(8)? != 0,
+                can_export_pdf: r.get::<_, i64>(9)? != 0,
+                can_manage_users: r.get::<_, i64>(10)? != 0,
+                ticket_id: r.get(11)?,
+                updated_by: r.get(12)?,
+                updated_at: r.get(13)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn upsert_matter_member(
+        &self,
+        matter_code: &str,
+        operator_email: &str,
+        input: UpsertMatterMemberInput,
+    ) -> Result<MatterMember> {
+        let conn = self.db.lock().unwrap();
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            r#"INSERT INTO matter_members
+               (matter_code, email, display_name, organization, role_label,
+                can_view, can_code, can_redact, can_export_pdf, can_manage_users,
+                ticket_id, updated_by, updated_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+               ON CONFLICT(matter_code, email) DO UPDATE SET
+                display_name = excluded.display_name,
+                organization = excluded.organization,
+                role_label = excluded.role_label,
+                can_view = excluded.can_view,
+                can_code = excluded.can_code,
+                can_redact = excluded.can_redact,
+                can_export_pdf = excluded.can_export_pdf,
+                can_manage_users = excluded.can_manage_users,
+                ticket_id = excluded.ticket_id,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at"#,
+            params![
+                matter_code,
+                input.email.trim(),
+                input.display_name.trim(),
+                input.organization.trim(),
+                input.role_label.trim(),
+                if input.can_view { 1 } else { 0 },
+                if input.can_code { 1 } else { 0 },
+                if input.can_redact { 1 } else { 0 },
+                if input.can_export_pdf { 1 } else { 0 },
+                if input.can_manage_users { 1 } else { 0 },
+                input.ticket_id.trim(),
+                operator_email,
+                now
+            ],
+        )?;
+        let member = conn.query_row(
+            r#"SELECT member_id, matter_code, email, display_name, organization, role_label,
+                      can_view, can_code, can_redact, can_export_pdf, can_manage_users,
+                      ticket_id, updated_by, updated_at
+               FROM matter_members WHERE matter_code = ?1 AND email = ?2"#,
+            params![matter_code, input.email.trim()],
+            |r| {
+                Ok(MatterMember {
+                    member_id: r.get(0)?,
+                    matter_code: r.get(1)?,
+                    email: r.get(2)?,
+                    display_name: r.get(3)?,
+                    organization: r.get(4)?,
+                    role_label: r.get(5)?,
+                    can_view: r.get::<_, i64>(6)? != 0,
+                    can_code: r.get::<_, i64>(7)? != 0,
+                    can_redact: r.get::<_, i64>(8)? != 0,
+                    can_export_pdf: r.get::<_, i64>(9)? != 0,
+                    can_manage_users: r.get::<_, i64>(10)? != 0,
+                    ticket_id: r.get(11)?,
+                    updated_by: r.get(12)?,
+                    updated_at: r.get(13)?,
+                })
+            },
+        )?;
+        Ok(member)
+    }
+
+    pub fn delete_matter_member(&self, matter_code: &str, member_id: i64) -> Result<bool> {
+        let conn = self.db.lock().unwrap();
+        let n = conn.execute(
+            "DELETE FROM matter_members WHERE matter_code = ?1 AND member_id = ?2",
+            params![matter_code, member_id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Generates a real single-page PDF 1.4 document with Bates & Privilege endorsement + extracted text.
+    pub fn generate_document_pdf(&self, doc_id: &str) -> Result<Option<(String, Vec<u8>)>> {
+        let Some((doc, text)) = self.get_document_with_text(doc_id)? else {
+            return Ok(None);
+        };
+        let bates = if doc.control_number.is_empty() {
+            doc.doc_id.clone()
+        } else {
+            doc.control_number.clone()
+        };
+        let mut lines: Vec<String> = vec![
+            format!("TRACER DISCOVERY -- CERTIFIED DOCUMENT EXPORT"),
+            format!("Bates / Control #: {}   |   Matter: #{}   |   Privilege: {}", bates, doc.matter_code, doc.privilege_tag),
+            format!("Filename: {}   |   Custodian: {}   |   Status: {}", doc.filename, doc.custodian, doc.review_status),
+            format!("SHA-256: {}", doc.sha256),
+            "--------------------------------------------------------------------------------".into(),
+        ];
+        for raw_line in text.lines().take(42) {
+            let clean: String = raw_line
+                .chars()
+                .map(|c| if c.is_ascii() && !c.is_control() { c } else { ' ' })
+                .collect();
+            for chunk in clean.as_bytes().chunks(84) {
+                lines.push(String::from_utf8_lossy(chunk).to_string());
+                if lines.len() >= 52 {
+                    break;
+                }
+            }
+            if lines.len() >= 52 {
+                break;
+            }
+        }
+        lines.push("--------------------------------------------------------------------------------".into());
+        lines.push(format!("CONFIDENTIAL -- {} -- Exported {} UTC", bates, Utc::now().format("%Y-%m-%d %H:%M:%S")));
+
+        let mut stream = String::from("BT\n/F1 9 Tf\n42 752 Td\n13 TL\n");
+        for (i, line) in lines.iter().enumerate() {
+            let escaped = line.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
+            if i == 0 {
+                stream.push_str(&format!("({}) Tj\n", escaped));
+            } else {
+                stream.push_str(&format!("T* ({}) Tj\n", escaped));
+            }
+        }
+        stream.push_str("ET\n");
+
+        let obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+        let obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+        let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n";
+        let obj4 = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n";
+        let obj5 = format!(
+            "5 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
+            stream.len(),
+            stream
+        );
+
+        let mut pdf = Vec::new();
+        pdf.extend_from_slice(b"%PDF-1.4\n");
+        let mut offsets = Vec::new();
+        for obj in [obj1, obj2, obj3, obj4, obj5.as_str()] {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(obj.as_bytes());
+        }
+        let xref_pos = pdf.len();
+        pdf.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+        for off in offsets {
+            pdf.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
+        }
+        pdf.extend_from_slice(
+            format!(
+                "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+                xref_pos
+            )
+            .as_bytes(),
+        );
+        Ok(Some((format!("{}.pdf", bates), pdf)))
     }
 }
 

@@ -856,7 +856,101 @@ document.querySelectorAll('.wb-mode-tab').forEach((btn) => {
     $(`tab-${btn.dataset.tab}`).classList.remove('hidden');
     if (btn.dataset.tab === 'eca') loadEca();
     if (btn.dataset.tab === 'ingest') connectLogWebSocket();
+    if (btn.dataset.tab === 'members') loadMatterMembers();
   });
+});
+
+async function loadMatterMembers() {
+  if (!state.activeMatterCode) return;
+  try {
+    const members = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members`);
+    if ($('badge-members')) $('badge-members').textContent = members.length;
+    const tbody = $('members-tbody');
+    if (!tbody) return;
+    if (!members.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="muted">No client/staff permissions configured for Matter #${state.activeMatterCode} yet.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = members
+      .map((m) => {
+        const perms = [
+          m.can_view ? 'View' : '',
+          m.can_code ? 'Code' : '',
+          m.can_redact ? 'Redact' : '',
+          m.can_export_pdf ? 'PDF Export' : '',
+          m.can_manage_users ? 'Admin' : '',
+        ].filter(Boolean);
+        return `
+          <tr>
+            <td><strong>${m.display_name}</strong><div class="muted" style="font-size:11.5px;">${m.email}</div></td>
+            <td>${m.organization}</td>
+            <td>${m.role_label}</td>
+            <td>${perms.map((p) => `<span class="badge badge-ok" style="margin-right:4px;">${p}</span>`).join('')}</td>
+            <td>${m.ticket_id ? `<code>${m.ticket_id}</code>` : '—'}</td>
+            <td><button type="button" class="btn-danger btn-sm" data-del-member="${m.member_id}">Revoke</button></td>
+          </tr>`;
+      })
+      .join('');
+    tbody.querySelectorAll('button[data-del-member]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members/${btn.dataset.delMember}`, {
+          method: 'DELETE',
+        });
+        await loadMatterMembers();
+      });
+    });
+  } catch (err) {
+    console.error('loadMatterMembers failed', err);
+  }
+}
+
+$('member-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const banner = $('member-status');
+  banner.classList.remove('hidden', 'err');
+  try {
+    const saved = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members`, {
+      method: 'POST',
+      body: JSON.stringify({
+        email: $('mem-email').value.trim(),
+        display_name: $('mem-name').value.trim(),
+        organization: $('mem-org').value.trim() || 'Client Law Firm',
+        role_label: $('mem-role').value,
+        can_view: $('mem-view').checked,
+        can_code: $('mem-code').checked,
+        can_redact: $('mem-redact').checked,
+        can_export_pdf: $('mem-pdf').checked,
+        can_manage_users: $('mem-admin').checked,
+        ticket_id: $('mem-ticket').value.trim(),
+      }),
+    });
+    banner.textContent = `Saved permissions for ${saved.display_name} (${saved.email}) on Matter #${state.activeMatterCode}.`;
+    $('mem-email').value = '';
+    $('mem-name').value = '';
+    await loadMatterMembers();
+  } catch (err) {
+    banner.classList.add('err');
+    banner.textContent = err.message;
+  }
+});
+
+$('btn-export-pdf')?.addEventListener('click', async () => {
+  if (!state.selectedDoc) {
+    alert('Select a document first to download its Bates-stamped PDF.');
+    return;
+  }
+  const res = await fetch(`/api/documents/${encodeURIComponent(state.selectedDoc.doc_id)}/pdf`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (!res.ok) {
+    alert(`PDF export failed: HTTP ${res.status}`);
+    return;
+  }
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${state.selectedDoc.control_number || state.selectedDoc.doc_id}.pdf`;
+  a.click();
 });
 
 // Left panel switcher (Metadata vs Saved Searches vs Family Tree)
