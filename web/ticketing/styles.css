@@ -52,12 +52,13 @@ body {
   gap: 10px;
 }
 .wordmark-img {
-  height: 30px;
+  height: 48px;
   width: auto;
   mix-blend-mode: multiply;
   object-fit: contain;
+  margin: -6px -4px;
 }
-.wordmark-img.sm { height: 24px; }
+.wordmark-img.sm { height: 38px; margin: -5px -3px; }
 .pill {
   font-size: 12px;
   font-weight: 600;
