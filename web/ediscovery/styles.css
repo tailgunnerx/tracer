@@ -1336,17 +1336,17 @@ kbd {
   padding: 1px 5px;
 }
 
-/* Horizontally scrollable top bar & review grid + Metadata Column Configurator */
+/* Clean non-clipping top bar so user dropdown popover never clips */
 .wb-topbar {
-  overflow-x: auto;
+  position: relative;
+  z-index: 40;
+  overflow: visible !important;
   white-space: nowrap;
-  scrollbar-width: thin;
 }
-.wb-mode-tabs {
-  overflow-x: auto;
-  flex-wrap: nowrap !important;
-  white-space: nowrap;
-  scrollbar-width: thin;
+.home-topbar {
+  position: relative;
+  z-index: 40;
+  overflow: visible;
 }
 .doc-grid-scroll {
   overflow-x: scroll !important;
@@ -1471,18 +1471,33 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.user-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  flex-shrink: 0;
 }
 .user-trigger-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  height: 36px;
+  margin: 0;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 999px;
-  padding: 3px 11px 3px 4px;
+  padding: 3px 12px 3px 4px;
   cursor: pointer;
   font: inherit;
+  line-height: 1;
   color: #0f172a;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
   transition: border-color 0.14s, box-shadow 0.14s, background 0.14s;
 }
 .user-trigger-btn:hover {
