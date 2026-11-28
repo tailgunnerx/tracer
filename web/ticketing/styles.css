@@ -958,3 +958,28 @@ input:focus, select:focus, textarea:focus {
   white-space: nowrap;
   line-height: 1.25;
 }
+
+/* Responsive Workflow Builder — prevent stage row input overflow */
+.builder-grid {
+  grid-template-columns: 230px minmax(420px, 1fr) 260px;
+}
+@media (max-width: 1180px) {
+  .builder-grid {
+    grid-template-columns: 230px minmax(0, 1fr);
+  }
+  .builder-library {
+    grid-column: 1 / -1;
+  }
+}
+.canvas-stage {
+  grid-template-columns: 24px minmax(0, 1fr) 94px 58px 28px;
+  gap: 6px;
+  padding: 8px 10px;
+  overflow: hidden;
+}
+.canvas-stage input {
+  min-width: 0;
+  width: 100%;
+  padding: 5px 7px;
+  font-size: 12.5px;
+}
