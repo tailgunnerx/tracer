@@ -60,13 +60,69 @@
     </div>
   </div>
 
+  <div id="home-view" class="home-shell hidden">
+    <header class="home-topbar">
+      <button type="button" id="home-brand-btn" class="brand-btn" title="Tracer Home">
+        <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+        <span class="pill pill-discovery">Workspace Hub</span>
+      </button>
+      <div class="home-user-bar">
+        <span id="home-user-label" class="muted"></span>
+        <button id="home-logout-btn" class="btn-ghost-sm">Sign out</button>
+      </div>
+    </header>
+
+    <main class="home-container">
+      <div class="home-intro">
+        <h1 id="home-greeting">Welcome back</h1>
+        <p class="muted">Select a workspace below. Tracer Desk and Tracer Discovery run on isolated gateways and open in dedicated tabs for dual-window eDiscovery workflows.</p>
+      </div>
+
+      <div class="hub-grid">
+        <div id="hub-desk-card" class="hub-card hub-card-desk">
+          <div class="hub-card-top">
+            <div class="brand-row">
+              <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+              <span class="pill pill-desk">Desk</span>
+            </div>
+            <span id="hub-desk-badge" class="badge badge-ok">Authorized</span>
+          </div>
+          <h2>Ticketing &amp; Legal Operations</h2>
+          <p class="muted">Manage matters, litigation support service requests, access directory, and verified Zero-PII processing receipts.</p>
+          <div class="hub-stats">
+            <span>Opens in dedicated tab (isolated origin)</span>
+          </div>
+          <div class="hub-actions">
+            <button type="button" id="open-desk-btn" class="btn-primary full-width">Open tracer Desk in New Tab ↗</button>
+          </div>
+        </div>
+
+        <div class="hub-card hub-card-discovery">
+          <div class="hub-card-top">
+            <div class="brand-row">
+              <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+              <span class="pill pill-discovery">Discovery</span>
+            </div>
+            <span class="badge badge-ok">Authorized</span>
+          </div>
+          <h2>Evidence Vault &amp; Document Review</h2>
+          <p class="muted">Search indexed case documents with Tantivy &amp; Smart Filters, run ticket-locked ingestions, and execute 1-click metadata rollbacks.</p>
+          <div id="hub-discovery-stats" class="hub-stats"></div>
+          <div class="hub-actions">
+            <button type="button" id="enter-discovery-btn" class="btn-discovery full-width">Open tracer Discovery</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
   <div id="app-view" class="app-shell hidden">
     <aside class="sidebar">
       <div class="sidebar-header">
-        <div class="brand-row">
+        <button type="button" id="sidebar-home-btn" class="brand-btn" title="Back to Tracer Home">
           <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
           <span class="pill pill-discovery">Discovery</span>
-        </div>
+        </button>
         <div class="sidebar-sub">Evidence Vault</div>
       </div>
 

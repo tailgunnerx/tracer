@@ -241,18 +241,72 @@ async function refreshAll() {
   renderExceptions();
 }
 
-async function bootAuthenticated() {
+function siblingUrl(targetApp) {
+  const { protocol, hostname, port } = window.location;
+  if (hostname.startsWith('desk.')) {
+    return `${protocol}//${hostname.replace(/^desk\./, `${targetApp}.`)}${port ? ':' + port : ''}`;
+  }
+  if (hostname.startsWith('discovery.')) {
+    return `${protocol}//${hostname.replace(/^discovery\./, `${targetApp}.`)}${port ? ':' + port : ''}`;
+  }
+  const targetPort = targetApp === 'desk' ? '4001' : '4002';
+  return `${protocol}//${hostname}:${targetPort}`;
+}
+
+function userHasDeskScope(user) {
+  if (!user || !user.scopes) return false;
+  return user.scopes.some((s) => s.startsWith('tickets:') || s === 'admin:all');
+}
+
+function showHome() {
+  $('login-view').classList.add('hidden');
+  $('app-view').classList.add('hidden');
+  $('home-view').classList.remove('hidden');
+  $('home-greeting').textContent = `Welcome back, ${state.user.display_name}`;
+  $('home-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
+  $('hub-discovery-stats').innerHTML = `<strong>${state.docs.length}</strong> indexed documents · <strong>${state.batches.length}</strong> batches · <strong>${state.overlays.length}</strong> metadata overlays`;
+
+  const hasDesk = userHasDeskScope(state.user);
+  const deskCard = $('hub-desk-card');
+  const deskBadge = $('hub-desk-badge');
+  const deskBtn = $('open-desk-btn');
+  if (hasDesk) {
+    deskCard.classList.remove('hub-card-locked');
+    deskBadge.className = 'badge badge-ok';
+    deskBadge.textContent = 'Authorized';
+    deskBtn.disabled = false;
+    deskBtn.textContent = 'Open tracer Desk in New Tab ↗';
+  } else {
+    deskCard.classList.add('hub-card-locked');
+    deskBadge.className = 'badge badge-err';
+    deskBadge.textContent = '403 Restricted';
+    deskBtn.disabled = true;
+    deskBtn.textContent = 'Restricted (Discovery-Only Account)';
+  }
+}
+
+function showWorkspace() {
+  $('login-view').classList.add('hidden');
+  $('home-view').classList.add('hidden');
+  $('app-view').classList.remove('hidden');
+}
+
+async function bootAuthenticated(goDirectlyToWorkspace = false) {
   try {
     state.user = await api('/api/auth/me');
     $('user-name').textContent = state.user.display_name;
     $('user-role').textContent = state.user.role;
-    $('login-view').classList.add('hidden');
-    $('app-view').classList.remove('hidden');
     await refreshAll();
+    if (goDirectlyToWorkspace) {
+      showWorkspace();
+    } else {
+      showHome();
+    }
   } catch {
     localStorage.removeItem('tracer_discovery_token');
     state.token = null;
     $('login-view').classList.remove('hidden');
+    $('home-view').classList.add('hidden');
     $('app-view').classList.add('hidden');
   }
 }
@@ -304,6 +358,18 @@ $('logout-btn').addEventListener('click', () => {
   localStorage.removeItem('tracer_discovery_token');
   state.token = null;
   location.reload();
+});
+$('home-logout-btn').addEventListener('click', () => {
+  localStorage.removeItem('tracer_discovery_token');
+  state.token = null;
+  location.reload();
+});
+$('sidebar-home-btn').addEventListener('click', showHome);
+$('home-brand-btn').addEventListener('click', showHome);
+$('enter-discovery-btn').addEventListener('click', showWorkspace);
+$('open-desk-btn').addEventListener('click', () => {
+  if (!userHasDeskScope(state.user)) return;
+  window.open(siblingUrl('desk'), 'tracer_desk');
 });
 
 $('search-form').addEventListener('submit', (e) => {

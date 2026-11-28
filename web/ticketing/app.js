@@ -219,18 +219,80 @@ async function refreshData() {
   if (state.selectedTicketId) await renderTicketDetail();
 }
 
-async function bootAuthenticated() {
+function siblingUrl(targetApp) {
+  const { protocol, hostname, port } = window.location;
+  if (hostname.startsWith('desk.')) {
+    return `${protocol}//${hostname.replace(/^desk\./, `${targetApp}.`)}${port ? ':' + port : ''}`;
+  }
+  if (hostname.startsWith('discovery.')) {
+    return `${protocol}//${hostname.replace(/^discovery\./, `${targetApp}.`)}${port ? ':' + port : ''}`;
+  }
+  const targetPort = targetApp === 'desk' ? '4001' : '4002';
+  return `${protocol}//${hostname}:${targetPort}`;
+}
+
+function userHasDiscoveryScope(user) {
+  if (!user || !user.scopes) return false;
+  return user.scopes.some((s) => s.startsWith('data:') || s === 'admin:all');
+}
+
+function showHome() {
+  $('login-view').classList.add('hidden');
+  $('app-view').classList.add('hidden');
+  $('home-view').classList.remove('hidden');
+  $('home-greeting').textContent = `Welcome back, ${state.user.display_name}`;
+  $('home-user-label').textContent = `${state.user.display_name} · ${state.user.role}`;
+  const openCount = state.tickets.filter((t) => t.status !== 'Closed').length;
+  $('hub-desk-stats').innerHTML = `<strong>${openCount}</strong> open requests · <strong>${state.matters.length}</strong> active matters · <strong>${state.receipts.length}</strong> verified receipts`;
+
+  const hasDisc = userHasDiscoveryScope(state.user);
+  const discCard = $('hub-discovery-card');
+  const discBadge = $('hub-discovery-badge');
+  const discBtn = $('open-discovery-btn');
+  if (hasDisc) {
+    discCard.classList.remove('hub-card-locked');
+    discBadge.className = 'badge badge-closed';
+    discBadge.textContent = 'Authorized';
+    discBtn.disabled = false;
+    discBtn.textContent = 'Open tracer Discovery in New Tab ↗';
+  } else {
+    discCard.classList.add('hub-card-locked');
+    discBadge.className = 'badge badge-blocked';
+    discBadge.textContent = '403 Restricted';
+    discBtn.disabled = true;
+    discBtn.textContent = 'Restricted (Desk-Only Account)';
+  }
+}
+
+function showWorkspace() {
+  $('login-view').classList.add('hidden');
+  $('home-view').classList.add('hidden');
+  $('app-view').classList.remove('hidden');
+}
+
+async function bootAuthenticated(goDirectlyToWorkspace = false) {
   try {
     state.user = await api('/api/auth/me');
     $('user-name').textContent = state.user.display_name;
     $('user-role').textContent = state.user.role;
-    $('login-view').classList.add('hidden');
-    $('app-view').classList.remove('hidden');
     await refreshData();
+    const urlParams = new URLSearchParams(window.location.search);
+    const deepTicket = urlParams.get('ticket');
+    if (deepTicket && state.tickets.some((t) => t.ticket_id === deepTicket)) {
+      state.selectedTicketId = deepTicket;
+      renderTickets();
+      await renderTicketDetail();
+      showWorkspace();
+    } else if (goDirectlyToWorkspace) {
+      showWorkspace();
+    } else {
+      showHome();
+    }
   } catch {
     localStorage.removeItem('tracer_desk_token');
     state.token = null;
     $('login-view').classList.remove('hidden');
+    $('home-view').classList.add('hidden');
     $('app-view').classList.add('hidden');
   }
 }
@@ -282,6 +344,18 @@ $('logout-btn').addEventListener('click', () => {
   localStorage.removeItem('tracer_desk_token');
   state.token = null;
   location.reload();
+});
+$('home-logout-btn').addEventListener('click', () => {
+  localStorage.removeItem('tracer_desk_token');
+  state.token = null;
+  location.reload();
+});
+$('sidebar-home-btn').addEventListener('click', showHome);
+$('home-brand-btn').addEventListener('click', showHome);
+$('enter-desk-btn').addEventListener('click', showWorkspace);
+$('open-discovery-btn').addEventListener('click', () => {
+  if (!userHasDiscoveryScope(state.user)) return;
+  window.open(siblingUrl('discovery'), 'tracer_discovery');
 });
 
 $('open-new-ticket').addEventListener('click', () => $('ticket-modal').classList.remove('hidden'));
