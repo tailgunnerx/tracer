@@ -75,6 +75,10 @@ input, select {
   font: inherit;
   background: #fff;
 }
+.masked-secret {
+  -webkit-text-security: disc;
+  text-security: disc;
+}
 .btn-primary {
   background: var(--indigo);
   color: #fff;

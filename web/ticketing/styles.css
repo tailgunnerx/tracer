@@ -101,6 +101,10 @@ input:focus, select:focus, textarea:focus {
   outline: 2px solid #bfdbfe;
   border-color: var(--indigo);
 }
+.masked-secret {
+  -webkit-text-security: disc;
+  text-security: disc;
+}
 .btn-primary {
   background: var(--indigo);
   color: #fff;

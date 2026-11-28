@@ -23,18 +23,18 @@
         </div>
       </div>
 
-      <form id="login-form" class="login-form">
+      <div id="login-form" class="login-form" role="region" aria-label="Sign in">
         <label>
           <span>Work email</span>
-          <input id="email" type="email" value="pm@ops.local" required />
+          <input id="email" type="text" inputmode="email" value="pm@ops.local" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
         </label>
         <label>
           <span>Password</span>
-          <input id="password" type="password" value="tracer-demo" required />
+          <input id="password" type="text" class="masked-secret" value="tracer-demo" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
         </label>
         <div id="login-error" class="alert-error hidden"></div>
-        <button type="submit" class="btn-primary full-width">Sign in to Tracer Desk</button>
-      </form>
+        <button id="login-submit" type="button" class="btn-primary full-width">Sign in to Tracer Desk</button>
+      </div>
 
       <div class="sample-section">
         <div class="sample-label">Sample workspace accounts</div>

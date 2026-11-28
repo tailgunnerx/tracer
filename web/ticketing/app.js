@@ -235,20 +235,30 @@ async function bootAuthenticated() {
   }
 }
 
-$('login-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
+async function performLogin() {
   $('login-error').classList.add('hidden');
   try {
+    const email = $('email').value.trim();
+    const password = $('password').value;
     const res = await api('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email: $('email').value, password: $('password').value }),
+      body: JSON.stringify({ email, password }),
     });
+    $('password').value = '';
     state.token = res.token;
     localStorage.setItem('tracer_desk_token', res.token);
     await bootAuthenticated();
   } catch (err) {
     $('login-error').textContent = err.message;
     $('login-error').classList.remove('hidden');
+  }
+}
+
+$('login-submit').addEventListener('click', performLogin);
+$('login-form').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    performLogin();
   }
 });
 
