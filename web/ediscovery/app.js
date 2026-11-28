@@ -709,8 +709,10 @@ $('doc-context-menu')?.addEventListener('click', async (e) => {
 
   if (!d) return;
   if (action === 'open') {
+    document.querySelectorAll('.viewer-tab').forEach((t) => t.classList.remove('active'));
+    document.querySelector('.viewer-tab[data-vtab="native"]')?.classList.add('active');
     state.viewerTab = 'native';
-    renderDocumentPreview();
+    await openDocument(d.doc_id);
   } else if (action === 'render-image') {
     await triggerRenderDocumentImage(d.doc_id);
   } else if (action === 'popout') {
