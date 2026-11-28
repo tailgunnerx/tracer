@@ -529,14 +529,16 @@ async fn render_document_image(
         return resp;
     }
     match state.engine.render_document_image(&doc_id) {
-        Ok(tiff_bytes) => Json(serde_json::json!({
+        Ok(Some((control_number, tiff_bytes))) => Json(serde_json::json!({
             "doc_id": doc_id,
+            "control_number": control_number,
             "has_rendered_image": true,
             "tiff_bytes": tiff_bytes,
             "dpi": 300,
             "format": "TIFF"
         }))
         .into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Document not found"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -550,7 +552,7 @@ async fn get_document_image_preview(
         return resp;
     }
     match state.engine.get_rendered_image_preview(&doc_id) {
-        Ok(Some(bmp)) => (
+        Some(bmp) => (
             StatusCode::OK,
             [
                 (header::CONTENT_TYPE, "image/bmp"),
@@ -559,8 +561,7 @@ async fn get_document_image_preview(
             bmp,
         )
             .into_response(),
-        Ok(None) => json_error(StatusCode::NOT_FOUND, "No image rendered for this document"),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        None => json_error(StatusCode::NOT_FOUND, "No image rendered for this document"),
     }
 }
 
@@ -573,7 +574,7 @@ async fn get_document_image_tiff(
         return resp;
     }
     match state.engine.get_rendered_image_tiff(&doc_id) {
-        Ok(Some(tif)) => (
+        Some(tif) => (
             StatusCode::OK,
             [
                 (header::CONTENT_TYPE, "image/tiff"),
@@ -582,8 +583,7 @@ async fn get_document_image_tiff(
             tif,
         )
             .into_response(),
-        Ok(None) => json_error(StatusCode::NOT_FOUND, "No image rendered for this document"),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        None => json_error(StatusCode::NOT_FOUND, "No image rendered for this document"),
     }
 }
 
