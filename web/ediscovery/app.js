@@ -1404,23 +1404,119 @@ $('btn-ocr').addEventListener('click', () => {
   b.classList.remove('hidden');
 });
 
+let popoutWin = null;
+let popoutMode = 'native';
+
+function renderPopoutWindow() {
+  if (!popoutWin || popoutWin.closed || !state.selectedDoc) return;
+  const d = state.selectedDoc;
+  const idx = state.docs.findIndex((x) => x.doc_id === d.doc_id);
+  const total = state.docs.length;
+  const bates = d.control_number || d.doc_id;
+  const safeBody = (state.selectedDocText || '').replace(/</g, '&lt;');
+
+  let contentHtml = '';
+  if (popoutMode === 'image') {
+    contentHtml = `
+      <div class="img-sheet">
+        <div class="img-head"><strong>${d.subject || d.filename}</strong><code>${bates}</code></div>
+        <div class="img-meta">Page 1 of 1 · 300 DPI TIFF/PNG Render · Custodian: ${d.custodian} · Date: ${d.sent_date || '—'}</div>
+        <div class="img-body">${safeBody}</div>
+        <div class="img-foot">CONFIDENTIAL · ${bates}</div>
+      </div>`;
+  } else if (popoutMode === 'text') {
+    contentHtml = `
+      <div class="meta-strip">Extracted / OCR Text · OCR: ${d.ocr_status || 'N/A'} · Control #: <code>${bates}</code></div>
+      <pre>${safeBody || '(No extracted text)'}</pre>`;
+  } else {
+    contentHtml = `
+      <div class="meta-strip"><strong>Native Viewer:</strong> ${d.filename} · <strong>Custodian:</strong> ${d.custodian} · <strong>Type:</strong> ${d.magic_file_type} · <strong>SHA-256:</strong> <code>${(d.sha256 || '').slice(0, 16)}…</code></div>
+      <h2 style="margin:0 0 6px;font-size:18px;">${d.subject || d.filename}</h2>
+      <div style="font-size:12.5px;color:#64748b;margin-bottom:14px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'} · Ticket: <code>${d.ticket_id}</code></div>
+      <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;">${safeBody}</div>`;
+  }
+
+  const root = popoutWin.document.getElementById('pop-root');
+  if (root) {
+    popoutWin.document.title = `${bates} (${idx + 1}/${total}) — tracer Discovery`;
+    popoutWin.document.getElementById('pop-counter').textContent = `${idx + 1} / ${total}`;
+    popoutWin.document.getElementById('pop-doc-label').textContent = `${bates} · Matter #${d.matter_code}`;
+    popoutWin.document.getElementById('pop-prev').disabled = idx <= 0;
+    popoutWin.document.getElementById('pop-next').disabled = idx < 0 || idx >= total - 1;
+    ['native', 'image', 'text'].forEach((m) => {
+      const b = popoutWin.document.getElementById(`pop-tab-${m}`);
+      if (b) b.className = `ptab ${popoutMode === m ? 'active' : ''}`;
+    });
+    root.innerHTML = contentHtml;
+  }
+}
+
+async function stepPopout(delta) {
+  if (!state.selectedDoc || !state.docs.length) return;
+  const idx = state.docs.findIndex((x) => x.doc_id === state.selectedDoc.doc_id);
+  const nextIdx = idx + delta;
+  if (nextIdx < 0 || nextIdx >= state.docs.length) return;
+  await openDocument(state.docs[nextIdx].doc_id);
+  renderPopoutWindow();
+}
+
 $('btn-popout').addEventListener('click', () => {
   if (!state.selectedDoc) return;
-  const d = state.selectedDoc;
-  const win = window.open('', 'tracer_doc_preview', 'width=960,height=760,resizable=yes,scrollbars=yes');
-  if (!win) return;
-  const safeBody = (state.selectedDocText || '').replace(/</g, '&lt;');
-  win.document.write(`<!doctype html><html><head><title>${d.doc_id} — ${d.subject}</title>
-    <style>body{font-family:-apple-system,Segoe UI,Inter,sans-serif;margin:0;background:#f4f6f8;color:#111827;}
-    .top{background:#fff;border-bottom:1px solid #e5e7eb;padding:14px 22px;display:flex;justify-content:space-between;align-items:center;}
-    .card{max-width:860px;margin:22px auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:24px;}
-    pre{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:13px;background:#f9fafb;padding:16px;border-radius:8px;border:1px solid #e5e7eb;}</style>
-    </head><body>
-    <div class="top"><strong>tracer Discovery · ${d.doc_id}</strong><span style="color:#6b7280;font-size:12.5px;">${d.matter_code} · ${d.ticket_id}</span></div>
-    <div class="card"><h2 style="margin-top:0;">${d.subject}</h2>
-    <p style="font-size:13px;color:#4b5563;"><strong>Custodian:</strong> ${d.custodian} · <strong>Author:</strong> ${d.author} · <strong>File:</strong> ${d.filename} · <strong>SHA-256:</strong> <code>${d.sha256}</code></p>
-    <pre>${safeBody}</pre></div></body></html>`);
-  win.document.close();
+  popoutMode = state.viewerTab === 'image' || state.viewerTab === 'text' ? state.viewerTab : 'native';
+  popoutWin = window.open('', 'tracer_doc_preview', 'width=1020,height=780,resizable=yes,scrollbars=yes');
+  if (!popoutWin) return;
+  popoutWin.document.open();
+  popoutWin.document.write(`<!doctype html><html><head><title>tracer Discovery Preview</title>
+    <style>
+      body{font-family:-apple-system,Segoe UI,Inter,sans-serif;margin:0;background:#f4f6f8;color:#111827;}
+      .top{position:sticky;top:0;background:#fff;border-bottom:1px solid #e5e7eb;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
+      .group{display:flex;align-items:center;gap:8px;}
+      .nav-btn{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:7px;padding:6px 12px;font-weight:600;cursor:pointer;font-size:12.5px;}
+      .nav-btn:hover:not(:disabled){border-color:#1e40af;color:#1e40af;background:#eff6ff;}
+      .nav-btn:disabled{opacity:0.4;cursor:not-allowed;}
+      .ptabs{display:inline-flex;background:#f1f5f9;padding:3px;border-radius:8px;gap:3px;}
+      .ptab{border:none;background:transparent;padding:5px 12px;border-radius:6px;font-weight:600;font-size:12.5px;color:#475569;cursor:pointer;}
+      .ptab.active{background:#fff;color:#047857;box-shadow:0 1px 2px rgba(0,0,0,0.08);}
+      .card{max-width:900px;margin:20px auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:24px;}
+      .meta-strip{font-size:12px;color:#475569;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid #e5e7eb;}
+      pre{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:13px;background:#f9fafb;padding:16px;border-radius:8px;border:1px solid #e5e7eb;}
+      .img-sheet{border:1px solid #cbd5e1;border-radius:8px;padding:24px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,0.05);}
+      .img-head{display:flex;justify-content:space-between;border-bottom:2px solid #1e40af;padding-bottom:8px;margin-bottom:10px;}
+      .img-meta{font-size:11.5px;color:#64748b;margin-bottom:14px;}
+      .img-body{white-space:pre-wrap;font-size:13px;line-height:1.65;min-height:360px;}
+      .img-foot{margin-top:20px;padding-top:8px;border-top:1px solid #e5e7eb;font-family:monospace;font-size:11px;color:#64748b;text-align:right;}
+      code{background:#f1f5f9;padding:1px 5px;border-radius:4px;}
+    </style></head><body>
+    <div class="top">
+      <div class="group">
+        <button type="button" id="pop-prev" class="nav-btn">&larr; Prev</button>
+        <span id="pop-counter" style="font-size:12.5px;font-weight:700;min-width:54px;text-align:center;"></span>
+        <button type="button" id="pop-next" class="nav-btn">Next &rarr;</button>
+        <span id="pop-doc-label" style="font-size:12.5px;color:#64748b;margin-left:6px;"></span>
+      </div>
+      <div class="ptabs">
+        <button type="button" id="pop-tab-native" class="ptab">Native</button>
+        <button type="button" id="pop-tab-image" class="ptab">Image</button>
+        <button type="button" id="pop-tab-text" class="ptab">Text</button>
+      </div>
+    </div>
+    <div class="card" id="pop-root"></div>
+    </body></html>`);
+  popoutWin.document.close();
+
+  popoutWin.document.getElementById('pop-prev').addEventListener('click', () => stepPopout(-1));
+  popoutWin.document.getElementById('pop-next').addEventListener('click', () => stepPopout(1));
+  ['native', 'image', 'text'].forEach((m) => {
+    popoutWin.document.getElementById(`pop-tab-${m}`).addEventListener('click', () => {
+      popoutMode = m;
+      renderPopoutWindow();
+    });
+  });
+  popoutWin.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') stepPopout(-1);
+    if (e.key === 'ArrowRight') stepPopout(1);
+  });
+  renderPopoutWindow();
 });
 
 // Right panel custom tag & atomic coding save
