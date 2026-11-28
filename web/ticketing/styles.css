@@ -925,3 +925,28 @@ input:focus, select:focus, textarea:focus {
 .donut-legend { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; flex: 1; min-width: 150px; }
 .donut-legend-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .donut-swatch { width: 10px; height: 10px; border-radius: 999px; display: inline-block; margin-right: 6px; }
+
+/* Centered, narrower ticket workspace & queue layout */
+#issue-shell {
+  max-width: 1020px;
+  margin: 0 auto;
+  width: 100%;
+}
+#queue-shell {
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
+.issue-layout {
+  grid-template-columns: minmax(0, 1fr) 275px;
+  gap: 16px;
+}
+.qa-phase-grid-5 {
+  gap: 6px;
+}
+.qa-phase-grid-5 .qa-step {
+  padding: 7px 8px;
+}
+.issue-inspector {
+  padding: 14px;
+}
