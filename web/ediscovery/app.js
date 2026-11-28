@@ -316,9 +316,28 @@ function buildMattersList() {
 }
 
 function renderMattersDirectory() {
-  const matters = buildMattersList();
-  const grid = $('matters-grid');
-  grid.innerHTML = matters
+  const filterText = ($('matters-filter')?.value || '').trim().toLowerCase();
+  const allMatters = buildMattersList();
+  const matters = filterText
+    ? allMatters.filter(
+        (m) =>
+          m.name.toLowerCase().includes(filterText) ||
+          m.matter_code.toLowerCase().includes(filterText) ||
+          m.client.toLowerCase().includes(filterText)
+      )
+    : allMatters;
+
+  if ($('matters-count-label')) {
+    $('matters-count-label').textContent = `${matters.length} of ${allMatters.length} matters`;
+  }
+
+  const list = $('matters-grid');
+  if (!matters.length) {
+    list.innerHTML = `<div style="padding:20px;" class="muted">No matters match "${filterText}".</div>`;
+    return;
+  }
+
+  list.innerHTML = matters
     .map((m) => {
       const totalDocs = m.live_docs > 0 ? m.live_docs : m.email_files + m.text_files + m.image_files;
       const emails = m.live_docs > 0 ? m.live_emails : m.email_files;
@@ -326,53 +345,68 @@ function renderMattersDirectory() {
       const images = m.live_docs > 0 ? m.live_images : m.image_files;
       const liveTag = m.live_docs > 0 ? `${m.live_docs} live indexed` : 'Vault seeded';
       return `
-        <div class="matter-card" data-code="${m.matter_code}" data-name="${m.name}">
-          <div class="matter-card-head">
-            <div>
-              <div class="matter-code">${m.matter_code} · ${m.matter_type}</div>
-              <div class="matter-title">${m.name}</div>
-              <div class="matter-client">${m.client}</div>
+        <div class="matter-row" data-code="${m.matter_code}">
+          <div class="matter-summary">
+            <div class="matter-summary-left">
+              <span class="expand-chevron" aria-hidden="true">▸</span>
+              <div>
+                <div class="matter-code">${m.matter_code} · ${m.matter_type}</div>
+                <div class="matter-title">${m.name}</div>
+                <div class="matter-client">${m.client}</div>
+              </div>
             </div>
-            <span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>
-          </div>
-
-          <div class="matter-metrics">
-            <div class="metric-box">
-              <div class="metric-val">${totalDocs.toLocaleString()}</div>
-              <div class="metric-lbl">Documents</div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-val">${emails.toLocaleString()}</div>
-              <div class="metric-lbl">Emails</div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-val">${texts.toLocaleString()}</div>
-              <div class="metric-lbl">Text / Docs</div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-val">${images.toLocaleString()}</div>
-              <div class="metric-lbl">Image Files</div>
+            <div class="matter-summary-right">
+              <span class="matter-quick-stat"><strong>${totalDocs.toLocaleString()}</strong> docs</span>
+              <span class="matter-quick-stat">Created ${m.created_at}</span>
+              <span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>
+              <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}">Open Vault →</button>
             </div>
           </div>
-
-          <div class="matter-meta-grid">
-            <div><strong>Date Created:</strong> ${m.created_at}</div>
-            <div><strong>Vault Size:</strong> ${m.vault_size}</div>
-            <div><strong>Custodians:</strong> ${m.custodian_count}</div>
-            <div><strong>Bates Prefix:</strong> <code>${m.bates_prefix}</code></div>
-          </div>
-
-          <div class="matter-card-foot">
-            <span>Lead: ${m.lead_counsel} · ${liveTag}</span>
-            <strong style="color:var(--emerald);">Open Vault →</strong>
+          <div class="matter-details">
+            <div class="matter-metrics">
+              <div class="metric-box">
+                <div class="metric-val">${totalDocs.toLocaleString()}</div>
+                <div class="metric-lbl">Total Documents</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-val">${emails.toLocaleString()}</div>
+                <div class="metric-lbl">Emails (.eml/.msg)</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-val">${texts.toLocaleString()}</div>
+                <div class="metric-lbl">Text &amp; Office Docs</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-val">${images.toLocaleString()}</div>
+                <div class="metric-lbl">Image Files</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-val">${m.vault_size}</div>
+                <div class="metric-lbl">Native Vault Size</div>
+              </div>
+            </div>
+            <div class="matter-meta-grid">
+              <div><strong>Date Created:</strong> ${m.created_at}</div>
+              <div><strong>Custodians:</strong> ${m.custodian_count}</div>
+              <div><strong>Lead Counsel:</strong> ${m.lead_counsel}</div>
+              <div><strong>Bates Prefix:</strong> <code>${m.bates_prefix}</code> · ${liveTag}</div>
+            </div>
           </div>
         </div>`;
     })
     .join('');
 
-  grid.querySelectorAll('.matter-card').forEach((card) => {
-    card.addEventListener('click', () => {
-      openMatterWorkspace(card.dataset.code, card.dataset.name);
+  list.querySelectorAll('.matter-summary').forEach((summary) => {
+    summary.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-open-vault')) return;
+      summary.closest('.matter-row').classList.toggle('expanded');
+    });
+  });
+
+  list.querySelectorAll('.btn-open-vault').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName);
     });
   });
 }
@@ -565,6 +599,7 @@ $('matters-logout-btn').addEventListener('click', () => {
 });
 $('enter-discovery-btn').addEventListener('click', showMattersDirectory);
 $('switch-matter-btn').addEventListener('click', showMattersDirectory);
+$('matters-filter').addEventListener('input', renderMattersDirectory);
 $('open-new-matter').addEventListener('click', () => {
   $('nm-mockup-banner').classList.add('hidden');
   $('new-matter-modal').classList.remove('hidden');

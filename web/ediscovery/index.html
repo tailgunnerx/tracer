@@ -144,7 +144,13 @@
         </div>
       </div>
 
-      <div id="matters-grid" class="matters-grid"></div>
+      <div class="card matters-list-card">
+        <div class="matters-toolbar">
+          <input id="matters-filter" type="text" placeholder="Filter matters by name, code, or client..." autocomplete="off" />
+          <span id="matters-count-label" class="muted" style="white-space:nowrap;"></span>
+        </div>
+        <div id="matters-grid" class="matters-scroll-list"></div>
+      </div>
     </main>
   </div>
 
