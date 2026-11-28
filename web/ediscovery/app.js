@@ -721,7 +721,11 @@ function siblingUrl(targetApp) {
   if (hostname.startsWith('discovery.')) {
     return `${protocol}//${hostname.replace(/^discovery\./, `${targetApp}.`)}${port ? ':' + port : ''}`;
   }
-  const targetPort = targetApp === 'desk' ? '4001' : '4002';
+  if (hostname.startsWith('drop.')) {
+    return `${protocol}//${hostname.replace(/^drop\./, `${targetApp}.`)}${port ? ':' + port : ''}`;
+  }
+  const ports = { desk: '4001', discovery: '4002', drop: '4003' };
+  const targetPort = ports[targetApp] || '4002';
   return `${protocol}//${hostname}:${targetPort}`;
 }
 
@@ -1156,6 +1160,9 @@ $('submit-matter-mockup').addEventListener('click', async () => {
 $('open-desk-btn').addEventListener('click', () => {
   if (!userHasDeskScope(state.user)) return;
   window.open(siblingUrl('desk'), 'tracer_desk');
+});
+$('open-drop-btn')?.addEventListener('click', () => {
+  window.open(siblingUrl('drop'), 'tracer_drop');
 });
 
 $('search-form').addEventListener('submit', (e) => {

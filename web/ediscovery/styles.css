@@ -342,6 +342,11 @@ input, select {
   color: var(--indigo);
   border: 1px solid #c7d2fe;
 }
+.pill-drop {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
 .btn-discovery {
   background: var(--emerald);
   color: #fff;
@@ -352,7 +357,17 @@ input, select {
   cursor: pointer;
 }
 .btn-discovery:hover { background: #065f46; }
-.btn-discovery:disabled, .btn-primary:disabled {
+.btn-drop {
+  background: #0369a1;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-drop:hover { background: #075985; }
+.btn-discovery:disabled, .btn-primary:disabled, .btn-drop:disabled {
   background: #e5e7eb;
   color: #6b7280;
   cursor: not-allowed;
@@ -368,7 +383,7 @@ input, select {
 }
 .home-user-bar { display: flex; align-items: center; gap: 12px; }
 .home-container {
-  max-width: 980px;
+  max-width: 1180px;
   width: 100%;
   margin: 48px auto;
   padding: 0 24px;
@@ -376,7 +391,7 @@ input, select {
 .home-intro h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; }
 .hub-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 22px;
   margin-top: 28px;
 }

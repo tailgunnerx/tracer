@@ -75,7 +75,7 @@
     <div class="home-container">
       <div class="home-intro">
         <h1 id="home-greeting">Welcome back</h1>
-        <p class="muted">Select a workspace below. Tracer Desk and Tracer Discovery run on isolated gateways and open in dedicated tabs for dual-window legal ops workflows.</p>
+        <p class="muted">Select a workspace below. Tracer Desk, Tracer Discovery, and Tracer Drop run on isolated gateways and open in dedicated tabs for multi-window legal ops workflows.</p>
       </div>
 
       <div class="hub-grid">
@@ -106,10 +106,28 @@
           <h2>Evidence Vault &amp; Document Review</h2>
           <p class="muted">Search indexed case documents with Tantivy &amp; Smart Filters, run ticket-locked ingestions, and execute 1-click metadata rollbacks.</p>
           <div class="hub-stats">
-            <span>Opens in dedicated second tab (isolated origin)</span>
+            <span>Opens in dedicated tab (isolated origin)</span>
           </div>
           <div class="hub-actions">
             <button type="button" id="open-discovery-btn" class="btn-discovery full-width">Open tracer Discovery in New Tab ↗</button>
+          </div>
+        </div>
+
+        <div id="hub-drop-card" class="hub-card hub-card-drop">
+          <div class="hub-card-top">
+            <div class="brand-row">
+              <img src="/assets/tracer-wordmark.jpg" alt="tracer" class="wordmark-img sm" />
+              <span class="pill pill-drop">Drop</span>
+            </div>
+            <span class="badge badge-closed">Authorized</span>
+          </div>
+          <h2>Secure Client Transfer &amp; Staging</h2>
+          <p class="muted">Receive write-only counsel evidence drops with automatic MD5/SHA-256 sealing, prep workspace staging, and human-in-the-loop ticket conversion.</p>
+          <div class="hub-stats">
+            <span>Opens in dedicated tab (isolated staging gateway)</span>
+          </div>
+          <div class="hub-actions">
+            <button type="button" id="open-drop-btn" class="btn-drop full-width">Open tracer Drop in New Tab ↗</button>
           </div>
         </div>
       </div>
