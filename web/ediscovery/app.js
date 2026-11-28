@@ -328,16 +328,30 @@ function renderDocumentPreview() {
         </div>
         <div style="white-space:pre-wrap;font-size:13px;line-height:1.6;">${safeText}</div>
       </div>`;
-  } else {
+  } else if (state.viewerTab === 'text') {
+    const words = (state.selectedDocText || '').trim().split(/\s+/).filter(Boolean).length;
     $('doc-viewer').innerHTML = `
       <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;margin-bottom:8px;">
+        <span><strong>Extracted / OCR Text</strong></span>
+        <span><strong>OCR Status:</strong> ${d.ocr_status || 'N/A'}</span>
+        <span><strong>Words:</strong> ${words.toLocaleString()}</span>
+        <span><strong>Control #:</strong> <code>${d.control_number || d.doc_id}</code></span>
+      </div>
+      <div class="doc-body" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${safeText || '(No extracted text available)'}</div>`;
+  } else {
+    $('doc-viewer').innerHTML = `
+      <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e5e7eb;">
+        <span><strong>Native Viewer:</strong> ${d.filename}</span>
         <span><strong>Control #:</strong> <code>${d.control_number || d.doc_id}</code></span>
         <span><strong>Custodian:</strong> ${d.custodian}</span>
         <span><strong>Type:</strong> ${d.magic_file_type}</span>
         <span><strong>Family:</strong> <code>${d.family_id}</code></span>
-        <span><strong>Ticket:</strong> <code>${d.ticket_id}</code></span>
       </div>
-      <div class="doc-body">${safeText}</div>`;
+      <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:14px 16px;">
+        <div style="font-weight:700;font-size:14.5px;margin-bottom:6px;color:#0f172a;">${d.subject || d.filename}</div>
+        <div class="muted" style="font-size:12px;margin-bottom:12px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'} · Ticket: <code>${d.ticket_id}</code></div>
+        <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;color:#1e293b;">${safeText}</div>
+      </div>`;
   }
 }
 
