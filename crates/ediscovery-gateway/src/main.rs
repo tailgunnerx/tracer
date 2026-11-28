@@ -746,15 +746,22 @@ async fn run_production(
     }
 }
 
+#[derive(Deserialize)]
+struct ExportFormatParams {
+    image_format: Option<String>,
+}
+
 async fn export_production_opt(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
     AxumPath(prod_id): AxumPath<String>,
+    Query(p): Query<ExportFormatParams>,
 ) -> Response {
     if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    match state.engine.export_production_opt(&prod_id) {
+    let fmt = p.image_format.as_deref().unwrap_or("tif");
+    match state.engine.export_production_opt(&prod_id, fmt) {
         Ok(opt) => (
             StatusCode::OK,
             [
@@ -818,11 +825,13 @@ async fn export_production_csv(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
     AxumPath(prod_id): AxumPath<String>,
+    Query(p): Query<ExportFormatParams>,
 ) -> Response {
     if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    match state.engine.export_production_csv(&prod_id) {
+    let fmt = p.image_format.as_deref().unwrap_or("tif");
+    match state.engine.export_production_csv(&prod_id, fmt) {
         Ok(csv) => (
             StatusCode::OK,
             [
@@ -843,11 +852,13 @@ async fn export_production_package(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
     AxumPath(prod_id): AxumPath<String>,
+    Query(p): Query<ExportFormatParams>,
 ) -> Response {
     if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    match state.engine.export_production_package_zip(&prod_id) {
+    let fmt = p.image_format.as_deref().unwrap_or("tif");
+    match state.engine.export_production_package_zip(&prod_id, fmt) {
         Ok((fname, bytes)) => (
             StatusCode::OK,
             [

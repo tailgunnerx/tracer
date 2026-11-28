@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+mod tiff_render;
+
 use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use md5::Md5;
@@ -2740,7 +2742,12 @@ impl VaultEngine {
     }
 
     /// Exports an Opticon (.OPT) image/slipsheet cross-reference load file for a production set.
-    pub fn export_production_opt(&self, prod_id: &str) -> Result<String> {
+    pub fn export_production_opt(&self, prod_id: &str, image_format: &str) -> Result<String> {
+        let img_ext = if image_format.eq_ignore_ascii_case("pdf") {
+            "pdf"
+        } else {
+            "tif"
+        };
         let conn = self.db.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT bates_number, render_mode, page_count FROM production_items WHERE prod_id = ?1 ORDER BY item_id ASC",
@@ -2751,7 +2758,7 @@ impl VaultEngine {
             let pages: i64 = r.get(2)?;
             let folder = if mode == "SLIPSHEETED" { "SLIPSHEETS" } else { "IMAGES" };
             Ok(format!(
-                "{bates},VOL001,\\{folder}\\{bates}.pdf,Y,,,{pages}"
+                "{bates},VOL001,\\{folder}\\{bates}.{img_ext},Y,,,{pages}"
             ))
         })?;
         let lines = rows.collect::<std::result::Result<Vec<_>, _>>()?;
@@ -2929,7 +2936,12 @@ impl VaultEngine {
     }
 
     /// Exports a standard EDRM Production Metadata CSV load file for a production set.
-    pub fn export_production_csv(&self, prod_id: &str) -> Result<String> {
+    pub fn export_production_csv(&self, prod_id: &str, image_format: &str) -> Result<String> {
+        let img_ext = if image_format.eq_ignore_ascii_case("pdf") {
+            "pdf"
+        } else {
+            "tif"
+        };
         let (conf_stamp, items): (String, Vec<(String, String, String, String)>) = {
             let conn = self.db.lock().unwrap();
             let conf: String = conn.query_row(
@@ -2970,7 +2982,7 @@ impl VaultEngine {
                     conf_stamp.clone(),
                     format!("NATIVES\\{}.{}", bates, clean_ext),
                     format!("TEXT\\{}.txt", bates),
-                    format!("{}\\{}.pdf", img_dir, bates),
+                    format!("{}\\{}.{}", img_dir, bates, img_ext),
                 ];
                 out.push_str(
                     &cols
@@ -2985,9 +2997,15 @@ impl VaultEngine {
         Ok(out)
     }
 
-    /// Assembles a complete downloadable ZIP production deliverable (NATIVES/, TEXT/, IMAGES/ stamped, DATA/ CSV + DAT + OPT + MANIFEST).
-    pub fn export_production_package_zip(&self, prod_id: &str) -> Result<(String, Vec<u8>)> {
+    /// Assembles a complete downloadable ZIP production deliverable (NATIVES/, TEXT/, IMAGES/ stamped .TIF default or .PDF option, DATA/ CSV + DAT + OPT + MANIFEST).
+    pub fn export_production_package_zip(
+        &self,
+        prod_id: &str,
+        image_format: &str,
+    ) -> Result<(String, Vec<u8>)> {
         use std::io::Write;
+        let use_pdf = image_format.eq_ignore_ascii_case("pdf");
+        let img_ext = if use_pdf { "pdf" } else { "tif" };
         let (ticket_id, matter_code, prod_name, conf_stamp, counsel_qc_by, items): (
             String,
             String,
@@ -3013,8 +3031,8 @@ impl VaultEngine {
             (tkt, mc, pname, conf, qc, rows)
         };
 
-        let csv_content = self.export_production_csv(prod_id)?;
-        let opt_content = self.export_production_opt(prod_id)?;
+        let csv_content = self.export_production_csv(prod_id, img_ext)?;
+        let opt_content = self.export_production_opt(prod_id, img_ext)?;
 
         let q = '\u{00FE}';
         let sep = '\u{0014}';
@@ -3037,11 +3055,12 @@ impl VaultEngine {
                 .compression_method(zip::CompressionMethod::Deflated);
 
             let mut manifest = format!(
-                "TRACER DISCOVERY -- CERTIFIED PRODUCTION DELIVERABLE\r\nProduction ID: {}\r\nProduction Name: {}\r\nMatter: #{}\r\nDesk Ticket: {}\r\nConfidentiality Stamp: {}\r\nCounsel Pre-Production QC: {}\r\nGenerated UTC: {}\r\nTotal Documents: {}\r\n\r\nITEMS:\r\n",
+                "TRACER DISCOVERY -- CERTIFIED PRODUCTION DELIVERABLE\r\nProduction ID: {}\r\nProduction Name: {}\r\nMatter: #{}\r\nDesk Ticket: {}\r\nImage Format: {}\r\nConfidentiality Stamp: {}\r\nCounsel Pre-Production QC: {}\r\nGenerated UTC: {}\r\nTotal Documents: {}\r\n\r\nITEMS:\r\n",
                 prod_id,
                 prod_name,
                 matter_code,
                 ticket_id,
+                if use_pdf { "Stamped PDF (.pdf)" } else { "Single-Page 150 DPI TIFF (.tif)" },
                 conf_stamp,
                 counsel_qc_by.as_deref().unwrap_or("Pending"),
                 Utc::now().to_rfc3339(),
@@ -3054,13 +3073,23 @@ impl VaultEngine {
                     let native_bytes = std::fs::read(self.blobs_dir.join(&doc.sha256))
                         .unwrap_or_else(|_| text.as_bytes().to_vec());
                     let img_dir = if mode == "SLIPSHEETED" { "SLIPSHEETS" } else { "IMAGES" };
-                    let stamped_pdf = Self::build_stamped_production_pdf(
-                        &doc,
-                        bates,
-                        &conf_stamp,
-                        slip_reason,
-                        &text,
-                    );
+                    let stamped_image = if use_pdf {
+                        Self::build_stamped_production_pdf(
+                            &doc,
+                            bates,
+                            &conf_stamp,
+                            slip_reason,
+                            &text,
+                        )
+                    } else {
+                        tiff_render::build_stamped_production_tiff(
+                            &doc,
+                            bates,
+                            &conf_stamp,
+                            slip_reason,
+                            &text,
+                        )
+                    };
 
                     zip.start_file(format!("NATIVES/{}.{}", bates, clean_ext), opts)?;
                     zip.write_all(&native_bytes)?;
@@ -3068,8 +3097,8 @@ impl VaultEngine {
                     zip.start_file(format!("TEXT/{}.txt", bates), opts)?;
                     zip.write_all(text.as_bytes())?;
 
-                    zip.start_file(format!("{}/{}.pdf", img_dir, bates), opts)?;
-                    zip.write_all(&stamped_pdf)?;
+                    zip.start_file(format!("{}/{}.{}", img_dir, bates, img_ext), opts)?;
+                    zip.write_all(&stamped_image)?;
 
                     let vals = [
                         bates.clone(),
@@ -3086,7 +3115,7 @@ impl VaultEngine {
                         conf_stamp.clone(),
                         format!("NATIVES\\{}.{}", bates, clean_ext),
                         format!("TEXT\\{}.txt", bates),
-                        format!("{}\\{}.pdf", img_dir, bates),
+                        format!("{}\\{}.{}", img_dir, bates, img_ext),
                     ];
                     dat_content.push_str(
                         &vals
