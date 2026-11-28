@@ -2,7 +2,8 @@ const $ = (id) => document.getElementById(id);
 let staffToken = localStorage.getItem('tracer_drop_staff_token');
 let lastReceipt = null;
 let allDrops = [];
-let selectedFilter = { type: 'all', firm: '', matter: '', dropId: '', subfolder: '' };
+let selectedMatterCode = '';
+let selectedFilter = { type: 'incoming', firm: '', dropId: '', subfolder: '' };
 
 function formatBytes(b) {
   const n = Number(b) || 0;
@@ -43,57 +44,102 @@ function deskTicketUrl(ticketId) {
   return `${protocol}//${hostname}:4001/?ticket=${encodeURIComponent(ticketId)}`;
 }
 
-function renderStaffTree() {
-  const treeEl = $('staff-folder-tree');
-  if (!treeEl) return;
-  const q = ($('ftp-tree-filter')?.value || '').trim().toLowerCase();
-  const filtered = allDrops.filter((d) => {
-    if (!q) return true;
-    return `${firmSegmentOf(d)} ${d.matter_code} ${d.drop_id} ${d.sender_name} ${d.custodian_label}`.toLowerCase().includes(q);
+function renderMatterPicker() {
+  const grid = $('staff-matter-grid');
+  if (!grid) return;
+  const byMatter = {};
+  allDrops.forEach((d) => {
+    if (!byMatter[d.matter_code]) {
+      byMatter[d.matter_code] = { matter_code: d.matter_code, drops: 0, files: 0, bytes: 0, firms: new Set() };
+    }
+    byMatter[d.matter_code].drops += 1;
+    byMatter[d.matter_code].files += Number(d.file_count || 0);
+    byMatter[d.matter_code].bytes += Number(d.total_bytes || 0);
+    byMatter[d.matter_code].firms.add(firmSegmentOf(d));
   });
+  const matters = Object.values(byMatter);
+  if (!matters.length) {
+    grid.innerHTML = `<div class="muted">No matter FTP folders have received drops yet.</div>`;
+    return;
+  }
+  grid.innerHTML = matters
+    .map(
+      (m) => `
+      <div class="drop-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;border:1px solid var(--border);">
+        <div>
+          <div style="font-size:16px;font-weight:700;color:var(--indigo);">📂 Matter #${m.matter_code}</div>
+          <div class="muted" style="font-size:12.5px;margin-top:4px;">
+            <strong>${m.firms.size}</strong> segmented firm folder(s) · <strong>${m.drops}</strong> drop(s) · <strong>${m.files}</strong> file(s) (${formatBytes(m.bytes)})
+          </div>
+          <div class="muted" style="font-size:11.5px;margin-top:6px;">
+            Contains <code>/01_INCOMING/</code> &amp; <code>/02_OUTGOING_PRODUCTIONS/</code>
+          </div>
+        </div>
+        <button type="button" class="btn-primary btn-open-matter" data-matter="${m.matter_code}" style="width:100%;padding:8px 12px;font-size:13px;">Open Matter #${m.matter_code} FTP →</button>
+      </div>`
+    )
+    .join('');
 
-  // Group by Firm Segment -> Matter -> Drops
-  const firms = {};
-  filtered.forEach((d) => {
-    const firm = firmSegmentOf(d);
-    if (!firms[firm]) firms[firm] = {};
-    if (!firms[firm][d.matter_code]) firms[firm][d.matter_code] = [];
-    firms[firm][d.matter_code].push(d);
-  });
-
-  let html = `<button type="button" class="ftree-btn ${selectedFilter.type === 'all' ? 'active' : ''}" data-sel-type="all">
-    <span>📁 /tracer-ftp/clients/ (All Firms)</span><span class="tab-pill">${filtered.length}</span>
-  </button>`;
-
-  Object.entries(firms).forEach(([firm, matters]) => {
-    const firmCount = Object.values(matters).reduce((s, arr) => s + arr.length, 0);
-    const isFirmActive = selectedFilter.type === 'firm' && selectedFilter.firm === firm;
-    html += `<button type="button" class="ftree-btn ftree-firm ${isFirmActive ? 'active' : ''}" data-sel-type="firm" data-firm="${firm}">
-      <span>🏢 /${firm}/</span><span class="tab-pill">${firmCount}</span>
-    </button>`;
-
-    Object.entries(matters).forEach(([matter, drops]) => {
-      const isMatActive = selectedFilter.type === 'matter' && selectedFilter.firm === firm && selectedFilter.matter === matter;
-      html += `<button type="button" class="ftree-btn ftree-matter ${isMatActive ? 'active' : ''}" data-sel-type="matter" data-firm="${firm}" data-matter="${matter}">
-        <span>📂 Matter_${matter}/</span><span class="tab-pill">${drops.length}</span>
-      </button>`;
-
-      drops.forEach((d) => {
-        const isDropActive = selectedFilter.type === 'drop' && selectedFilter.dropId === d.drop_id;
-        html += `<button type="button" class="ftree-btn ftree-drop ${isDropActive ? 'active' : ''}" data-sel-type="drop" data-firm="${firm}" data-matter="${matter}" data-drop="${d.drop_id}">
-          <span>📦 ${d.drop_id}/</span><span class="muted" style="font-size:10.5px;">${d.file_count}f</span>
-        </button>`;
-        const isRaw = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '00_RAW_IMMUTABLE';
-        const isPrep = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '01_PREP_WORKSPACE';
-        html += `<button type="button" class="ftree-btn ftree-sub ${isRaw ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-matter="${matter}" data-drop="${d.drop_id}" data-sub="00_RAW_IMMUTABLE">
-          <span>🔒 00_RAW_IMMUTABLE/</span>
-        </button>`;
-        html += `<button type="button" class="ftree-btn ftree-sub ${isPrep ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-matter="${matter}" data-drop="${d.drop_id}" data-sub="01_PREP_WORKSPACE">
-          <span>✏️ 01_PREP_WORKSPACE/</span>
-        </button>`;
-      });
+  grid.querySelectorAll('.btn-open-matter').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedMatterCode = btn.dataset.matter;
+      selectedFilter = { type: 'incoming', firm: '', dropId: '', subfolder: '' };
+      $('staff-matter-picker').classList.add('hidden');
+      $('staff-explorer-workspace').classList.remove('hidden');
+      $('active-matter-banner').textContent = `Matter #${selectedMatterCode}`;
+      $('tree-matter-title').textContent = `Matter #${selectedMatterCode} FTP Tree`;
+      renderStaffTree();
+      renderExplorerPane();
     });
   });
+}
+
+function renderStaffTree() {
+  const treeEl = $('staff-folder-tree');
+  if (!treeEl || !selectedMatterCode) return;
+  const q = ($('ftp-tree-filter')?.value || '').trim().toLowerCase();
+  const matterDrops = allDrops.filter((d) => {
+    if (d.matter_code !== selectedMatterCode) return false;
+    if (!q) return true;
+    return `${firmSegmentOf(d)} ${d.drop_id} ${d.sender_name} ${d.custodian_label}`.toLowerCase().includes(q);
+  });
+
+  const firms = {};
+  matterDrops.forEach((d) => {
+    const firm = firmSegmentOf(d);
+    if (!firms[firm]) firms[firm] = [];
+    firms[firm].push(d);
+  });
+
+  let html = `<button type="button" class="ftree-btn ${selectedFilter.type === 'incoming' ? 'active' : ''}" data-sel-type="incoming">
+    <span>📥 /01_INCOMING/ (Client Drops)</span><span class="tab-pill">${matterDrops.length}</span>
+  </button>`;
+
+  Object.entries(firms).forEach(([firm, drops]) => {
+    const isFirmActive = selectedFilter.type === 'firm' && selectedFilter.firm === firm;
+    html += `<button type="button" class="ftree-btn ftree-matter ${isFirmActive ? 'active' : ''}" data-sel-type="firm" data-firm="${firm}">
+      <span>🏢 /${firm}/</span><span class="tab-pill">${drops.length}</span>
+    </button>`;
+
+    drops.forEach((d) => {
+      const isDropActive = selectedFilter.type === 'drop' && selectedFilter.dropId === d.drop_id;
+      html += `<button type="button" class="ftree-btn ftree-drop ${isDropActive ? 'active' : ''}" data-sel-type="drop" data-firm="${firm}" data-drop="${d.drop_id}">
+        <span>📦 ${d.drop_id}/</span><span class="muted" style="font-size:10.5px;">${d.file_count}f</span>
+      </button>`;
+      const isRaw = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '00_RAW_IMMUTABLE';
+      const isPrep = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '01_PREP_WORKSPACE';
+      html += `<button type="button" class="ftree-btn ftree-sub ${isRaw ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-drop="${d.drop_id}" data-sub="00_RAW_IMMUTABLE">
+        <span>🔒 00_RAW_IMMUTABLE/</span>
+      </button>`;
+      html += `<button type="button" class="ftree-btn ftree-sub ${isPrep ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-drop="${d.drop_id}" data-sub="01_PREP_WORKSPACE">
+        <span>✏️ 01_PREP_WORKSPACE/</span>
+      </button>`;
+    });
+  });
+
+  html += `<button type="button" class="ftree-btn ftree-firm ${selectedFilter.type === 'outgoing' ? 'active' : ''}" data-sel-type="outgoing" style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
+    <span>📤 /02_OUTGOING_PRODUCTIONS/</span><span class="tab-pill">0</span>
+  </button>`;
 
   treeEl.innerHTML = html;
   treeEl.querySelectorAll('.ftree-btn').forEach((btn) => {
@@ -101,7 +147,6 @@ function renderStaffTree() {
       selectedFilter = {
         type: btn.dataset.selType,
         firm: btn.dataset.firm || '',
-        matter: btn.dataset.matter || '',
         dropId: btn.dataset.drop || '',
         subfolder: btn.dataset.sub || '',
       };
@@ -112,32 +157,38 @@ function renderStaffTree() {
 }
 
 function renderExplorerPane() {
+  if (!selectedMatterCode) return;
+  if (selectedFilter.type === 'outgoing') {
+    $('ftp-breadcrumb').textContent = `/tracer-ftp/Matter_${selectedMatterCode}/02_OUTGOING_PRODUCTIONS/`;
+    $('ftp-folder-actions').innerHTML = `<span class="muted" style="font-size:12px;">Outbound deliverables staged by @john</span>`;
+    $('ftp-files-tbody').innerHTML = `<tr><td colspan="7" class="muted" style="padding:18px;text-align:center;">No outgoing production deliverables staged for Matter #${selectedMatterCode} yet. Production bundles exported by @john appear here for counsel pickup.</td></tr>`;
+    $('ftp-drop-inspector').innerHTML = '';
+    return;
+  }
+
   const matching = allDrops.filter((d) => {
+    if (d.matter_code !== selectedMatterCode) return false;
     if (selectedFilter.firm && firmSegmentOf(d) !== selectedFilter.firm) return false;
-    if (selectedFilter.matter && d.matter_code !== selectedFilter.matter) return false;
     if (selectedFilter.dropId && d.drop_id !== selectedFilter.dropId) return false;
     return true;
   });
 
-  // Update breadcrumb
-  let path = '/tracer-ftp/clients/';
+  let path = `/tracer-ftp/Matter_${selectedMatterCode}/01_INCOMING/`;
   if (selectedFilter.firm) path += `${selectedFilter.firm}/`;
-  if (selectedFilter.matter) path += `Matter_${selectedFilter.matter}/`;
   if (selectedFilter.dropId) path += `${selectedFilter.dropId}/`;
   if (selectedFilter.subfolder) path += `${selectedFilter.subfolder}/`;
   $('ftp-breadcrumb').textContent = path;
 
   const actionsEl = $('ftp-folder-actions');
-  const activeDrop = selectedFilter.dropId ? allDrops.find((x) => x.drop_id === selectedFilter.dropId) : null;
+  const activeDrop = selectedFilter.dropId ? matching.find((x) => x.drop_id === selectedFilter.dropId) : null;
   if (activeDrop) {
     actionsEl.innerHTML = activeDrop.linked_ticket_id
       ? `<a href="${deskTicketUrl(activeDrop.linked_ticket_id)}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;padding:6px 12px;">Desk Ticket ${activeDrop.linked_ticket_id} ↗</a>`
       : `<button type="button" class="btn-primary btn-convert-drop" data-drop="${activeDrop.drop_id}" style="padding:6px 12px;font-size:12.5px;">Convert to Desk Media Ticket →</button>`;
   } else {
-    actionsEl.innerHTML = `<span class="muted" style="font-size:12px;">${matching.length} drop package(s)</span>`;
+    actionsEl.innerHTML = `<span class="muted" style="font-size:12px;">${matching.length} incoming drop(s)</span>`;
   }
 
-  // Render FTP file listing table
   const tbody = $('ftp-files-tbody');
   const rows = [];
   matching.forEach((d) => {
@@ -146,10 +197,10 @@ function renderExplorerPane() {
     const isRaw = folderLabel === '00_RAW_IMMUTABLE';
     (d.files || []).forEach((f) => {
       rows.push(`
-        <tr data-pick-drop="${d.drop_id}" data-pick-firm="${firm}" data-pick-matter="${d.matter_code}">
+        <tr data-pick-drop="${d.drop_id}" data-pick-firm="${firm}">
           <td><strong>📄 ${f.filename}</strong><div class="muted" style="font-size:11px;">${d.drop_id}</div></td>
           <td><code>/${firm}/</code></td>
-          <td>#${d.matter_code}</td>
+          <td><span class="badge badge-done">📥 Incoming</span></td>
           <td><span class="badge ${isRaw ? 'badge-wait' : 'badge-done'}">${isRaw ? '🔒 Read-Only Raw' : '✏️ Editable Prep'}</span></td>
           <td>${formatBytes(f.byte_size)}</td>
           <td><code>${(f.sha256 || '').slice(0, 14)}…</code></td>
@@ -167,7 +218,6 @@ function renderExplorerPane() {
       selectedFilter = {
         type: 'drop',
         firm: tr.dataset.pickFirm,
-        matter: tr.dataset.pickMatter,
         dropId: tr.dataset.pickDrop,
         subfolder: selectedFilter.subfolder || '',
       };
@@ -261,8 +311,16 @@ async function loadDrops() {
   $('staff-login-gate').classList.add('hidden');
   $('staff-queue-content').classList.remove('hidden');
   $('drop-count-badge').textContent = allDrops.length;
-  renderStaffTree();
-  renderExplorerPane();
+  renderMatterPicker();
+  if (selectedMatterCode) {
+    $('staff-matter-picker').classList.add('hidden');
+    $('staff-explorer-workspace').classList.remove('hidden');
+    renderStaffTree();
+    renderExplorerPane();
+  } else {
+    $('staff-matter-picker').classList.remove('hidden');
+    $('staff-explorer-workspace').classList.add('hidden');
+  }
 }
 
 // Live FTP folder path updates
@@ -321,10 +379,20 @@ $('staff-login-btn').addEventListener('click', async () => {
   }
 });
 
-$('staff-logout-btn').addEventListener('click', () => {
+function doStaffLogout() {
   staffToken = null;
+  selectedMatterCode = '';
   localStorage.removeItem('tracer_drop_staff_token');
   loadDrops();
+}
+$('staff-logout-btn').addEventListener('click', doStaffLogout);
+$('staff-logout-btn-picker')?.addEventListener('click', doStaffLogout);
+$('refresh-matters-btn')?.addEventListener('click', loadDrops);
+$('switch-matter-btn')?.addEventListener('click', () => {
+  selectedMatterCode = '';
+  $('staff-explorer-workspace').classList.add('hidden');
+  $('staff-matter-picker').classList.remove('hidden');
+  renderMatterPicker();
 });
 
 $('refresh-drops-btn').addEventListener('click', loadDrops);

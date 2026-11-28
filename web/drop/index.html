@@ -189,52 +189,71 @@
       </div>
 
       <div id="staff-queue-content" class="hidden">
-        <div class="windows-tip" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-          <div>
-            <strong>Windows SFTP Drive Mount:</strong> Map <code>/data/transfer_staging/</code> to <code>Z:\</code> via SSHFS-Win/WinSCP to edit CSVs &amp; organize <code>01_PREP_WORKSPACE/</code> locally while <code>00_RAW_IMMUTABLE/</code> stays forensic read-only.
+        <!-- Step 1: Mandatory Matter Picker Gate (No input/output data shown until Matter is selected) -->
+        <div id="staff-matter-picker" class="card" style="margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <div>
+              <h2 style="margin:0 0 4px;font-size:18px;">Select Matter Directory</h2>
+              <p class="muted">Ethical wall enforcement: select a specific Matter first to browse its segmented Incoming (Client Drops) and Outgoing (Productions) FTP folders.</p>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="refresh-matters-btn" class="btn-secondary">↻ Refresh</button>
+              <button type="button" id="staff-logout-btn-picker" class="btn-secondary">Disconnect</button>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;">
-            <button type="button" id="refresh-drops-btn" class="btn-secondary">↻ Refresh Tree</button>
-            <button type="button" id="staff-logout-btn" class="btn-secondary">Disconnect</button>
-          </div>
+          <div id="staff-matter-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;"></div>
         </div>
 
-        <div class="ftp-explorer-grid">
-          <!-- Left: Segmented Firm -> Matter -> Drop Directory Tree -->
-          <aside class="card ftp-tree-pane">
-            <div class="ftp-pane-title">Segmented Firm Directories</div>
-            <input id="ftp-tree-filter" type="text" placeholder="Filter firm, matter, or drop..." style="margin-bottom:10px;font-size:12.5px;padding:6px 9px;" />
-            <div id="staff-folder-tree" class="staff-tree-scroll"></div>
-          </aside>
+        <!-- Step 2: Matter-Scoped FTP Explorer (Shown ONLY after a Matter is chosen) -->
+        <div id="staff-explorer-workspace" class="hidden">
+          <div class="windows-tip" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <button type="button" id="switch-matter-btn" class="btn-secondary" style="padding:5px 10px;font-size:12px;margin-right:10px;">← Switch Matter</button>
+              <strong id="active-matter-banner">Matter #—</strong> · Map <code>/data/transfer_staging/</code> to <code>Z:\</code> via SSHFS-Win/WinSCP to edit <code>01_PREP_WORKSPACE/</code> locally.
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="refresh-drops-btn" class="btn-secondary">↻ Refresh Tree</button>
+              <button type="button" id="staff-logout-btn" class="btn-secondary">Disconnect</button>
+            </div>
+          </div>
 
-          <!-- Right: Remote FTP Directory Listing + Selected Drop Inspector -->
-          <div class="ftp-explorer-main">
-            <div class="card" style="padding:14px 16px;margin-bottom:14px;">
-              <div class="ftp-address-bar">
-                <span class="muted" style="font-size:12px;font-weight:600;">Remote Path:</span>
-                <code id="ftp-breadcrumb" style="flex:1;font-size:12.5px;padding:5px 8px;">/tracer-ftp/clients/</code>
-                <div id="ftp-folder-actions" style="display:flex;gap:8px;"></div>
+          <div class="ftp-explorer-grid">
+            <!-- Left: Matter-Scoped Incoming (by Firm) + Outgoing Directory Tree -->
+            <aside class="card ftp-tree-pane">
+              <div class="ftp-pane-title" id="tree-matter-title">Matter FTP Folders</div>
+              <input id="ftp-tree-filter" type="text" placeholder="Filter firm or drop..." style="margin-bottom:10px;font-size:12.5px;padding:6px 9px;" />
+              <div id="staff-folder-tree" class="staff-tree-scroll"></div>
+            </aside>
+
+            <!-- Right: Remote FTP Directory Listing + Selected Drop Inspector -->
+            <div class="ftp-explorer-main">
+              <div class="card" style="padding:14px 16px;margin-bottom:14px;">
+                <div class="ftp-address-bar">
+                  <span class="muted" style="font-size:12px;font-weight:600;">Remote Path:</span>
+                  <code id="ftp-breadcrumb" style="flex:1;font-size:12.5px;padding:5px 8px;">/tracer-ftp/</code>
+                  <div id="ftp-folder-actions" style="display:flex;gap:8px;"></div>
+                </div>
               </div>
-            </div>
 
-            <div class="card table-card" style="margin-bottom:14px;padding:0;overflow:hidden;">
-              <table class="ftp-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Firm / Segment</th>
-                    <th>Matter</th>
-                    <th>Folder State</th>
-                    <th>Size</th>
-                    <th>SHA-256 (Prefix)</th>
-                    <th>Status / Ticket</th>
-                  </tr>
-                </thead>
-                <tbody id="ftp-files-tbody"></tbody>
-              </table>
-            </div>
+              <div class="card table-card" style="margin-bottom:14px;padding:0;overflow:hidden;">
+                <table class="ftp-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Firm / Segment</th>
+                      <th>Direction</th>
+                      <th>Folder State</th>
+                      <th>Size</th>
+                      <th>SHA-256 (Prefix)</th>
+                      <th>Status / Ticket</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ftp-files-tbody"></tbody>
+                </table>
+              </div>
 
-            <div id="ftp-drop-inspector"></div>
+              <div id="ftp-drop-inspector"></div>
+            </div>
           </div>
         </div>
       </div>
