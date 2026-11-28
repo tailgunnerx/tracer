@@ -2344,42 +2344,64 @@ kbd {
   padding: 0 12px;
 }
 
-/* Collapsible Left & Right Workbench Side Panels */
-.btn-pane-toggle {
-  display: inline-flex;
+/* Collapsible Left & Right Workbench Side Panels — Vertical Border Splitter Rails */
+.wb-4panel {
+  grid-template-columns: 212px 10px minmax(0, 1fr) 10px 310px !important;
+}
+.wb-4panel.left-collapsed {
+  grid-template-columns: 0px 10px minmax(0, 1fr) 10px 310px !important;
+}
+.wb-4panel.right-collapsed {
+  grid-template-columns: 212px 10px minmax(0, 1fr) 10px 0px !important;
+}
+.wb-4panel.left-collapsed.right-collapsed {
+  grid-template-columns: 0px 10px minmax(0, 1fr) 10px 0px !important;
+}
+.wb-4panel.left-collapsed .wb-left,
+.wb-4panel.right-collapsed .wb-right {
+  width: 0 !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  border: none !important;
+  padding: 0 !important;
+  visibility: hidden;
+}
+.wb-vrail {
+  position: relative;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  background: #e2e8f0;
+  border-left: 1px solid #cbd5e1;
+  border-right: 1px solid #cbd5e1;
+  z-index: 5;
+  transition: background 0.14s ease;
+}
+.wb-vrail:hover {
+  background: #cbd5e1;
+}
+.wb-vrail-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 48px;
   padding: 0;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #94a3b8;
   border-radius: 6px;
   background: #ffffff;
   color: #334155;
-  font-size: 11px;
+  font-size: 9px;
+  line-height: 1;
   cursor: pointer;
-  flex-shrink: 0;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
 }
-.btn-pane-toggle:hover {
-  background: #f1f5f9;
-  border-color: #94a3b8;
-  color: #0f172a;
-}
-.wb-4panel.left-collapsed .wb-left {
-  display: none !important;
-}
-.wb-4panel.right-collapsed .wb-right {
-  display: none !important;
-}
-.wb-4panel.left-collapsed {
-  grid-template-columns: minmax(0, 1fr) 310px !important;
-}
-.wb-4panel.right-collapsed {
-  grid-template-columns: 212px minmax(0, 1fr) !important;
-}
-.wb-4panel.left-collapsed.right-collapsed {
-  grid-template-columns: minmax(0, 1fr) !important;
+.wb-vrail-btn:hover {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+  transform: scale(1.06);
 }
 
 /* Draggable Column Config Rows */
