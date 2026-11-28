@@ -215,12 +215,12 @@
               <input id="nm-code" type="text" readonly class="readonly-field" />
             </label>
             <label>
-              <span>Matter Name</span>
-              <input id="nm-name" type="text" placeholder="e.g., Horizon Biotech v. Northstar Labs" />
+              <span>Matter Name *</span>
+              <input id="nm-name" type="text" required aria-required="true" placeholder="e.g., Horizon Biotech v. Northstar Labs" />
             </label>
             <label>
-              <span>Client Organization</span>
-              <input id="nm-client" type="text" placeholder="e.g., Horizon Biotech Inc." />
+              <span>Client Organization *</span>
+              <input id="nm-client" type="text" required aria-required="true" placeholder="e.g., Horizon Biotech Inc." />
             </label>
             <label>
               <span>Matter Type</span>
@@ -233,8 +233,8 @@
               </select>
             </label>
             <label>
-              <span>Lead Counsel / Case Manager</span>
-              <input id="nm-counsel" type="text" placeholder="e.g., E. Vance, Esq." />
+              <span>Lead Counsel / Case Manager *</span>
+              <input id="nm-counsel" type="text" required aria-required="true" placeholder="e.g., M. Sterling, Esq." />
             </label>
             <label>
               <span>Court / Docket Reference (Optional)</span>
@@ -272,8 +272,8 @@
               </select>
             </label>
             <label>
-              <span>Bates Prefix &amp; Start Number</span>
-              <input id="nm-bates" type="text" value="TRCR-000001" />
+              <span>Default Control / Bates Prefix</span>
+              <input id="nm-bates" type="text" value="TRCR" placeholder="e.g., APEX (produces APEX_00000001)" />
             </label>
             <label>
               <span>Default Load File Export Format</span>
@@ -535,8 +535,8 @@
             <input id="ing-matter" type="text" value="MTR-2026-001" required />
           </label>
           <label>
-            <span>Custodian</span>
-            <input id="ing-custodian" type="text" value="Elena Vance" required />
+            <span>Custodian *</span>
+            <input id="ing-custodian" type="text" value="" placeholder="Enter Custodian Name (required)" required aria-required="true" />
           </label>
           <label>
             <span>Control / Bates Prefix</span>

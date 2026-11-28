@@ -196,65 +196,6 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         "#,
     )?;
 
-    let matter_count: i64 = conn.query_row("SELECT COUNT(*) FROM matters", [], |r| r.get(0))?;
-    if matter_count == 0 {
-        let now = Utc::now().to_rfc3339();
-        conn.execute(
-            "INSERT INTO matters (matter_code, name, client, status, created_at) VALUES (?1, ?2, ?3, 'Active', ?4)",
-            params!["MAT-2026-ALPHA", "Apex Logistics v. Meridian", "Apex Logistics Inc.", now],
-        )?;
-        conn.execute(
-            "INSERT INTO matters (matter_code, name, client, status, created_at) VALUES (?1, ?2, ?3, 'Active', ?4)",
-            params!["MAT-2026-SEC", "SEC Inquiry — Q3 Rev", "Meridian Holdings", now],
-        )?;
-
-        conn.execute(
-            r#"INSERT INTO tickets
-               (ticket_id, matter_code, title, category, description, status, requester_email, assignee_email, created_at, updated_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, 'Open', ?6, ?7, ?8, ?8)"#,
-            params![
-                "TKT-1001",
-                "MAT-2026-ALPHA",
-                "Ingest Custodian Drop #1 (Finance & Executives)",
-                "Ingestion",
-                "Load initial email and attachment collection for Q4 contract dispute. Quarantine corrupted files and log deduplication totals.",
-                "pm@ops.local",
-                "litsupport@tracerlegal.com",
-                now
-            ],
-        )?;
-        conn.execute(
-            r#"INSERT INTO tickets
-               (ticket_id, matter_code, title, category, description, status, requester_email, assignee_email, created_at, updated_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, 'Open', ?6, ?7, ?8, ?8)"#,
-            params![
-                "TKT-1002",
-                "MAT-2026-ALPHA",
-                "Apply Custodian & Confidentiality Metadata Overlay",
-                "Metadata Overlay",
-                "Apply updated privilege and custodian tags from counsel spreadsheet. Record exact old_value -> new_value diffs.",
-                "pm@ops.local",
-                "litsupport@tracerlegal.com",
-                now
-            ],
-        )?;
-        conn.execute(
-            r#"INSERT INTO tickets
-               (ticket_id, matter_code, title, category, description, status, requester_email, assignee_email, created_at, updated_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, 'Open', ?6, ?7, ?8, ?8)"#,
-            params![
-                "TKT-1003",
-                "MAT-2026-ALPHA",
-                "Metadata Remediation & Rollback (Standby)",
-                "Rollback",
-                "Authorized remediation ticket for deterministic 1-click rollback if any overlay batch requires reversal.",
-                "admin@tracerlegal.com",
-                "litsupport@tracerlegal.com",
-                now
-            ],
-        )?;
-    }
-
     Ok(conn)
 }
 

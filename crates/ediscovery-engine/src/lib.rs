@@ -1617,8 +1617,8 @@ impl VaultEngine {
             privilege_tag: None,
             limit: Some(1000),
         })?;
-        let batches = self.list_batches()?;
-        let exceptions = self.list_exceptions()?;
+        let batches = self.list_batches(matter_code)?;
+        let exceptions = self.list_exceptions(matter_code)?;
 
         let mut total_bytes = 0i64;
         let mut by_custodian = HashMap::new();
@@ -1771,7 +1771,7 @@ impl VaultEngine {
         })
     }
 
-    pub fn list_batches(&self) -> Result<Vec<IngestionBatch>> {
+    pub fn list_batches(&self, matter_code: Option<&str>) -> Result<Vec<IngestionBatch>> {
         let conn = self.db.lock().unwrap();
         let mut stmt = conn.prepare(
             r#"SELECT batch_id, ticket_id, matter_code, operator_email, status, denist_enabled,
@@ -1801,11 +1801,14 @@ impl VaultEngine {
                 completed_at: r.get(16)?,
             })
         })?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(Into::into)
+        let all = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(match matter_code.filter(|m| !m.is_empty()) {
+            Some(m) => all.into_iter().filter(|b| b.matter_code == m).collect(),
+            None => all,
+        })
     }
 
-    pub fn list_exceptions(&self) -> Result<Vec<ExceptionRecord>> {
+    pub fn list_exceptions(&self, matter_code: Option<&str>) -> Result<Vec<ExceptionRecord>> {
         let conn = self.db.lock().unwrap();
         let mut stmt = conn.prepare(
             r#"SELECT exception_id, batch_id, ticket_id, matter_code, source_name, error_code,
@@ -1827,8 +1830,11 @@ impl VaultEngine {
                 created_at: r.get(10)?,
             })
         })?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(Into::into)
+        let all = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(match matter_code.filter(|m| !m.is_empty()) {
+            Some(m) => all.into_iter().filter(|e| e.matter_code == m).collect(),
+            None => all,
+        })
     }
 
     pub fn apply_overlay(
@@ -2013,7 +2019,7 @@ impl VaultEngine {
         })
     }
 
-    pub fn list_overlays(&self) -> Result<Vec<OverlayRecord>> {
+    pub fn list_overlays(&self, matter_code: Option<&str>) -> Result<Vec<OverlayRecord>> {
         let conn = self.db.lock().unwrap();
         let mut stmt = conn.prepare(
             r#"SELECT overlay_id, ticket_id, matter_code, operator_email, description,
@@ -2036,7 +2042,11 @@ impl VaultEngine {
             })
         })?;
 
-        let mut overlays = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut overlays: Vec<OverlayRecord> = rows
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|ov| matter_code.map(|m| m.is_empty() || ov.matter_code == m).unwrap_or(true))
+            .collect();
         for ov in &mut overlays {
             let mut dstmt = conn.prepare(
                 "SELECT diff_id, overlay_id, doc_id, field_name, old_value, new_value FROM overlay_diffs WHERE overlay_id = ?1 ORDER BY diff_id ASC",

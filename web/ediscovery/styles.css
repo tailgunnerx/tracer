@@ -809,45 +809,47 @@ input, select {
   flex: 0 0 54px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 0 18px;
+  padding: 0 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
 }
 .active-matter-pill {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #065f46;
   background: var(--emerald-soft);
   border: 1px solid var(--emerald-border);
-  padding: 3px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
-  max-width: 260px;
+  max-width: 190px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .wb-mode-tabs {
   display: inline-flex;
-  gap: 4px;
+  gap: 2px;
   background: #f1f5f9;
   padding: 3px;
   border-radius: 9px;
+  flex-shrink: 0;
 }
 .wb-mode-tab {
   border: none;
   background: transparent;
-  padding: 5px 11px;
+  padding: 5px 9px;
   border-radius: 7px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #4b5563;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
 }
 .wb-mode-tab.active {
   background: #fff;

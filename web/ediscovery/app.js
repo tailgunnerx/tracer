@@ -682,31 +682,25 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
     $('ing-matter').value = state.activeMatterCode;
   }
   if (batesPrefix) {
-    $('ing-prefix').value = batesPrefix.replace(/-\d+$/, '');
+    $('ing-prefix').value = batesPrefix.replace(/[-_]\d+$/, '').trim() || 'CUST01';
   }
-  state.filters = await api(
-    state.activeMatterCode
-      ? `/api/filters?matter_code=${encodeURIComponent(state.activeMatterCode)}`
-      : '/api/filters'
-  );
-  await loadDocuments();
+  await refreshAll();
   showWorkspace();
   const targetTabBtn = document.querySelector(`.wb-mode-tab[data-tab="${startTab}"]`);
   if (targetTabBtn) targetTabBtn.click();
 }
 
 async function refreshAll() {
+  const mQuery = state.activeMatterCode
+    ? `?matter_code=${encodeURIComponent(state.activeMatterCode)}`
+    : '';
   const [matters, allDocs, filters, batches, overlays, exceptions] = await Promise.all([
     api('/api/matters'),
     api('/api/documents'),
-    api(
-      state.activeMatterCode
-        ? `/api/filters?matter_code=${encodeURIComponent(state.activeMatterCode)}`
-        : '/api/filters'
-    ),
-    api('/api/batches'),
-    api('/api/overlays'),
-    api('/api/exceptions'),
+    api(`/api/filters${mQuery}`),
+    api(`/api/batches${mQuery}`),
+    api(`/api/overlays${mQuery}`),
+    api(`/api/exceptions${mQuery}`),
   ]);
   state.matters = matters;
   state.allDocs = allDocs;
@@ -1088,15 +1082,36 @@ document.querySelectorAll('#matters-sort-bar .sort-col').forEach((btn) => {
   });
 });
 $('open-new-matter').addEventListener('click', showNewMatterPage);
+let creatingMatter = false;
 $('submit-matter-mockup').addEventListener('click', async () => {
+  if (creatingMatter) return;
   const banner = $('nm-mockup-banner');
   const name = $('nm-name').value.trim();
+  const client = $('nm-client').value.trim();
+  const leadCounsel = $('nm-counsel').value.trim();
+  const rawPrefix = ($('nm-bates').value.trim() || 'TRCR').replace(/[-_]\d+$/, '').replace(/\s+/g, '');
+
   if (!name) {
     banner.textContent = 'Please enter a Matter Name.';
     banner.classList.remove('hidden');
     banner.classList.add('err');
     return;
   }
+  if (!client) {
+    banner.textContent = 'Please enter a Client Organization.';
+    banner.classList.remove('hidden');
+    banner.classList.add('err');
+    return;
+  }
+  if (!leadCounsel) {
+    banner.textContent = 'Please enter a Lead Counsel / Case Manager.';
+    banner.classList.remove('hidden');
+    banner.classList.add('err');
+    return;
+  }
+
+  creatingMatter = true;
+  $('submit-matter-mockup').disabled = true;
   banner.classList.remove('hidden', 'err');
   banner.textContent = 'Provisioning matter vault & syncing initial ingestion ticket with Tracer Desk...';
   try {
@@ -1104,11 +1119,11 @@ $('submit-matter-mockup').addEventListener('click', async () => {
       method: 'POST',
       body: JSON.stringify({
         name,
-        client: $('nm-client').value.trim() || 'Client',
+        client,
         matter_type: $('nm-type').value,
-        lead_counsel: $('nm-counsel').value.trim(),
+        lead_counsel: leadCounsel,
         docket_ref: $('nm-docket').value.trim(),
-        bates_prefix: $('nm-bates').value.trim() || 'CUST01',
+        bates_prefix: rawPrefix || 'TRCR',
         dedupe_scope: $('nm-dedup').value.includes('Custodian')
           ? 'CUSTODIAL'
           : $('nm-dedup').value.includes('No')
@@ -1130,11 +1145,13 @@ $('submit-matter-mockup').addEventListener('click', async () => {
     $('nm-client').value = '';
     $('nm-counsel').value = '';
     $('nm-docket').value = '';
-    await refreshAll();
     await openMatterWorkspace(m.matter_code, m.name, m.bates_prefix, 'ingest');
   } catch (err) {
     banner.classList.add('err');
     banner.textContent = err.message;
+  } finally {
+    creatingMatter = false;
+    $('submit-matter-mockup').disabled = false;
   }
 });
 $('open-desk-btn').addEventListener('click', () => {

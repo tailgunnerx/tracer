@@ -522,21 +522,29 @@ async fn export_concordance(
     }
 }
 
-async fn list_batches(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+async fn list_batches(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(p): Query<FilterParams>,
+) -> Response {
     if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    match state.engine.list_batches() {
+    match state.engine.list_batches(p.matter_code.as_deref()) {
         Ok(b) => Json(b).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
-async fn list_exceptions(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+async fn list_exceptions(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(p): Query<FilterParams>,
+) -> Response {
     if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    match state.engine.list_exceptions() {
+    match state.engine.list_exceptions(p.matter_code.as_deref()) {
         Ok(e) => Json(e).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
@@ -779,11 +787,15 @@ async fn ingest_json(
     }
 }
 
-async fn list_overlays(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+async fn list_overlays(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(p): Query<FilterParams>,
+) -> Response {
     if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    match state.engine.list_overlays() {
+    match state.engine.list_overlays(p.matter_code.as_deref()) {
         Ok(list) => Json(list).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
