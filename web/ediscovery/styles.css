@@ -2204,11 +2204,33 @@ kbd {
 }
 .adv-cond-row {
   display: grid;
-  grid-template-columns: 44px 160px 135px minmax(140px, 1fr) 28px;
-  gap: 7px;
+  grid-template-columns: 18px 44px 155px 132px minmax(130px, 1fr) 28px;
+  gap: 6px;
   align-items: center;
   margin-bottom: 6px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  transition: background 0.12s, border-color 0.12s;
 }
+.adv-cond-row.adv-drop-over {
+  border-top: 2px solid #059669;
+  background: #ecfdf5;
+}
+.adv-bool-group.adv-drop-over {
+  border-color: #059669;
+  background: #ecfdf5;
+}
+.adv-drag-grip {
+  cursor: grab;
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1;
+  user-select: none;
+  text-align: center;
+}
+.adv-drag-grip:hover { color: #334155; }
+.adv-dragging { opacity: 0.45; }
 .adv-cond-row select,
 .adv-cond-row input {
   padding: 5px 8px;

@@ -2705,7 +2705,7 @@ function renderAdvFieldPalette() {
       <div class="adv-pal-cat">${cat}</div>
       ${fields
         .map(
-          (f) => `<button type="button" class="adv-pal-field" data-add-field="${f.key}">
+          (f) => `<button type="button" class="adv-pal-field" draggable="true" data-add-field="${f.key}" title="Click or drag into any Boolean group">
             <span>${f.label}</span><span class="adv-pal-plus">+</span>
           </button>`
         )
@@ -2717,6 +2717,10 @@ function renderAdvFieldPalette() {
       const target = findAdvGroup(advDraftTree, advActiveGroupId) || advDraftTree;
       target.items.push(newAdvCondition(btn.dataset.addField));
       renderAdvBuilderCanvas();
+    });
+    btn.addEventListener('dragstart', (e) => {
+      e.dataTransfer.effectAllowed = 'copy';
+      e.dataTransfer.setData('application/x-tracer-adv', JSON.stringify({ kind: 'palette', field: btn.dataset.addField }));
     });
   });
 }
@@ -2733,7 +2737,8 @@ function renderAdvGroupHtml(g, depth = 0) {
         ? `<select class="adv-val-inp" data-cid="${it.id}">${f.options.map((o) => `<option value="${o}" ${it.value === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
         : `<input class="adv-val-inp" data-cid="${it.id}" type="${f.kind === 'num' ? 'number' : 'text'}" value="${(it.value || '').replace(/"/g, '&quot;')}" placeholder="Enter value..." ${hideVal ? 'disabled' : ''} />`;
       return `
-        <div class="adv-cond-row" data-cid="${it.id}">
+        <div class="adv-cond-row" draggable="true" data-cid="${it.id}" data-gid="${g.id}">
+          <span class="adv-drag-grip" title="Drag to reorder or move between groups">⋮⋮</span>
           <span class="adv-conn-pill ${idx === 0 ? '' : g.logic === 'OR' ? 'or' : 'and'}">${idx === 0 ? 'WHERE' : g.logic}</span>
           <select class="adv-field-sel" data-cid="${it.id}">
             ${ADV_FIELD_CATALOG.map((opt) => `<option value="${opt.key}" ${opt.key === it.field ? 'selected' : ''}>${opt.label}</option>`).join('')}
@@ -2748,9 +2753,10 @@ function renderAdvGroupHtml(g, depth = 0) {
     .join('');
 
   return `
-    <div class="adv-bool-group ${depth > 0 ? 'nested' : ''} ${isActive ? 'active-target' : ''}" data-gid="${g.id}">
+    <div class="adv-bool-group ${depth > 0 ? 'nested' : ''} ${isActive ? 'active-target' : ''}" ${depth > 0 ? 'draggable="true"' : ''} data-gid="${g.id}">
       <div class="adv-group-head">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${depth > 0 ? `<span class="adv-drag-grip" title="Drag nested group">⋮⋮</span>` : ''}
           <strong style="font-size:11.5px;color:#334155;">${depth === 0 ? 'Root Group' : 'Nested Group ( )'}</strong>
           <select class="adv-grp-logic" data-gid="${g.id}" style="width:auto;padding:3px 7px;font-size:11.5px;">
             <option value="AND" ${g.logic === 'AND' ? 'selected' : ''}>Match ALL (AND)</option>
@@ -2812,17 +2818,119 @@ async function previewAdvHitCount() {
   }
 }
 
+function extractAdvItem(parent, targetId) {
+  for (let i = 0; i < parent.items.length; i++) {
+    if (parent.items[i].id === targetId) {
+      return parent.items.splice(i, 1)[0];
+    }
+    if (parent.items[i].type === 'group') {
+      const found = extractAdvItem(parent.items[i], targetId);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function groupContainsId(group, id) {
+  if (!group || group.type !== 'group') return false;
+  if (group.id === id) return true;
+  return group.items.some((it) => it.id === id || (it.type === 'group' && groupContainsId(it, id)));
+}
+
 function renderAdvBuilderCanvas() {
   const canvas = $('adv-groups-canvas');
   if (!canvas) return;
   canvas.innerHTML = renderAdvGroupHtml(advDraftTree, 0);
   updateAdvQueryPreview();
 
+  const clearDropMarks = () => canvas.querySelectorAll('.adv-drop-over').forEach((n) => n.classList.remove('adv-drop-over'));
+
+  // Dragging condition rows
+  canvas.querySelectorAll('.adv-cond-row').forEach((row) => {
+    row.addEventListener('dragstart', (e) => {
+      if (e.target.closest('input, select, button')) { e.preventDefault(); return; }
+      e.stopPropagation();
+      row.classList.add('adv-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('application/x-tracer-adv', JSON.stringify({ kind: 'item', id: row.dataset.cid }));
+    });
+    row.addEventListener('dragend', () => { row.classList.remove('adv-dragging'); clearDropMarks(); });
+    row.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearDropMarks();
+      row.classList.add('adv-drop-over');
+    });
+    row.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearDropMarks();
+      let payload;
+      try { payload = JSON.parse(e.dataTransfer.getData('application/x-tracer-adv') || 'null'); } catch { return; }
+      if (!payload) return;
+      const targetGroup = findAdvGroup(advDraftTree, row.dataset.gid);
+      if (!targetGroup) return;
+      if (payload.kind === 'palette') {
+        const idx = targetGroup.items.findIndex((x) => x.id === row.dataset.cid);
+        targetGroup.items.splice(idx >= 0 ? idx : targetGroup.items.length, 0, newAdvCondition(payload.field));
+        renderAdvBuilderCanvas();
+      } else if (payload.kind === 'item' && payload.id !== row.dataset.cid) {
+        const moving = findAdvGroup(advDraftTree, payload.id);
+        if (moving && groupContainsId(moving, targetGroup.id)) return;
+        const extracted = extractAdvItem(advDraftTree, payload.id);
+        if (!extracted) return;
+        const idx = targetGroup.items.findIndex((x) => x.id === row.dataset.cid);
+        targetGroup.items.splice(idx >= 0 ? idx : targetGroup.items.length, 0, extracted);
+        renderAdvBuilderCanvas();
+      }
+    });
+  });
+
+  // Dragging & dropping onto Boolean groups
   canvas.querySelectorAll('.adv-bool-group').forEach((el) => {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       advActiveGroupId = el.dataset.gid;
       canvas.querySelectorAll('.adv-bool-group').forEach((g) => g.classList.toggle('active-target', g.dataset.gid === advActiveGroupId));
+    });
+    if (el.getAttribute('draggable') === 'true') {
+      el.addEventListener('dragstart', (e) => {
+        if (e.target.closest('input, select, button, .adv-cond-row')) return;
+        e.stopPropagation();
+        el.classList.add('adv-dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('application/x-tracer-adv', JSON.stringify({ kind: 'item', id: el.dataset.gid }));
+      });
+      el.addEventListener('dragend', () => { el.classList.remove('adv-dragging'); clearDropMarks(); });
+    }
+    el.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearDropMarks();
+      el.classList.add('adv-drop-over');
+    });
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearDropMarks();
+      let payload;
+      try { payload = JSON.parse(e.dataTransfer.getData('application/x-tracer-adv') || 'null'); } catch { return; }
+      if (!payload) return;
+      const targetGroup = findAdvGroup(advDraftTree, el.dataset.gid);
+      if (!targetGroup) return;
+      if (payload.kind === 'palette') {
+        targetGroup.items.push(newAdvCondition(payload.field));
+        advActiveGroupId = targetGroup.id;
+        renderAdvBuilderCanvas();
+      } else if (payload.kind === 'item' && payload.id !== targetGroup.id) {
+        const moving = findAdvGroup(advDraftTree, payload.id);
+        if (moving && groupContainsId(moving, targetGroup.id)) return;
+        const extracted = extractAdvItem(advDraftTree, payload.id);
+        if (!extracted) return;
+        targetGroup.items.push(extracted);
+        advActiveGroupId = targetGroup.id;
+        renderAdvBuilderCanvas();
+      }
     });
   });
   canvas.querySelectorAll('.adv-grp-logic').forEach((sel) => {
