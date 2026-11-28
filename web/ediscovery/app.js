@@ -532,12 +532,28 @@ function renderDocs() {
     })
     .join('');
 
-  tbody.querySelectorAll('.doc-row-chk').forEach((chk) => {
-    chk.addEventListener('click', (e) => e.stopPropagation());
-    chk.addEventListener('change', (e) => {
-      const id = chk.dataset.chkId;
-      if (e.target.checked) state.selectedDocIds.add(id);
-      else state.selectedDocIds.delete(id);
+  const rowChks = Array.from(tbody.querySelectorAll('.doc-row-chk'));
+  rowChks.forEach((chk, idx) => {
+    chk.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const targetChecked = chk.checked;
+      if (e.shiftKey && state.lastCheckedIdx !== null && state.lastCheckedIdx !== undefined && state.lastCheckedIdx < rowChks.length) {
+        window.getSelection()?.removeAllRanges();
+        const start = Math.min(state.lastCheckedIdx, idx);
+        const end = Math.max(state.lastCheckedIdx, idx);
+        for (let i = start; i <= end; i += 1) {
+          const box = rowChks[i];
+          box.checked = targetChecked;
+          const id = box.dataset.chkId;
+          if (targetChecked) state.selectedDocIds.add(id);
+          else state.selectedDocIds.delete(id);
+        }
+      } else {
+        const id = chk.dataset.chkId;
+        if (targetChecked) state.selectedDocIds.add(id);
+        else state.selectedDocIds.delete(id);
+      }
+      state.lastCheckedIdx = idx;
       updateBulkBar();
     });
   });
