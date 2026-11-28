@@ -56,6 +56,47 @@ pub struct IngestionLogEvent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatterRecord {
+    pub matter_id: i64,
+    pub matter_code: String,
+    pub name: String,
+    pub client: String,
+    pub matter_type: String,
+    pub status: String,
+    pub archived: bool,
+    pub lead_counsel: String,
+    pub docket_ref: String,
+    pub bates_prefix: String,
+    pub dedupe_scope: String,
+    pub default_timezone: String,
+    pub ocr_mode: String,
+    pub export_format: String,
+    pub retention_policy: String,
+    pub created_at: String,
+    pub doc_count: i64,
+    pub email_count: i64,
+    pub text_count: i64,
+    pub image_count: i64,
+    pub total_bytes: i64,
+    pub custodian_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateMatterInput {
+    pub name: String,
+    pub client: String,
+    pub matter_type: String,
+    pub lead_counsel: String,
+    pub docket_ref: String,
+    pub bates_prefix: String,
+    pub dedupe_scope: String,
+    pub default_timezone: String,
+    pub ocr_mode: String,
+    pub export_format: String,
+    pub retention_policy: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DocumentRecord {
     pub doc_id: String,
     pub control_number: String,
@@ -294,6 +335,29 @@ impl VaultEngine {
 
         conn.execute_batch(
             r#"
+            CREATE TABLE IF NOT EXISTS matters (
+                matter_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                matter_code TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                client TEXT NOT NULL,
+                matter_type TEXT NOT NULL DEFAULT 'Commercial Litigation',
+                status TEXT NOT NULL DEFAULT 'Ingestion Open',
+                archived INTEGER NOT NULL DEFAULT 0,
+                lead_counsel TEXT NOT NULL DEFAULT '',
+                docket_ref TEXT NOT NULL DEFAULT '',
+                bates_prefix TEXT NOT NULL DEFAULT 'TRCR',
+                dedupe_scope TEXT NOT NULL DEFAULT 'GLOBAL',
+                default_timezone TEXT NOT NULL DEFAULT 'UTC',
+                ocr_mode TEXT NOT NULL DEFAULT 'Auto-OCR',
+                export_format TEXT NOT NULL DEFAULT 'Concordance (.dat / .opt)',
+                retention_policy TEXT NOT NULL DEFAULT 'Active Until Manual Archive',
+                created_at TEXT NOT NULL
+            );
+
+            INSERT INTO sqlite_sequence (name, seq)
+            SELECT 'matters', 1000
+            WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'matters');
+
             CREATE TABLE IF NOT EXISTS control_sequences (
                 prefix TEXT PRIMARY KEY,
                 last_seq INTEGER NOT NULL DEFAULT 0
@@ -488,37 +552,131 @@ impl VaultEngine {
         Ok(format!("{clean}_{seq:08}"))
     }
 
-    pub fn seed_demo_if_empty(&self) -> Result<()> {
-        let count: i64 = {
-            let conn = self.db.lock().unwrap();
-            conn.query_row("SELECT COUNT(*) FROM documents", [], |r| r.get(0))?
-        };
-        if count > 0 {
-            return Ok(());
+    pub fn create_matter(&self, input: CreateMatterInput) -> Result<MatterRecord> {
+        let name = input.name.trim();
+        if name.is_empty() {
+            return Err(anyhow!("Matter name is required"));
         }
-
-        let sample_eml_1 = b"From: elena.vance@acme-corp.example\r\nTo: marcus.hale@acme-corp.example\r\nSubject: Q4 Settlement Reserve & Patent Licensing Memo\r\nDate: Tue, 10 Nov 2026 09:14:00 -0500\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"TRACER_BOUNDARY\"\r\n\r\n--TRACER_BOUNDARY\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nMarcus,\r\nPlease keep the updated patent royalty schedule attached under attorney-client privilege until outside counsel completes review.\r\nBest,\r\nElena\r\n--TRACER_BOUNDARY\r\nContent-Type: text/csv; name=\"royalty_schedule_q4.csv\"\r\nContent-Disposition: attachment; filename=\"royalty_schedule_q4.csv\"\r\n\r\nProduct,Quarter,RoyaltyUSD\r\nMeridian Core,2026-Q4,425000\r\nApex Sensor,2026-Q4,185000\r\n--TRACER_BOUNDARY--";
-        let sample_eml_2 = b"From: marcus.hale@acme-corp.example\r\nTo: elena.vance@acme-corp.example\r\nSubject: Re: Q4 Settlement Reserve & Patent Licensing Memo\r\nDate: Tue, 10 Nov 2026 10:42:00 -0500\r\n\r\nUnderstood. We have preserved the engineering logs and vendor invoices for Matter MTR-2026-001.";
-        let sample_txt = b"CONFIDENTIAL ENGINEERING AUDIT\nProject: Meridian Core\nFindings: Zero data loss during archival migration. SHA-256 verification passed across 48,120 artifacts.";
-
-        let opts = IngestionOptions {
-            ticket_id: "TKT-1001".into(),
-            matter_code: "MTR-2026-001".into(),
-            operator_email: "litsupport@tracerlegal.com".into(),
-            custodian: "Elena Vance".into(),
-            denist_enabled: true,
-            dedupe_scope: DedupeScope::Global,
-            control_prefix: "APEX01".into(),
+        let client = if input.client.trim().is_empty() {
+            "Unassigned Client"
+        } else {
+            input.client.trim()
         };
-        self.ingest_files_with_options(
-            "JOB-SEED",
-            &opts,
-            vec![
-                ("q4_settlement_memo.eml".into(), sample_eml_1.to_vec()),
-                ("re_q4_settlement_memo.eml".into(), sample_eml_2.to_vec()),
-                ("meridian_audit_report.txt".into(), sample_txt.to_vec()),
+        let created_at = Utc::now().format("%Y-%m-%d").to_string();
+        let conn = self.db.lock().unwrap();
+        let temp_code = format!("TMP-{}", &Uuid::new_v4().to_string()[..8]);
+        conn.execute(
+            r#"INSERT INTO matters
+               (matter_code, name, client, matter_type, status, archived, lead_counsel, docket_ref,
+                bates_prefix, dedupe_scope, default_timezone, ocr_mode, export_format, retention_policy, created_at)
+               VALUES (?1, ?2, ?3, ?4, 'Ingestion Open', 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"#,
+            params![
+                temp_code,
+                name,
+                client,
+                input.matter_type,
+                input.lead_counsel,
+                input.docket_ref,
+                input.bates_prefix,
+                input.dedupe_scope,
+                input.default_timezone,
+                input.ocr_mode,
+                input.export_format,
+                input.retention_policy,
+                created_at
             ],
         )?;
+        let matter_id = conn.last_insert_rowid();
+        let matter_code = matter_id.to_string();
+        conn.execute(
+            "UPDATE matters SET matter_code = ?1 WHERE matter_id = ?2",
+            params![matter_code, matter_id],
+        )?;
+        drop(conn);
+        self.get_matter(matter_id)?
+            .ok_or_else(|| anyhow!("failed to reload newly created matter"))
+    }
+
+    pub fn get_matter(&self, matter_id: i64) -> Result<Option<MatterRecord>> {
+        let all = self.list_matters()?;
+        Ok(all.into_iter().find(|m| m.matter_id == matter_id))
+    }
+
+    pub fn list_matters(&self) -> Result<Vec<MatterRecord>> {
+        let conn = self.db.lock().unwrap();
+        let mut stmt = conn.prepare(
+            r#"SELECT m.matter_id, m.matter_code, m.name, m.client, m.matter_type, m.status,
+                      m.archived, m.lead_counsel, m.docket_ref, m.bates_prefix, m.dedupe_scope,
+                      m.default_timezone, m.ocr_mode, m.export_format, m.retention_policy, m.created_at,
+                      (SELECT COUNT(*) FROM documents d WHERE d.matter_code = m.matter_code) AS doc_count,
+                      (SELECT COUNT(*) FROM documents d WHERE d.matter_code = m.matter_code AND (d.file_ext IN ('eml','msg') OR d.magic_file_type = 'RFC822 Email')) AS email_count,
+                      (SELECT COUNT(*) FROM documents d WHERE d.matter_code = m.matter_code AND d.magic_file_type LIKE '%Image%') AS image_count,
+                      (SELECT COALESCE(SUM(d.byte_size), 0) FROM documents d WHERE d.matter_code = m.matter_code) AS total_bytes,
+                      (SELECT COUNT(DISTINCT d.custodian) FROM documents d WHERE d.matter_code = m.matter_code) AS custodian_count
+               FROM matters m
+               ORDER BY m.matter_id DESC"#,
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let doc_count: i64 = r.get(16)?;
+            let email_count: i64 = r.get(17)?;
+            let image_count: i64 = r.get(18)?;
+            let text_count = (doc_count - email_count - image_count).max(0);
+            Ok(MatterRecord {
+                matter_id: r.get(0)?,
+                matter_code: r.get(1)?,
+                name: r.get(2)?,
+                client: r.get(3)?,
+                matter_type: r.get(4)?,
+                status: r.get(5)?,
+                archived: r.get::<_, i64>(6)? != 0,
+                lead_counsel: r.get(7)?,
+                docket_ref: r.get(8)?,
+                bates_prefix: r.get(9)?,
+                dedupe_scope: r.get(10)?,
+                default_timezone: r.get(11)?,
+                ocr_mode: r.get(12)?,
+                export_format: r.get(13)?,
+                retention_policy: r.get(14)?,
+                created_at: r.get(15)?,
+                doc_count,
+                email_count,
+                text_count,
+                image_count,
+                total_bytes: r.get(19)?,
+                custodian_count: r.get(20)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn update_matter_archive(&self, matter_id: i64, archived: bool) -> Result<MatterRecord> {
+        let conn = self.db.lock().unwrap();
+        let changed = conn.execute(
+            "UPDATE matters SET archived = ?1 WHERE matter_id = ?2",
+            params![if archived { 1 } else { 0 }, matter_id],
+        )?;
+        if changed == 0 {
+            return Err(anyhow!("Matter {matter_id} not found"));
+        }
+        drop(conn);
+        self.get_matter(matter_id)?
+            .ok_or_else(|| anyhow!("Matter {matter_id} not found"))
+    }
+
+    pub fn next_matter_id_preview(&self) -> Result<i64> {
+        let conn = self.db.lock().unwrap();
+        let seq: i64 = conn
+            .query_row(
+                "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'matters'), 1000)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(1000);
+        Ok(seq + 1)
+    }
+
+    pub fn seed_demo_if_empty(&self) -> Result<()> {
         Ok(())
     }
 

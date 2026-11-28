@@ -7,10 +7,10 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Multipart, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use ediscovery_engine::{
-    DedupeScope, IngestionOptions, OverlayRowInput, SearchQuery, VaultEngine,
+    CreateMatterInput, DedupeScope, IngestionOptions, OverlayRowInput, SearchQuery, VaultEngine,
 };
 use futures_util::SinkExt;
 use serde::{Deserialize, Serialize};
@@ -62,6 +62,11 @@ struct WsAuthQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct UpdateMatterArchiveRequest {
+    archived: bool,
+}
+
+#[derive(Debug, Deserialize)]
 struct RetryExceptionRequest {
     password: Option<String>,
 }
@@ -102,6 +107,9 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/ws/logs", get(ws_logs_handler))
         .route("/api/auth/login", post(login))
         .route("/api/auth/me", get(me))
+        .route("/api/matters", get(list_matters).post(create_matter))
+        .route("/api/matters/next-id", get(next_matter_id))
+        .route("/api/matters/:matter_id", patch(update_matter_archive))
         .route("/api/documents", get(list_documents))
         .route("/api/documents/:doc_id", get(get_document))
         .route("/api/documents/:doc_id/family", get(get_document_family))
@@ -327,6 +335,92 @@ async fn me(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response
         })
         .into_response(),
         Err(resp) => resp,
+    }
+}
+
+async fn list_matters(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.list_matters() {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn next_matter_id(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.next_matter_id_preview() {
+        Ok(next_id) => Json(serde_json::json!({ "next_matter_id": next_id })).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn create_matter(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateMatterInput>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let matter = match state.engine.create_matter(req) {
+        Ok(m) => m,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    };
+
+    // Sync Zero-PII matter metadata to tracer Desk and obtain an open initial ingestion ticket
+    let url = format!(
+        "{}/internal/matters",
+        state.desk_internal_url.trim_end_matches('/')
+    );
+    let mut initial_ticket_id: Option<String> = None;
+    if let Ok(resp) = state
+        .http
+        .post(&url)
+        .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
+        .json(&serde_json::json!({
+            "matter_code": matter.matter_code,
+            "name": matter.name,
+            "client": matter.client,
+            "operator_email": claims.email
+        }))
+        .send()
+        .await
+    {
+        if let Ok(v) = resp.json::<serde_json::Value>().await {
+            initial_ticket_id = v
+                .get("initial_ticket_id")
+                .and_then(|t| t.as_str())
+                .map(|s| s.to_string());
+        }
+    }
+
+    (
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "matter": matter,
+            "initial_ticket_id": initial_ticket_id
+        })),
+    )
+        .into_response()
+}
+
+async fn update_matter_archive(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_id): AxumPath<i64>,
+    Json(req): Json<UpdateMatterArchiveRequest>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.update_matter_archive(matter_id, req.archived) {
+        Ok(m) => Json(m).into_response(),
+        Err(e) => json_error(StatusCode::NOT_FOUND, e.to_string()),
     }
 }
 

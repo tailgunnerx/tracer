@@ -100,6 +100,14 @@ struct UserView {
 }
 
 #[derive(Debug, Deserialize)]
+struct InternalSyncMatterRequest {
+    matter_code: String,
+    name: String,
+    client: String,
+    operator_email: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct CreateTicketRequest {
     matter_code: String,
     title: String,
@@ -269,6 +277,7 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
             get(internal_validate_ticket),
         )
         .route("/internal/receipts", post(internal_ingest_receipt))
+        .route("/internal/matters", post(internal_sync_matter))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -657,6 +666,44 @@ async fn list_directory(State(state): State<DeskState>, headers: HeaderMap) -> R
         })
         .collect();
     Json(entries).into_response()
+}
+
+async fn internal_sync_matter(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    Json(req): Json<InternalSyncMatterRequest>,
+) -> Response {
+    if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
+        return resp;
+    }
+    let conn = state.db.lock().unwrap();
+    let now = Utc::now().to_rfc3339();
+    let _ = conn.execute(
+        "INSERT OR IGNORE INTO matters (matter_code, name, client, status, created_at) VALUES (?1, ?2, ?3, 'Active', ?4)",
+        params![req.matter_code, req.name, req.client, now],
+    );
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
+        .unwrap_or(0);
+    let ticket_id = format!("TKT-{}", 1001 + count);
+    let _ = conn.execute(
+        r#"INSERT INTO tickets
+           (ticket_id, matter_code, title, category, description, status, requester_email, assignee_email, created_at, updated_at)
+           VALUES (?1, ?2, ?3, 'Ingestion', ?4, 'Open', ?5, ?5, ?6, ?6)"#,
+        params![
+            ticket_id,
+            req.matter_code,
+            format!("Initial Evidence Ingestion — {}", req.name),
+            format!("Auto-authorized initial ingestion ticket for Matter #{} ({}).", req.matter_code, req.name),
+            req.operator_email,
+            now
+        ],
+    );
+    (
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "matter_code": req.matter_code, "initial_ticket_id": ticket_id })),
+    )
+        .into_response()
 }
 
 async fn internal_validate_ticket(
