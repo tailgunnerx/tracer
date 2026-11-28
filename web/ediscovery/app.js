@@ -16,6 +16,7 @@ const state = {
 
 const MATTER_CATALOG = [
   {
+    matter_id: 1001,
     matter_code: 'MTR-2026-001',
     name: 'Apex Logistics v. Meridian',
     client: 'Apex Logistics Inc.',
@@ -31,6 +32,7 @@ const MATTER_CATALOG = [
     vault_size: '14.6 GB',
   },
   {
+    matter_id: 1002,
     matter_code: 'MAT-2026-ALPHA',
     name: 'Apex Logistics — Custodian Drop Alpha',
     client: 'Apex Logistics Inc.',
@@ -46,6 +48,7 @@ const MATTER_CATALOG = [
     vault_size: '6.2 GB',
   },
   {
+    matter_id: 1003,
     matter_code: 'MAT-2026-SEC',
     name: 'SEC Inquiry — Q3 Revenue Recognition',
     client: 'Meridian Holdings',
@@ -281,9 +284,11 @@ function buildMattersList() {
   for (const m of MATTER_CATALOG) {
     byCode.set(m.matter_code, Object.assign({}, m, { live_docs: 0, live_emails: 0, live_text: 0, live_images: 0, live_bytes: 0 }));
   }
+  let nextAutoId = 1004;
   for (const d of state.allDocs) {
     if (!byCode.has(d.matter_code)) {
       byCode.set(d.matter_code, {
+        matter_id: nextAutoId++,
         matter_code: d.matter_code,
         name: d.matter_code,
         client: 'Client Vault',
@@ -367,7 +372,7 @@ function renderMattersDirectory() {
             <div class="matter-summary-left">
               <span class="expand-chevron" aria-hidden="true">▸</span>
               <div>
-                <div class="matter-code">${m.matter_code} · ${m.matter_type}</div>
+                <div class="matter-code">#${m.matter_id} · ${m.matter_type}</div>
                 <div class="matter-title">${m.name}</div>
                 <div class="matter-client">${m.client}</div>
               </div>
@@ -403,7 +408,7 @@ function renderMattersDirectory() {
               </div>
             </div>
             <div class="matter-meta-grid">
-              <div><strong>Matter ID:</strong> <code>${m.matter_code}</code></div>
+              <div><strong>Matter ID:</strong> <code>${m.matter_id}</code></div>
               <div><strong>Date Created:</strong> ${m.created_at} ${ageSuffix}</div>
               <div><strong>Custodians:</strong> ${m.custodian_count}</div>
               <div><strong>Lead Counsel:</strong> ${m.lead_counsel}</div>
@@ -619,9 +624,8 @@ $('enter-discovery-btn').addEventListener('click', showMattersDirectory);
 $('switch-matter-btn').addEventListener('click', showMattersDirectory);
 $('matters-filter').addEventListener('input', renderMattersDirectory);
 function generateNextMatterId() {
-  const year = new Date().getFullYear();
-  const nextNum = buildMattersList().length + 1;
-  return `MTR-${year}-${String(nextNum).padStart(4, '0')}`;
+  const maxId = buildMattersList().reduce((max, m) => Math.max(max, Number(m.matter_id) || 1000), 1000);
+  return String(maxId + 1);
 }
 
 $('open-new-matter').addEventListener('click', () => {
