@@ -330,6 +330,7 @@ function showDocContextMenu(x, y, doc, colKey = null) {
     <button type="button" class="ctx-item" data-ctx="code-nonresp">Code: Non-Responsive <span class="ctx-key">N</span></button>
     <button type="button" class="ctx-item" data-ctx="code-priv">Code: Attorney-Client Privileged <span class="ctx-key">P</span></button>
     <button type="button" class="ctx-item" data-ctx="code-hot">Code: Hot / Key Document <span class="ctx-key">H</span></button>
+    <button type="button" class="ctx-item" data-ctx="tag-prod">Tag for Production Queue</button>
     <div class="ctx-sep"></div>
     <button type="button" class="ctx-item" data-ctx="pdf">Download Bates-Stamped PDF</button>
     <button type="button" class="ctx-item" data-ctx="copy-bates">Copy Control / Bates Number</button>
@@ -453,6 +454,8 @@ $('doc-context-menu')?.addEventListener('click', async (e) => {
     if ($('code-status')) $('code-status').value = 'Reviewed';
     if ($('code-resp')) $('code-resp').value = 'Hot Doc';
     $('save-coding-btn')?.click();
+  } else if (action === 'tag-prod') {
+    await toggleProductionTag(d.doc_id, true);
   } else if (action === 'pdf') {
     $('btn-export-pdf')?.click();
   } else if (action === 'copy-bates') {
@@ -583,6 +586,7 @@ async function openDocument(docId) {
   renderDocs();
   renderDocumentPreview();
   loadFamilyTree(d.doc_id);
+  updateProdTagButtonState();
 }
 
 function renderBatches() {
@@ -1197,6 +1201,7 @@ async function refreshAll() {
   renderBatches();
   renderOverlays();
   renderExceptions();
+  refreshProductionTaggedQueue();
 }
 
 function siblingUrl(targetApp) {
@@ -1350,8 +1355,64 @@ document.querySelectorAll('.btn-back-to-review').forEach((btn) => {
   btn.addEventListener('click', () => switchMatterApp('search'));
 });
 
+async function toggleProductionTag(docId, forceOn = null) {
+  if (!docId) return;
+  const currentlyTagged = (state.prodTaggedIds || new Set()).has(docId);
+  const nextVal = forceOn !== null ? forceOn : !currentlyTagged;
+  await api(`/api/documents/${encodeURIComponent(docId)}/production-tag`, {
+    method: 'POST',
+    body: JSON.stringify({ production_tag: nextVal ? 'READY_FOR_PRODUCTION' : '' }),
+  });
+  await refreshProductionTaggedQueue();
+  updateProdTagButtonState();
+}
+
+function updateProdTagButtonState() {
+  const pill = $('prod-tag-pill');
+  const btn = $('btn-tag-production');
+  if (!pill || !btn) return;
+  const docId = state.selectedDoc?.doc_id;
+  const isTagged = docId && (state.prodTaggedIds || new Set()).has(docId);
+  pill.textContent = isTagged ? 'Tagged for Production' : 'Not Tagged';
+  pill.className = `badge ${isTagged ? 'badge-ok' : 'badge-warn'}`;
+  btn.textContent = isTagged ? 'Remove from Production Queue' : 'Tag Document for Production';
+}
+
+async function refreshProductionTaggedQueue() {
+  if (!state.activeMatterCode) return;
+  try {
+    const tagged = await api(`/api/productions/tagged?matter_code=${encodeURIComponent(state.activeMatterCode)}`);
+    state.prodTaggedIds = new Set(tagged.map((x) => x.doc_id));
+    if ($('prod-tagged-count')) $('prod-tagged-count').textContent = tagged.length;
+    const box = $('prod-tagged-queue');
+    if (box) {
+      box.innerHTML = tagged.length
+        ? tagged
+            .map(
+              (x) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:7px;margin-bottom:6px;">
+                <div><code>${x.control_number || x.doc_id}</code> · <strong>${x.subject || x.filename}</strong> <span class="muted">(${x.custodian})</span></div>
+                <span class="badge badge-ok">${x.production_tag}</span>
+              </div>`
+            )
+            .join('')
+        : `<span class="muted">No documents tagged for production yet. Select a document in Review and click "Tag Document for Production".</span>`;
+    }
+    updateProdTagButtonState();
+  } catch {}
+}
+
+$('btn-tag-production')?.addEventListener('click', async () => {
+  if (!state.selectedDoc) return;
+  await toggleProductionTag(state.selectedDoc.doc_id);
+});
+
 async function loadProductions() {
   if (!state.activeMatterCode) return;
+  await refreshProductionTaggedQueue();
+  const activeMatter = (state.matters || []).find((m) => m.matter_code === state.activeMatterCode);
+  const counselDefault = activeMatter?.lead_counsel
+    ? `${activeMatter.lead_counsel} (${activeMatter.client || 'Outside Counsel'})`
+    : 'Lead Counsel (@lawyer)';
   try {
     const list = await api(`/api/productions?matter_code=${encodeURIComponent(state.activeMatterCode)}`);
     const container = $('productions-list');
@@ -1367,18 +1428,20 @@ async function loadProductions() {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
             <div><strong>${p.prod_id} · ${p.prod_name}</strong> <span class="muted">(${p.ticket_id} · Prefix: ${p.bates_prefix})</span></div>
             <div style="display:flex;gap:6px;align-items:center;">
-              <span class="badge ${p.counsel_qc_status === 'Approved by Counsel' ? 'badge-ok' : 'badge-warn'}">${p.counsel_qc_status}</span>
+              <span class="badge ${p.counsel_qc_status === 'Approved by Counsel' ? 'badge-ok' : 'badge-warn'}">${p.counsel_qc_status}${p.counsel_qc_by ? ` — ${p.counsel_qc_by}` : ''}</span>
               <span class="badge ${p.status === 'PRODUCED' ? 'badge-ok' : 'badge-warn'}">${p.status}</span>
             </div>
           </div>
           <div class="muted" style="font-size:12px;margin-bottom:10px;">
-            Docs: <strong>${p.total_docs}</strong> · Imaged (TIFF): <strong>${p.imaged_count}</strong> · Slipsheeted: <strong>${p.slipsheeted_count}</strong> · Slipsheet Exts: <code>${p.slipsheet_extensions}</code> · Stamp: <code>${p.confidentiality_stamp}</code>
+            Docs: <strong>${p.total_docs}</strong> · Imaged/Stamped: <strong>${p.imaged_count}</strong> · Slipsheeted: <strong>${p.slipsheeted_count}</strong> · Slipsheet Exts: <code>${p.slipsheet_extensions}</code> · Stamp: <code>${p.confidentiality_stamp}</code>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn-secondary btn-sm" data-prod-image="${p.prod_id}">1. Run Imaging &amp; Slipsheets (@disco1)</button>
-            <button type="button" class="btn-secondary btn-sm" data-prod-qc="${p.prod_id}">2. Record @lawyer Pre-Production QC</button>
+            <button type="button" class="btn-secondary btn-sm" data-prod-qc="${p.prod_id}">2. Record Counsel Pre-Production QC</button>
             <button type="button" class="btn-discovery btn-sm" data-prod-run="${p.prod_id}">3. Execute Production Run (@john)</button>
+            <button type="button" class="btn-secondary btn-sm" data-prod-csv="${p.prod_id}">Download Metadata .CSV</button>
             <button type="button" class="btn-secondary btn-sm" data-prod-opt="${p.prod_id}">Download Opticon .OPT</button>
+            <button type="button" class="btn-primary btn-sm" data-prod-zip="${p.prod_id}">Download Full Production Package (.ZIP)</button>
           </div>
         </div>`
       )
@@ -1390,7 +1453,7 @@ async function loadProductions() {
         banner.classList.remove('hidden', 'err');
         try {
           const res = await api(`/api/productions/${btn.dataset.prodImage}/image`, { method: 'POST' });
-          banner.textContent = `Imaged ${res.imaged_count} doc(s) to TIFF and generated ${res.slipsheeted_count} slipsheet(s) on ${res.prod_id}.`;
+          banner.textContent = `Imaged & stamped ${res.imaged_count} doc(s) and generated ${res.slipsheeted_count} slipsheet(s) on ${res.prod_id}.`;
           await loadProductions();
         } catch (err) {
           banner.classList.add('err');
@@ -1405,7 +1468,7 @@ async function loadProductions() {
         try {
           const res = await api(`/api/productions/${btn.dataset.prodQc}/counsel-qc`, {
             method: 'POST',
-            body: JSON.stringify({ approver_label: 'Claire Bennett, Esq. (@lawyer)' }),
+            body: JSON.stringify({ approver_label: counselDefault }),
           });
           banner.textContent = `Pre-Production Counsel QC approved by ${res.counsel_qc_by} on ${res.prod_id}.`;
           await loadProductions();
@@ -1421,12 +1484,24 @@ async function loadProductions() {
         banner.classList.remove('hidden', 'err');
         try {
           const res = await api(`/api/productions/${btn.dataset.prodRun}/run`, { method: 'POST' });
-          banner.textContent = `Production ${res.production.prod_id} COMPLETED! Zero-PII receipt (${res.receipt.receipt_id}) pushed to Tracer Desk.`;
+          banner.textContent = `Production ${res.production.prod_id} COMPLETED! Zero-PII receipt (${res.receipt.receipt_id}) pushed to Tracer Desk. Deliverable .ZIP ready for download.`;
           await loadProductions();
         } catch (err) {
           banner.classList.add('err');
           banner.textContent = err.message;
         }
+      });
+    });
+    container.querySelectorAll('button[data-prod-csv]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await fetch(`/api/productions/${btn.dataset.prodCsv}/csv`, {
+          headers: { Authorization: `Bearer ${state.token}` },
+        });
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${btn.dataset.prodCsv}_METADATA.csv`;
+        a.click();
       });
     });
     container.querySelectorAll('button[data-prod-opt]').forEach((btn) => {
@@ -1438,6 +1513,18 @@ async function loadProductions() {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = `${btn.dataset.prodOpt}.opt`;
+        a.click();
+      });
+    });
+    container.querySelectorAll('button[data-prod-zip]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await fetch(`/api/productions/${btn.dataset.prodZip}/package`, {
+          headers: { Authorization: `Bearer ${state.token}` },
+        });
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${btn.dataset.prodZip}_DELIVERABLE.zip`;
         a.click();
       });
     });

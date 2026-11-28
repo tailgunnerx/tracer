@@ -134,14 +134,18 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/documents/:doc_id", get(get_document))
         .route("/api/documents/:doc_id/family", get(get_document_family))
         .route("/api/documents/:doc_id/pdf", get(export_document_pdf))
+        .route("/api/documents/:doc_id/production-tag", post(set_doc_production_tag))
         .route("/api/filters", get(get_filters))
         .route("/api/eca", get(get_eca))
         .route("/api/productions/concordance", get(export_concordance))
+        .route("/api/productions/tagged", get(list_production_tagged))
         .route("/api/productions", get(list_productions).post(create_production))
         .route("/api/productions/:prod_id/image", post(image_production))
         .route("/api/productions/:prod_id/counsel-qc", post(approve_production_qc))
         .route("/api/productions/:prod_id/run", post(run_production))
         .route("/api/productions/:prod_id/opt", get(export_production_opt))
+        .route("/api/productions/:prod_id/csv", get(export_production_csv))
+        .route("/api/productions/:prod_id/package", get(export_production_package))
         .route("/api/views", get(list_views).post(create_view))
         .route("/api/views/:view_id", delete(delete_view))
         .route("/api/batches", get(list_batches))
@@ -761,6 +765,99 @@ async fn export_production_opt(
                 ),
             ],
             opt,
+        )
+            .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct ProductionTagRequest {
+    production_tag: String,
+}
+
+async fn set_doc_production_tag(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+    Json(req): Json<ProductionTagRequest>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state
+        .engine
+        .set_document_production_tag(&doc_id, &req.production_tag)
+    {
+        Ok(true) => Json(serde_json::json!({
+            "doc_id": doc_id,
+            "production_tag": req.production_tag.trim(),
+        }))
+        .into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Document not found"),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn list_production_tagged(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(p): Query<MatterParam>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let mc = p.matter_code.unwrap_or_default();
+    match state.engine.list_production_tagged(&mc) {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn export_production_csv(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(prod_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.export_production_csv(&prod_id) {
+        Ok(csv) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{prod_id}_METADATA.csv\""),
+                ),
+            ],
+            csv,
+        )
+            .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn export_production_package(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(prod_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.export_production_package_zip(&prod_id) {
+        Ok((fname, bytes)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/zip".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{fname}\""),
+                ),
+            ],
+            bytes,
         )
             .into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),

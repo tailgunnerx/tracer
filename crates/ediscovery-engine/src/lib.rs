@@ -619,6 +619,7 @@ impl VaultEngine {
             "ALTER TABLE documents ADD COLUMN magic_file_type TEXT NOT NULL DEFAULT 'Plain Text'",
             "ALTER TABLE documents ADD COLUMN ocr_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED'",
             "ALTER TABLE documents ADD COLUMN published_to_review INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE documents ADD COLUMN production_tag TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE ingestion_batches ADD COLUMN denist_enabled INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE ingestion_batches ADD COLUMN dedupe_scope TEXT NOT NULL DEFAULT 'GLOBAL'",
             "ALTER TABLE ingestion_batches ADD COLUMN control_prefix TEXT NOT NULL DEFAULT 'CUST01'",
@@ -2532,20 +2533,29 @@ impl VaultEngine {
         let prod_id = format!("PROD-2026-{:03}", count + 1);
         let now = Utc::now().to_rfc3339();
 
-        let docs: Vec<(String, String, String, String)> = {
+        let mut docs: Vec<(String, String, String, String)> = {
             let mut stmt = conn.prepare(
-                "SELECT doc_id, control_number, filename, file_ext FROM documents WHERE matter_code = ?1 ORDER BY ingested_at ASC",
+                "SELECT doc_id, control_number, filename, file_ext FROM documents WHERE matter_code = ?1 AND COALESCE(production_tag, '') != '' ORDER BY ingested_at ASC",
             )?;
             let mapped = stmt.query_map(params![input.matter_code], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?;
             mapped.collect::<std::result::Result<Vec<_>, _>>()?
         };
+        if docs.is_empty() {
+            let mut stmt = conn.prepare(
+                "SELECT doc_id, control_number, filename, file_ext FROM documents WHERE matter_code = ?1 ORDER BY ingested_at ASC",
+            )?;
+            let mapped = stmt.query_map(params![input.matter_code], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?;
+            docs = mapped.collect::<std::result::Result<Vec<_>, _>>()?;
+        }
 
         let prefix = if input.bates_prefix.trim().is_empty() {
             "PROD".to_string()
         } else {
-            input.bates_prefix.trim().to_uppercase()
+            input.bates_prefix.trim().trim_end_matches('_').to_uppercase()
         };
 
         conn.execute(
@@ -2568,12 +2578,8 @@ impl VaultEngine {
             ],
         )?;
 
-        for (idx, (doc_id, ctrl, filename, ext)) in docs.iter().enumerate() {
-            let bates = if ctrl.is_empty() {
-                format!("{}_{:08}", prefix, idx + 1)
-            } else {
-                ctrl.clone()
-            };
+        for (idx, (doc_id, _ctrl, filename, ext)) in docs.iter().enumerate() {
+            let bates = format!("{}_{:08}", prefix, idx + 1);
             conn.execute(
                 r#"INSERT INTO production_items
                    (prod_id, doc_id, bates_number, filename, file_ext, render_mode, slipsheet_reason, page_count)
@@ -2745,11 +2751,338 @@ impl VaultEngine {
             let pages: i64 = r.get(2)?;
             let folder = if mode == "SLIPSHEETED" { "SLIPSHEETS" } else { "IMAGES" };
             Ok(format!(
-                "{bates},VOL001,\\{folder}\\001\\{bates}.tif,Y,,,{pages}"
+                "{bates},VOL001,\\{folder}\\{bates}.pdf,Y,,,{pages}"
             ))
         })?;
         let lines = rows.collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(lines.join("\r\n") + "\r\n")
+    }
+
+    pub fn set_document_production_tag(&self, doc_id: &str, production_tag: &str) -> Result<bool> {
+        let conn = self.db.lock().unwrap();
+        let n = conn.execute(
+            "UPDATE documents SET production_tag = ?1 WHERE doc_id = ?2",
+            params![production_tag.trim(), doc_id],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn list_production_tagged(&self, matter_code: &str) -> Result<Vec<serde_json::Value>> {
+        let conn = self.db.lock().unwrap();
+        let mut stmt = conn.prepare(
+            r#"SELECT doc_id, control_number, subject, custodian, filename, COALESCE(production_tag, '')
+               FROM documents
+               WHERE matter_code = ?1 AND COALESCE(production_tag, '') != ''
+               ORDER BY ingested_at ASC"#,
+        )?;
+        let rows = stmt.query_map(params![matter_code], |r| {
+            Ok(serde_json::json!({
+                "doc_id": r.get::<_, String>(0)?,
+                "control_number": r.get::<_, String>(1)?,
+                "subject": r.get::<_, String>(2)?,
+                "custodian": r.get::<_, String>(3)?,
+                "filename": r.get::<_, String>(4)?,
+                "production_tag": r.get::<_, String>(5)?,
+            }))
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    fn build_stamped_production_pdf(
+        doc: &DocumentRecord,
+        prod_bates: &str,
+        conf_stamp: &str,
+        slipsheet_reason: &str,
+        text: &str,
+    ) -> Vec<u8> {
+        let mut lines: Vec<String> = vec![
+            "TRACER DISCOVERY -- CERTIFIED PRODUCTION IMAGE".into(),
+            format!(
+                "Production Bates: {}   |   Matter: #{}   |   Custodian: {}",
+                prod_bates, doc.matter_code, doc.custodian
+            ),
+            format!(
+                "Subject: {}   |   File: {}",
+                doc.subject, doc.filename
+            ),
+            format!(
+                "Author: {}   |   Date: {}   |   MD5: {}",
+                doc.author, doc.sent_date, doc.md5
+            ),
+            "--------------------------------------------------------------------------------".into(),
+        ];
+        if !slipsheet_reason.is_empty() {
+            lines.push(String::new());
+            lines.push(format!("SLIPSHEET PLACEHOLDER: {}", slipsheet_reason));
+            lines.push(format!("Native File Produced: NATIVES/{}.{}", prod_bates, doc.file_ext));
+        } else {
+            for raw_line in text.lines().take(40) {
+                let clean: String = raw_line
+                    .chars()
+                    .map(|c| if c.is_ascii() && !c.is_control() { c } else { ' ' })
+                    .collect();
+                for chunk in clean.as_bytes().chunks(84) {
+                    lines.push(String::from_utf8_lossy(chunk).to_string());
+                    if lines.len() >= 50 {
+                        break;
+                    }
+                }
+                if lines.len() >= 50 {
+                    break;
+                }
+            }
+        }
+        lines.push("--------------------------------------------------------------------------------".into());
+        let stamp_clean: String = conf_stamp
+            .chars()
+            .map(|c| if c.is_ascii() && !c.is_control() { c } else { '-' })
+            .collect();
+        lines.push(format!("{:<54}{:>26}", stamp_clean, prod_bates));
+
+        let mut stream = String::from("BT\n/F1 9 Tf\n42 752 Td\n13 TL\n");
+        for (i, line) in lines.iter().enumerate() {
+            let escaped = line.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
+            if i == 0 {
+                stream.push_str(&format!("({}) Tj\n", escaped));
+            } else {
+                stream.push_str(&format!("T* ({}) Tj\n", escaped));
+            }
+        }
+        stream.push_str("ET\n");
+
+        let obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+        let obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+        let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n";
+        let obj4 = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n";
+        let obj5 = format!(
+            "5 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
+            stream.len(),
+            stream
+        );
+
+        let mut pdf = Vec::new();
+        pdf.extend_from_slice(b"%PDF-1.4\n");
+        let mut offsets = Vec::new();
+        for obj in [obj1, obj2, obj3, obj4, obj5.as_str()] {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(obj.as_bytes());
+        }
+        let xref_pos = pdf.len();
+        pdf.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+        for off in offsets {
+            pdf.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
+        }
+        pdf.extend_from_slice(
+            format!(
+                "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+                xref_pos
+            )
+            .as_bytes(),
+        );
+        pdf
+    }
+
+    fn csv_escape(val: &str) -> String {
+        let clean = val.replace(['\r', '\n'], " ");
+        if clean.contains(',') || clean.contains('"') {
+            format!("\"{}\"", clean.replace('"', "\"\""))
+        } else {
+            clean
+        }
+    }
+
+    /// Exports a standard EDRM Production Metadata CSV load file for a production set.
+    pub fn export_production_csv(&self, prod_id: &str) -> Result<String> {
+        let (conf_stamp, items): (String, Vec<(String, String, String, String)>) = {
+            let conn = self.db.lock().unwrap();
+            let conf: String = conn.query_row(
+                "SELECT confidentiality_stamp FROM production_sets WHERE prod_id = ?1",
+                params![prod_id],
+                |r| r.get(0),
+            )?;
+            let mut stmt = conn.prepare(
+                "SELECT doc_id, bates_number, file_ext, render_mode FROM production_items WHERE prod_id = ?1 ORDER BY item_id ASC",
+            )?;
+            let rows = stmt
+                .query_map(params![prod_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            (conf, rows)
+        };
+
+        let mut out = String::from("BEGDOC,ENDDOC,BEGATTACH,ENDATTACH,CONTROL_NUMBER,CUSTODIAN,AUTHOR,SUBJECT,SENT_DATE,FILENAME,MAGIC_TYPE,MD5,SHA256,CONFIDENTIALITY,NATIVE_LINK,TEXT_LINK,IMAGE_LINK\r\n");
+        for (doc_id, bates, ext, mode) in items {
+            if let Some((doc, _)) = self.get_document(&doc_id)? {
+                let clean_ext = if ext.is_empty() { "bin" } else { ext.as_str() };
+                let img_dir = if mode == "SLIPSHEETED" { "SLIPSHEETS" } else { "IMAGES" };
+                let cols = [
+                    bates.clone(),
+                    bates.clone(),
+                    bates.clone(),
+                    bates.clone(),
+                    doc.control_number.clone(),
+                    doc.custodian.clone(),
+                    doc.author.clone(),
+                    doc.subject.clone(),
+                    doc.sent_date.clone(),
+                    doc.filename.clone(),
+                    doc.magic_file_type.clone(),
+                    doc.md5.clone(),
+                    doc.sha256.clone(),
+                    conf_stamp.clone(),
+                    format!("NATIVES\\{}.{}", bates, clean_ext),
+                    format!("TEXT\\{}.txt", bates),
+                    format!("{}\\{}.pdf", img_dir, bates),
+                ];
+                out.push_str(
+                    &cols
+                        .iter()
+                        .map(|c| Self::csv_escape(c))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                );
+                out.push_str("\r\n");
+            }
+        }
+        Ok(out)
+    }
+
+    /// Assembles a complete downloadable ZIP production deliverable (NATIVES/, TEXT/, IMAGES/ stamped, DATA/ CSV + DAT + OPT + MANIFEST).
+    pub fn export_production_package_zip(&self, prod_id: &str) -> Result<(String, Vec<u8>)> {
+        use std::io::Write;
+        let (ticket_id, matter_code, prod_name, conf_stamp, counsel_qc_by, items): (
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            Vec<(String, String, String, String, String)>,
+        ) = {
+            let conn = self.db.lock().unwrap();
+            let (tkt, mc, pname, conf, qc): (String, String, String, String, Option<String>) = conn.query_row(
+                "SELECT ticket_id, matter_code, prod_name, confidentiality_stamp, counsel_qc_by FROM production_sets WHERE prod_id = ?1",
+                params![prod_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?;
+            let mut stmt = conn.prepare(
+                "SELECT doc_id, bates_number, file_ext, render_mode, slipsheet_reason FROM production_items WHERE prod_id = ?1 ORDER BY item_id ASC",
+            )?;
+            let rows = stmt
+                .query_map(params![prod_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            (tkt, mc, pname, conf, qc, rows)
+        };
+
+        let csv_content = self.export_production_csv(prod_id)?;
+        let opt_content = self.export_production_opt(prod_id)?;
+
+        let q = '\u{00FE}';
+        let sep = '\u{0014}';
+        let dat_headers = [
+            "BEGDOC", "ENDDOC", "BEGATTACH", "ENDATTACH", "CUSTODIAN", "AUTHOR", "SUBJECT",
+            "SENT_DATE", "FILENAME", "MD5", "SHA256", "CONFIDENTIALITY", "NATIVE_LINK",
+            "TEXT_LINK", "IMAGE_LINK",
+        ];
+        let mut dat_content = dat_headers
+            .iter()
+            .map(|c| format!("{q}{c}{q}"))
+            .collect::<Vec<_>>()
+            .join(&sep.to_string())
+            + "\r\n";
+
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+
+            let mut manifest = format!(
+                "TRACER DISCOVERY -- CERTIFIED PRODUCTION DELIVERABLE\r\nProduction ID: {}\r\nProduction Name: {}\r\nMatter: #{}\r\nDesk Ticket: {}\r\nConfidentiality Stamp: {}\r\nCounsel Pre-Production QC: {}\r\nGenerated UTC: {}\r\nTotal Documents: {}\r\n\r\nITEMS:\r\n",
+                prod_id,
+                prod_name,
+                matter_code,
+                ticket_id,
+                conf_stamp,
+                counsel_qc_by.as_deref().unwrap_or("Pending"),
+                Utc::now().to_rfc3339(),
+                items.len()
+            );
+
+            for (doc_id, bates, ext, mode, slip_reason) in &items {
+                if let Some((doc, text)) = self.get_document(doc_id)? {
+                    let clean_ext = if ext.is_empty() { "bin" } else { ext.as_str() };
+                    let native_bytes = std::fs::read(&doc.vault_path)
+                        .unwrap_or_else(|_| text.as_bytes().to_vec());
+                    let img_dir = if mode == "SLIPSHEETED" { "SLIPSHEETS" } else { "IMAGES" };
+                    let stamped_pdf = Self::build_stamped_production_pdf(
+                        &doc,
+                        bates,
+                        &conf_stamp,
+                        slip_reason,
+                        &text,
+                    );
+
+                    zip.start_file(format!("NATIVES/{}.{}", bates, clean_ext), opts)?;
+                    zip.write_all(&native_bytes)?;
+
+                    zip.start_file(format!("TEXT/{}.txt", bates), opts)?;
+                    zip.write_all(text.as_bytes())?;
+
+                    zip.start_file(format!("{}/{}.pdf", img_dir, bates), opts)?;
+                    zip.write_all(&stamped_pdf)?;
+
+                    let vals = [
+                        bates.clone(),
+                        bates.clone(),
+                        bates.clone(),
+                        bates.clone(),
+                        doc.custodian.clone(),
+                        doc.author.clone(),
+                        doc.subject.clone(),
+                        doc.sent_date.clone(),
+                        doc.filename.clone(),
+                        doc.md5.clone(),
+                        doc.sha256.clone(),
+                        conf_stamp.clone(),
+                        format!("NATIVES\\{}.{}", bates, clean_ext),
+                        format!("TEXT\\{}.txt", bates),
+                        format!("{}\\{}.pdf", img_dir, bates),
+                    ];
+                    dat_content.push_str(
+                        &vals
+                            .iter()
+                            .map(|v| format!("{q}{}{q}", v.replace(['\r', '\n'], " ")))
+                            .collect::<Vec<_>>()
+                            .join(&sep.to_string()),
+                    );
+                    dat_content.push_str("\r\n");
+
+                    manifest.push_str(&format!(
+                        "- {} | {} | Custodian: {} | MD5: {} | SHA-256: {}\r\n",
+                        bates, doc.filename, doc.custodian, doc.md5, doc.sha256
+                    ));
+                }
+            }
+
+            zip.start_file(format!("DATA/{}_METADATA.csv", prod_id), opts)?;
+            zip.write_all(csv_content.as_bytes())?;
+
+            zip.start_file(format!("DATA/{}_CONCORDANCE.dat", prod_id), opts)?;
+            zip.write_all(dat_content.as_bytes())?;
+
+            zip.start_file(format!("DATA/{}_OPTICON.opt", prod_id), opts)?;
+            zip.write_all(opt_content.as_bytes())?;
+
+            zip.start_file("PRODUCTION_MANIFEST.txt", opts)?;
+            zip.write_all(manifest.as_bytes())?;
+
+            zip.finish()?;
+        }
+
+        Ok((format!("{}_DELIVERABLE.zip", prod_id), cursor.into_inner()))
     }
 
     pub fn list_grid_views(&self, user_email: &str) -> Result<Vec<GridView>> {
