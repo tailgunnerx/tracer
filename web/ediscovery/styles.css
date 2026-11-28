@@ -617,6 +617,13 @@ input, select {
   margin-bottom: 4px;
   color: #374151;
 }
+.readonly-field {
+  background: #f3f4f6 !important;
+  color: #374151;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 600;
+  cursor: not-allowed;
+}
 .setup-toggles {
   margin-top: 14px;
   padding: 12px 14px;

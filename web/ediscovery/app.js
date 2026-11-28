@@ -403,6 +403,7 @@ function renderMattersDirectory() {
               </div>
             </div>
             <div class="matter-meta-grid">
+              <div><strong>Matter ID:</strong> <code>${m.matter_code}</code></div>
               <div><strong>Date Created:</strong> ${m.created_at} ${ageSuffix}</div>
               <div><strong>Custodians:</strong> ${m.custodian_count}</div>
               <div><strong>Lead Counsel:</strong> ${m.lead_counsel}</div>
@@ -617,17 +618,24 @@ $('matters-logout-btn').addEventListener('click', () => {
 $('enter-discovery-btn').addEventListener('click', showMattersDirectory);
 $('switch-matter-btn').addEventListener('click', showMattersDirectory);
 $('matters-filter').addEventListener('input', renderMattersDirectory);
+function generateNextMatterId() {
+  const year = new Date().getFullYear();
+  const nextNum = buildMattersList().length + 1;
+  return `MTR-${year}-${String(nextNum).padStart(4, '0')}`;
+}
+
 $('open-new-matter').addEventListener('click', () => {
   $('nm-mockup-banner').classList.add('hidden');
+  $('nm-code').value = generateNextMatterId();
   $('new-matter-modal').classList.remove('hidden');
 });
 $('close-matter-modal').addEventListener('click', () => $('new-matter-modal').classList.add('hidden'));
 $('cancel-matter-modal').addEventListener('click', () => $('new-matter-modal').classList.add('hidden'));
 $('submit-matter-mockup').addEventListener('click', () => {
   const name = $('nm-name').value.trim() || 'Untitled Matter';
-  const code = $('nm-code').value.trim() || 'MAT-2026-NEW';
+  const matterId = $('nm-code').value || generateNextMatterId();
   const banner = $('nm-mockup-banner');
-  banner.textContent = `Mockup Preview: "${name}" (${code}) validated — backend matter provisioning & isolated volume setup will be wired up next.`;
+  banner.textContent = `Mockup Preview: "${name}" assigned system Matter ID ${matterId} — backend provisioning & isolated volume setup will be wired up next.`;
   banner.classList.remove('hidden', 'err');
 });
 $('open-desk-btn').addEventListener('click', () => {
