@@ -91,6 +91,17 @@ struct JsonIngestFile {
 }
 
 #[derive(Debug, Deserialize)]
+struct IngestFromDropRequest {
+    drop_id: String,
+    ticket_id: String,
+    matter_code: String,
+    custodian: String,
+    denist_enabled: Option<bool>,
+    dedupe_scope: Option<DedupeScope>,
+    control_prefix: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct JsonIngestRequest {
     ticket_id: String,
     matter_code: String,
@@ -121,6 +132,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/exceptions/:exception_id/retry", post(retry_exception))
         .route("/api/ingest", post(ingest_multipart))
         .route("/api/ingest/json", post(ingest_json))
+        .route("/api/ingest/from-drop", post(ingest_from_drop))
         .route("/api/jobs", get(list_jobs))
         .route("/api/jobs/:job_id", get(get_job))
         .route("/api/overlays", get(list_overlays).post(apply_overlay))
@@ -738,6 +750,81 @@ async fn ingest_multipart(
     });
 
     (StatusCode::ACCEPTED, Json(job)).into_response()
+}
+
+async fn ingest_from_drop(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(req): Json<IngestFromDropRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let validated = match validate_open_ticket(&state, &req.ticket_id).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let clean_drop = req.drop_id.trim();
+    if !clean_drop.starts_with("DROP-") || clean_drop.contains("..") || clean_drop.contains('/') || clean_drop.contains('\\') {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid Drop ID format (expected DROP-2026-XXXX).");
+    }
+    let staging_root = std::env::var("TRANSFER_DATA_DIR")
+        .unwrap_or_else(|_| "/data/transfer_staging".into());
+    let prep_dir = PathBuf::from(&staging_root)
+        .join(clean_drop)
+        .join("01_PREP_WORKSPACE");
+    if !prep_dir.exists() {
+        return json_error(
+            StatusCode::NOT_FOUND,
+            format!("Staged prep workspace for {clean_drop} not found."),
+        );
+    }
+
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&prep_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let (Some(name), Ok(bytes)) = (p.file_name().and_then(|n| n.to_str()), std::fs::read(&p)) {
+                    files.push((name.to_string(), bytes));
+                }
+            }
+        }
+    }
+    if files.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, format!("No files found in {clean_drop}/01_PREP_WORKSPACE."));
+    }
+
+    let matter_code = if req.matter_code.trim().is_empty() {
+        validated.matter_code.unwrap_or_else(|| "1001".into())
+    } else {
+        req.matter_code.clone()
+    };
+    let opts = IngestionOptions {
+        ticket_id: req.ticket_id.clone(),
+        matter_code: matter_code.clone(),
+        operator_email: claims.email,
+        custodian: if req.custodian.trim().is_empty() {
+            "Unassigned Custodian".into()
+        } else {
+            req.custodian.clone()
+        },
+        denist_enabled: req.denist_enabled.unwrap_or(true),
+        dedupe_scope: req.dedupe_scope.unwrap_or_default(),
+        control_prefix: req.control_prefix.unwrap_or_else(|| "CUST01".into()),
+    };
+
+    match state
+        .engine
+        .ingest_files_with_options(&format!("JOB-{clean_drop}"), &opts, files)
+    {
+        Ok(outcome) => {
+            push_receipt_to_desk(&state, &outcome.receipt).await;
+            (StatusCode::CREATED, Json(outcome)).into_response()
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
 }
 
 async fn ingest_json(

@@ -1173,6 +1173,47 @@ $('clear-filters').addEventListener('click', () => {
   loadDocuments();
 });
 
+$('ingest-from-drop-btn')?.addEventListener('click', async () => {
+  const dropId = $('ing-drop-id').value.trim();
+  const ticketId = $('ing-ticket').value.trim();
+  const matterCode = $('ing-matter').value.trim();
+  const custodian = $('ing-custodian').value.trim();
+  const banner = $('ingest-status');
+  banner.classList.remove('hidden', 'err');
+
+  if (!dropId) {
+    banner.classList.add('err');
+    banner.textContent = 'Enter a Tracer Drop ID (e.g., DROP-2026-0001) to pull from staging.';
+    return;
+  }
+  if (!custodian) {
+    banner.classList.add('err');
+    banner.textContent = 'Custodian is required before pulling a staged drop into the vault.';
+    return;
+  }
+  connectLogWebSocket();
+  banner.textContent = `Pulling ${dropId}/01_PREP_WORKSPACE under ${ticketId} and running 9-stage Rust ingestion...`;
+  try {
+    const res = await api('/api/ingest/from-drop', {
+      method: 'POST',
+      body: JSON.stringify({
+        drop_id: dropId,
+        ticket_id: ticketId,
+        matter_code: matterCode,
+        custodian,
+        denist_enabled: $('ing-denist').value !== 'false',
+        dedupe_scope: $('ing-dedupe').value,
+        control_prefix: $('ing-prefix').value.trim() || 'CUST01',
+      }),
+    });
+    banner.textContent = `Ingested ${dropId} -> Batch ${res.batch.batch_id}: ${res.batch.documents_processed} processed, ${res.batch.documents_deduplicated} deduped, ${res.batch.documents_denisted} de-NISTed, ${res.batch.exceptions_quarantined} quarantined. Zero-PII billing receipt pushed to Tracer Desk (${ticketId}).`;
+    await refreshAll();
+  } catch (err) {
+    banner.classList.add('err');
+    banner.textContent = err.message;
+  }
+});
+
 $('ingest-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const banner = $('ingest-status');

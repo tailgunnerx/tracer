@@ -524,6 +524,16 @@
         <button type="button" id="toggle-console-btn" class="btn-secondary">Live Console Drawer</button>
       </div>
 
+      <div class="card" style="margin-bottom:16px;background:#f8fafc;">
+        <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
+          <label style="flex:1;min-width:220px;margin:0;">
+            <span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Pull Directly from Tracer Drop Staging (<code>01_PREP_WORKSPACE</code>)</span>
+            <input id="ing-drop-id" type="text" placeholder="e.g., DROP-2026-0001" />
+          </label>
+          <button type="button" id="ingest-from-drop-btn" class="btn-primary">Pull Staged Drop &amp; Run 9-Stage Pipeline →</button>
+        </div>
+      </div>
+
       <div class="card" style="margin-bottom:18px;">
         <form id="ingest-form" class="ingest-grid">
           <label>

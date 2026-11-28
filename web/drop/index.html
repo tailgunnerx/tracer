@@ -15,7 +15,7 @@
     </div>
     <nav class="mode-tabs">
       <button type="button" class="mode-tab active" data-tab="upload">Client / Counsel Upload</button>
-      <button type="button" class="mode-tab" data-tab="queue">Incoming Drops Queue <span id="drop-count-badge" class="tab-pill">0</span></button>
+      <button type="button" class="mode-tab" data-tab="queue">Internal Intake Queue <span id="drop-count-badge" class="tab-pill">🔒</span></button>
     </nav>
   </header>
 
@@ -24,7 +24,7 @@
     <section id="tab-upload" class="tab-panel">
       <div class="page-head">
         <h1>Submit Evidence Package</h1>
-        <p class="muted">Encrypted one-way transfer. Files are immediately hashed (MD5 + SHA-256), archived untouched in <code>00_RAW_IMMUTABLE/</code>, and staged in <code>01_PREP_WORKSPACE/</code> for Windows desktop prep and intake review.</p>
+        <p class="muted">Encrypted write-only transfer. Files are immediately hashed (full MD5 + SHA-256), sealed in <code>00_RAW_IMMUTABLE/</code>, and copied to <code>01_PREP_WORKSPACE/</code> for intake review.</p>
       </div>
 
       <div class="card">
@@ -32,6 +32,10 @@
           <label>
             <span>Matter ID *</span>
             <input id="d-matter" type="text" value="1001" required />
+          </label>
+          <label>
+            <span>Subpoena / RFP / SEC Ref #</span>
+            <input id="d-subpoena" type="text" placeholder="e.g., SEC-NYRO-2026-0412" />
           </label>
           <label>
             <span>Submitting Counsel / Sender Name *</span>
@@ -46,6 +50,14 @@
             <input id="d-custodian" type="text" placeholder="e.g., Jeff Dasovich (Enron Gov Affairs)" required />
           </label>
           <label>
+            <span>Drop Intent</span>
+            <select id="d-intent">
+              <option>Initial Custodian Load</option>
+              <option>Supplemental Production</option>
+              <option>Replacement / Overlay Package</option>
+            </select>
+          </label>
+          <label>
             <span>Collection Source Type</span>
             <select id="d-source">
               <option>Email Archive (.eml / .pst / .msg)</option>
@@ -53,6 +65,26 @@
               <option>Cloud Drive / SharePoint Export</option>
               <option>Opposing Counsel Production</option>
               <option>Physical Media Forensic Image</option>
+            </select>
+          </label>
+          <label>
+            <span>Out-of-Band HSM / Key Vault Ref (Encrypted Archives)</span>
+            <input id="d-hsm" type="text" placeholder="e.g., HSM-KEY-041 (never paste raw passwords)" />
+          </label>
+          <label>
+            <span>Source Timezone</span>
+            <select id="d-src-tz">
+              <option>UTC</option>
+              <option>America/New_York</option>
+              <option>America/Chicago</option>
+              <option>America/Los_Angeles</option>
+            </select>
+          </label>
+          <label>
+            <span>Target Normalization Timezone</span>
+            <select id="d-tgt-tz">
+              <option>UTC</option>
+              <option>America/New_York</option>
             </select>
           </label>
           <label>
@@ -64,8 +96,22 @@
             </select>
           </label>
           <label>
+            <span>NSRL De-NIST / OCR Processing</span>
+            <div style="display:flex;gap:14px;padding-top:6px;">
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="d-denist" type="checkbox" checked style="width:auto;" /> <span>De-NIST</span></label>
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="d-ocr" type="checkbox" checked style="width:auto;" /> <span>Auto-OCR</span></label>
+            </div>
+          </label>
+          <label>
             <span>Date Range Filter</span>
-            <input id="d-daterange" type="text" value="All Dates" placeholder="e.g., 2024-01-01 to 2026-11-28" />
+            <input id="d-daterange" type="text" value="All Dates" placeholder="e.g., 2001-01-01 to 2001-06-30" />
+          </label>
+          <label>
+            <span>Date Filter Family Rule</span>
+            <select id="d-date-scope">
+              <option>Family-Inclusive (Keep Attachments)</option>
+              <option>Strict Item-Level Date</option>
+            </select>
           </label>
           <label>
             <span>Confidentiality Designation</span>
@@ -77,26 +123,26 @@
             </select>
           </label>
           <label>
-            <span>Urgency / Priority</span>
-            <select id="d-urgency">
-              <option value="Standard">Standard</option>
-              <option value="Rush / Same-Day">Rush / Same-Day</option>
-              <option value="Court/SEC Deadline">Court/SEC Deadline</option>
-            </select>
-          </label>
-          <label>
-            <span>Production / Review Deadline</span>
-            <input id="d-deadline" type="date" />
-          </label>
-          <label class="span-2">
-            <span>Legal Handling Rules &amp; Notes (Privilege keywords, Bates instructions, exclusions)</span>
-            <textarea id="d-notes" rows="3" placeholder="e.g., Apply UTC normalization, flag any emails referencing 'settlement' or 'outside counsel' for privilege QC, exclude system files via De-NIST."></textarea>
+            <span>Urgency / Production Deadline</span>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <select id="d-urgency">
+                <option value="Standard">Standard</option>
+                <option value="Rush / Same-Day">Rush / Same-Day</option>
+                <option value="Court/SEC Deadline">Court/SEC Deadline</option>
+              </select>
+              <input id="d-deadline" type="date" />
+            </div>
           </label>
           <label class="span-2">
-            <span>Select Files to Transfer (.eml, .zip, .tar, .pdf, .txt, .csv, .png, .jpg) *</span>
+            <span>Legal Handling Rules &amp; Notes (Privilege keywords, Bates prefix, exclusions)</span>
+            <textarea id="d-notes" rows="3" placeholder="e.g., Apply UTC normalization, flag 'FERC' / 'SEC' / 'settlement' for privilege QC, use APEX_ Bates prefix."></textarea>
+          </label>
+          <label class="span-2">
+            <span>Select Evidence Files (.eml, .msg, .pst, .zip, .tar, .pdf, .txt, .csv, .png, .jpg) *</span>
             <input id="d-files" type="file" multiple required />
           </label>
-          <div class="span-2" style="display:flex;justify-content:flex-end;">
+          <div class="span-2" style="display:flex;justify-content:space-between;align-items:center;">
+            <button type="button" id="drop-clear-btn" class="btn-secondary">Clear / New Submission</button>
             <button type="submit" id="drop-submit-btn" class="btn-primary">Upload &amp; Seal Chain-of-Custody Drop →</button>
           </div>
         </form>
@@ -105,21 +151,37 @@
       </div>
     </section>
 
-    <!-- TAB 2: Incoming Drops Queue (Human-in-the-Loop Intake Review & Windows Mount Paths) -->
+    <!-- TAB 2: Auth-Gated Internal Incoming Drops Queue -->
     <section id="tab-queue" class="tab-panel hidden">
-      <div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
-        <div>
-          <h1>Incoming Drops Queue (Intake &amp; LitSupport Staging)</h1>
-          <p class="muted">Drops are <strong>never</strong> auto-converted to tickets. Review the lawyer's instructions, mount <code>01_PREP_WORKSPACE/</code> locally on Windows if file prep is needed, then click <strong>Convert to Desk Media Ticket</strong>.</p>
+      <div id="staff-login-gate" class="card" style="max-width:440px;margin:24px auto;">
+        <h2 style="margin:0 0 6px;font-size:18px;">Internal Intake Staff Sign-In</h2>
+        <p class="muted" style="margin-bottom:14px;">External counsel cannot view the Incoming Drops Queue. Sign in with your Tracer staff account to inspect drops and convert them to Desk Media Tickets.</p>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <label><span>Staff Email</span><input id="staff-email" type="text" value="pm@ops.local" autocomplete="off" /></label>
+          <label><span>Password</span><input id="staff-pass" type="text" style="-webkit-text-security:disc;" value="tracer-demo" autocomplete="off" /></label>
+          <div id="staff-login-err" class="muted" style="color:#b91c1c;"></div>
+          <button type="button" id="staff-login-btn" class="btn-primary">Unlock Incoming Drops Queue</button>
         </div>
-        <button type="button" id="refresh-drops-btn" class="btn-secondary">Refresh Queue</button>
       </div>
 
-      <div class="windows-tip">
-        <strong>Windows Desktop Editing (SFTP Drive Mount):</strong> LitSupport can mount <code>/data/transfer_staging/</code> as a local Windows drive (<code>Z:\</code>) via SSHFS-Win or WinSCP/SFTP to edit CSVs in Excel, unzip archives, and reorganize folders inside <code>01_PREP_WORKSPACE/</code> while <code>00_RAW_IMMUTABLE/</code> stays untouched.
-      </div>
+      <div id="staff-queue-content" class="hidden">
+        <div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+          <div>
+            <h1>Incoming Drops Queue (Intake &amp; LitSupport Staging)</h1>
+            <p class="muted">Drops are <strong>never</strong> auto-converted. Review metadata, prep in Windows (<code>01_PREP_WORKSPACE/</code>) if needed, then click <strong>Convert to Desk Media Ticket</strong>.</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="refresh-drops-btn" class="btn-secondary">Refresh</button>
+            <button type="button" id="staff-logout-btn" class="btn-secondary">Lock Queue</button>
+          </div>
+        </div>
 
-      <div id="drops-list" class="stack"></div>
+        <div class="windows-tip">
+          <strong>Windows Desktop Editing (SFTP Drive Mount):</strong> Mount <code>/data/transfer_staging/</code> as <code>Z:\</code> via SSHFS-Win/SFTP to edit CSVs in Excel or reorganize folders in <code>01_PREP_WORKSPACE/</code> while <code>00_RAW_IMMUTABLE/</code> remains forensic read-only.
+        </div>
+
+        <div id="drops-list" class="stack"></div>
+      </div>
     </section>
   </main>
 

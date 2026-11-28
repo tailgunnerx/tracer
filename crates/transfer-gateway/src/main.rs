@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use axum::extract::{Multipart, Path as AxumPath, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -14,7 +14,9 @@ use md5::Md5;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use shared_models::INTERNAL_SERVICE_KEY_HEADER;
+use shared_models::{
+    demo_users, sign_jwt, verify_jwt, Claims, GatewayKind, INTERNAL_SERVICE_KEY_HEADER,
+};
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tracing_subscriber::EnvFilter;
@@ -24,6 +26,7 @@ pub struct DropState {
     pub db: Arc<Mutex<Connection>>,
     pub staging_root: PathBuf,
     pub desk_internal_url: String,
+    pub jwt_secret: String,
     pub internal_service_key: String,
     pub http: reqwest::Client,
 }
@@ -50,6 +53,15 @@ pub struct DataDrop {
     pub urgency: String,
     pub deadline_date: String,
     pub handling_notes: String,
+    pub hsm_key_ref: String,
+    pub source_timezone: String,
+    pub target_timezone: String,
+    pub denist_enabled: bool,
+    pub ocr_enabled: bool,
+    pub date_filter_scope: String,
+    pub drop_intent: String,
+    pub subpoena_ref: String,
+    pub expected_item_count: i64,
     pub file_count: i64,
     pub total_bytes: i64,
     pub manifest_sha256: String,
@@ -62,8 +74,13 @@ pub struct DataDrop {
 }
 
 #[derive(Debug, Deserialize)]
+struct LoginRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct ConvertToTicketRequest {
-    operator_email: Option<String>,
     priority: Option<String>,
     billing_code: Option<String>,
 }
@@ -90,6 +107,15 @@ pub fn init_drop_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
             urgency TEXT NOT NULL,
             deadline_date TEXT NOT NULL,
             handling_notes TEXT NOT NULL,
+            hsm_key_ref TEXT NOT NULL DEFAULT '',
+            source_timezone TEXT NOT NULL DEFAULT 'UTC',
+            target_timezone TEXT NOT NULL DEFAULT 'UTC',
+            denist_enabled INTEGER NOT NULL DEFAULT 1,
+            ocr_enabled INTEGER NOT NULL DEFAULT 1,
+            date_filter_scope TEXT NOT NULL DEFAULT 'Family-Inclusive',
+            drop_intent TEXT NOT NULL DEFAULT 'Initial Custodian Load',
+            subpoena_ref TEXT NOT NULL DEFAULT '',
+            expected_item_count INTEGER NOT NULL DEFAULT 0,
             file_count INTEGER NOT NULL,
             total_bytes INTEGER NOT NULL,
             manifest_sha256 TEXT NOT NULL,
@@ -111,12 +137,29 @@ pub fn init_drop_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         );
         "#,
     )?;
+
+    let migrations = [
+        "ALTER TABLE data_drops ADD COLUMN hsm_key_ref TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE data_drops ADD COLUMN source_timezone TEXT NOT NULL DEFAULT 'UTC'",
+        "ALTER TABLE data_drops ADD COLUMN target_timezone TEXT NOT NULL DEFAULT 'UTC'",
+        "ALTER TABLE data_drops ADD COLUMN denist_enabled INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE data_drops ADD COLUMN ocr_enabled INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE data_drops ADD COLUMN date_filter_scope TEXT NOT NULL DEFAULT 'Family-Inclusive'",
+        "ALTER TABLE data_drops ADD COLUMN drop_intent TEXT NOT NULL DEFAULT 'Initial Custodian Load'",
+        "ALTER TABLE data_drops ADD COLUMN subpoena_ref TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE data_drops ADD COLUMN expected_item_count INTEGER NOT NULL DEFAULT 0",
+    ];
+    for sql in migrations {
+        let _ = conn.execute(sql, []);
+    }
+
     Ok(conn)
 }
 
 pub fn build_drop_router(state: DropState, web_root: Option<PathBuf>) -> Router {
     let api = Router::new()
         .route("/health", get(health))
+        .route("/api/auth/login", post(staff_login))
         .route("/api/drops", get(list_drops).post(upload_drop))
         .route("/api/drops/:drop_id", get(get_drop))
         .route("/api/drops/:drop_id/convert-ticket", post(convert_to_ticket))
@@ -133,6 +176,15 @@ pub fn build_drop_router(state: DropState, web_root: Option<PathBuf>) -> Router 
 
 fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(serde_json::json!({ "error": msg.into() }))).into_response()
+}
+
+fn extract_staff_claims(headers: &HeaderMap, secret: &str) -> Result<Claims, Response> {
+    let auth = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Internal staff authentication required to view Incoming Drops Queue."))?;
+    verify_jwt(secret, auth).map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired staff JWT"))
 }
 
 fn sanitize_filename(name: &str) -> String {
@@ -159,9 +211,34 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "service": "transfer-gateway",
         "app": "tracer Drop",
-        "mode": "write-only-staging-with-prep-workspace",
+        "mode": "write-only-staging-with-auth-queue",
         "status": "ok"
     }))
+}
+
+async fn staff_login(State(state): State<DropState>, Json(req): Json<LoginRequest>) -> Response {
+    let user = demo_users()
+        .into_iter()
+        .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
+    let Some(user) = user else {
+        return json_error(StatusCode::UNAUTHORIZED, "Invalid staff credentials");
+    };
+    match sign_jwt(
+        &state.jwt_secret,
+        &user.email,
+        &user.display_name,
+        &user.role,
+        user.scopes.clone(),
+        GatewayKind::Desk,
+        12,
+    ) {
+        Ok(token) => Json(serde_json::json!({
+            "token": token,
+            "user": { "email": user.email, "display_name": user.display_name, "role": user.role }
+        }))
+        .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -> Response {
@@ -169,13 +246,22 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
     let mut sender_name = String::new();
     let mut sender_email = String::new();
     let mut custodian_label = String::new();
-    let mut collection_source = String::from("Email Archive (.eml/.pst)");
-    let mut dedupe_preference = String::from("Global (Matter-Wide)");
+    let mut collection_source = String::from("Email Archive (.eml / .pst / .msg)");
+    let mut dedupe_preference = String::from("Global (Matter-Wide SHA-256)");
     let mut date_range_filter = String::from("All Dates");
     let mut confidentiality_tier = String::from("Confidential");
     let mut urgency = String::from("Standard");
     let mut deadline_date = String::new();
     let mut handling_notes = String::new();
+    let mut hsm_key_ref = String::new();
+    let mut source_timezone = String::from("UTC");
+    let mut target_timezone = String::from("UTC");
+    let mut denist_enabled = true;
+    let mut ocr_enabled = true;
+    let mut date_filter_scope = String::from("Family-Inclusive");
+    let mut drop_intent = String::from("Initial Custodian Load");
+    let mut subpoena_ref = String::new();
+    let mut expected_item_count: i64 = 0;
     let mut uploads: Vec<(String, Vec<u8>)> = Vec::new();
 
     while let Ok(Some(field)) = multipart.next_field().await {
@@ -192,6 +278,23 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
             "urgency" => urgency = field.text().await.unwrap_or_default().trim().to_string(),
             "deadline_date" => deadline_date = field.text().await.unwrap_or_default().trim().to_string(),
             "handling_notes" => handling_notes = field.text().await.unwrap_or_default().trim().to_string(),
+            "hsm_key_ref" => hsm_key_ref = field.text().await.unwrap_or_default().trim().to_string(),
+            "source_timezone" => source_timezone = field.text().await.unwrap_or_default().trim().to_string(),
+            "target_timezone" => target_timezone = field.text().await.unwrap_or_default().trim().to_string(),
+            "denist_enabled" => {
+                let v = field.text().await.unwrap_or_default().trim().to_lowercase();
+                denist_enabled = v != "false" && v != "0";
+            }
+            "ocr_enabled" => {
+                let v = field.text().await.unwrap_or_default().trim().to_lowercase();
+                ocr_enabled = v != "false" && v != "0";
+            }
+            "date_filter_scope" => date_filter_scope = field.text().await.unwrap_or_default().trim().to_string(),
+            "drop_intent" => drop_intent = field.text().await.unwrap_or_default().trim().to_string(),
+            "subpoena_ref" => subpoena_ref = field.text().await.unwrap_or_default().trim().to_string(),
+            "expected_item_count" => {
+                expected_item_count = field.text().await.unwrap_or_default().trim().parse().unwrap_or(0);
+            }
             "file" | "files" => {
                 let fname = sanitize_filename(field.file_name().unwrap_or("upload.bin"));
                 if let Ok(bytes) = field.bytes().await {
@@ -252,27 +355,42 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
     let raw_path = raw_dir.to_string_lossy().to_string();
     let prep_path = prep_dir.to_string_lossy().to_string();
 
-    // Write human-readable manifest into 00_RAW_IMMUTABLE for Windows/forensic inspection
+    let drop_rec = DataDrop {
+        drop_id: drop_id.clone(),
+        matter_code: matter_code.clone(),
+        sender_name: sender_name.clone(),
+        sender_email: sender_email.clone(),
+        custodian_label: custodian_label.clone(),
+        collection_source: collection_source.clone(),
+        dedupe_preference: dedupe_preference.clone(),
+        date_range_filter: date_range_filter.clone(),
+        confidentiality_tier: confidentiality_tier.clone(),
+        urgency: urgency.clone(),
+        deadline_date: deadline_date.clone(),
+        handling_notes: handling_notes.clone(),
+        hsm_key_ref: hsm_key_ref.clone(),
+        source_timezone: source_timezone.clone(),
+        target_timezone: target_timezone.clone(),
+        denist_enabled,
+        ocr_enabled,
+        date_filter_scope: date_filter_scope.clone(),
+        drop_intent: drop_intent.clone(),
+        subpoena_ref: subpoena_ref.clone(),
+        expected_item_count,
+        file_count: file_entries.len() as i64,
+        total_bytes,
+        manifest_sha256: manifest_sha256.clone(),
+        raw_path: raw_path.clone(),
+        prep_path: prep_path.clone(),
+        status: "AWAITING_INTAKE_REVIEW".into(),
+        linked_ticket_id: None,
+        created_at: created_at.clone(),
+        files: file_entries.clone(),
+    };
+
     let _ = fs::write(
         raw_dir.join("DROP_MANIFEST.json"),
-        serde_json::to_string_pretty(&serde_json::json!({
-            "drop_id": drop_id,
-            "matter_code": matter_code,
-            "sender_name": sender_name,
-            "sender_email": sender_email,
-            "custodian_label": custodian_label,
-            "collection_source": collection_source,
-            "dedupe_preference": dedupe_preference,
-            "date_range_filter": date_range_filter,
-            "confidentiality_tier": confidentiality_tier,
-            "urgency": urgency,
-            "deadline_date": deadline_date,
-            "handling_notes": handling_notes,
-            "manifest_sha256": manifest_sha256,
-            "created_at_utc": created_at,
-            "files": file_entries
-        }))
-        .unwrap_or_default(),
+        serde_json::to_string_pretty(&drop_rec).unwrap_or_default(),
     );
 
     {
@@ -281,9 +399,11 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
             r#"INSERT INTO data_drops
                (drop_id, matter_code, sender_name, sender_email, custodian_label, collection_source,
                 dedupe_preference, date_range_filter, confidentiality_tier, urgency, deadline_date,
-                handling_notes, file_count, total_bytes, manifest_sha256, raw_path, prep_path,
-                status, linked_ticket_id, created_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 'AWAITING_INTAKE_REVIEW', NULL, ?18)"#,
+                handling_notes, hsm_key_ref, source_timezone, target_timezone, denist_enabled,
+                ocr_enabled, date_filter_scope, drop_intent, subpoena_ref, expected_item_count,
+                file_count, total_bytes, manifest_sha256, raw_path, prep_path, status, linked_ticket_id, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+                       ?22, ?23, ?24, ?25, ?26, 'AWAITING_INTAKE_REVIEW', NULL, ?27)"#,
             params![
                 drop_id,
                 matter_code,
@@ -297,6 +417,15 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
                 urgency,
                 deadline_date,
                 handling_notes,
+                hsm_key_ref,
+                source_timezone,
+                target_timezone,
+                if denist_enabled { 1 } else { 0 },
+                if ocr_enabled { 1 } else { 0 },
+                date_filter_scope,
+                drop_intent,
+                subpoena_ref,
+                expected_item_count,
                 file_entries.len() as i64,
                 total_bytes,
                 manifest_sha256,
@@ -315,30 +444,6 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
             );
         }
     }
-
-    let drop_rec = DataDrop {
-        drop_id,
-        matter_code,
-        sender_name,
-        sender_email,
-        custodian_label,
-        collection_source,
-        dedupe_preference,
-        date_range_filter,
-        confidentiality_tier,
-        urgency,
-        deadline_date,
-        handling_notes,
-        file_count: file_entries.len() as i64,
-        total_bytes,
-        manifest_sha256,
-        raw_path,
-        prep_path,
-        status: "AWAITING_INTAKE_REVIEW".into(),
-        linked_ticket_id: None,
-        created_at,
-        files: file_entries,
-    };
 
     (StatusCode::CREATED, Json(drop_rec)).into_response()
 }
@@ -373,27 +478,42 @@ fn map_drop_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DataDrop> {
         urgency: r.get(9)?,
         deadline_date: r.get(10)?,
         handling_notes: r.get(11)?,
-        file_count: r.get(12)?,
-        total_bytes: r.get(13)?,
-        manifest_sha256: r.get(14)?,
-        raw_path: r.get(15)?,
-        prep_path: r.get(16)?,
-        status: r.get(17)?,
-        linked_ticket_id: r.get(18)?,
-        created_at: r.get(19)?,
+        hsm_key_ref: r.get(12)?,
+        source_timezone: r.get(13)?,
+        target_timezone: r.get(14)?,
+        denist_enabled: r.get::<_, i64>(15)? != 0,
+        ocr_enabled: r.get::<_, i64>(16)? != 0,
+        date_filter_scope: r.get(17)?,
+        drop_intent: r.get(18)?,
+        subpoena_ref: r.get(19)?,
+        expected_item_count: r.get(20)?,
+        file_count: r.get(21)?,
+        total_bytes: r.get(22)?,
+        manifest_sha256: r.get(23)?,
+        raw_path: r.get(24)?,
+        prep_path: r.get(25)?,
+        status: r.get(26)?,
+        linked_ticket_id: r.get(27)?,
+        created_at: r.get(28)?,
         files: Vec::new(),
     })
 }
 
-async fn list_drops(State(state): State<DropState>) -> Response {
+const SELECT_DROPS_SQL: &str = r#"
+    SELECT drop_id, matter_code, sender_name, sender_email, custodian_label, collection_source,
+           dedupe_preference, date_range_filter, confidentiality_tier, urgency, deadline_date,
+           handling_notes, hsm_key_ref, source_timezone, target_timezone, denist_enabled,
+           ocr_enabled, date_filter_scope, drop_intent, subpoena_ref, expected_item_count,
+           file_count, total_bytes, manifest_sha256, raw_path, prep_path, status, linked_ticket_id, created_at
+    FROM data_drops
+"#;
+
+async fn list_drops(State(state): State<DropState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_staff_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
     let conn = state.db.lock().unwrap();
-    let mut stmt = match conn.prepare(
-        r#"SELECT drop_id, matter_code, sender_name, sender_email, custodian_label, collection_source,
-                  dedupe_preference, date_range_filter, confidentiality_tier, urgency, deadline_date,
-                  handling_notes, file_count, total_bytes, manifest_sha256, raw_path, prep_path,
-                  status, linked_ticket_id, created_at
-           FROM data_drops ORDER BY created_at DESC"#,
-    ) {
+    let mut stmt = match conn.prepare(&format!("{SELECT_DROPS_SQL} ORDER BY created_at DESC")) {
         Ok(s) => s,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
@@ -411,15 +531,18 @@ async fn list_drops(State(state): State<DropState>) -> Response {
     }
 }
 
-async fn get_drop(State(state): State<DropState>, AxumPath(drop_id): AxumPath<String>) -> Response {
+async fn get_drop(
+    State(state): State<DropState>,
+    headers: HeaderMap,
+    AxumPath(drop_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_staff_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
     let conn = state.db.lock().unwrap();
     let rec = conn
         .query_row(
-            r#"SELECT drop_id, matter_code, sender_name, sender_email, custodian_label, collection_source,
-                      dedupe_preference, date_range_filter, confidentiality_tier, urgency, deadline_date,
-                      handling_notes, file_count, total_bytes, manifest_sha256, raw_path, prep_path,
-                      status, linked_ticket_id, created_at
-               FROM data_drops WHERE drop_id = ?1"#,
+            &format!("{SELECT_DROPS_SQL} WHERE drop_id = ?1"),
             params![drop_id],
             map_drop_row,
         )
@@ -435,20 +558,20 @@ async fn get_drop(State(state): State<DropState>, AxumPath(drop_id): AxumPath<St
     }
 }
 
-/// Human-in-the-loop conversion: Intake PM explicitly converts a reviewed Drop into a Desk Media Ticket.
 async fn convert_to_ticket(
     State(state): State<DropState>,
+    headers: HeaderMap,
     AxumPath(drop_id): AxumPath<String>,
     Json(req): Json<ConvertToTicketRequest>,
 ) -> Response {
+    let claims = match extract_staff_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let drop_rec = {
         let conn = state.db.lock().unwrap();
         conn.query_row(
-            r#"SELECT drop_id, matter_code, sender_name, sender_email, custodian_label, collection_source,
-                      dedupe_preference, date_range_filter, confidentiality_tier, urgency, deadline_date,
-                      handling_notes, file_count, total_bytes, manifest_sha256, raw_path, prep_path,
-                      status, linked_ticket_id, created_at
-               FROM data_drops WHERE drop_id = ?1"#,
+            &format!("{SELECT_DROPS_SQL} WHERE drop_id = ?1"),
             params![drop_id],
             map_drop_row,
         )
@@ -477,16 +600,19 @@ async fn convert_to_ticket(
         .json(&serde_json::json!({
             "drop_id": d.drop_id,
             "matter_code": d.matter_code,
-            "title": format!("Media Intake {}: {} ({} files)", d.drop_id, d.collection_source, d.file_count),
+            "title": format!("Media Intake {}: {} ({} files, {} B)", d.drop_id, d.drop_intent, d.file_count, d.total_bytes),
             "description": format!(
-                "Verified Tracer Drop {} from {} ({}). Source: {}. Dedupe: {}. Date Range: {}. Confidentiality: {}. Prep Workspace: {}. Notes: {}",
-                d.drop_id, d.sender_name, d.sender_email, d.collection_source,
-                d.dedupe_preference, d.date_range_filter, d.confidentiality_tier,
-                d.prep_path, d.handling_notes
+                "Verified Drop {} ({} | Subpoena Ref: {}). Custodian/Source Code: {}. TZ: {} -> {}. De-NIST: {}, OCR: {}, Dedupe: {}, Date Range: {} ({}). Confidentiality: {}. Raw Vault: {}. Prep Workspace: {}. Notes: {}",
+                d.drop_id, d.collection_source,
+                if d.subpoena_ref.is_empty() { "N/A" } else { &d.subpoena_ref },
+                d.custodian_label, d.source_timezone, d.target_timezone,
+                d.denist_enabled, d.ocr_enabled, d.dedupe_preference,
+                d.date_range_filter, d.date_filter_scope, d.confidentiality_tier,
+                d.raw_path, d.prep_path, d.handling_notes
             ),
             "priority": req.priority.unwrap_or_else(|| d.urgency.clone()),
             "due_date": d.deadline_date,
-            "operator_email": req.operator_email.unwrap_or_else(|| "pm@ops.local".into()),
+            "operator_email": claims.email,
             "evidence_seal_no": d.drop_id,
             "source_sha256": d.manifest_sha256,
             "billing_code": req.billing_code.unwrap_or_else(|| "L310-INGEST".into())
@@ -541,6 +667,8 @@ async fn main() -> Result<()> {
         std::env::var("TRANSFER_DATA_DIR").unwrap_or_else(|_| "./data/transfer_staging".into());
     let desk_url =
         std::env::var("DESK_INTERNAL_URL").unwrap_or_else(|_| "http://127.0.0.1:4001".into());
+    let jwt_secret = std::env::var("TRACER_JWT_SECRET")
+        .unwrap_or_else(|_| "tracer-dev-jwt-secret-change-in-prod".into());
     let internal_key = std::env::var("TRACER_INTERNAL_SERVICE_KEY")
         .unwrap_or_else(|_| "tracer-dev-internal-key-change-in-prod".into());
     let web_root = PathBuf::from(
@@ -552,6 +680,7 @@ async fn main() -> Result<()> {
         db: Arc::new(Mutex::new(conn)),
         staging_root: PathBuf::from(&data_dir),
         desk_internal_url: desk_url,
+        jwt_secret,
         internal_service_key: internal_key,
         http: reqwest::Client::new(),
     };
@@ -572,21 +701,22 @@ mod tests {
     use tower::ServiceExt;
 
     #[tokio::test]
-    async fn drop_health_and_empty_list() {
+    async fn unauthenticated_queue_access_blocked_with_401() {
         let dir = std::env::temp_dir().join(format!("tracer-drop-test-{}", uuid::Uuid::new_v4()));
         let conn = init_drop_db(&dir).unwrap();
         let state = DropState {
             db: Arc::new(Mutex::new(conn)),
             staging_root: dir,
             desk_internal_url: "http://127.0.0.1:4001".into(),
+            jwt_secret: "secret".into(),
             internal_service_key: "svc".into(),
             http: reqwest::Client::new(),
         };
         let app = build_drop_router(state, None);
         let resp = app
-            .oneshot(Request::builder().uri("/health").body(Body::empty()).unwrap())
+            .oneshot(Request::builder().uri("/api/drops").body(Body::empty()).unwrap())
             .await
             .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     }
 }
