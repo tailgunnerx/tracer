@@ -323,3 +323,6 @@ input, select, textarea {
 .ftp-table td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
 .ftp-table tbody tr { cursor: pointer; }
 .ftp-table tbody tr:hover { background: #f5f7ff; }
+
+.ui-ico { width: 15px; height: 15px; vertical-align: -2px; margin-right: 4px; object-fit: contain; }
+.ui-ico-lg { width: 26px; height: 26px; object-fit: contain; }

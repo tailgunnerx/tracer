@@ -15,7 +15,7 @@
     </div>
     <nav class="mode-tabs">
       <button type="button" class="mode-tab active" data-tab="upload">Client FTP Upload</button>
-      <button type="button" class="mode-tab" data-tab="queue">Staff FTP Explorer <span id="drop-count-badge" class="tab-pill">🔒</span></button>
+      <button type="button" class="mode-tab" data-tab="queue">Staff FTP Explorer <span id="drop-count-badge" class="tab-pill">Locked</span></button>
     </nav>
   </header>
 
@@ -38,12 +38,12 @@
           <div class="ftp-pane-title">Remote Directory Target (Chroot)</div>
           <div class="ftp-path-preview" id="live-ftp-path">/tracer-ftp/clients/client-firm/Matter_1001/incoming/</div>
           <div class="folder-tree">
-            <div class="tree-node root">📁 /tracer-ftp/clients/</div>
-            <div class="tree-node lvl-1 active" id="tree-firm-node">🏢 /client-firm/</div>
-            <div class="tree-node lvl-2 active" id="tree-matter-node">📂 Matter_1001/</div>
-            <div class="tree-node lvl-3">📦 [DROP-AUTO-ID]/</div>
-            <div class="tree-node lvl-4 locked">🔒 00_RAW_IMMUTABLE/ <small>read-only</small></div>
-            <div class="tree-node lvl-4 prep">✏️ 01_PREP_WORKSPACE/ <small>eDisco prep</small></div>
+            <div class="tree-node root"><img src="/assets/icons/folder.png" class="ui-ico" alt="" /> /tracer-ftp/clients/</div>
+            <div class="tree-node lvl-1 active" id="tree-firm-node"><img src="/assets/icons/firm.png" class="ui-ico" alt="" /> /client-firm/</div>
+            <div class="tree-node lvl-2 active" id="tree-matter-node"><img src="/assets/icons/folder.png" class="ui-ico" alt="" /> Matter_1001/</div>
+            <div class="tree-node lvl-3"><img src="/assets/icons/folder.png" class="ui-ico" alt="" /> [DROP-AUTO-ID]/</div>
+            <div class="tree-node lvl-4 locked"><img src="/assets/icons/lock.png" class="ui-ico" alt="" /> 00_RAW_IMMUTABLE/ <small>read-only</small></div>
+            <div class="tree-node lvl-4 prep"><img src="/assets/icons/edit.png" class="ui-ico" alt="" /> 01_PREP_WORKSPACE/ <small>eDisco prep</small></div>
           </div>
 
           <div class="isolation-box">
@@ -156,7 +156,7 @@
             <!-- FTP Drag-and-Drop File Staging Zone -->
             <div class="span-2">
               <div id="ftp-dropzone" class="ftp-dropzone">
-                <div class="ftp-dropzone-icon">📤</div>
+                <div class="ftp-dropzone-icon"><img src="/assets/icons/upload.png" class="ui-ico-lg" alt="" /></div>
                 <div><strong>Drag &amp; drop evidence files here</strong> or click to browse local folders</div>
                 <div class="muted" style="font-size:12px;">Supports .eml, .msg, .pst, .zip, .tar, .pdf, .txt, .csv, .xlsx, .png, .jpg</div>
                 <input id="d-files" type="file" multiple required class="ftp-file-input" />

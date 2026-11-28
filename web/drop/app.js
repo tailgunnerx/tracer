@@ -23,14 +23,18 @@ function firmSegmentOf(drop) {
   return domain || slugify(drop.sender_name, 'unassigned-firm');
 }
 
+function ico(name) {
+  return `<img src="/assets/icons/${name}.png" class="ui-ico" alt="" />`;
+}
+
 function updateLiveFtpPreview() {
   const firmSlug = slugify($('d-firm')?.value || $('d-sender-email')?.value.split('@')[1], 'client-firm');
   const matter = ($('d-matter')?.value || '1001').trim() || '1001';
   if ($('live-ftp-path')) {
     $('live-ftp-path').textContent = `/tracer-ftp/clients/${firmSlug}/Matter_${matter}/incoming/`;
   }
-  if ($('tree-firm-node')) $('tree-firm-node').textContent = `🏢 /${firmSlug}/`;
-  if ($('tree-matter-node')) $('tree-matter-node').textContent = `📂 Matter_${matter}/`;
+  if ($('tree-firm-node')) $('tree-firm-node').innerHTML = `${ico('firm')} /${firmSlug}/`;
+  if ($('tree-matter-node')) $('tree-matter-node').innerHTML = `${ico('folder')} Matter_${matter}/`;
 }
 
 function deskTicketUrl(ticketId) {
@@ -71,7 +75,7 @@ function renderMatterPicker() {
     .map(
       (m) => `
       <tr data-open-matter="${m.matter_code}">
-        <td><strong style="color:var(--indigo);">📂 #${m.matter_code}</strong></td>
+        <td><strong style="color:var(--indigo);">${ico('folder')} #${m.matter_code}</strong></td>
         <td>${Array.from(m.firms).map((f) => `<code>/${f}/</code>`).join(' ')}</td>
         <td>${m.drops}</td>
         <td>${m.files}</td>
@@ -121,33 +125,33 @@ function renderStaffTree() {
   });
 
   let html = `<button type="button" class="ftree-btn ${selectedFilter.type === 'incoming' ? 'active' : ''}" data-sel-type="incoming">
-    <span>📥 /01_INCOMING/ (Client Drops)</span><span class="tab-pill">${matterDrops.length}</span>
+    <span>${ico('folder')} /01_INCOMING/ (Client Drops)</span><span class="tab-pill">${matterDrops.length}</span>
   </button>`;
 
   Object.entries(firms).forEach(([firm, drops]) => {
     const isFirmActive = selectedFilter.type === 'firm' && selectedFilter.firm === firm;
     html += `<button type="button" class="ftree-btn ftree-matter ${isFirmActive ? 'active' : ''}" data-sel-type="firm" data-firm="${firm}">
-      <span>🏢 /${firm}/</span><span class="tab-pill">${drops.length}</span>
+      <span>${ico('firm')} /${firm}/</span><span class="tab-pill">${drops.length}</span>
     </button>`;
 
     drops.forEach((d) => {
       const isDropActive = selectedFilter.type === 'drop' && selectedFilter.dropId === d.drop_id;
       html += `<button type="button" class="ftree-btn ftree-drop ${isDropActive ? 'active' : ''}" data-sel-type="drop" data-firm="${firm}" data-drop="${d.drop_id}">
-        <span>📦 ${d.drop_id}/</span><span class="muted" style="font-size:10.5px;">${d.file_count}f</span>
+        <span>${ico('folder')} ${d.drop_id}/</span><span class="muted" style="font-size:10.5px;">${d.file_count}f</span>
       </button>`;
       const isRaw = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '00_RAW_IMMUTABLE';
       const isPrep = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '01_PREP_WORKSPACE';
       html += `<button type="button" class="ftree-btn ftree-sub ${isRaw ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-drop="${d.drop_id}" data-sub="00_RAW_IMMUTABLE">
-        <span>🔒 00_RAW_IMMUTABLE/</span>
+        <span>${ico('lock')} 00_RAW_IMMUTABLE/</span>
       </button>`;
       html += `<button type="button" class="ftree-btn ftree-sub ${isPrep ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-drop="${d.drop_id}" data-sub="01_PREP_WORKSPACE">
-        <span>✏️ 01_PREP_WORKSPACE/</span>
+        <span>${ico('edit')} 01_PREP_WORKSPACE/</span>
       </button>`;
     });
   });
 
   html += `<button type="button" class="ftree-btn ftree-firm ${selectedFilter.type === 'outgoing' ? 'active' : ''}" data-sel-type="outgoing" style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
-    <span>📤 /02_OUTGOING_PRODUCTIONS/</span><span class="tab-pill">0</span>
+    <span>${ico('upload')} /02_OUTGOING_PRODUCTIONS/</span><span class="tab-pill">0</span>
   </button>`;
 
   treeEl.innerHTML = html;
@@ -207,10 +211,10 @@ function renderExplorerPane() {
     (d.files || []).forEach((f) => {
       rows.push(`
         <tr data-pick-drop="${d.drop_id}" data-pick-firm="${firm}">
-          <td><strong>📄 ${f.filename}</strong><div class="muted" style="font-size:11px;">${d.drop_id}</div></td>
+          <td><strong>${ico('file')} ${f.filename}</strong><div class="muted" style="font-size:11px;">${d.drop_id}</div></td>
           <td><code>/${firm}/</code></td>
-          <td><span class="badge badge-done">📥 Incoming</span></td>
-          <td><span class="badge ${isRaw ? 'badge-wait' : 'badge-done'}">${isRaw ? '🔒 Read-Only Raw' : '✏️ Editable Prep'}</span></td>
+          <td><span class="badge badge-done">Incoming</span></td>
+          <td><span class="badge ${isRaw ? 'badge-wait' : 'badge-done'}">${isRaw ? 'Read-Only Raw' : 'Editable Prep'}</span></td>
           <td>${formatBytes(f.byte_size)}</td>
           <td><code>${(f.sha256 || '').slice(0, 14)}…</code></td>
           <td>${d.linked_ticket_id ? `<a href="${deskTicketUrl(d.linked_ticket_id)}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;">${d.linked_ticket_id} ↗</a>` : `<span class="badge badge-wait">Awaiting Intake</span>`}</td>
@@ -244,7 +248,7 @@ function renderExplorerPane() {
       <div class="drop-card" style="margin-bottom:12px;">
         <div class="drop-top">
           <div>
-            <strong style="font-size:15px;">📦 ${d.drop_id}</strong> · Firm <code>/${firmSegmentOf(d)}/</code> · Matter <strong>#${d.matter_code}</strong>
+            <strong style="font-size:15px;">${ico('folder')} ${d.drop_id}</strong> · Firm <code>/${firmSegmentOf(d)}/</code> · Matter <strong>#${d.matter_code}</strong>
             <div class="muted" style="font-size:12px;">Submitted by ${d.sender_name} (${d.sender_email}) · ${d.created_at}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
@@ -265,8 +269,8 @@ function renderExplorerPane() {
         </div>
         ${d.handling_notes ? `<div style="font-size:12.5px;margin-bottom:8px;"><strong>Counsel Instructions:</strong> ${d.handling_notes}</div>` : ''}
         <div class="path-box" style="margin-bottom:0;">
-          <div><strong>🔒 Immutable Raw Vault:</strong> <code>${d.raw_path}</code></div>
-          <div><strong>✏️ Editable Windows Prep Workspace:</strong> <code>${d.prep_path}</code></div>
+          <div><strong>${ico('lock')} Immutable Raw Vault:</strong> <code>${d.raw_path}</code></div>
+          <div><strong>${ico('edit')} Editable Windows Prep Workspace:</strong> <code>${d.prep_path}</code></div>
           <div><strong>Manifest SHA-256:</strong> <code>${d.manifest_sha256}</code></div>
         </div>
       </div>`
@@ -303,7 +307,7 @@ async function loadDrops() {
   if (!staffToken) {
     $('staff-login-gate').classList.remove('hidden');
     $('staff-queue-content').classList.add('hidden');
-    $('drop-count-badge').textContent = '🔒';
+    $('drop-count-badge').textContent = 'Locked';
     return;
   }
   const res = await fetch('/api/drops', {
@@ -350,7 +354,7 @@ $('d-files')?.addEventListener('change', () => {
   el.classList.remove('hidden');
   el.innerHTML =
     `<div style="font-weight:600;margin-bottom:4px;">Staged for FTP Transfer (${files.length} file${files.length === 1 ? '' : 's'}):</div>` +
-    files.map((f) => `<div>📄 ${f.name} <span class="muted">(${formatBytes(f.size)})</span></div>`).join('');
+    files.map((f) => `<div>${ico('file')} ${f.name} <span class="muted">(${formatBytes(f.size)})</span></div>`).join('');
 });
 
 const ftpDz = $('ftp-dropzone');
