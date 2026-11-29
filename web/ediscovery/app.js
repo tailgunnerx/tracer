@@ -878,34 +878,20 @@ function renderDocumentPreview() {
       });
     }
   } else if (state.viewerTab === 'text') {
-    const words = (state.selectedDocText || '').trim().split(/\s+/).filter(Boolean).length;
     const hl = highlightKeywords(safeText);
     $('doc-viewer').innerHTML = `
-      <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:8px;">
-        <span><strong>Extracted / OCR Text</strong></span>
-        <span><strong>OCR Status:</strong> ${d.ocr_status || 'N/A'}</span>
-        <span><strong>Words:</strong> ${words.toLocaleString()}</span>
-        <span><strong>Control #:</strong> <code>${d.control_number || d.doc_id}</code></span>
-        ${hl.count > 0 ? `<span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${hl.count} hit${hl.count === 1 ? '' : 's'} highlighted</span>` : ''}
-      </div>
+      ${hl.count > 0 ? `<div style="margin-bottom:8px;"><span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${hl.count} hit${hl.count === 1 ? '' : 's'} highlighted</span></div>` : ''}
       <div class="doc-body" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${hl.html || '(No extracted text available)'}</div>`;
   } else {
     const hlBody = highlightKeywords(safeText);
-    const hlSubj = highlightKeywords(safeSubject);
+    const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase());
+    const hlSubj = isEmail ? highlightKeywords(safeSubject) : { html: '', count: 0 };
     const totalHits = hlBody.count + hlSubj.count;
     $('doc-viewer').innerHTML = `
-      <div style="font-size:12px;color:#374151;display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e5e7eb;">
-        <span><strong>Native Viewer:</strong> ${d.filename}</span>
-        <span><strong>Control #:</strong> <code>${d.control_number || d.doc_id}</code></span>
-        <span><strong>Custodian:</strong> ${d.custodian}</span>
-        <span><strong>Type:</strong> ${d.magic_file_type}</span>
-        <span><strong>Family:</strong> <code>${d.family_id}</code></span>
-        ${totalHits > 0 ? `<span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${totalHits} hit${totalHits === 1 ? '' : 's'} highlighted</span>` : ''}
-      </div>
+      ${totalHits > 0 ? `<div style="margin-bottom:8px;"><span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${totalHits} hit${totalHits === 1 ? '' : 's'} highlighted</span></div>` : ''}
       <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:14px 16px;">
-        <div style="font-weight:700;font-size:14.5px;margin-bottom:6px;color:#0f172a;">${hlSubj.html}</div>
-        <div class="muted" style="font-size:12px;margin-bottom:12px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'} · Ticket: <code>${d.ticket_id}</code></div>
-        <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;color:#1e293b;">${hlBody.html}</div>
+        ${isEmail ? `<div style="font-weight:700;font-size:14.5px;margin-bottom:4px;color:#0f172a;">${hlSubj.html}</div><div class="muted" style="font-size:12px;margin-bottom:12px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'}</div>` : ''}
+        <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;color:#1e293b;">${hlBody.html || '(No native text content extracted)'}</div>
       </div>`;
   }
 }
