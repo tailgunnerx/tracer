@@ -2442,35 +2442,37 @@ impl VaultEngine {
         let Some((doc, text)) = self.get_document(doc_id)? else {
             return Ok(None);
         };
-        let bates = if doc.control_number.is_empty() {
-            doc.doc_id.clone()
-        } else {
-            doc.control_number.clone()
-        };
-        let mut lines: Vec<String> = vec![
-            format!("TRACER DISCOVERY -- CERTIFIED DOCUMENT EXPORT"),
-            format!("Bates / Control #: {}   |   Matter: #{}   |   Privilege: {}", bates, doc.matter_code, doc.privilege_tag),
-            format!("Filename: {}   |   Custodian: {}   |   Status: {}", doc.filename, doc.custodian, doc.review_status),
-            format!("SHA-256: {}", doc.sha256),
-            "--------------------------------------------------------------------------------".into(),
-        ];
-        for raw_line in text.lines().take(42) {
+        // If the native file in the vault is already a PDF, return the exact unmodified native bytes.
+        if let Ok(native_bytes) = std::fs::read(self.blobs_dir.join(&doc.sha256)) {
+            if doc.file_ext.eq_ignore_ascii_case("pdf") || native_bytes.starts_with(b"%PDF-") {
+                let fname = if doc.filename.to_ascii_lowercase().ends_with(".pdf") {
+                    doc.filename.clone()
+                } else {
+                    format!("{}.pdf", doc.filename)
+                };
+                return Ok(Some((fname, native_bytes)));
+            }
+        }
+        // For non-PDFs, render a clean PDF of ONLY the document's own content (no injected headers, Bates, or watermarks).
+        let mut lines: Vec<String> = Vec::new();
+        for raw_line in text.lines().take(54) {
             let clean: String = raw_line
                 .chars()
                 .map(|c| if c.is_ascii() && !c.is_control() { c } else { ' ' })
                 .collect();
             for chunk in clean.as_bytes().chunks(84) {
                 lines.push(String::from_utf8_lossy(chunk).to_string());
-                if lines.len() >= 52 {
+                if lines.len() >= 54 {
                     break;
                 }
             }
-            if lines.len() >= 52 {
+            if lines.len() >= 54 {
                 break;
             }
         }
-        lines.push("--------------------------------------------------------------------------------".into());
-        lines.push(format!("CONFIDENTIAL -- {} -- Exported {} UTC", bates, Utc::now().format("%Y-%m-%d %H:%M:%S")));
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
 
         let mut stream = String::from("BT\n/F1 9 Tf\n42 752 Td\n13 TL\n");
         for (i, line) in lines.iter().enumerate() {
@@ -2512,7 +2514,12 @@ impl VaultEngine {
             )
             .as_bytes(),
         );
-        Ok(Some((format!("{}.pdf", bates), pdf)))
+        let out_name = if doc.filename.is_empty() {
+            format!("{}.pdf", doc.doc_id)
+        } else {
+            format!("{}.pdf", doc.filename)
+        };
+        Ok(Some((out_name, pdf)))
     }
 
     pub fn list_productions(&self, matter_code: Option<&str>) -> Result<Vec<ProductionSet>> {
