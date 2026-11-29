@@ -39,6 +39,7 @@ const STAGE_PALETTE = [
 ];
 
 const $ = (id) => document.getElementById(id);
+const formatTaskId = (id) => String(id || '').replace(/^TKT-/i, '');
 
 async function api(path, opts = {}) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
@@ -362,7 +363,7 @@ function renderDashboard() {
         .map((t) => {
           const st = ticketStageInfo(t);
           return `<tr data-open-tkt="${t.ticket_id}" style="cursor:pointer;">
-            <td><strong>${t.ticket_id}</strong></td>
+            <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
             <td>${t.title}</td>
             <td>#${t.matter_code}</td>
             <td>${priorityBadge(t.priority)}</td>
@@ -417,7 +418,7 @@ function renderQueue() {
       .map((t) => {
         const st = ticketStageInfo(t);
         return `<tr data-open-tkt="${t.ticket_id}">
-          <td><strong>${t.ticket_id}</strong></td>
+          <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
           <td>
             <div style="font-weight:600;color:var(--text);">${t.title}</div>
             <div class="muted" style="font-size:11.5px;">Matter #${t.matter_code} · ${t.receipt_count} receipt${t.receipt_count === 1 ? '' : 's'}${t.box_id ? ` · Box ${t.box_id}` : ''}</div>
@@ -459,7 +460,7 @@ function renderQueue() {
           .map(
             (t) => `<div class="kanban-card" data-open-tkt="${t.ticket_id}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                <strong style="font-size:12px;color:var(--indigo);">${t.ticket_id}</strong>
+                <strong style="font-size:12px;color:var(--indigo);">${formatTaskId(t.ticket_id)}</strong>
                 ${priorityBadge(t.priority)}
               </div>
               <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${t.title}</div>
@@ -541,7 +542,7 @@ async function renderTicketDetail() {
     <div class="issue-topbar">
       <div class="brand-row">
         <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
-        <span class="badge badge-open" style="font-size:12.5px;">${t.ticket_id}</span>
+        <span class="badge badge-open" style="font-size:12.5px;">#${formatTaskId(t.ticket_id)}</span>
         <span class="muted">Matter #${t.matter_code} · ${t.category}</span>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
