@@ -2523,3 +2523,74 @@ kbd {
   color: #64748b;
   margin-top: 2px;
 }
+
+/* Native Excel / Spreadsheet Multi-Sheet Viewer */
+.xlsx-viewer-wrap {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.xlsx-grid-scroll {
+  overflow: auto;
+  max-height: 60vh;
+}
+.xlsx-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12.5px;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+.xlsx-table th,
+.xlsx-table td {
+  border: 1px solid #e2e8f0;
+  padding: 5px 10px;
+  white-space: nowrap;
+  text-align: left;
+}
+.xlsx-table thead th {
+  background: #f1f5f9;
+  color: #475569;
+  font-weight: 600;
+  text-align: center;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.xlsx-row-num {
+  background: #f8fafc;
+  color: #64748b;
+  font-weight: 600;
+  text-align: center !important;
+  width: 38px;
+  user-select: none;
+}
+.xlsx-table tbody tr:first-child td:not(.xlsx-row-num) {
+  font-weight: 600;
+  background: #f8fafc;
+}
+.xlsx-sheet-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px;
+  background: #f1f5f9;
+  border-top: 1px solid #cbd5e1;
+  overflow-x: auto;
+}
+.xlsx-sheet-tab {
+  padding: 5px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.xlsx-sheet-tab.active {
+  background: #ffffff;
+  color: #059669;
+  border-color: #10b981;
+}

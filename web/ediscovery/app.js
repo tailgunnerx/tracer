@@ -886,15 +886,53 @@ function renderDocumentPreview() {
     const ext = (d.file_ext || '').toLowerCase();
     const isNativeImage = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext);
     const isNativePdf = ext === 'pdf';
-    if (isNativeImage || isNativePdf) {
+    const isNativeExcel = ['xlsx', 'xls', 'csv'].includes(ext);
+    if (isNativeImage || isNativePdf || isNativeExcel) {
       $('doc-viewer').innerHTML = `<div class="muted" style="padding:24px;text-align:center;">Loading native ${ext.toUpperCase()}...</div>`;
       const targetDocId = d.doc_id;
       fetch(`/api/documents/${encodeURIComponent(targetDocId)}/native`, {
         headers: { Authorization: `Bearer ${state.token}` },
       })
-        .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('Native file unavailable'))))
-        .then((blob) => {
+        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('Native file unavailable'))))
+        .then((buf) => {
           if (state.selectedDoc?.doc_id !== targetDocId || state.viewerTab !== 'native') return;
+          if (isNativeExcel && window.XLSX) {
+            const wb = window.XLSX.read(new Uint8Array(buf), { type: 'array' });
+            const renderSheet = (sheetName) => {
+              const ws = wb.Sheets[sheetName];
+              const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+              const maxCols = Math.max(1, ...rows.map((r) => r.length));
+              const colLetters = Array.from({ length: maxCols }, (_, i) => {
+                let s = '';
+                let n = i + 1;
+                while (n > 0) { const rem = (n - 1) % 26; s = String.fromCharCode(65 + rem) + s; n = Math.floor((n - 1) / 26); }
+                return s;
+              });
+              const headHtml = `<tr><th class="xlsx-row-num"></th>${colLetters.map((l) => `<th>${l}</th>`).join('')}</tr>`;
+              const bodyHtml = rows.length
+                ? rows.map((r, rIdx) => `<tr><td class="xlsx-row-num">${rIdx + 1}</td>${colLetters.map((_, cIdx) => {
+                    const raw = String(r[cIdx] ?? '').replace(/</g, '&lt;');
+                    return `<td>${highlightKeywords(raw).html}</td>`;
+                  }).join('')}</tr>`).join('')
+                : `<tr><td class="xlsx-row-num">1</td><td colspan="${maxCols}" class="muted">(Empty sheet)</td></tr>`;
+              const tabsHtml = wb.SheetNames.map(
+                (name) => `<button type="button" class="xlsx-sheet-tab ${name === sheetName ? 'active' : ''}" data-sheet="${name.replace(/"/g, '&quot;')}">${name}</button>`
+              ).join('');
+              $('doc-viewer').innerHTML = `
+                <div class="xlsx-viewer-wrap">
+                  <div class="xlsx-grid-scroll">
+                    <table class="xlsx-table"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table>
+                  </div>
+                  <div class="xlsx-sheet-tabs">${tabsHtml}</div>
+                </div>`;
+              $('doc-viewer').querySelectorAll('.xlsx-sheet-tab').forEach((btn) => {
+                btn.addEventListener('click', () => renderSheet(btn.dataset.sheet));
+              });
+            };
+            renderSheet(wb.SheetNames[0]);
+            return;
+          }
+          const blob = new Blob([buf], { type: d.mime_type || (isNativePdf ? 'application/pdf' : 'application/octet-stream') });
           const url = URL.createObjectURL(blob);
           if (isNativeImage) {
             $('doc-viewer').innerHTML = `
