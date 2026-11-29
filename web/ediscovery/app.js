@@ -2871,11 +2871,13 @@ $('home-logout-btn').addEventListener('click', () => {
   state.token = null;
   location.reload();
 });
-$('sidebar-home-btn').addEventListener('click', showHome);
-$('home-brand-btn').addEventListener('click', showHome);
-$('matters-brand-btn').addEventListener('click', showHome);
-$('nm-brand-btn').addEventListener('click', showHome);
-$('matters-back-btn').addEventListener('click', showHome);
+$('sidebar-home-btn')?.addEventListener('click', showMattersDirectory);
+$('home-brand-btn')?.addEventListener('click', showMattersDirectory);
+$('matters-brand-btn')?.addEventListener('click', showMattersDirectory);
+$('nm-brand-btn')?.addEventListener('click', showMattersDirectory);
+$('matters-back-btn')?.addEventListener('click', () => {
+  window.location.href = siblingUrl('desk');
+});
 $('nm-back-btn').addEventListener('click', showMattersDirectory);
 $('nm-crumb-matters').addEventListener('click', showMattersDirectory);
 $('cancel-matter-setup').addEventListener('click', showMattersDirectory);
