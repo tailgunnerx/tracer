@@ -18,7 +18,7 @@ const state = {
   activeIssueTab: 'overview',
   canvasStages: [
     { id: 'intake', label: 'CPU Intake', owner: '@cpu', sla_hrs: 2 },
-    { id: 'cpuboss', label: 'CPU Boss Verification', owner: '@cpuboss', sla_hrs: 2 },
+    { id: 'cpuboss', label: 'CPU Supervisor Verification', owner: '@supervisor', sla_hrs: 2 },
     { id: 'ingest', label: '9-Stage ESI Ingestion', owner: '@disco1', sla_hrs: 8 },
     { id: 'qa', label: 'Specialist QA Check', owner: '@disco2', sla_hrs: 4 },
     { id: 'coord', label: 'Coordinator Final Sign-Off', owner: '@coord1', sla_hrs: 2 },
@@ -83,7 +83,7 @@ function ticketStageInfo(t) {
   if (t.phase_qa_by) done++;
   if (t.phase_coord_by) done++;
   let stageKey = 'intake';
-  let stageLabel = 'CPU Intake / Boss QC';
+  let stageLabel = 'CPU Intake / Supervisor QC';
   if (t.status === 'Closed') {
     stageKey = 'closed';
     stageLabel = 'Closed';
@@ -320,7 +320,7 @@ function renderDashboard() {
     <div class="dash-kpi"><div class="dash-kpi-val">${state.matters.length}</div><div class="dash-kpi-lbl">Active Matters</div><div class="dash-kpi-sub">Synced with Discovery</div></div>
     <div class="dash-kpi"><div class="dash-kpi-val">${openCount}</div><div class="dash-kpi-lbl">Active Jobs</div><div class="dash-kpi-sub">${closedCount} completed</div></div>
     <div class="dash-kpi"><div class="dash-kpi-val">${qaPending}</div><div class="dash-kpi-lbl">Pending QA / Sign-Off</div><div class="dash-kpi-sub">5-stage workflow gate</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">$${Number(estRev).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="dash-kpi-lbl">SOW-Backed Revenue</div><div class="dash-kpi-sub">CEO profitability</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">$${Number(estRev).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="dash-kpi-lbl">SOW-Backed Revenue</div><div class="dash-kpi-sub">PM margin tracking</div></div>
   `;
 
   renderSvgDonut('dash-status-donut', [
@@ -349,7 +349,7 @@ function renderDashboard() {
     stageCounts[k] = (stageCounts[k] || 0) + 1;
   });
   renderPhaseCurve('dash-phase-curve', [
-    { label: '1. CPU Intake / Boss', val: stageCounts.intake },
+    { label: '1. CPU Intake / Supervisor', val: stageCounts.intake },
     { label: '2. Execution / Imaging', val: stageCounts.exec },
     { label: '3. Specialist QA', val: stageCounts.qa },
     { label: '4. Coordinator QC', val: stageCounts.coord },
@@ -444,7 +444,7 @@ function renderQueue() {
 
   // Kanban View
   const cols = [
-    { key: 'intake', title: '1. CPU Intake & Boss QC' },
+    { key: 'intake', title: '1. CPU Intake & Supervisor QC' },
     { key: 'exec', title: '2. Execution / Imaging' },
     { key: 'qa', title: '3. Specialist QA (@disco2)' },
     { key: 'coord', title: '4. Coordinator (@coord1)' },
@@ -563,7 +563,7 @@ async function renderTicketDetail() {
           <div class="qa-step-meta">${t.phase_intake_by ? `✓ ${t.phase_intake_by}` : 'Pending'}</div>
         </div>
         <div class="qa-step ${t.phase_cpuboss_by ? 'done' : ''}">
-          <div class="qa-step-name">2. CPU Boss (@cpuboss)</div>
+          <div class="qa-step-name">2. CPU Supervisor</div>
           <div class="qa-step-meta">${t.phase_cpuboss_by ? `✓ ${t.phase_cpuboss_by}` : 'Verify @lawyer specs'}</div>
           ${!t.phase_cpuboss_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="cpuboss">Verify Specs</button>` : ''}
         </div>
@@ -1552,7 +1552,7 @@ $('export-ceo-report')?.addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(state.opsReport, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `tracer_ceo_executive_report_${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `tracer_pm_operations_report_${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
 });
 $('new-client-form')?.addEventListener('submit', async (e) => {

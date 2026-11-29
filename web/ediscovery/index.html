@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261129a" />
+  <link rel="stylesheet" href="/styles.css?v=20261129b" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -576,70 +576,74 @@
       <div class="page-header">
         <div>
           <h1>Ingest Holding Environment</h1>
-          <p class="muted">Temporary staging vault for raw custodian data. All files land here grouped by Job ID — remediate exceptions and publish specific Job IDs into Document Review when ready.</p>
+          <p class="muted">Select an Ingest Job on the left to inspect its contents, metrics, and quarantined errors on the right, or launch a new ingestion job.</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
-          <button type="button" id="toggle-console-btn" class="btn-secondary">Live Console Drawer</button>
-          <button type="button" id="open-review-from-ingest" class="btn-discovery">Open Review App →</button>
+          <button type="button" id="toggle-new-ingest-btn" class="btn-discovery">+ New Ingestion Job</button>
+          <button type="button" id="toggle-console-btn" class="btn-secondary">Live Console</button>
+          <button type="button" id="open-review-from-ingest" class="btn-secondary">Open Review →</button>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:16px;background:#f8fafc;">
-        <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
-          <label style="flex:1;min-width:220px;margin:0;">
-            <span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Pull Directly from Tracer Drop Staging (<code>01_PREP_WORKSPACE</code>)</span>
-            <input id="ing-drop-id" type="text" placeholder="e.g., DROP-2026-0001" />
-          </label>
-          <button type="button" id="ingest-from-drop-btn" class="btn-primary">Pull Staged Drop &amp; Run 9-Stage Pipeline →</button>
-        </div>
-      </div>
-
-      <div class="card" style="margin-bottom:18px;">
-        <form id="ingest-form" class="ingest-grid">
-          <label>
-            <span>Open Desk Ticket ID</span>
-            <input id="ing-ticket" type="text" value="TKT-1001" required />
-          </label>
-          <label>
-            <span>Matter Code</span>
-            <input id="ing-matter" type="text" value="MTR-2026-001" required />
-          </label>
-          <label>
-            <span>Custodian *</span>
-            <input id="ing-custodian" type="text" value="" placeholder="Enter Custodian Name (required)" required aria-required="true" />
-          </label>
-          <label>
-            <span>Control / Bates Prefix</span>
-            <input id="ing-prefix" type="text" value="CUST01" required />
-          </label>
-          <label>
-            <span>Deduplication Scope</span>
-            <select id="ing-dedupe">
-              <option value="GLOBAL">Global (Matter-Wide)</option>
-              <option value="CUSTODIAL">Custodial Only</option>
-              <option value="NONE">None (Keep All)</option>
-            </select>
-          </label>
-          <label>
-            <span>NIST NSRL De-NISTing</span>
-            <select id="ing-denist">
-              <option value="true">Enabled (Drop Benign System Files)</option>
-              <option value="false">Disabled</option>
-            </select>
-          </label>
-          <label>
-            <span>Evidence Files (.zip, .tar, .eml, .txt, .csv, .png, .jpg)</span>
-            <input id="ing-files" type="file" multiple required />
-          </label>
-          <div style="display:flex;align-items:flex-end;">
-            <button type="submit" class="btn-discovery full-width">Launch 9-Stage Ingestion</button>
+      <!-- Collapsible New Ingestion Job Panel -->
+      <div id="new-ingest-panel" class="hidden" style="margin-bottom:16px;">
+        <div class="card" style="margin-bottom:12px;background:#f8fafc;">
+          <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
+            <label style="flex:1;min-width:220px;margin:0;">
+              <span style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Pull Directly from Tracer Drop Staging (<code>01_PREP_WORKSPACE</code>)</span>
+              <input id="ing-drop-id" type="text" placeholder="e.g., DROP-2026-0001" />
+            </label>
+            <button type="button" id="ingest-from-drop-btn" class="btn-primary">Pull Staged Drop &amp; Run 9-Stage Pipeline →</button>
           </div>
-        </form>
-        <div id="ingest-status" class="status-banner hidden"></div>
+        </div>
+
+        <div class="card">
+          <form id="ingest-form" class="ingest-grid">
+            <label>
+              <span>Open Desk Task ID</span>
+              <input id="ing-ticket" type="text" value="TKT-1001" required />
+            </label>
+            <label>
+              <span>Matter Code</span>
+              <input id="ing-matter" type="text" value="MTR-2026-001" required />
+            </label>
+            <label>
+              <span>Custodian *</span>
+              <input id="ing-custodian" type="text" value="" placeholder="Enter Custodian Name (required)" required aria-required="true" />
+            </label>
+            <label>
+              <span>Control / Bates Prefix</span>
+              <input id="ing-prefix" type="text" value="CUST01" required />
+            </label>
+            <label>
+              <span>Deduplication Scope</span>
+              <select id="ing-dedupe">
+                <option value="GLOBAL">Global (Matter-Wide)</option>
+                <option value="CUSTODIAL">Custodial Only</option>
+                <option value="NONE">None (Keep All)</option>
+              </select>
+            </label>
+            <label>
+              <span>NIST NSRL De-NISTing</span>
+              <select id="ing-denist">
+                <option value="true">Enabled (Drop Benign System Files)</option>
+                <option value="false">Disabled</option>
+              </select>
+            </label>
+            <label>
+              <span>Evidence Files (.zip, .tar, .eml, .txt, .csv, .png, .jpg)</span>
+              <input id="ing-files" type="file" multiple required />
+            </label>
+            <div style="display:flex;align-items:flex-end;">
+              <button type="submit" class="btn-discovery full-width">Launch 9-Stage Ingestion</button>
+            </div>
+          </form>
+          <div id="ingest-status" class="status-banner hidden"></div>
+        </div>
       </div>
 
       <!-- Live Streaming WebSocket Console Drawer -->
-      <div id="live-console-drawer" class="console-drawer">
+      <div id="live-console-drawer" class="console-drawer hidden" style="margin-bottom:14px;">
         <div class="console-header">
           <div class="brand-row">
             <span id="ws-dot" class="ws-dot"></span>
@@ -650,41 +654,48 @@
         <div id="console-feed" class="console-feed"></div>
       </div>
 
-      <h2 style="font-size:15.5px;margin:18px 0 10px;">Ingest Holding Jobs (Publish to Review by Job ID)</h2>
       <div id="publish-status-banner" class="status-banner hidden" style="margin-bottom:12px;"></div>
-      <div class="card table-card" style="margin-bottom:22px;">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Job ID</th>
-              <th>Ticket</th>
-              <th>Prefix</th>
-              <th>Dedupe / De-NIST</th>
-              <th>Ingest Status</th>
-              <th>Throughput</th>
-              <th>Processed / Dup / De-NIST / OCR / Err</th>
-              <th>Review Publish</th>
-            </tr>
-          </thead>
-          <tbody id="batches-tbody"></tbody>
-        </table>
-      </div>
 
-      <h2 style="font-size:15.5px;margin:18px 0 10px;">Exception Triage &amp; Password Remediation (<span id="badge-exceptions">0</span>)</h2>
-      <div class="card table-card">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Exception ID</th>
-              <th>Batch</th>
-              <th>Error Code</th>
-              <th>Source Item</th>
-              <th>Detail / Status</th>
-              <th>Remediation</th>
-            </tr>
-          </thead>
-          <tbody id="exceptions-tbody"></tbody>
-        </table>
+      <!-- DUAL-PANE MASTER-DETAIL INGEST LAYOUT -->
+      <div class="ingest-dual-pane">
+        <!-- LEFT PANE: Ingest Jobs by Job Number -->
+        <aside class="ingest-jobs-rail">
+          <div class="ingest-rail-header">
+            <strong>Ingest Jobs (<span id="badge-batches">0</span>)</strong>
+          </div>
+          <div id="ingest-jobs-list" class="ingest-jobs-scroll"></div>
+        </aside>
+
+        <!-- RIGHT PANE: Selected Job Contents & Error Logs -->
+        <div class="ingest-detail-pane">
+          <div id="ingest-job-summary" class="card" style="margin-bottom:14px;">
+            <div class="muted" style="font-size:13px;">Select an Ingest Job on the left to inspect its contents and error logs.</div>
+          </div>
+
+          <div class="card table-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #e5e7eb;flex-wrap:wrap;">
+              <div>
+                <strong style="font-size:14px;">Job Exceptions &amp; Quarantined Errors (<span id="badge-exceptions">0</span>)</strong>
+                <span id="exc-scope-label" class="muted" style="font-size:12px;margin-left:8px;"></span>
+              </div>
+              <input id="ingest-exc-filter" type="text" placeholder="Filter errors or filenames..." style="max-width:240px;padding:5px 9px;font-size:12px;" autocomplete="off" />
+            </div>
+            <div style="max-height:460px;overflow:auto;">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th>Exception ID</th>
+                    <th>Error Code</th>
+                    <th>Source Item</th>
+                    <th>Detail / Status</th>
+                    <th>Remediation</th>
+                  </tr>
+                </thead>
+                <tbody id="exceptions-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1293,6 +1304,6 @@
       </div>
     </div>
 
-  <script src="/app.js?v=20261129e"></script>
+  <script src="/app.js?v=20261129f"></script>
 </body>
 </html>

@@ -1027,58 +1027,111 @@ async function openDocument(docId) {
 
 function renderBatches() {
   if ($('badge-batches')) $('badge-batches').textContent = state.batches.length;
-  const tbody = $('batches-tbody');
+  const listEl = $('ingest-jobs-list');
+  const summaryEl = $('ingest-job-summary');
+  if (!listEl) return;
+
   if (!state.batches.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="muted">No ingestion jobs in holding yet. Run a 9-stage ingestion above or pull a staged Tracer Drop.</td></tr>`;
+    state.selectedBatchId = null;
+    listEl.innerHTML = `<div class="muted" style="padding:16px;font-size:12.5px;">No ingestion jobs in holding yet. Click <strong>+ New Ingestion Job</strong> above to launch one.</div>`;
+    if (summaryEl) {
+      summaryEl.innerHTML = `<div class="muted" style="font-size:13px;">No ingestion jobs available for this matter yet.</div>`;
+    }
+    renderExceptions();
     return;
   }
-  tbody.innerHTML = state.batches
-    .map(
-      (b) => `
-      <tr>
-        <td><strong><code>${b.batch_id}</code></strong></td>
-        <td><code>${b.ticket_id}</code></td>
-        <td><code>${b.control_prefix || 'CUST01'}</code></td>
-        <td>${b.dedupe_scope || 'GLOBAL'} · ${b.denist_enabled ? 'De-NIST ON' : 'OFF'}</td>
-        <td><span class="badge ${b.exceptions_quarantined > 0 ? 'badge-warn' : 'badge-ok'}">${b.status}</span></td>
-        <td>${(b.files_per_sec || 0).toFixed(1)} files/s</td>
-        <td>${b.documents_processed} proc / ${b.documents_deduplicated} dup / ${b.documents_denisted || 0} NIST / ${b.ocr_queued || 0} OCR / ${b.exceptions_quarantined} err</td>
-        <td>
-          ${
-            b.published_to_review
-              ? `<span class="badge badge-ok">Published</span><div class="muted" style="font-size:11px;margin-top:2px;">by ${b.published_by || 'staff'}</div>`
-              : `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="badge badge-warn">Holding</span><button type="button" class="btn-discovery btn-sm btn-publish-batch" data-publish-batch="${b.batch_id}">Publish to Review →</button></div>`
-          }
-        </td>
-      </tr>`
-    )
+
+  if (!state.selectedBatchId || !state.batches.some((b) => b.batch_id === state.selectedBatchId)) {
+    state.selectedBatchId = state.batches[0].batch_id;
+  }
+
+  listEl.innerHTML = state.batches
+    .map((b) => {
+      const isSelected = b.batch_id === state.selectedBatchId;
+      const taskNum = String(b.ticket_id || '').replace(/^TKT-/i, '');
+      return `
+        <div class="ingest-job-card ${isSelected ? 'active' : ''}" data-select-batch="${b.batch_id}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong style="font-size:13px;"><code>${b.batch_id}</code></strong>
+            <span class="badge ${b.published_to_review ? 'badge-ok' : 'badge-warn'}" style="font-size:10.5px;">${b.published_to_review ? 'Published' : 'Holding'}</span>
+          </div>
+          <div class="muted" style="font-size:11.5px;margin-top:4px;">Task #${taskNum} · Prefix <code>${b.control_prefix || 'CUST01'}</code></div>
+          <div style="display:flex;gap:8px;margin-top:6px;font-size:11.5px;color:#334155;flex-wrap:wrap;">
+            <span><strong>${b.documents_processed}</strong> proc</span>
+            <span><strong>${b.documents_deduplicated}</strong> dup</span>
+            <span style="color:${b.exceptions_quarantined > 0 ? '#dc2626' : '#64748b'};"><strong>${b.exceptions_quarantined}</strong> err</span>
+          </div>
+        </div>`;
+    })
     .join('');
 
-  tbody.querySelectorAll('.btn-publish-batch').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const batchId = btn.dataset.publishBatch;
-      const banner = $('publish-status-banner');
-      btn.disabled = true;
-      btn.textContent = 'Publishing...';
-      try {
-        const res = await api(`/api/batches/${encodeURIComponent(batchId)}/publish`, { method: 'POST' });
-        if (banner) {
-          const count = res.docs_published ?? res.documents_published ?? 0;
-          banner.classList.remove('hidden', 'err');
-          banner.textContent = `Job ${res.batch_id} published to Review (${count} doc${count === 1 ? '' : 's'} promoted from Holding into Document Review by ${res.published_by}).`;
-        }
-        await refreshAll();
-      } catch (err) {
-        if (banner) {
-          banner.classList.remove('hidden');
-          banner.classList.add('err');
-          banner.textContent = `Publish failed: ${err.message}`;
-        }
-        btn.disabled = false;
-        btn.textContent = 'Publish to Review →';
-      }
+  listEl.querySelectorAll('.ingest-job-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      state.selectedBatchId = card.dataset.selectBatch;
+      renderBatches();
     });
   });
+
+  const sel = state.batches.find((b) => b.batch_id === state.selectedBatchId);
+  if (summaryEl && sel) {
+    const taskNum = String(sel.ticket_id || '').replace(/^TKT-/i, '');
+    summaryEl.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 style="margin:0;font-size:16px;">Job <code>${sel.batch_id}</code></h2>
+            <span class="badge ${sel.exceptions_quarantined > 0 ? 'badge-warn' : 'badge-ok'}">${sel.status}</span>
+            <span class="badge ${sel.published_to_review ? 'badge-ok' : 'badge-warn'}">${sel.published_to_review ? 'Published to Review' : 'In Holding'}</span>
+          </div>
+          <div class="muted" style="font-size:12px;margin-top:4px;">
+            Task #${taskNum} · Prefix <code>${sel.control_prefix || 'CUST01'}</code> · ${sel.dedupe_scope || 'GLOBAL'} Dedupe · ${sel.denist_enabled ? 'De-NIST ON' : 'De-NIST OFF'} · <strong>${(sel.files_per_sec || 0).toFixed(1)} files/s</strong>
+          </div>
+        </div>
+        <div>
+          ${
+            sel.published_to_review
+              ? `<span class="muted" style="font-size:12px;">Published by ${sel.published_by || 'staff'}</span>`
+              : `<button type="button" class="btn-discovery btn-sm btn-publish-batch" data-publish-batch="${sel.batch_id}">Publish Job to Review →</button>`
+          }
+        </div>
+      </div>
+      <div class="ingest-kpi-grid">
+        <div class="ingest-kpi-box"><div class="ingest-kpi-val">${(sel.total_items || 0).toLocaleString()}</div><div class="ingest-kpi-lbl">Total Items</div></div>
+        <div class="ingest-kpi-box"><div class="ingest-kpi-val" style="color:#059669;">${(sel.documents_processed || 0).toLocaleString()}</div><div class="ingest-kpi-lbl">Processed</div></div>
+        <div class="ingest-kpi-box"><div class="ingest-kpi-val">${(sel.documents_deduplicated || 0).toLocaleString()}</div><div class="ingest-kpi-lbl">Deduplicated</div></div>
+        <div class="ingest-kpi-box"><div class="ingest-kpi-val">${(sel.documents_denisted || 0).toLocaleString()}</div><div class="ingest-kpi-lbl">De-NISTed</div></div>
+        <div class="ingest-kpi-box"><div class="ingest-kpi-val">${(sel.ocr_queued || 0).toLocaleString()}</div><div class="ingest-kpi-lbl">OCR Queued</div></div>
+        <div class="ingest-kpi-box"><div class="ingest-kpi-val" style="color:${sel.exceptions_quarantined > 0 ? '#dc2626' : '#0f172a'};">${(sel.exceptions_quarantined || 0).toLocaleString()}</div><div class="ingest-kpi-lbl">Exceptions</div></div>
+      </div>`;
+
+    summaryEl.querySelectorAll('.btn-publish-batch').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const batchId = btn.dataset.publishBatch;
+        const banner = $('publish-status-banner');
+        btn.disabled = true;
+        btn.textContent = 'Publishing...';
+        try {
+          const res = await api(`/api/batches/${encodeURIComponent(batchId)}/publish`, { method: 'POST' });
+          if (banner) {
+            const count = res.docs_published ?? res.documents_published ?? 0;
+            banner.classList.remove('hidden', 'err');
+            banner.textContent = `Job ${res.batch_id} published to Review (${count} doc${count === 1 ? '' : 's'} promoted from Holding into Document Review by ${res.published_by}).`;
+          }
+          await refreshAll();
+        } catch (err) {
+          if (banner) {
+            banner.classList.remove('hidden');
+            banner.classList.add('err');
+            banner.textContent = `Publish failed: ${err.message}`;
+          }
+          btn.disabled = false;
+          btn.textContent = 'Publish Job to Review →';
+        }
+      });
+    });
+  }
+
+  renderExceptions();
 }
 
 function renderOverlays() {
@@ -1138,18 +1191,30 @@ function renderOverlays() {
 }
 
 function renderExceptions() {
-  $('badge-exceptions').textContent = state.exceptions.length;
   const tbody = $('exceptions-tbody');
-  if (!state.exceptions.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="muted">No quarantined exceptions.</td></tr>`;
+  if (!tbody) return;
+  const q = ($('ingest-exc-filter')?.value || '').trim().toLowerCase();
+  const filtered = (state.exceptions || []).filter((x) => {
+    if (state.selectedBatchId && x.batch_id !== state.selectedBatchId) return false;
+    if (q) {
+      const hay = `${x.exception_id} ${x.error_code} ${x.source_name} ${x.detail}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if ($('badge-exceptions')) $('badge-exceptions').textContent = filtered.length;
+  if ($('exc-scope-label')) {
+    $('exc-scope-label').textContent = state.selectedBatchId ? `Showing errors for ${state.selectedBatchId}` : '';
+  }
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">No quarantined exceptions for this job.</td></tr>`;
     return;
   }
-  tbody.innerHTML = state.exceptions
+  tbody.innerHTML = filtered
     .map(
       (x) => `
       <tr>
         <td><strong>${x.exception_id}</strong></td>
-        <td><code>${x.batch_id}</code></td>
         <td><span class="badge badge-err">${x.error_code}</span></td>
         <td>${x.source_name}</td>
         <td>
@@ -1956,6 +2021,10 @@ document.querySelectorAll('.sample-card').forEach((btn) => {
   });
 });
 
+$('toggle-new-ingest-btn')?.addEventListener('click', () => {
+  $('new-ingest-panel')?.classList.toggle('hidden');
+});
+$('ingest-exc-filter')?.addEventListener('input', renderExceptions);
 $('open-review-from-ingest')?.addEventListener('click', () => {
   switchMatterApp('search');
   loadDocuments();

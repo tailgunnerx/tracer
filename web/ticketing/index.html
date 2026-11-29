@@ -41,14 +41,14 @@
         <div class="sample-grid">
           <button type="button" class="sample-card" data-email="pm@ops.local">
             <strong>Morgan Vance (@pm)</strong>
-            <span>Operations Manager · Dashboard &amp; CEO Reports</span>
+            <span>Project Manager · Dashboard &amp; PM Reports</span>
           </button>
           <button type="button" class="sample-card" data-email="cpu@tracerlegal.com">
             <strong>Maya Lin (@cpu)</strong>
             <span>CPU Ticket Maker · Intake &amp; Scanning</span>
           </button>
           <button type="button" class="sample-card" data-email="cpuboss@tracerlegal.com">
-            <strong>Derek Shaw (@cpuboss)</strong>
+            <strong>Derek Shaw (CPU Supervisor)</strong>
             <span>CPU Supervisor · Intake QC</span>
           </button>
           <button type="button" class="sample-card" data-email="bruce@tracerlegal.com">
@@ -114,7 +114,7 @@
             <span class="badge badge-closed">Authorized</span>
           </div>
           <h2>Ticketing &amp; Workflow Command</h2>
-          <p class="muted">Full legal ops dashboard, ticket queues &amp; Kanban boards, drag-and-drop workflow templates, SOW rate cards, IT Helpdesk, and CEO reports.</p>
+          <p class="muted">Full legal ops dashboard, task queues &amp; Kanban boards, drag-and-drop workflow templates, SOW rate cards, IT Helpdesk, and Project Manager reports.</p>
           <div id="hub-desk-stats" class="hub-stats"></div>
           <div class="hub-actions">
             <button type="button" id="enter-desk-btn" class="btn-primary full-width">Open tracer Desk</button>
@@ -248,7 +248,7 @@
           <button type="button" class="wtab" data-wtab="clients">Clients</button>
           <button type="button" class="wtab" data-wtab="it">IT Helpdesk</button>
           <button type="button" class="wtab" data-wtab="templates">Workflow Builder</button>
-          <button type="button" class="wtab" data-wtab="reports">Ops &amp; CEO Reports</button>
+          <button type="button" class="wtab" data-wtab="reports">PM &amp; Ops Reports</button>
           <button type="button" id="wtab-active-ticket" class="wtab hidden"></button>
         </div>
 
@@ -282,7 +282,7 @@
               <div class="card">
                 <div class="card-head-row">
                   <h3>Active Workload by Staff</h3>
-                  <button type="button" class="btn-ghost-sm" id="dash-goto-reports">CEO Report</button>
+                  <button type="button" class="btn-ghost-sm" id="dash-goto-reports">PM Report</button>
                 </div>
                 <div id="dash-workload-donut" class="donut-wrap"></div>
               </div>
@@ -465,7 +465,7 @@
         <div class="page-header">
           <div>
             <h1>Clients &amp; Statement of Work (SOW) Agreements</h1>
-            <p class="muted">Managed by Accounts Receivable (<code>@bruce</code>) &amp; Operations Manager (<code>@pm</code>). SOW rate cards drive live revenue &amp; profitability reporting for <code>@ceo</code>.</p>
+            <p class="muted">Managed by Accounts Receivable (<code>@bruce</code>) &amp; Project Managers (<code>@pm</code>). SOW rate cards drive live revenue &amp; margin reporting for Project Management.</p>
           </div>
           <button id="refresh-sows" class="btn-secondary">Refresh</button>
         </div>
@@ -540,8 +540,8 @@
       <section id="tab-reports" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
-            <h1>Manager Operations &amp; CEO Profitability Reports</h1>
-            <p class="muted">Real-time employee daily activity, ticket QA throughput, and SOW-backed revenue metrics prepared by <code>@pm</code> for <code>@ceo</code>.</p>
+            <h1>Project Manager &amp; Operations Reports</h1>
+            <p class="muted">Real-time team daily activity, task QA throughput, and SOW-backed revenue metrics prepared for Project Managers.</p>
           </div>
           <div style="display:flex;gap:8px;">
             <button id="refresh-reports" class="btn-secondary">Refresh</button>
@@ -897,6 +897,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261129b"></script>
+  <script src="/app.js?v=20261129c"></script>
 </body>
 </html>
