@@ -1887,16 +1887,18 @@ async function bootAuthenticated(goDirectlyToMatters = true) {
     $('user-name').textContent = state.user.display_name;
     $('user-role').textContent = state.user.role;
     await refreshAll();
-    if (goDirectlyToMatters) {
-      showMattersDirectory();
-    } else {
-      showHome();
-    }
-  } catch {
+    // Always land directly on Matters Directory (Desk hosts the single suite Hub)
+    showMattersDirectory();
+  } catch (err) {
+    console.error('bootAuthenticated failed:', err);
     localStorage.removeItem('tracer_discovery_token');
     state.token = null;
     hideAllDiscoveryViews();
     $('login-view').classList.remove('hidden');
+    if (err?.message && $('login-error')) {
+      $('login-error').textContent = err.message;
+      $('login-error').classList.remove('hidden');
+    }
   }
 }
 

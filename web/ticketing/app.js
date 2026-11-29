@@ -1399,7 +1399,7 @@ $('flyout-open-drop')?.addEventListener('click', () => {
 });
 $('flyout-open-discovery')?.addEventListener('click', () => {
   closeFlyouts();
-  if (userHasDiscoveryScope(state.user)) window.open(siblingUrl('discovery'), 'tracer_discovery');
+  if (userHasDiscoveryScope(state.user)) window.open(`${siblingUrl('discovery')}/?view=matters`, 'tracer_discovery');
 });
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.flyout-menu') && !e.target.closest('.icon-rail')) closeFlyouts();
