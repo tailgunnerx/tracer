@@ -30,7 +30,8 @@ const ALL_METADATA_COLS = [
   { key: 'mime_icon', label: 'Type', render: (d) => renderMimeAppIcon(d) },
   { key: 'control_number', label: 'Control #', render: (d) => `<code>${d.control_number || d.doc_id}</code>` },
   { key: 'doc_id', label: 'Doc ID', render: (d) => `<code>${d.doc_id}</code>` },
-  { key: 'subject', label: 'Subject / File', render: (d) => `<strong>${d.subject}</strong><div class="muted" style="font-size:11px;">${d.filename}</div>` },
+  { key: 'subject', label: 'Email Subject', render: (d) => (['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase()) ? `<strong>${d.subject || '—'}</strong>` : '—') },
+  { key: 'filename', label: 'File Name', render: (d) => d.filename || '—' },
   { key: 'custodian', label: 'Custodian', render: (d) => d.custodian || '—' },
   { key: 'author', label: 'Author', render: (d) => d.author || '—' },
   { key: 'sent_date', label: 'Sent Date', render: (d) => d.sent_date || '—' },
@@ -50,7 +51,7 @@ const ALL_METADATA_COLS = [
 ];
 
 const DEFAULT_COLS = [
-  'mime_icon', 'control_number', 'doc_id', 'subject', 'custodian',
+  'mime_icon', 'control_number', 'doc_id', 'subject', 'filename', 'custodian',
   'ocr_status', 'review_status', 'privilege_tag', 'responsiveness', 'md5',
 ];
 
@@ -61,7 +62,15 @@ const state = {
   docs: [],
   allDocs: [],
   gridViews: [],
-  activeColumns: (() => { const s = JSON.parse(localStorage.getItem('tracer_active_cols') || 'null'); return Array.isArray(s) && s.length ? (s.includes('mime_icon') ? s : ['mime_icon', ...s]) : [...DEFAULT_COLS]; })(),
+  activeColumns: (() => {
+    const s = JSON.parse(localStorage.getItem('tracer_active_cols') || 'null');
+    if (!Array.isArray(s) || !s.length) return [...DEFAULT_COLS];
+    let cols = s.includes('mime_icon') ? [...s] : ['mime_icon', ...s];
+    if (cols.includes('subject') && !cols.includes('filename')) {
+      cols.splice(cols.indexOf('subject') + 1, 0, 'filename');
+    }
+    return cols;
+  })(),
   draftColumns: [...DEFAULT_COLS],
   docSortKey: 'control_number',
   docSortDir: 'asc',
@@ -395,8 +404,7 @@ function renderDocs() {
   if (thead) {
     thead.innerHTML = `<tr>
       <th class="grid-chk-col" title="Select all visible documents"><input id="chk-select-all" type="checkbox" ${allSelected ? 'checked' : ''} style="width:auto;cursor:pointer;" /></th>
-      <th class="grid-pos-col">Pos.</th>
-      <th class="grid-score-col">Score</th>
+      <th class="grid-pos-col" title="Position — Row number in the current result set">Pos.</th>
       ${cols
         .map((c) => {
           const isSorted = state.docSortKey === c.key;
@@ -500,17 +508,15 @@ function renderDocs() {
   });
 
   const tbody = $('docs-tbody');
-  const totalCols = cols.length + 4;
+  const totalCols = cols.length + 3;
   if (!sortedDocs.length) {
     tbody.innerHTML = `<tr><td colspan="${totalCols}" class="muted">No published documents in Review yet (or none match the active filters). Publish a Job ID from the matter's <strong>Ingest</strong> app to promote documents into Review.</td></tr>`;
     return;
   }
-  const activeQ = ($('left-search-q')?.value || '').trim();
   const prodSet = state.prodTaggedIds || new Set();
   tbody.innerHTML = sortedDocs
     .map((d, idx) => {
       const checked = state.selectedDocIds.has(d.doc_id);
-      const score = computeRelevancePct(d, idx, sortedDocs.length, activeQ);
       const isCoded = d.review_status === 'Reviewed';
       const isPriv = d.privilege_tag && d.privilege_tag !== 'None';
       const isProd = prodSet.has(d.doc_id);
@@ -518,7 +524,6 @@ function renderDocs() {
       return `<tr data-id="${d.doc_id}" class="${state.selectedDoc?.doc_id === d.doc_id ? 'selected' : ''}">
         <td class="grid-chk-col"><input type="checkbox" class="doc-row-chk" data-chk-id="${d.doc_id}" ${checked ? 'checked' : ''} style="width:auto;cursor:pointer;" /></td>
         <td class="grid-pos-col">${idx + 1}</td>
-        <td class="grid-score-col"><span class="score-pill">${score}</span></td>
         ${cols.map((c) => `<td>${c.render(d)}</td>`).join('')}
         <td>
           <span class="status-dots-wrap">
