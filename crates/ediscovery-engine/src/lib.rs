@@ -1181,8 +1181,12 @@ impl VaultEngine {
             return Ok(());
         }
 
-        // Stage 4: Recursive archive unpacking (.zip, .tar)
-        if magic_type == "ZIP Archive" || ext == "zip" {
+        // Stage 4: Recursive archive unpacking (.zip, .tar) — preserve OOXML Office files (.xlsx/.docx/.pptx) intact
+        let is_ooxml = matches!(
+            ext.as_str(),
+            "xlsx" | "xlsm" | "docx" | "docm" | "pptx" | "pptm" | "odt" | "ods" | "odp"
+        );
+        if !is_ooxml && (magic_type == "ZIP Archive" || ext == "zip") {
             self.unpack_zip(
                 job_id,
                 batch_id,
