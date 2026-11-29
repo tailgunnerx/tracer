@@ -282,31 +282,36 @@ fn render_production_canvas(
     let right = (WIDTH - 150) as f32;
     let stamp_pt = (stamp_font_size.clamp(8, 30)) as f32;
 
-    // Subtle top document header
-    if let Some(fb) = doc_bold {
-        c.draw_ttf(fb, &doc.subject, left, 170.0, 12.0, right - 450.0);
-    } else {
-        c.draw_fallback(&doc.subject, left as usize, 140, 4);
-    }
-    c.fill_rect(left as usize, 200, (right - left) as usize, 3);
-
-    // Email / Document Metadata Block
-    let mut y = 258.0f32;
-    let meta_lines = [
-        format!("From: {}", doc.author),
-        format!("Custodian: {}   |   Date: {}", doc.custodian, doc.sent_date),
-        format!("File: {}   |   Matter: #{}", doc.filename, doc.matter_code),
-    ];
-    for line in &meta_lines {
-        if let Some(fr) = doc_reg {
-            c.draw_ttf(fr, line, left, y, 10.0, right);
+    // Render ONLY the document's own native content (never inject internal Matter #, Custodian, or archive paths).
+    let mut y = 170.0f32;
+    let is_email = matches!(
+        doc.file_ext.to_ascii_lowercase().as_str(),
+        "eml" | "msg" | "mbox" | "pst"
+    );
+    if is_email {
+        if let Some(fb) = doc_bold {
+            c.draw_ttf(fb, &doc.subject, left, y, 12.0, right);
         } else {
-            c.draw_fallback(line, left as usize, (y - 30.0) as usize, 3);
+            c.draw_fallback(&doc.subject, left as usize, 140, 4);
         }
+        y += 42.0;
+        c.fill_rect(left as usize, y as usize, (right - left) as usize, 2);
         y += 50.0;
+        let email_headers = [
+            format!("From: {}", doc.author),
+            format!("Date: {}", doc.sent_date),
+        ];
+        for line in &email_headers {
+            if let Some(fr) = doc_reg {
+                c.draw_ttf(fr, line, left, y, 10.0, right);
+            } else {
+                c.draw_fallback(line, left as usize, (y - 30.0) as usize, 3);
+            }
+            y += 46.0;
+        }
+        c.fill_rect(left as usize, (y - 10.0) as usize, (right - left) as usize, 2);
+        y += 52.0;
     }
-    c.fill_rect(left as usize, (y - 10.0) as usize, (right - left) as usize, 2);
-    y += 56.0;
 
     // Reserve bottom endorsement zone cleanly only when Bates or Confidentiality stamps are requested
     let has_endorsements = !prod_bates.trim().is_empty() || !conf_stamp.trim().is_empty();
