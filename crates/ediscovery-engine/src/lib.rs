@@ -2438,6 +2438,22 @@ impl VaultEngine {
     }
 
     /// Generates a real single-page PDF 1.4 document with Bates & Privilege endorsement + extracted text.
+    pub fn get_native_blob(&self, doc_id: &str) -> Result<Option<(String, String, Vec<u8>)>> {
+        let Some((doc, _)) = self.get_document(doc_id)? else {
+            return Ok(None);
+        };
+        let bytes = match std::fs::read(self.blobs_dir.join(&doc.sha256)) {
+            Ok(b) => b,
+            Err(_) => return Ok(None),
+        };
+        let mime = if doc.mime_type.is_empty() {
+            "application/octet-stream".to_string()
+        } else {
+            doc.mime_type.clone()
+        };
+        Ok(Some((doc.filename, mime, bytes)))
+    }
+
     pub fn generate_document_pdf(&self, doc_id: &str) -> Result<Option<(String, Vec<u8>)>> {
         let Some((doc, text)) = self.get_document(doc_id)? else {
             return Ok(None);

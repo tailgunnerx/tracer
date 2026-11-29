@@ -883,8 +883,37 @@ function renderDocumentPreview() {
       ${hl.count > 0 ? `<div style="margin-bottom:8px;"><span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${hl.count} hit${hl.count === 1 ? '' : 's'} highlighted</span></div>` : ''}
       <div class="doc-body" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${hl.html || '(No extracted text available)'}</div>`;
   } else {
+    const ext = (d.file_ext || '').toLowerCase();
+    const isNativeImage = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext);
+    const isNativePdf = ext === 'pdf';
+    if (isNativeImage || isNativePdf) {
+      $('doc-viewer').innerHTML = `<div class="muted" style="padding:24px;text-align:center;">Loading native ${ext.toUpperCase()}...</div>`;
+      const targetDocId = d.doc_id;
+      fetch(`/api/documents/${encodeURIComponent(targetDocId)}/native`, {
+        headers: { Authorization: `Bearer ${state.token}` },
+      })
+        .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('Native file unavailable'))))
+        .then((blob) => {
+          if (state.selectedDoc?.doc_id !== targetDocId || state.viewerTab !== 'native') return;
+          const url = URL.createObjectURL(blob);
+          if (isNativeImage) {
+            $('doc-viewer').innerHTML = `
+              <div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;">
+                <img src="${url}" alt="${d.filename}" style="max-width:100%;max-height:72vh;height:auto;background:#fff;border:1px solid #cbd5e1;border-radius:4px;box-shadow:0 4px 14px rgba(15,23,42,0.1);" />
+              </div>`;
+          } else {
+            $('doc-viewer').innerHTML = `
+              <iframe src="${url}" title="${d.filename}" style="width:100%;height:70vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
+          }
+        })
+        .catch(() => {
+          if (state.selectedDoc?.doc_id !== targetDocId || state.viewerTab !== 'native') return;
+          $('doc-viewer').innerHTML = `<div class="empty-box" style="padding:24px;">Unable to load native ${ext.toUpperCase()} file.</div>`;
+        });
+      return;
+    }
     const hlBody = highlightKeywords(safeText);
-    const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase());
+    const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes(ext);
     const hlSubj = isEmail ? highlightKeywords(safeSubject) : { html: '', count: 0 };
     const totalHits = hlBody.count + hlSubj.count;
     $('doc-viewer').innerHTML = `

@@ -134,6 +134,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/documents/:doc_id", get(get_document))
         .route("/api/documents/:doc_id/family", get(get_document_family))
         .route("/api/documents/:doc_id/pdf", get(export_document_pdf))
+        .route("/api/documents/:doc_id/native", get(get_document_native))
         .route("/api/documents/:doc_id/render-image", post(render_document_image))
         .route("/api/documents/:doc_id/image-preview", get(get_document_image_preview))
         .route("/api/documents/:doc_id/image-tiff", get(get_document_image_tiff))
@@ -650,6 +651,33 @@ async fn export_concordance(
             dat,
         )
             .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_document_native(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.get_native_blob(&doc_id) {
+        Ok(Some((filename, mime, bytes))) => {
+            let disp = format!("inline; filename=\"{}\"", filename);
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, mime),
+                    (header::CONTENT_DISPOSITION, disp),
+                    (header::CACHE_CONTROL, "no-store".to_string()),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Native file not found"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
