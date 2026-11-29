@@ -211,7 +211,7 @@ function renderSmartFilters() {
           <button type="button" class="acc-header">
             <span class="acc-header-left">
               <span>${sec.title}</span>
-              ${sec.active ? `<span class="acc-active-flag">!</span>` : ''}
+              ${sec.active ? `<span class="acc-active-flag" title="Active filter applied in ${sec.title} (click Reset or toggle value to clear)">!</span>` : ''}
             </span>
             <span class="acc-chev">▸</span>
           </button>
