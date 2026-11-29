@@ -2422,3 +2422,41 @@ kbd {
   margin-right: 4px;
   user-select: none;
 }
+
+/* Thicker, Easier-to-Grab Workbench Scrollbars */
+.doc-grid-scroll::-webkit-scrollbar,
+.facet-scroll::-webkit-scrollbar,
+.saved-scroll::-webkit-scrollbar,
+#doc-viewer::-webkit-scrollbar,
+.wb-right::-webkit-scrollbar {
+  width: 13px;
+  height: 13px;
+}
+.doc-grid-scroll::-webkit-scrollbar-track,
+.facet-scroll::-webkit-scrollbar-track,
+.saved-scroll::-webkit-scrollbar-track,
+#doc-viewer::-webkit-scrollbar-track,
+.wb-right::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 6px;
+}
+/* Start right-hand vertical scrollbar cleanly below the sticky column header row */
+.doc-grid-scroll::-webkit-scrollbar-track:vertical {
+  margin-top: 32px;
+}
+.doc-grid-scroll::-webkit-scrollbar-thumb,
+.facet-scroll::-webkit-scrollbar-thumb,
+.saved-scroll::-webkit-scrollbar-thumb,
+#doc-viewer::-webkit-scrollbar-thumb,
+.wb-right::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 6px;
+  border: 2px solid #f1f5f9;
+}
+.doc-grid-scroll::-webkit-scrollbar-thumb:hover,
+.facet-scroll::-webkit-scrollbar-thumb:hover,
+.saved-scroll::-webkit-scrollbar-thumb:hover,
+#doc-viewer::-webkit-scrollbar-thumb:hover,
+.wb-right::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
