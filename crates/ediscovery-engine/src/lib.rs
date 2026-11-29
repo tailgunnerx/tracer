@@ -714,6 +714,24 @@ impl VaultEngine {
         });
     }
 
+    fn next_doc_id(&self) -> Result<String> {
+        let conn = self.db.lock().unwrap();
+        conn.execute(
+            "INSERT INTO control_sequences (prefix, last_seq) VALUES ('__DOC_ID__', 0) ON CONFLICT(prefix) DO NOTHING",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE control_sequences SET last_seq = last_seq + 1 WHERE prefix = '__DOC_ID__'",
+            [],
+        )?;
+        let seq: i64 = conn.query_row(
+            "SELECT last_seq FROM control_sequences WHERE prefix = '__DOC_ID__'",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(seq.to_string())
+    }
+
     fn next_control_number(&self, prefix: &str) -> Result<String> {
         let clean = if prefix.trim().is_empty() {
             "CUST01"
@@ -1264,7 +1282,7 @@ impl VaultEngine {
         }
 
         // Stage 7: Sequential Control / Bates Numbering
-        let doc_id = format!("DOC-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
+        let doc_id = self.next_doc_id()?;
         let control_number = self.next_control_number(&opts.control_prefix)?;
         let family_id = family_override
             .unwrap_or_else(|| format!("FAM-{}", &Uuid::new_v4().to_string()[..8].to_uppercase()));
