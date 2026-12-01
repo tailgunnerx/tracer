@@ -820,20 +820,53 @@ function renderDocumentPreview() {
   const safeSubject = (d.subject || d.filename || '').replace(/</g, '&lt;');
 
   if (state.viewerTab === 'metadata') {
+    const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase());
+    const knownFields = [
+      ['DocID', `<code>${d.doc_id || '—'}</code>`],
+      ['Control / Bates #', `<code>${d.control_number || '—'}</code>`],
+      ['Matter Code', `#${d.matter_code || '—'}`],
+      ['File Name', d.filename || '—'],
+      ['File Extension', d.file_ext ? `<code>.${d.file_ext}</code>` : '—'],
+      ['True File Type (Magic Bytes)', d.magic_file_type || '—'],
+      ['MIME Type', d.mime_type || '—'],
+      ['File Size', `${(d.byte_size || 0).toLocaleString()} bytes`],
+      ['Email Subject', isEmail ? (d.subject || '—') : '—'],
+      ['Custodian', d.custodian || '—'],
+      ['Author / From', d.author || '—'],
+      ['Sent / Created Date', d.sent_date || '—'],
+      ['Family ID', `<code>${d.family_id || '—'}</code>`],
+      ['Parent DocID', d.parent_doc_id ? `<code>${d.parent_doc_id}</code>` : 'Root Document'],
+      ['MD5 Hash', `<code>${d.md5 || '—'}</code>`],
+      ['SHA-256 Hash', `<code>${d.sha256 || '—'}</code>`],
+      ['OCR Status', d.ocr_status || '—'],
+      ['Review Status', d.review_status || '—'],
+      ['Responsiveness', d.responsiveness || 'Unreviewed'],
+      ['Privilege Tag', d.privilege_tag || 'None'],
+      ['Issue Tags', d.issue_tags || '—'],
+      ['Reviewer Notes', d.reviewer_notes || '—'],
+      ['Ingest Batch ID', `<code>${d.batch_id || '—'}</code>`],
+      ['Desk Task ID', `<code>${String(d.ticket_id || '—').replace(/^TKT-/i, '')}</code>`],
+      ['Published to Review', d.published_to_review ? 'Yes' : 'No'],
+      ['Rendered Production Image', state.selectedDocHasImage ? 'Yes (300 DPI TIFF)' : 'No'],
+      ['Ingested At', d.created_at || '—'],
+    ];
+    const covered = new Set([
+      'doc_id', 'control_number', 'matter_code', 'filename', 'file_ext', 'magic_file_type',
+      'mime_type', 'byte_size', 'subject', 'custodian', 'author', 'sent_date', 'family_id',
+      'parent_doc_id', 'md5', 'sha256', 'ocr_status', 'review_status', 'responsiveness',
+      'privilege_tag', 'issue_tags', 'reviewer_notes', 'batch_id', 'ticket_id',
+      'published_to_review', 'created_at',
+    ]);
+    Object.entries(d).forEach(([k, v]) => {
+      if (!covered.has(k) && v !== null && v !== undefined && v !== '') {
+        const label = k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+        knownFields.push([label, String(v).replace(/</g, '&lt;')]);
+      }
+    });
     $('doc-viewer').innerHTML = `
       <table class="data-table compact-table">
         <tbody>
-          <tr><th>Control / Bates #</th><td><code>${d.control_number || d.doc_id}</code></td></tr>
-          <tr><th>Doc ID</th><td><code>${d.doc_id}</code></td></tr>
-          <tr><th>Family ID / Parent</th><td><code>${d.family_id}</code> / ${d.parent_doc_id ? `<code>${d.parent_doc_id}</code>` : 'Root Document'}</td></tr>
-          <tr><th>Filename</th><td>${d.filename}</td></tr>
-          <tr><th>True File Type (Magic Bytes)</th><td>${d.magic_file_type} (${d.mime_type})</td></tr>
-          <tr><th>MD5 Hash</th><td><code>${d.md5}</code></td></tr>
-          <tr><th>SHA-256 Hash</th><td><code>${d.sha256}</code></td></tr>
-          <tr><th>Custodian / Author</th><td>${d.custodian} / ${d.author}</td></tr>
-          <tr><th>OCR Status</th><td>${d.ocr_status}</td></tr>
-          <tr><th>Byte Size</th><td>${d.byte_size.toLocaleString()} bytes</td></tr>
-          <tr><th>Batch / Ticket</th><td><code>${d.batch_id}</code> / <code>${d.ticket_id}</code></td></tr>
+          ${knownFields.map(([lbl, val]) => `<tr><th style="width:210px;">${lbl}</th><td>${val}</td></tr>`).join('')}
         </tbody>
       </table>`;
   } else if (state.viewerTab === 'redact') {
