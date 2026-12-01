@@ -1222,11 +1222,15 @@ impl VaultEngine {
         );
         let is_supported_text = matches!(
             ext.as_str(),
-            "eml" | "txt" | "md" | "csv" | "json" | "log" | "html" | "xml"
+            "eml" | "txt" | "md" | "csv" | "json" | "log" | "html" | "htm" | "xml" | "rtf"
         ) || magic_type == "RFC822 Email"
             || magic_type == "Plain Text";
+        let is_supported_office_or_pdf = matches!(
+            ext.as_str(),
+            "xlsx" | "xlsm" | "xls" | "docx" | "docm" | "doc" | "pptx" | "pptm" | "ppt" | "pdf" | "odt" | "ods" | "odp"
+        ) || magic_type == "PDF Document";
 
-        if !is_supported_text && !is_image {
+        if !is_supported_text && !is_image && !is_supported_office_or_pdf {
             counters.quarantined += 1;
             self.emit_log(
                 job_id,
