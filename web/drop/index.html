@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Drop — Multi-Firm Secure FTP &amp; Staging Portal</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=20261201a" />
 </head>
 <body>
   <header class="topbar">
@@ -18,17 +18,44 @@
     </nav>
   </header>
 
-  <!-- FTP Connection Status Strip -->
+  <!-- Clean Connection Status Strip -->
   <div class="ftp-conn-bar">
     <div class="ftp-conn-inner">
       <span><span class="conn-dot"></span> <strong>Server:</strong> <code>sftp://drop.129.80.155.55.nip.io</code></span>
-      <span><strong>Encryption:</strong> TLS 1.3 · Dual MD5 + SHA-256</span>
-      <span><strong>Segmentation:</strong> Per-Firm &amp; Per-Matter Isolated Directories</span>
       <span><strong>Staging Root:</strong> <code>/tracer-ftp/clients/</code></span>
     </div>
   </div>
 
   <main class="container">
+    <!-- Guided Welcome & Role-Direction Landing Banner -->
+    <section class="drop-hero-landing">
+      <div class="drop-hero-top">
+        <div>
+          <h1 style="margin:0;font-size:22px;color:#0f172a;">Welcome to tracer Drop</h1>
+          <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Tell us what you're here to do today and we'll guide you straight to the right workflow.</p>
+        </div>
+        <div class="drop-steps-strip">
+          <span><strong>1.</strong> Enter Matter &amp; Sender</span>
+          <span>&rarr;</span>
+          <span><strong>2.</strong> Drop Evidence Files</span>
+          <span>&rarr;</span>
+          <span><strong>3.</strong> Instant Receipt &amp; Handoff</span>
+        </div>
+      </div>
+      <div class="drop-role-grid">
+        <button type="button" class="drop-role-card active" onclick="document.querySelector('.mode-tab[data-tab=upload]')?.click(); document.getElementById('d-firm')?.focus(); document.getElementById('drop-form')?.scrollIntoView({behavior:'smooth',block:'center'});">
+          <div class="drop-role-badge client">For Counsel &amp; Clients</div>
+          <div class="drop-role-title">Send Data to the Discovery Team &rarr;</div>
+          <div class="drop-role-desc">Upload custodian files, emails, PDFs, or spreadsheets into your matter's isolated folder. Files are automatically receipted and handed off to our eDiscovery team.</div>
+        </button>
+        <button type="button" class="drop-role-card" onclick="document.querySelector('.mode-tab[data-tab=queue]')?.click();">
+          <div class="drop-role-badge staff">For Project Managers &amp; Staff</div>
+          <div class="drop-role-title">Collect &amp; Manage Incoming Drops &rarr;</div>
+          <div class="drop-role-desc">Review incoming client packages, verify Drop IDs and chain-of-custody receipts, and pull staged data directly into tracer Desk or tracer Discovery.</div>
+        </button>
+      </div>
+    </section>
+
     <!-- TAB 1: Client / Law Firm Write-Only FTP Upload -->
     <section id="tab-upload" class="tab-panel">
       <div class="ftp-workspace">
