@@ -439,7 +439,10 @@ function renderQueue() {
       })
       .join('');
     tbody.querySelectorAll('tr[data-open-tkt]').forEach((row) => {
-      row.addEventListener('click', () => openTicketIssue(row.dataset.openTkt));
+      row.addEventListener('click', () => {
+        if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+        openTicketIssue(row.dataset.openTkt);
+      });
     });
   }
 
@@ -474,7 +477,10 @@ function renderQueue() {
     })
     .join('');
   kb.querySelectorAll('.kanban-card[data-open-tkt]').forEach((card) => {
-    card.addEventListener('click', () => openTicketIssue(card.dataset.openTkt));
+    card.addEventListener('click', () => {
+      if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+      openTicketIssue(card.dataset.openTkt);
+    });
   });
 }
 
