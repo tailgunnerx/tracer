@@ -125,6 +125,7 @@ function switchTab(tabName) {
     b.classList.toggle('active', b.dataset.wtab === tabName);
   });
   $('wtab-active-ticket')?.classList.remove('active');
+  document.querySelectorAll('.chrome-ticket-tab').forEach((el) => el.classList.remove('active'));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
   $(`tab-${tabName}`)?.classList.remove('hidden');
   if (tabName === 'requests') {
@@ -477,18 +478,107 @@ function renderQueue() {
   });
 }
 
+let openTicketTabs = (() => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('tracer_desk_open_tabs') || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+})();
+let dragTicketTabId = null;
+
+function persistOpenTicketTabs() {
+  try { sessionStorage.setItem('tracer_desk_open_tabs', JSON.stringify(openTicketTabs)); } catch {}
+}
+
+function renderOpenTicketTabs(activeTicketId = null) {
+  const host = $('open-ticket-tabs');
+  if (!host) return;
+  host.innerHTML = openTicketTabs
+    .map((tid) => {
+      const t = (state.tickets || []).find((x) => x.ticket_id === tid);
+      const shortTitle = t?.title ? ` · ${t.title}` : '';
+      const isAct = activeTicketId === tid;
+      return `
+        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${tid}" title="#${formatTaskId(tid)}${shortTitle.replace(/"/g, '&quot;')}">
+          <span class="chrome-tab-label">#${formatTaskId(tid)}${shortTitle.replace(/</g, '&lt;')}</span>
+          <button type="button" class="chrome-tab-x" data-close-tid="${tid}" aria-label="Close tab">&times;</button>
+        </div>`;
+    })
+    .join('');
+
+  host.querySelectorAll('.chrome-ticket-tab').forEach((tab) => {
+    const tid = tab.dataset.tabTid;
+    tab.addEventListener('click', (e) => {
+      if (e.target.closest('.chrome-tab-x')) return;
+      openTicketIssue(tid);
+    });
+    tab.addEventListener('dragstart', (e) => {
+      dragTicketTabId = tid;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', tid);
+      tab.style.opacity = '0.5';
+    });
+    tab.addEventListener('dragend', () => {
+      tab.style.opacity = '';
+      host.querySelectorAll('.tab-drag-over').forEach((el) => el.classList.remove('tab-drag-over'));
+    });
+    tab.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      tab.classList.add('tab-drag-over');
+    });
+    tab.addEventListener('dragleave', () => tab.classList.remove('tab-drag-over'));
+    tab.addEventListener('drop', (e) => {
+      e.preventDefault();
+      tab.classList.remove('tab-drag-over');
+      const src = dragTicketTabId || e.dataTransfer.getData('text/plain');
+      if (!src || src === tid) return;
+      const from = openTicketTabs.indexOf(src);
+      const to = openTicketTabs.indexOf(tid);
+      if (from === -1 || to === -1) return;
+      const [moved] = openTicketTabs.splice(from, 1);
+      openTicketTabs.splice(to, 0, moved);
+      persistOpenTicketTabs();
+      renderOpenTicketTabs(state.selectedTicketId);
+    });
+  });
+
+  host.querySelectorAll('.chrome-tab-x').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const closeId = btn.dataset.closeTid;
+      const idx = openTicketTabs.indexOf(closeId);
+      if (idx !== -1) openTicketTabs.splice(idx, 1);
+      persistOpenTicketTabs();
+      if (state.selectedTicketId === closeId) {
+        const nextId = openTicketTabs[Math.min(idx, openTicketTabs.length - 1)] || null;
+        if (nextId) {
+          openTicketIssue(nextId);
+        } else {
+          state.selectedTicketId = null;
+          renderOpenTicketTabs(null);
+          switchTab('requests');
+        }
+      } else {
+        renderOpenTicketTabs(state.selectedTicketId);
+      }
+    });
+  });
+}
+
 async function openTicketIssue(ticketId) {
   state.selectedTicketId = ticketId;
+  if (!openTicketTabs.includes(ticketId)) {
+    openTicketTabs.push(ticketId);
+    persistOpenTicketTabs();
+  }
   switchTab('requests');
   $('queue-shell').classList.add('hidden');
   $('issue-shell').classList.remove('hidden');
-  const tTab = $('wtab-active-ticket');
-  if (tTab) {
-    tTab.textContent = ticketId;
-    tTab.classList.remove('hidden');
-    document.querySelectorAll('.wtab').forEach((b) => b.classList.remove('active'));
-    tTab.classList.add('active');
-  }
+  document.querySelectorAll('.wtab').forEach((b) => b.classList.remove('active'));
+  renderOpenTicketTabs(ticketId);
   await renderTicketDetail();
 }
 
