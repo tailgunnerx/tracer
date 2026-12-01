@@ -1009,7 +1009,20 @@ function renderDocumentPreview() {
             renderSheet(wb.SheetNames[0]);
             return;
           }
-          const blob = new Blob([buf], { type: d.mime_type || (isNativePdf ? 'application/pdf' : 'application/octet-stream') });
+          if (isNativePdf) {
+            const hdr = String.fromCharCode(...new Uint8Array(buf.slice(0, 5)));
+            if (hdr !== '%PDF-') {
+              const txt = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+              $('doc-viewer').innerHTML = `
+                <div style="padding:14px 16px;">
+                  <div class="muted" style="font-size:11.5px;margin-bottom:8px;">Note: File has a <code>.pdf</code> extension but contains Plain Text (${buf.byteLength} bytes) — rendered inline.</div>
+                  <pre style="white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:13px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;">${txt.replace(/</g, '&lt;')}</pre>
+                </div>`;
+              return;
+            }
+          }
+          const blobType = isNativePdf ? 'application/pdf' : (d.mime_type && d.mime_type !== 'application/octet-stream' ? d.mime_type : 'application/octet-stream');
+          const blob = new Blob([buf], { type: blobType });
           const url = URL.createObjectURL(blob);
           if (isNativeImage) {
             $('doc-viewer').innerHTML = `
@@ -2987,7 +3000,8 @@ function renderPopoutWindow() {
           renderSheet(wb.SheetNames[0]);
           return;
         }
-        const blob = new Blob([buf], { type: d.mime_type || (isNativePdf ? 'application/pdf' : 'application/octet-stream') });
+        const blobType = isNativePdf ? 'application/pdf' : (d.mime_type && d.mime_type !== 'application/octet-stream' ? d.mime_type : 'application/octet-stream');
+        const blob = new Blob([buf], { type: blobType });
         const url = URL.createObjectURL(blob);
         if (isNativeImage) {
           r.innerHTML = `<div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;"><img src="${url}" style="max-width:100%;max-height:78vh;height:auto;background:#fff;border:1px solid #cbd5e1;" /></div>`;
