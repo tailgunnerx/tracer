@@ -4420,4 +4420,353 @@ const _origSyncAdminEcaToggle = syncAdminEcaToggle;
 syncAdminEcaToggle = function () {
   _origSyncAdminEcaToggle();
   syncAdminPluginsToggle();
+  syncAdminHighlightsToggle();
 };
+
+// ===== PERSISTENT TERM HIGHLIGHTING (RELATIVITY-STYLE PER-MATTER ENGINE) =====
+const DEFAULT_HIGHLIGHT_SETS = [
+  { id: 'hl-priv', name: 'Privilege & Legal Counsel', color: '#fecaca', textColor: '#991b1b', enabled: true, terms: ['privileged', 'attorney-client', 'work product', 'counsel', 'legal advice', 'confidential'] },
+  { id: 'hl-key', name: 'Key Entities & Projects', color: '#fef08a', textColor: '#854d0e', enabled: true, terms: ['SpaceX', 'Starlink', 'valuation', 'acquisition', 'Enron', 'Skilling'] },
+  { id: 'hl-reg', name: 'Regulatory & Compliance', color: '#bae6fd', textColor: '#075985', enabled: true, terms: ['SEC', 'subpoena', 'regulatory', 'audit', 'compliance', 'disclosure'] },
+];
+
+function getMatterHighlightConfig(matterCode) {
+  const code = matterCode || state.activeMatterCode || 'default';
+  try {
+    const raw = localStorage.getItem(`tracer_highlights_${code}`);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return {
+    enabled: false,
+    executedAt: null,
+    lastRunSummary: null,
+    applyInText: true,
+    applyInNative: true,
+    sets: JSON.parse(JSON.stringify(DEFAULT_HIGHLIGHT_SETS)),
+  };
+}
+
+function saveMatterHighlightConfig(cfg, matterCode) {
+  const code = matterCode || state.activeMatterCode || 'default';
+  try {
+    localStorage.setItem(`tracer_highlights_${code}`, JSON.stringify(cfg));
+  } catch {}
+}
+
+function syncAdminHighlightsToggle() {
+  const cfg = getMatterHighlightConfig();
+  const tog = $('admin-hl-toggle');
+  const badge = $('admin-hl-status-badge');
+  if (tog) tog.checked = Boolean(cfg.enabled);
+  if (badge) {
+    badge.textContent = cfg.enabled ? (cfg.executedAt ? 'Enabled & Run' : 'Enabled (Run Required)') : 'Disabled';
+    badge.className = cfg.enabled ? (cfg.executedAt ? 'badge badge-ok' : 'badge badge-open') : 'badge badge-warn';
+  }
+  refreshViewerHighlightsUI();
+}
+
+$('admin-hl-toggle')?.addEventListener('change', (e) => {
+  const cfg = getMatterHighlightConfig();
+  cfg.enabled = Boolean(e.target.checked);
+  saveMatterHighlightConfig(cfg);
+  syncAdminHighlightsToggle();
+  const msg = $('admin-settings-msg');
+  if (msg) {
+    msg.textContent = cfg.enabled
+      ? `Persistent Term Highlighting enabled for Matter #${state.activeMatterCode}. Click "Configure & Run Sets..." to execute highlighting parameters.`
+      : `Persistent Term Highlighting disabled for Matter #${state.activeMatterCode}.`;
+  }
+});
+
+let _hlDraftCfg = null;
+function renderHlSetsEditor() {
+  const host = $('hl-sets-editor');
+  if (!host || !_hlDraftCfg) return;
+  $('hl-opt-text').checked = Boolean(_hlDraftCfg.applyInText);
+  $('hl-opt-native').checked = Boolean(_hlDraftCfg.applyInNative);
+  if (!_hlDraftCfg.sets.length) {
+    host.innerHTML = `<div class="empty-box">No highlight sets configured. Click <strong>+ Add Highlight Set</strong> to create one.</div>`;
+    return;
+  }
+  host.innerHTML = _hlDraftCfg.sets
+    .map(
+      (s, idx) => `
+      <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;background:#fff;">
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+          <input type="color" value="${s.color || '#fef08a'}" data-hl-color="${idx}" title="Highlight Color" style="width:34px;height:30px;padding:2px;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;" />
+          <input type="text" value="${(s.name || '').replace(/"/g, '&quot;')}" data-hl-name="${idx}" placeholder="Highlight Set Name" style="flex:1;min-width:180px;font-weight:600;" />
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;margin:0;cursor:pointer;">
+            <input type="checkbox" data-hl-en="${idx}" ${s.enabled ? 'checked' : ''} style="width:auto;" />
+            <span>Active</span>
+          </label>
+          <button type="button" class="btn-secondary btn-sm" data-hl-rm="${idx}" style="color:#b91c1c;">Remove</button>
+        </div>
+        <textarea rows="2" data-hl-terms="${idx}" placeholder="Enter keywords or phrases, one per line..." style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px;">${(s.terms || []).join('\n')}</textarea>
+      </div>`
+    )
+    .join('');
+
+  host.querySelectorAll('[data-hl-color]').forEach((el) => el.addEventListener('input', () => { _hlDraftCfg.sets[Number(el.dataset.hlColor)].color = el.value; }));
+  host.querySelectorAll('[data-hl-name]').forEach((el) => el.addEventListener('input', () => { _hlDraftCfg.sets[Number(el.dataset.hlName)].name = el.value; }));
+  host.querySelectorAll('[data-hl-en]').forEach((el) => el.addEventListener('change', () => { _hlDraftCfg.sets[Number(el.dataset.hlEn)].enabled = el.checked; }));
+  host.querySelectorAll('[data-hl-terms]').forEach((el) => el.addEventListener('input', () => {
+    _hlDraftCfg.sets[Number(el.dataset.hlTerms)].terms = el.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  }));
+  host.querySelectorAll('[data-hl-rm]').forEach((el) => el.addEventListener('click', () => {
+    _hlDraftCfg.sets.splice(Number(el.dataset.hlRm), 1);
+    renderHlSetsEditor();
+  }));
+}
+
+function openHighlightConfigModal() {
+  _hlDraftCfg = JSON.parse(JSON.stringify(getMatterHighlightConfig()));
+  $('hl-run-status')?.classList.add('hidden');
+  renderHlSetsEditor();
+  $('hl-config-modal')?.classList.remove('hidden');
+}
+
+$('btn-open-hl-config')?.addEventListener('click', openHighlightConfigModal);
+$('close-hl-config-modal')?.addEventListener('click', () => $('hl-config-modal')?.classList.add('hidden'));
+$('hl-cancel-btn')?.addEventListener('click', () => $('hl-config-modal')?.classList.add('hidden'));
+$('hl-add-set-btn')?.addEventListener('click', () => {
+  if (!_hlDraftCfg) return;
+  const palette = ['#fef08a', '#fecaca', '#bae6fd', '#bbf7d0', '#e9d5ff', '#fed7aa'];
+  _hlDraftCfg.sets.push({
+    id: `hl-${Date.now()}`,
+    name: `Custom Set ${_hlDraftCfg.sets.length + 1}`,
+    color: palette[_hlDraftCfg.sets.length % palette.length],
+    textColor: '#0f172a',
+    enabled: true,
+    terms: [],
+  });
+  renderHlSetsEditor();
+});
+
+$('hl-run-btn')?.addEventListener('click', () => {
+  if (!_hlDraftCfg) return;
+  _hlDraftCfg.enabled = true;
+  _hlDraftCfg.applyInText = Boolean($('hl-opt-text')?.checked);
+  _hlDraftCfg.applyInNative = Boolean($('hl-opt-native')?.checked);
+  _hlDraftCfg.executedAt = new Date().toISOString();
+
+  // Execute highlighting parameters across loaded matter documents to compute hit metrics
+  const docs = state.docs || [];
+  const activeSets = _hlDraftCfg.sets.filter((s) => s.enabled && s.terms && s.terms.length);
+  let matchedDocs = 0;
+  let totalHits = 0;
+  for (const d of docs) {
+    const haystack = `${d.subject || ''} ${d.file_name || ''} ${d.extracted_text || ''} ${d.body_preview || ''}`;
+    let docHits = 0;
+    for (const s of activeSets) {
+      for (const term of s.terms) {
+        if (!term) continue;
+        const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        const m = haystack.match(re);
+        if (m) docHits += m.length;
+      }
+    }
+    if (docHits > 0) {
+      matchedDocs++;
+      totalHits += docHits;
+    }
+  }
+  _hlDraftCfg.lastRunSummary = `Executed ${activeSets.length} highlight set(s) across ${docs.length} document(s) — ${matchedDocs} matched (${totalHits} total hits).`;
+  saveMatterHighlightConfig(_hlDraftCfg);
+  syncAdminHighlightsToggle();
+
+  const st = $('hl-run-status');
+  if (st) {
+    st.textContent = _hlDraftCfg.lastRunSummary;
+    st.className = 'status-banner';
+    st.classList.remove('hidden');
+  }
+  applyHighlightsToDocViewer();
+});
+
+// Highlighting engine applied safely to text nodes inside #doc-viewer
+let _hlObserverPaused = false;
+function clearDocViewerHighlights(root) {
+  if (!root) return;
+  root.querySelectorAll('mark.tracer-phl').forEach((m) => {
+    const txt = document.createTextNode(m.textContent || '');
+    m.replaceWith(txt);
+  });
+  root.normalize();
+}
+
+function applyHighlightsToDocViewer() {
+  const viewer = $('doc-viewer');
+  if (!viewer) return;
+  const cfg = getMatterHighlightConfig();
+  _hlObserverPaused = true;
+  try {
+    clearDocViewerHighlights(viewer);
+    const vtab = state.viewerTab || 'native';
+    const shouldApply =
+      cfg.enabled &&
+      Boolean(cfg.executedAt) &&
+      ((vtab === 'text' && cfg.applyInText) || (vtab === 'native' && cfg.applyInNative));
+
+    const perSetCounts = {};
+    let totalDocHits = 0;
+
+    if (shouldApply) {
+      const activeRules = [];
+      for (const s of cfg.sets || []) {
+        perSetCounts[s.id] = 0;
+        if (!s.enabled || !s.terms || !s.terms.length) continue;
+        for (const term of s.terms) {
+          if (term && term.length >= 2) {
+            activeRules.push({ setId: s.id, color: s.color || '#fef08a', textColor: s.textColor || '#0f172a', term });
+          }
+        }
+      }
+      if (activeRules.length) {
+        activeRules.sort((a, b) => b.term.length - a.term.length);
+        const escaped = activeRules.map((r) => r.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        const masterRe = new RegExp(`(${escaped.join('|')})`, 'gi');
+        const ruleLookup = new Map(activeRules.map((r) => [r.term.toLowerCase(), r]));
+
+        const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            const p = node.parentElement;
+            if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar')) return NodeFilter.FILTER_REJECT;
+            if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_SKIP;
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        });
+        const textNodes = [];
+        let cur;
+        while ((cur = walker.nextNode())) textNodes.push(cur);
+
+        for (const tn of textNodes) {
+          const val = tn.nodeValue;
+          if (!masterRe.test(val)) continue;
+          masterRe.lastIndex = 0;
+          const frag = document.createDocumentFragment();
+          let lastIdx = 0;
+          let m;
+          while ((m = masterRe.exec(val)) !== null) {
+            if (m.index > lastIdx) frag.appendChild(document.createTextNode(val.slice(lastIdx, m.index)));
+            const hitText = m[0];
+            const rule = ruleLookup.get(hitText.toLowerCase()) || activeRules[0];
+            const mark = document.createElement('mark');
+            mark.className = 'tracer-phl';
+            mark.style.backgroundColor = rule.color;
+            mark.style.color = rule.textColor;
+            mark.style.padding = '0 2px';
+            mark.style.borderRadius = '3px';
+            mark.textContent = hitText;
+            frag.appendChild(mark);
+            perSetCounts[rule.setId] = (perSetCounts[rule.setId] || 0) + 1;
+            totalDocHits++;
+            lastIdx = m.index + hitText.length;
+          }
+          if (lastIdx < val.length) frag.appendChild(document.createTextNode(val.slice(lastIdx)));
+          tn.replaceWith(frag);
+        }
+      }
+    }
+
+    const badge = $('viewer-hl-hit-badge');
+    if (badge) {
+      if (shouldApply && totalDocHits > 0) {
+        badge.textContent = String(totalDocHits);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+    refreshViewerHighlightsUI(perSetCounts);
+  } finally {
+    setTimeout(() => { _hlObserverPaused = false; }, 30);
+  }
+}
+
+function refreshViewerHighlightsUI(perSetCounts = {}) {
+  const body = $('viewer-hl-popover-body');
+  if (!body) return;
+  const cfg = getMatterHighlightConfig();
+  if (!cfg.enabled) {
+    body.innerHTML = `
+      <div class="muted" style="margin-bottom:10px;">Persistent Highlighting is currently <strong>disabled</strong> for Matter #${state.activeMatterCode || '—'}. Enable it in <strong>Matter Admin → Matter Settings &amp; Modules</strong>.</div>
+      <button type="button" id="hl-pop-open-cfg" class="btn-secondary btn-sm full-width">Open Highlighting Setup</button>
+    `;
+  } else if (!cfg.executedAt) {
+    body.innerHTML = `
+      <div class="muted" style="margin-bottom:10px;">Highlighting is enabled, but parameters have not been run yet for this case.</div>
+      <button type="button" id="hl-pop-open-cfg" class="btn-discovery btn-sm full-width">Configure &amp; Run Highlighting</button>
+    `;
+  } else {
+    body.innerHTML = `
+      <div style="display:flex;gap:12px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
+        <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
+          <input type="checkbox" id="hl-pop-text" ${cfg.applyInText ? 'checked' : ''} style="width:auto;" />
+          <span>Text</span>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
+          <input type="checkbox" id="hl-pop-native" ${cfg.applyInNative ? 'checked' : ''} style="width:auto;" />
+          <span>Native</span>
+        </label>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;max-height:190px;overflow-y:auto;">
+        ${(cfg.sets || [])
+          .map(
+            (s, idx) => `<label style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin:0;cursor:pointer;">
+              <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;">
+                <input type="checkbox" data-pop-hl-idx="${idx}" ${s.enabled ? 'checked' : ''} style="width:auto;" />
+                <span style="width:12px;height:12px;border-radius:3px;background:${s.color};border:1px solid rgba(0,0,0,0.15);flex-shrink:0;"></span>
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.name}</span>
+              </span>
+              <span class="badge badge-open" style="font-size:10px;">${perSetCounts[s.id] || 0}</span>
+            </label>`
+          )
+          .join('')}
+      </div>
+      <button type="button" id="hl-pop-open-cfg" class="btn-secondary btn-sm full-width">Configure &amp; Run Sets...</button>
+    `;
+    $('hl-pop-text')?.addEventListener('change', (e) => {
+      const c = getMatterHighlightConfig();
+      c.applyInText = e.target.checked;
+      saveMatterHighlightConfig(c);
+      applyHighlightsToDocViewer();
+    });
+    $('hl-pop-native')?.addEventListener('change', (e) => {
+      const c = getMatterHighlightConfig();
+      c.applyInNative = e.target.checked;
+      saveMatterHighlightConfig(c);
+      applyHighlightsToDocViewer();
+    });
+    body.querySelectorAll('[data-pop-hl-idx]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const c = getMatterHighlightConfig();
+        c.sets[Number(cb.dataset.popHlIdx)].enabled = cb.checked;
+        saveMatterHighlightConfig(c);
+        applyHighlightsToDocViewer();
+      });
+    });
+  }
+  $('hl-pop-open-cfg')?.addEventListener('click', () => {
+    $('viewer-highlights-popover')?.classList.add('hidden');
+    openHighlightConfigModal();
+  });
+}
+
+$('btn-viewer-highlights-menu')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const pop = $('viewer-highlights-popover');
+  if (!pop) return;
+  const isOpening = pop.classList.contains('hidden');
+  pop.classList.toggle('hidden');
+  if (isOpening) applyHighlightsToDocViewer();
+});
+$('close-viewer-hl-popover')?.addEventListener('click', () => $('viewer-highlights-popover')?.classList.add('hidden'));
+$('viewer-highlights-popover')?.addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => $('viewer-highlights-popover')?.classList.add('hidden'));
+
+const _hlViewerEl = $('doc-viewer');
+if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
+  new MutationObserver(() => {
+    if (!_hlObserverPaused) applyHighlightsToDocViewer();
+  }).observe(_hlViewerEl, { childList: true, subtree: true });
+}

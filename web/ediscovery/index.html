@@ -465,10 +465,21 @@
               <button type="button" class="viewer-tab" data-vtab="text">Text</button>
               <button type="button" class="viewer-tab" data-vtab="metadata">Metadata</button>
             </div>
-            <div class="preview-actions">
+            <div class="preview-actions" style="position:relative;">
               <button type="button" id="btn-export-pdf" class="btn-tool" title="Download Bates-stamped PDF">Download PDF</button>
               <button type="button" id="btn-ocr" class="btn-tool" title="Run OCR text extraction">OCR File</button>
               <button type="button" id="btn-popout" class="btn-tool btn-tool-accent" title="Pop out document preview into a separate window">Pop Out ↗</button>
+              <button type="button" id="btn-viewer-highlights-menu" class="btn-tool" title="Persistent Highlighting Options" style="display:inline-flex;align-items:center;gap:5px;font-weight:700;">
+                <span style="font-size:14px;line-height:1;">&#9776;</span>
+                <span id="viewer-hl-hit-badge" class="hidden" style="background:#f59e0b;color:#fff;font-size:10px;padding:1px 5px;border-radius:999px;font-weight:700;">0</span>
+              </button>
+              <div id="viewer-highlights-popover" class="hidden" style="position:absolute;top:calc(100% + 6px);right:0;width:300px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,0.18);padding:12px 14px;z-index:90;text-align:left;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0;">
+                  <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Persistent Highlighting</strong>
+                  <button type="button" id="close-viewer-hl-popover" style="background:none;border:none;font-size:16px;color:#64748b;cursor:pointer;padding:0 4px;">&times;</button>
+                </div>
+                <div id="viewer-hl-popover-body" style="font-size:12px;"></div>
+              </div>
             </div>
           </div>
           <div id="preview-action-banner" class="preview-banner hidden"></div>
@@ -1100,6 +1111,22 @@
               <span>Enable Plugins</span>
             </label>
           </div>
+          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;">
+            <div>
+              <div style="font-weight:700;font-size:14px;color:#0f172a;display:flex;align-items:center;gap:8px;">
+                <span>Persistent Term Highlighting</span>
+                <span id="admin-hl-status-badge" class="badge badge-warn">Disabled</span>
+              </div>
+              <div class="muted" style="font-size:12px;margin-top:4px;">Relativity-style persistent highlight sets for this matter. Configure keyword sets, choose Native and/or Extracted Text highlighting, and run highlighting parameters across the case.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <button type="button" id="btn-open-hl-config" class="btn-secondary btn-sm">Configure &amp; Run Sets...</button>
+              <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:600;color:#0f172a;margin:0;">
+                <input id="admin-hl-toggle" type="checkbox" style="width:18px;height:18px;cursor:pointer;" />
+                <span>Enable Highlighting</span>
+              </label>
+            </div>
+          </div>
           <div id="admin-settings-msg" class="muted" style="font-size:12px;margin-top:10px;"></div>
         </div>
       </div>
@@ -1371,7 +1398,45 @@
       </div>
     </div>
 
+    <!-- PERSISTENT HIGHLIGHTING CONFIGURATION & EXECUTION MODAL -->
+    <div id="hl-config-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:760px;width:94vw;max-height:88vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Persistent Highlighting Sets &amp; Execution</h2>
+            <p class="muted" style="font-size:12px;margin:2px 0 0;">Define term sets for this matter, choose where highlights render, and run highlighting parameters across the case.</p>
+          </div>
+          <button type="button" id="close-hl-config-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
+        </div>
+
+        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:12px;">
+          <strong style="font-size:12px;text-transform:uppercase;color:#334155;">Render Scope:</strong>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;margin:0;cursor:pointer;">
+            <input id="hl-opt-text" type="checkbox" checked style="width:auto;" />
+            <span>Highlight in Extracted Text</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;margin:0;cursor:pointer;">
+            <input id="hl-opt-native" type="checkbox" checked style="width:auto;" />
+            <span>Highlight in Native Viewer</span>
+          </label>
+          <button type="button" id="hl-add-set-btn" class="btn-secondary btn-sm" style="margin-left:auto;">+ Add Highlight Set</button>
+        </div>
+
+        <div id="hl-sets-editor" style="overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:10px;padding-right:4px;margin-bottom:12px;"></div>
+
+        <div id="hl-run-status" class="status-banner hidden" style="margin-bottom:10px;"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:10px;border-top:1px solid #e2e8f0;">
+          <span class="muted" style="font-size:11.5px;">Terms are case-insensitive and support multi-word phrases (one per line).</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="hl-cancel-btn" class="btn-secondary">Close</button>
+            <button type="button" id="hl-run-btn" class="btn-discovery">Save &amp; Run Highlighting Parameters</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201g"></script>
+  <script src="/app.js?v=20261201h"></script>
 </body>
 </html>
