@@ -636,6 +636,9 @@ async function renderTicketDetail() {
 
   const resolvedMatter = state.matters.find((m) => String(m.matter_code) === String(t.matter_code));
   const resolvedClientName = t.client_name || resolvedMatter?.client || '—';
+  const clientSlug = (resolvedClientName || 'client').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'client';
+  const dropSlug = (t.carrier_tracking && t.carrier_tracking !== 'Electronic') ? t.carrier_tracking : `TASK-${formatTaskId(t.ticket_id)}`;
+  const resolvedFilePath = t.source_file_path || `/tracer-ftp/clients/${clientSlug}/Matter_${t.matter_code || '0000'}/${dropSlug}/01_PREP_WORKSPACE/`;
   const isPhysicalMedia = t.media_type && t.media_type !== 'Electronic Drop';
   if (state.activeIssueTab === 'overview' && !isPhysicalMedia) {
     state.activeIssueTab = 'receipts';
@@ -733,6 +736,13 @@ async function renderTicketDetail() {
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Dedupe &amp; De-NIST</div><strong>Global · NIST NSRL ON</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">OCR &amp; Hidden Content</div><strong>Auto-OCR · Preserve Hidden</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Exception &amp; Publish Gate</div><strong>Quarantine · Hold for QA</strong></div>
+      </div>
+      <div style="margin-top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="min-width:0;flex:1;">
+          <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:2px;">Source File Path / Staging Location</div>
+          <code id="ticket-source-path" style="font-size:12px;color:#0f172a;word-break:break-all;">${resolvedFilePath}</code>
+        </div>
+        <button type="button" id="copy-source-path-btn" class="btn-secondary btn-sm" style="flex-shrink:0;">Copy Path</button>
       </div>
     </div>
 
@@ -863,6 +873,14 @@ async function renderTicketDetail() {
   $('back-to-queue-btn').addEventListener('click', () => {
     $('issue-shell').classList.add('hidden');
     $('queue-shell').classList.remove('hidden');
+  });
+  $('copy-source-path-btn')?.addEventListener('click', async () => {
+    const btn = $('copy-source-path-btn');
+    try {
+      await navigator.clipboard.writeText(resolvedFilePath);
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = 'Copy Path'; }, 1500);
+    } catch {}
   });
   $('ticket-props-toggle-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
