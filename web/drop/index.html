@@ -27,28 +27,28 @@
   </div>
 
   <main class="container">
-    <!-- Guided Welcome & Role-Direction Landing Banner -->
-    <section class="drop-hero-landing">
+    <!-- Guided Welcome & Role-Direction Landing Screen (shown first; forms hidden until a path is chosen) -->
+    <section id="drop-landing-screen" class="drop-hero-landing" style="margin-top:24px;padding:32px 28px;">
       <div class="drop-hero-top">
         <div>
-          <h1 style="margin:0;font-size:22px;color:#0f172a;">Welcome to tracer Drop</h1>
-          <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Tell us what you're here to do today and we'll guide you straight to the right workflow.</p>
+          <h1 style="margin:0;font-size:24px;color:#0f172a;">Welcome to tracer Drop</h1>
+          <p class="muted" style="margin:6px 0 0;font-size:14px;">Choose your path below before entering any information so you're in the right workspace.</p>
         </div>
         <div class="drop-steps-strip">
-          <span><strong>1.</strong> Enter Matter &amp; Sender</span>
+          <span><strong>1.</strong> Choose Your Path</span>
           <span>&rarr;</span>
-          <span><strong>2.</strong> Drop Evidence Files</span>
+          <span><strong>2.</strong> Upload or Collect</span>
           <span>&rarr;</span>
-          <span><strong>3.</strong> Instant Receipt &amp; Handoff</span>
+          <span><strong>3.</strong> Instant Receipt</span>
         </div>
       </div>
-      <div class="drop-role-grid">
-        <button type="button" class="drop-role-card active" onclick="document.querySelector('.mode-tab[data-tab=upload]')?.click(); document.getElementById('d-firm')?.focus(); document.getElementById('drop-form')?.scrollIntoView({behavior:'smooth',block:'center'});">
+      <div class="drop-role-grid" style="margin-top:20px;">
+        <button type="button" class="drop-role-card" onclick="document.getElementById('drop-landing-screen')?.classList.add('hidden'); document.getElementById('drop-path-back-bar')?.classList.remove('hidden'); document.querySelector('.mode-tab[data-tab=upload]')?.click(); document.getElementById('tab-upload')?.classList.remove('hidden'); document.getElementById('d-firm')?.focus();">
           <div class="drop-role-badge client">For Counsel &amp; Clients</div>
           <div class="drop-role-title">Send Data to the Discovery Team &rarr;</div>
           <div class="drop-role-desc">Upload custodian files, emails, PDFs, or spreadsheets into your matter's isolated folder. Files are automatically receipted and handed off to our eDiscovery team.</div>
         </button>
-        <button type="button" class="drop-role-card" onclick="document.querySelector('.mode-tab[data-tab=queue]')?.click();">
+        <button type="button" class="drop-role-card" onclick="document.getElementById('drop-landing-screen')?.classList.add('hidden'); document.getElementById('drop-path-back-bar')?.classList.remove('hidden'); document.querySelector('.mode-tab[data-tab=queue]')?.click();">
           <div class="drop-role-badge staff">For Project Managers &amp; Staff</div>
           <div class="drop-role-title">Collect &amp; Manage Incoming Drops &rarr;</div>
           <div class="drop-role-desc">Review incoming client packages, verify Drop IDs and chain-of-custody receipts, and pull staged data directly into tracer Desk or tracer Discovery.</div>
@@ -56,8 +56,12 @@
       </div>
     </section>
 
-    <!-- TAB 1: Client / Law Firm Write-Only FTP Upload -->
-    <section id="tab-upload" class="tab-panel">
+    <div id="drop-path-back-bar" class="hidden" style="margin-bottom:12px;">
+      <button type="button" class="btn-secondary btn-sm" onclick="document.getElementById('drop-landing-screen')?.classList.remove('hidden'); document.getElementById('drop-path-back-bar')?.classList.add('hidden'); document.getElementById('tab-upload')?.classList.add('hidden'); document.getElementById('tab-queue')?.classList.add('hidden');">&larr; Back to Path Selection</button>
+    </div>
+
+    <!-- TAB 1: Client / Law Firm Write-Only FTP Upload (hidden until path selected) -->
+    <section id="tab-upload" class="tab-panel hidden">
       <div class="ftp-workspace">
         <!-- Left Pane: Isolated Firm Directory Preview -->
         <aside class="ftp-sidebar card">
