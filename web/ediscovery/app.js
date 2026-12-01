@@ -1054,9 +1054,38 @@ function renderDocumentPreview() {
     }
     const hlBody = highlightKeywords(safeText);
     const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes(ext);
+    const isAudio = ['mp3', 'wav', 'm4a', 'ogg', 'flac'].includes(ext);
+    const isVideo = ['mp4', 'webm', 'mov'].includes(ext);
+    if (isAudio || isVideo) {
+      const mediaUrl = `/api/documents/${encodeURIComponent(d.doc_id)}/native?token=${encodeURIComponent(state.token || '')}`;
+      $('doc-viewer').innerHTML = `
+        <div style="padding:20px;text-align:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin:12px;">
+          <div style="font-size:13px;font-weight:600;color:#0f172a;margin-bottom:12px;">${(d.filename || d.control_number || '').replace(/</g, '&lt;')}</div>
+          ${isVideo
+            ? `<video controls style="max-width:100%;max-height:62vh;border-radius:8px;background:#000;" src="${mediaUrl}"></video>`
+            : `<audio controls style="width:100%;max-width:540px;" src="${mediaUrl}"></audio>`}
+        </div>`;
+      return;
+    }
+    const emailAttachments = isEmail
+      ? (state.docs || []).filter((x) => x.parent_doc_id === d.doc_id || (d.family_id && x.family_id === d.family_id && x.doc_id !== d.doc_id))
+      : [];
+    const emailHeaderHtml = isEmail
+      ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:10px;font-size:12px;">
+          <div style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:6px;">${(d.subject || d.filename || '(No Subject)').replace(/</g, '&lt;')}</div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:4px 12px;color:#334155;">
+            <div><span class="muted">From:</span> <strong>${(d.email_from || d.author || d.custodian || '—').replace(/</g, '&lt;')}</strong></div>
+            <div><span class="muted">Date:</span> <strong>${(d.sent_date || d.ingested_at || '—').slice(0, 19)}</strong></div>
+            <div><span class="muted">To:</span> <strong>${(d.email_to || '—').replace(/</g, '&lt;')}</strong></div>
+            <div><span class="muted">Custodian:</span> <strong>${(d.custodian || '—').replace(/</g, '&lt;')}</strong></div>
+          </div>
+          ${emailAttachments.length ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="muted">Attachments (${emailAttachments.length}):</span>${emailAttachments.map((a) => `<button type="button" class="btn-secondary btn-sm email-att-chip" data-att-doc="${a.doc_id}" style="padding:2px 8px;font-size:11px;">${(a.filename || a.control_number).replace(/</g, '&lt;')}</button>`).join('')}</div>` : ''}
+        </div>`
+      : '';
     const hlSubj = isEmail ? highlightKeywords(safeSubject) : { html: '', count: 0 };
     const totalHits = hlBody.count + hlSubj.count;
     $('doc-viewer').innerHTML = `
+      ${emailHeaderHtml}
       ${totalHits > 0 ? `<div style="margin-bottom:8px;"><span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${totalHits} hit${totalHits === 1 ? '' : 's'} highlighted</span></div>` : ''}
       <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:14px 16px;">
         ${isEmail ? `<div style="font-weight:700;font-size:14.5px;margin-bottom:4px;color:#0f172a;">${hlSubj.html}</div><div class="muted" style="font-size:12px;margin-bottom:12px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'}</div>` : ''}
@@ -6250,4 +6279,10 @@ document.querySelector('[data-ctx="family"]')?.addEventListener('click', () => {
     renderRelatedItemsModal();
     $('related-items-modal')?.classList.remove('hidden');
   }, 50);
+});
+$('doc-viewer')?.addEventListener('click', (e) => {
+  const chip = e.target.closest('.email-att-chip');
+  if (!chip) return;
+  const target = (state.docs || []).find((x) => x.doc_id === chip.dataset.attDoc);
+  if (target && typeof selectDocument === 'function') selectDocument(target);
 });
