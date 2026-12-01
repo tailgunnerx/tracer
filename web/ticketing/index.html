@@ -926,7 +926,29 @@
           <textarea id="nt-desc" rows="3" placeholder="Scope, Bates prefix, slipsheet rules, and handling instructions (no sensitive PII or raw passwords)" required></textarea>
         </label>
 
-        <div id="coc-section" class="coc-form-box">
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin:10px 0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+            <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Ingestion Data Source Mode</strong>
+            <div style="display:flex;gap:6px;">
+              <button type="button" id="nt-src-mode-path" class="btn-primary btn-sm" data-src-mode="filepath">File Path Location</button>
+              <button type="button" id="nt-src-mode-media" class="btn-secondary btn-sm" data-src-mode="media">Media Ticket / Drop</button>
+            </div>
+          </div>
+          <div id="nt-src-path-wrap">
+            <label style="margin:0;">
+              <span>Working / Staging File Path Location</span>
+              <input id="nt-file-path" type="text" placeholder="e.g., \\vault\prep\Matter_1002\Custodian_Batch_01\ or /tracer-ftp/clients/kroll/Matter_1002/01_PREP_WORKSPACE/" />
+            </label>
+          </div>
+          <div id="nt-src-media-wrap" class="hidden">
+            <label style="margin:0;">
+              <span>Linked Media Ticket / Drop ID</span>
+              <input id="nt-media-ticket-ref" type="text" placeholder="e.g., MED-1004 or DROP-SPX-Q4" />
+            </label>
+          </div>
+        </div>
+
+        <div id="coc-section" class="coc-form-box hidden">
           <div class="coc-form-title">Physical Media, Chain-of-Custody &amp; Conversion Markers</div>
           <div class="modal-grid-2">
             <label>
@@ -985,6 +1007,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261201l"></script>
+  <script src="/app.js?v=20261201m"></script>
 </body>
 </html>

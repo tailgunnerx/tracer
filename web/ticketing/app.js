@@ -637,8 +637,10 @@ async function renderTicketDetail() {
   const resolvedMatter = state.matters.find((m) => String(m.matter_code) === String(t.matter_code));
   const resolvedClientName = t.client_name || resolvedMatter?.client || '—';
   const clientSlug = (resolvedClientName || 'client').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'client';
-  const dropSlug = (t.carrier_tracking && t.carrier_tracking !== 'Electronic') ? t.carrier_tracking : `TASK-${formatTaskId(t.ticket_id)}`;
-  const resolvedFilePath = t.source_file_path || `/tracer-ftp/clients/${clientSlug}/Matter_${t.matter_code || '0000'}/${dropSlug}/01_PREP_WORKSPACE/`;
+  const rawTracking = (t.carrier_tracking || '').trim();
+  const isDirectPath = /^([/\\]|[A-Za-z]:[\\/])/.test(rawTracking);
+  const dropSlug = (rawTracking && rawTracking !== 'Electronic' && !isDirectPath) ? rawTracking : `TASK-${formatTaskId(t.ticket_id)}`;
+  const resolvedFilePath = t.source_file_path || (isDirectPath ? rawTracking : `/tracer-ftp/clients/${clientSlug}/Matter_${t.matter_code || '0000'}/${dropSlug}/01_PREP_WORKSPACE/`);
   const isPhysicalMedia = t.media_type && t.media_type !== 'Electronic Drop';
   if (state.activeIssueTab === 'overview' && !isPhysicalMedia) {
     state.activeIssueTab = 'receipts';
@@ -2060,8 +2062,28 @@ $('new-sow-form')?.addEventListener('submit', async (e) => {
   $('new-sow-form').reset();
   await refreshData();
 });
+let ntSourceMode = 'filepath';
+function setNtSourceMode(mode) {
+  ntSourceMode = mode;
+  const isPath = mode === 'filepath';
+  $('nt-src-mode-path')?.classList.toggle('btn-primary', isPath);
+  $('nt-src-mode-path')?.classList.toggle('btn-secondary', !isPath);
+  $('nt-src-mode-media')?.classList.toggle('btn-primary', !isPath);
+  $('nt-src-mode-media')?.classList.toggle('btn-secondary', isPath);
+  $('nt-src-path-wrap')?.classList.toggle('hidden', !isPath);
+  $('nt-src-media-wrap')?.classList.toggle('hidden', isPath);
+  $('coc-section')?.classList.toggle('hidden', isPath);
+}
+$('nt-src-mode-path')?.addEventListener('click', () => setNtSourceMode('filepath'));
+$('nt-src-mode-media')?.addEventListener('click', () => setNtSourceMode('media'));
+
 $('new-ticket-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const directPath = $('nt-file-path')?.value.trim() || '';
+  const mediaRef = $('nt-media-ticket-ref')?.value.trim() || '';
+  const carrierVal = ntSourceMode === 'filepath'
+    ? (directPath || $('nt-carrier').value.trim())
+    : (mediaRef || $('nt-carrier').value.trim());
   const created = await api('/api/tickets', {
     method: 'POST',
     body: JSON.stringify({
@@ -2073,7 +2095,7 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
       billing_code: $('nt-billing').value.trim(),
       title: $('nt-title').value.trim(),
       description: $('nt-desc').value.trim(),
-      carrier_tracking: $('nt-carrier').value.trim(),
+      carrier_tracking: carrierVal,
       evidence_seal_no: $('nt-seal').value.trim(),
       media_serial_no: $('nt-serial').value.trim(),
       hsm_key_ref: $('nt-hsm').value.trim(),
