@@ -968,7 +968,6 @@ function renderDocumentPreview() {
                       <span class="muted" style="font-size:11.5px;">${wb.SheetNames.length} sheet${wb.SheetNames.length === 1 ? '' : 's'} · ${rows.length} rows × ${maxCols} cols${hiddenSheets ? ` · ${hiddenSheets} hidden` : ''}</span>
                     </div>
                     <div style="display:flex;align-items:center;gap:6px;">
-                      <button type="button" id="xl-grid-btn" class="btn-secondary btn-sm">${showGrid ? 'Gridlines: ON' : 'Gridlines: OFF'}</button>
                       <button type="button" id="xl-zoom-out" class="btn-secondary btn-sm">−</button>
                       <span id="xl-zoom-lbl" style="font-size:11.5px;min-width:38px;text-align:center;">${xlZoom}%</span>
                       <button type="button" id="xl-zoom-in" class="btn-secondary btn-sm">+</button>
@@ -2958,7 +2957,6 @@ function renderPopoutWindow() {
                     <span style="font-size:11.5px;color:#64748b;">${wb.SheetNames.length} sheets · ${rows.length} rows × ${maxCols} cols</span>
                   </div>
                   <div style="display:flex;align-items:center;gap:6px;">
-                    <button type="button" id="pop-xl-grid" class="nav-btn">${showGrid ? 'Gridlines: ON' : 'Gridlines: OFF'}</button>
                     <button type="button" id="pop-xl-zout" class="nav-btn">−</button>
                     <span style="font-size:11.5px;min-width:36px;text-align:center;">${xlZoom}%</span>
                     <button type="button" id="pop-xl-zin" class="nav-btn">+</button>
