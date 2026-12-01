@@ -5350,3 +5350,89 @@ function renderFamilyConsistencyModal() {
 }
 $('open-family-qc-modal')?.addEventListener('click', () => { renderFamilyConsistencyModal(); $('family-qc-modal')?.classList.remove('hidden'); });
 $('close-family-qc-modal')?.addEventListener('click', () => $('family-qc-modal')?.classList.add('hidden'));
+
+// ===== INLINE COLUMN FILTERING =====
+let _inlineColFiltersEnabled = false;
+function renderInlineColumnFilterRow() {
+  const thead = $('docs-thead');
+  if (!thead) return;
+  thead.querySelector('tr.inline-filter-row')?.remove();
+  if (!_inlineColFiltersEnabled) {
+    document.querySelectorAll('#docs-tbody tr').forEach((tr) => { tr.style.display = ''; });
+    return;
+  }
+  const headerRow = thead.querySelector('tr');
+  if (!headerRow) return;
+  const cols = Array.from(headerRow.children);
+  const ftr = document.createElement('tr');
+  ftr.className = 'inline-filter-row';
+  ftr.style.background = '#f8fafc';
+  cols.forEach((th, idx) => {
+    const td = document.createElement('th');
+    td.style.padding = '3px 4px';
+    if (th.querySelector('input[type="checkbox"]') || !th.textContent.trim()) {
+      td.innerHTML = '';
+    } else {
+      td.innerHTML = `<input type="text" data-col-flt="${idx}" placeholder="Filter..." style="width:100%;min-width:54px;padding:3px 5px;font-size:11px;font-weight:400;border:1px solid #cbd5e1;border-radius:4px;background:#fff;" />`;
+    }
+    ftr.appendChild(td);
+  });
+  thead.appendChild(ftr);
+  ftr.querySelectorAll('input[data-col-flt]').forEach((inp) => {
+    inp.addEventListener('input', applyInlineColumnFilters);
+  });
+}
+
+function applyInlineColumnFilters() {
+  const inputs = Array.from(document.querySelectorAll('#docs-thead input[data-col-flt]'));
+  const active = inputs.map((i) => ({ idx: Number(i.dataset.colFlt), val: i.value.trim().toLowerCase() })).filter((x) => x.val);
+  let visible = 0;
+  document.querySelectorAll('#docs-tbody tr').forEach((tr) => {
+    const ok = active.every((f) => (tr.children[f.idx]?.textContent || '').toLowerCase().includes(f.val));
+    tr.style.display = ok ? '' : 'none';
+    if (ok) visible++;
+  });
+  const cnt = $('review-hit-count');
+  if (cnt && active.length) cnt.textContent = `${visible} / ${(state.docs || []).length} docs`;
+}
+
+$('toggle-inline-col-filters')?.addEventListener('click', () => {
+  _inlineColFiltersEnabled = !_inlineColFiltersEnabled;
+  renderInlineColumnFilterRow();
+});
+
+// ===== SEARCH HISTORY (RECENT QUERIES) =====
+function getSearchHistory() {
+  try { return JSON.parse(localStorage.getItem('tracer_search_history') || '[]'); } catch { return []; }
+}
+function pushSearchHistory(q) {
+  const clean = (q || '').trim();
+  if (!clean) return;
+  const hist = [clean, ...getSearchHistory().filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+  try { localStorage.setItem('tracer_search_history', JSON.stringify(hist)); } catch {}
+  renderSearchHistoryChips();
+}
+function renderSearchHistoryChips() {
+  const host = $('search-history-chips');
+  if (!host) return;
+  const hist = getSearchHistory();
+  if (!hist.length) { host.classList.add('hidden'); return; }
+  host.classList.remove('hidden');
+  host.innerHTML = hist
+    .map((q) => `<button type="button" class="btn-secondary btn-sm sh-chip" data-sh-q="${q.replace(/"/g, '&quot;')}" style="padding:1px 6px;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Re-run search: ${q.replace(/"/g, '&quot;')}">${q.replace(/</g, '&lt;')}</button>`)
+    .join('');
+  host.querySelectorAll('.sh-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const inp = $('left-search-q');
+      if (inp) {
+        inp.value = btn.dataset.shQ;
+        $('left-search-form')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      }
+    });
+  });
+}
+$('left-search-form')?.addEventListener('submit', () => {
+  const q = $('left-search-q')?.value;
+  if (q && q.trim()) pushSearchHistory(q);
+});
+renderSearchHistoryChips();

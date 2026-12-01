@@ -376,6 +376,7 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
               </button>
             </div>
+            <div id="search-history-chips" class="hidden" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;"></div>
           </form>
         </div>
         <div class="left-switcher">
@@ -432,6 +433,7 @@
                 <button type="button" id="btn-grid-actions-menu" class="btn-secondary btn-sm" title="Grid Actions &amp; Tools" style="display:inline-flex;align-items:center;justify-content:center;padding:4px 8px;font-size:14px;line-height:1;">&#9776;</button>
                 <div id="grid-actions-popover" class="hidden" style="position:absolute;top:calc(100% + 6px);right:0;width:210px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 28px rgba(15,23,42,0.16);padding:6px;z-index:95;display:flex;flex-direction:column;gap:2px;">
                   <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;padding:4px 8px;">Document Grid Tools</div>
+                  <button type="button" id="toggle-inline-col-filters" class="ctx-item" style="width:100%;text-align:left;">Toggle Column Filters</button>
                   <button type="button" id="open-mass-edit-modal" class="ctx-item" style="width:100%;text-align:left;">Mass Edit &amp; Tagging</button>
                   <button type="button" id="open-tally-modal" class="ctx-item" style="width:100%;text-align:left;">Column Tally</button>
                   <button type="button" id="open-str-modal" class="ctx-item" style="width:100%;text-align:left;">Search Term Report (STR)</button>
@@ -1600,6 +1602,6 @@
     </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201p"></script>
+  <script src="/app.js?v=20261201q"></script>
 </body>
 </html>
