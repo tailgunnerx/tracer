@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+pub mod review_workflow;
 mod tiff_render;
 
 use anyhow::{anyhow, Context, Result};
@@ -653,6 +654,7 @@ impl VaultEngine {
         for sql in migrations {
             let _ = conn.execute(sql, []);
         }
+        review_workflow::init_review_workflow_schema(&conn)?;
 
         let mut schema_builder = Schema::builder();
         let doc_id = schema_builder.add_text_field("doc_id", STRING | STORED);

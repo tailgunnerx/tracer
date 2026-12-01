@@ -4088,3 +4088,233 @@ showWorkspace = function () {
   _origDiscShowWs();
   mountEnterpriseUserMenus();
 };
+
+// ---------------------------------------------------------------------------
+// Embedded Document Review Workflow Subsystem (Phases 3 & 4 UI)
+// ---------------------------------------------------------------------------
+const reviewWf = {
+  sessionId: `SES-${Math.random().toString(36).slice(2, 10).toUpperCase()}`,
+  activeQueue: null,
+  activeBatch: null,
+  lastDecisions: null,
+  lastMetrics: null,
+};
+
+async function loadReviewCenter() {
+  if (!state.activeMatterCode) return;
+  try {
+    const qs = await api(`/api/review/queues?workspace_id=${encodeURIComponent(state.activeMatterCode)}`);
+    renderReviewQueues(qs);
+    await loadReviewMetrics();
+  } catch (err) {
+    console.error('loadReviewCenter error:', err);
+  }
+}
+
+function renderReviewQueues(queues) {
+  const el = $('rq-queues-list');
+  if (!el) return;
+  if (!queues || !queues.length) {
+    el.innerHTML = `<div class="muted" style="font-size:12.5px;">No review queues created for Matter #${state.activeMatterCode} yet. Create one above to start family-aware batched or linear review.</div>`;
+    return;
+  }
+  el.innerHTML = `
+    <table class="data-table compact-table">
+      <thead><tr><th>Queue Name</th><th>Type</th><th>Status</th><th>Progress / Burndown</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${queues.map((q) => {
+          const pct = q.total_docs > 0 ? Math.round((q.coded_docs / q.total_docs) * 100) : 0;
+          return `<tr>
+            <td><strong>${q.name}</strong><div class="muted" style="font-size:11px;"><code>${q.queue_id}</code> · Batch size ${q.batch_size}</div></td>
+            <td><span class="badge badge-ok">${q.queue_type}</span></td>
+            <td><span class="badge ${q.status === 'ACTIVE' ? 'badge-ok' : 'badge-warn'}">${q.status}</span></td>
+            <td style="min-width:170px;">
+              <div style="font-size:11.5px;margin-bottom:3px;"><strong>${q.coded_docs}</strong> / ${q.total_docs} coded (${pct}%)</div>
+              <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden;"><div style="height:100%;width:${pct}%;background:#10b981;"></div></div>
+            </td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-secondary btn-sm rq-toggle-status" data-qid="${q.queue_id}" data-next="${q.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'}">${q.status === 'ACTIVE' ? 'Pause' : 'Start'}</button>
+              ${q.queue_type === 'BATCHED'
+                ? `<button type="button" class="btn-discovery btn-sm rq-open-batches" data-qid="${q.queue_id}" data-qname="${q.name.replace(/"/g, '&quot;')}">View Batches</button>`
+                : `<button type="button" class="btn-discovery btn-sm rq-launch-linear" data-qid="${q.queue_id}" data-qname="${q.name.replace(/"/g, '&quot;')}">Launch Linear Review →</button>`
+              }
+            </td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>`;
+
+  el.querySelectorAll('.rq-toggle-status').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/api/review/queues/${encodeURIComponent(btn.dataset.qid)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: btn.dataset.next }),
+      });
+      await loadReviewCenter();
+    });
+  });
+
+  el.querySelectorAll('.rq-open-batches').forEach((btn) => {
+    btn.addEventListener('click', () => loadReviewBatches(btn.dataset.qid, btn.dataset.qname));
+  });
+
+  el.querySelectorAll('.rq-launch-linear').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await api(`/api/review/queues/${encodeURIComponent(btn.dataset.qid)}/next`, { method: 'POST' });
+      reviewWf.activeQueue = { queue_id: btn.dataset.qid, name: btn.dataset.qname, queue_type: 'LINEAR' };
+      reviewWf.activeBatch = null;
+      switchMatterApp('search');
+      if (res.next_doc_id) await openDocument(res.next_doc_id);
+    });
+  });
+}
+
+async function loadReviewBatches(queueId, queueName) {
+  const card = $('rq-batches-card');
+  const tbody = $('rq-batches-tbody');
+  if (!card || !tbody) return;
+  if ($('rq-batches-title')) $('rq-batches-title').textContent = `${queueName} (${queueId})`;
+  card.classList.remove('hidden');
+  const batches = await api(`/api/review/queues/${encodeURIComponent(queueId)}/batches`);
+  tbody.innerHTML = batches.map((b) => `
+    <tr>
+      <td><strong>Batch #${b.batch_number}</strong></td>
+      <td><code>${b.batch_id}</code></td>
+      <td>${b.coded_docs} / ${b.total_docs}</td>
+      <td><span class="badge ${b.status === 'COMPLETE' ? 'badge-ok' : b.status === 'CHECKED_OUT' ? 'badge-warn' : ''}">${b.status}</span></td>
+      <td>${b.assigned_to || '—'}</td>
+      <td style="display:flex;gap:6px;">
+        <button type="button" class="btn-discovery btn-sm rb-checkout" data-bid="${b.batch_id}" data-qid="${queueId}" data-qname="${queueName.replace(/"/g, '&quot;')}">Check Out &amp; Review →</button>
+        ${b.status === 'CHECKED_OUT' ? `<button type="button" class="btn-secondary btn-sm rb-force-in" data-bid="${b.batch_id}" data-qid="${queueId}" data-qname="${queueName.replace(/"/g, '&quot;')}">Force Check-In</button>` : ''}
+      </td>
+    </tr>`).join('');
+
+  tbody.querySelectorAll('.rb-checkout').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const b = await api(`/api/review/batches/${encodeURIComponent(btn.dataset.bid)}/checkout`, { method: 'POST' });
+        reviewWf.activeQueue = { queue_id: btn.dataset.qid, name: btn.dataset.qname, queue_type: 'BATCHED' };
+        reviewWf.activeBatch = b;
+        switchMatterApp('search');
+        if (b.doc_ids && b.doc_ids.length) await openDocument(b.doc_ids[0]);
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+
+  tbody.querySelectorAll('.rb-force-in').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/api/review/batches/${encodeURIComponent(btn.dataset.bid)}/checkin`, {
+        method: 'POST',
+        body: JSON.stringify({ status: 'PENDING' }),
+      });
+      await loadReviewBatches(btn.dataset.qid, btn.dataset.qname);
+    });
+  });
+}
+
+async function loadReviewMetrics() {
+  if (!state.activeMatterCode) return;
+  const dt = Number($('rm-downtime-min')?.value || 15);
+  const df = $('rm-date-from')?.value || '';
+  const dtTo = $('rm-date-to')?.value || '';
+  const params = new URLSearchParams({ workspace_id: state.activeMatterCode, downtime_threshold_minutes: String(dt) });
+  if (df) params.set('date_from', df);
+  if (dtTo) params.set('date_to', dtTo);
+  const m = await api(`/api/review/metrics?${params.toString()}`);
+  reviewWf.lastMetrics = m;
+
+  const ov = m.qc_overturns || { total_qc_comparisons: 0, overturn_count: 0, overturn_rate: 0, by_field: [] };
+  if ($('rm-overturn-summary')) {
+    $('rm-overturn-summary').innerHTML = `
+      <div style="display:flex;gap:12px;flex-wrap:wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;font-size:12.5px;">
+        <span><strong>QC Overturn Rate:</strong> ${ov.overturn_rate}% (${ov.overturn_count} / ${ov.total_qc_comparisons} comparisons)</span>
+        ${(ov.by_field || []).map((f) => `<span class="muted">${f.field_id}: ${f.overturn_rate}% (${f.overturns}/${f.comparisons})</span>`).join('')}
+      </div>`;
+  }
+  const tbody = $('rm-productivity-tbody');
+  if (tbody) {
+    if (!m.reviewers || !m.reviewers.length) {
+      tbody.innerHTML = `<tr><td colspan="10" class="muted">No review audit events recorded for this matter yet. Code documents in Review to populate live productivity metrics.</td></tr>`;
+    } else {
+      tbody.innerHTML = m.reviewers.map((r) => `
+        <tr>
+          <td><strong>${r.user_id}</strong></td>
+          <td>${Math.floor(r.active_usage_seconds / 60)}m ${r.active_usage_seconds % 60}s</td>
+          <td>${r.total_views} / ${r.distinct_views}</td>
+          <td>${r.total_edits} / ${r.distinct_edits}</td>
+          <td><strong>${r.distinct_edits_per_hour}</strong></td>
+          <td>${r.avg_seconds_per_doc}s</td>
+          <td>${r.positive_rate}%</td>
+          <td>${r.mass_edits}</td>
+          <td>${r.propagations}</td>
+          <td>${r.skips}</td>
+        </tr>`).join('');
+    }
+  }
+}
+
+$('rq-create-btn')?.addEventListener('click', async () => {
+  const name = ($('rq-name')?.value || '').trim();
+  const msg = $('rw-save-msg');
+  if (!name) {
+    if (msg) msg.textContent = 'Enter a Queue Name first.';
+    return;
+  }
+  try {
+    const q = await api('/api/review/queues', {
+      method: 'POST',
+      body: JSON.stringify({
+        workspace_id: state.activeMatterCode,
+        name,
+        queue_type: $('rq-type')?.value || 'BATCHED',
+        batch_size: Number($('rq-batch-size')?.value || 25),
+        unreviewed_only: Boolean($('rq-unreviewed-only')?.checked),
+      }),
+    });
+    if ($('rq-name')) $('rq-name').value = '';
+    if (msg) msg.textContent = `Created ${q.queue_type} queue "${q.name}" (${q.total_docs} docs).`;
+    await loadReviewCenter();
+  } catch (err) {
+    if (msg) msg.textContent = err.message;
+  }
+});
+
+$('rq-refresh-btn')?.addEventListener('click', loadReviewCenter);
+$('rm-refresh-btn')?.addEventListener('click', loadReviewMetrics);
+$('rm-export-csv-btn')?.addEventListener('click', () => {
+  const rows = reviewWf.lastMetrics?.reviewers || [];
+  const header = 'reviewer,active_seconds,total_views,distinct_views,total_edits,distinct_edits,edits_per_hour,avg_sec_per_doc,positive_rate,mass_edits,propagations,skips';
+  const csv = [header, ...rows.map((r) => [r.user_id, r.active_usage_seconds, r.total_views, r.distinct_views, r.total_edits, r.distinct_edits, r.distinct_edits_per_hour, r.avg_seconds_per_doc, r.positive_rate, r.mass_edits, r.propagations, r.skips].join(','))].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = `tracer_review_productivity_${state.activeMatterCode || 'matter'}.csv`;
+  a.click();
+});
+
+// Auto-load Review Center when clicking the Review Workflows admin sub-tab
+document.querySelector('.admin-stab[data-asub="workflows"]')?.addEventListener('click', loadReviewCenter);
+
+// Keyboard shortcuts in Document Review: Ctrl+Enter (Save & Next) & Alt+S (Skip + Audit)
+document.addEventListener('keydown', async (e) => {
+  if ($('tab-search')?.classList.contains('hidden') || !state.selectedDoc) return;
+  if (e.ctrlKey && e.key === 'Enter') {
+    e.preventDefault();
+    $('save-coding-btn')?.click();
+  } else if (e.altKey && (e.key === 's' || e.key === 'S')) {
+    e.preventDefault();
+    api('/api/review/audit', {
+      method: 'POST',
+      body: JSON.stringify({
+        workspace_id: state.activeMatterCode || state.selectedDoc.matter_code,
+        queue_id: reviewWf.activeQueue?.queue_id || null,
+        document_id: state.selectedDoc.doc_id,
+        session_id: reviewWf.sessionId,
+        event_type: 'SKIP',
+      }),
+    }).catch(() => {});
+    const idx = state.docs.findIndex((x) => x.doc_id === state.selectedDoc.doc_id);
+    if (idx >= 0 && idx + 1 < state.docs.length) openDocument(state.docs[idx + 1].doc_id);
+  }
+});

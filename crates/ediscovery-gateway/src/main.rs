@@ -144,6 +144,17 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/productions/concordance", get(export_concordance))
         .route("/api/productions/tagged", get(list_production_tagged))
         .route("/api/productions", get(list_productions).post(create_production))
+        // Embedded Document Review Workflow Subsystem (Phases 1-4)
+        .route("/api/review/layouts", get(list_review_layouts))
+        .route("/api/review/queues", get(list_review_queues).post(create_review_queue))
+        .route("/api/review/queues/:queue_id/status", patch(update_review_queue_status))
+        .route("/api/review/queues/:queue_id/batches", get(list_review_batches))
+        .route("/api/review/queues/:queue_id/next", post(next_linear_queue_doc))
+        .route("/api/review/batches/:batch_id/checkout", post(checkout_review_batch))
+        .route("/api/review/batches/:batch_id/checkin", post(checkin_review_batch))
+        .route("/api/review/documents/:doc_id/code", post(code_document_workflow))
+        .route("/api/review/audit", post(record_review_audit))
+        .route("/api/review/metrics", get(get_review_metrics))
         .route("/api/productions/:prod_id/image", post(image_production))
         .route("/api/productions/:prod_id/counsel-qc", post(approve_production_qc))
         .route("/api/productions/:prod_id/run", post(run_production))
@@ -1561,5 +1572,202 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(replay_resp.status(), StatusCode::FORBIDDEN);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Embedded Document Review Workflow Subsystem Handlers (Phases 1-4)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct ReviewWorkspaceQuery {
+    workspace_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct QueueStatusBody {
+    status: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct BatchCheckinBody {
+    status: String,
+    assign_to: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReviewMetricsQuery {
+    workspace_id: String,
+    downtime_threshold_minutes: Option<i64>,
+    date_from: Option<String>,
+    date_to: Option<String>,
+}
+
+async fn list_review_layouts(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(q): Query<ReviewWorkspaceQuery>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.list_coding_layouts(q.workspace_id.as_deref()) {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn list_review_queues(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(q): Query<ReviewWorkspaceQuery>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let ws = q.workspace_id.unwrap_or_default();
+    match state.engine.list_review_queues(&ws) {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn create_review_queue(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(input): Json<ediscovery_engine::review_workflow::CreateQueueInput>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.create_review_queue(&claims.email, input) {
+        Ok(q) => (StatusCode::CREATED, Json(q)).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn update_review_queue_status(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(queue_id): AxumPath<String>,
+    Json(body): Json<QueueStatusBody>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.update_review_queue_status(&queue_id, &body.status) {
+        Ok(()) => Json(serde_json::json!({ "queue_id": queue_id, "status": body.status })).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn list_review_batches(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(queue_id): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.list_review_batches(&queue_id) {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn checkout_review_batch(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(batch_id): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.checkout_review_batch(&batch_id, &claims.email) {
+        Ok(b) => Json(b).into_response(),
+        Err(e) => json_error(StatusCode::CONFLICT, e.to_string()),
+    }
+}
+
+async fn checkin_review_batch(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(batch_id): AxumPath<String>,
+    Json(body): Json<BatchCheckinBody>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    match state.engine.checkin_review_batch(&batch_id, &body.status, body.assign_to.as_deref()) {
+        Ok(b) => Json(b).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn next_linear_queue_doc(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(queue_id): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.next_linear_queue_doc(&queue_id, &claims.email) {
+        Ok(doc_id) => Json(serde_json::json!({ "queue_id": queue_id, "next_doc_id": doc_id })).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn code_document_workflow(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+    Json(input): Json<ediscovery_engine::review_workflow::CodeDocumentInput>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.code_document_workflow(&doc_id, &claims.email, input) {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn record_review_audit(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(input): Json<ediscovery_engine::review_workflow::AuditEventInput>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    match state.engine.record_review_audit(&claims.email, input) {
+        Ok(event_id) => (StatusCode::CREATED, Json(serde_json::json!({ "event_id": event_id }))).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn get_review_metrics(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(q): Query<ReviewMetricsQuery>,
+) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+        return resp;
+    }
+    let thresh = q.downtime_threshold_minutes.unwrap_or(15);
+    match state.engine.compute_review_metrics(
+        &q.workspace_id,
+        thresh,
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+    ) {
+        Ok(m) => Json(m).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

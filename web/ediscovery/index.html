@@ -1097,32 +1097,79 @@
         </div>
       </div>
 
-      <!-- SUBTAB 4: Review Workflows & Batching -->
+      <!-- SUBTAB 4: Review Center (Queues, Family-Aware Batches & Productivity Metrics) -->
       <div id="asub-workflows" class="admin-spane hidden">
-        <div class="card">
-          <h3 style="margin:0 0 10px;font-size:15px;">Multi-Pass Review Workflow Setup</h3>
-          <p class="muted" style="font-size:12.5px;margin:0 0 14px;">Configure review passes, family-inclusive batching, and mandatory QC escalation gates for this matter.</p>
+        <div class="card" style="margin-bottom:14px;">
+          <h3 style="margin:0 0 6px;font-size:15px;">Create Review Queue (Family-Aware Batched or Linear)</h3>
+          <p class="muted" style="font-size:12px;margin:0 0 12px;">Create a Batched queue (parent emails &amp; attachments are never split across batch boundaries) or a Linear queue (atomic 15-min TTL locks).</p>
           <div class="ingest-grid">
-            <label><span>Review Batch Size (Docs / Batch)</span><input id="rw-batch-size" type="number" min="10" value="100" /></label>
-            <label><span>Family Grouping Rule</span>
-              <select id="rw-family-rule">
-                <option>Keep Families Together in Same Batch</option>
-                <option>Document-Level Batching</option>
+            <label><span>Queue Name *</span><input id="rq-name" type="text" placeholder="e.g., First-Pass Responsiveness — SpaceX" /></label>
+            <label><span>Queue Type</span>
+              <select id="rq-type">
+                <option value="BATCHED">BATCHED (Family-Aware Batches)</option>
+                <option value="LINEAR">LINEAR (Dynamic Next-Doc Locking)</option>
               </select>
             </label>
-            <label><span>Privilege QC Escalation</span>
-              <select id="rw-priv-qc">
-                <option>Auto-Route Privileged Docs to Senior QC Pass</option>
-                <option>Manual QC Selection</option>
-              </select>
-            </label>
-            <label><span>Active Review Passes</span>
-              <input id="rw-passes" type="text" value="1. First-Pass Responsiveness -> 2. Privilege QC -> 3. Partner Final Sign-Off" />
+            <label><span>Target Batch Size</span><input id="rq-batch-size" type="number" min="1" max="5000" value="25" /></label>
+            <label style="display:flex;align-items:center;gap:8px;margin-top:20px;">
+              <input id="rq-unreviewed-only" type="checkbox" style="width:auto;" />
+              <span>Unreviewed Documents Only</span>
             </label>
             <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;">
-              <span id="rw-save-msg" class="muted" style="font-size:12.5px;"></span>
-              <button type="button" id="save-rw-btn" class="btn-discovery">Save Review Workflow</button>
+              <span id="rw-save-msg" class="muted" style="font-size:12px;"></span>
+              <button type="button" id="rq-create-btn" class="btn-discovery">+ Create Review Queue</button>
             </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="margin:0;font-size:15px;">Review Queues &amp; Burndown</h3>
+            <button type="button" id="rq-refresh-btn" class="btn-secondary btn-sm">Refresh Queues &amp; Metrics</button>
+          </div>
+          <div id="rq-queues-list"></div>
+        </div>
+
+        <div id="rq-batches-card" class="card hidden" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="margin:0;font-size:15px;">Queue Batches — <span id="rq-batches-title"></span></h3>
+          </div>
+          <table class="data-table compact-table">
+            <thead>
+              <tr><th>Batch #</th><th>Batch ID</th><th>Docs (Coded / Total)</th><th>Status</th><th>Assigned To</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="rq-batches-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;font-size:15px;">Reviewer Productivity &amp; QC Overturn Metrics</h3>
+              <p class="muted" style="font-size:12px;margin:2px 0 0;">Computed over append-only <code>review_audit_events</code> with configurable session downtime cap.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;margin:0;">
+                Downtime Cap (min):
+                <input id="rm-downtime-min" type="number" min="1" max="120" value="15" style="width:60px;padding:4px 6px;font-size:12px;" />
+              </label>
+              <input id="rm-date-from" type="date" style="width:auto;padding:4px 6px;font-size:12px;" title="From Date" />
+              <input id="rm-date-to" type="date" style="width:auto;padding:4px 6px;font-size:12px;" title="To Date" />
+              <button type="button" id="rm-refresh-btn" class="btn-secondary btn-sm">Apply</button>
+              <button type="button" id="rm-export-csv-btn" class="btn-discovery btn-sm">Export CSV</button>
+            </div>
+          </div>
+          <div id="rm-overturn-summary" style="margin-bottom:12px;"></div>
+          <div style="overflow:auto;">
+            <table class="data-table compact-table">
+              <thead>
+                <tr>
+                  <th>Reviewer</th><th>Active Time</th><th>Views (Total/Dist)</th><th>Edits (Total/Dist)</th>
+                  <th>Edits/Hr</th><th>Avg Sec/Doc</th><th>Positive %</th><th>Mass Edits</th><th>Propagations</th><th>Skips</th>
+                </tr>
+              </thead>
+              <tbody id="rm-productivity-tbody"></tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -1304,6 +1351,6 @@
     </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201d"></script>
+  <script src="/app.js?v=20261201e"></script>
 </body>
 </html>
