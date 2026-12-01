@@ -438,6 +438,7 @@
                   <button type="button" id="open-tally-modal" class="ctx-item" style="width:100%;text-align:left;">Column Tally</button>
                   <button type="button" id="open-str-modal" class="ctx-item" style="width:100%;text-align:left;">Search Term Report (STR)</button>
                   <button type="button" id="open-family-qc-modal" class="ctx-item" style="width:100%;text-align:left;">Family Consistency Check</button>
+                  <button type="button" id="open-related-items-modal" class="ctx-item" style="width:100%;text-align:left;">Related Items (Family / Dups)</button>
                   <button type="button" id="open-priv-log-modal" class="ctx-item" style="width:100%;text-align:left;">Privilege Log</button>
                   <div class="ctx-sep"></div>
                   <button type="button" id="btn-export-grid-csv" class="ctx-item" style="width:100%;text-align:left;">Export Document List (CSV)</button>
@@ -477,6 +478,7 @@
               <button type="button" class="viewer-tab" data-vtab="image">Image</button>
               <button type="button" class="viewer-tab" data-vtab="text">Text</button>
               <button type="button" class="viewer-tab" data-vtab="metadata">Metadata</button>
+              <button type="button" class="viewer-tab" data-vtab="history">History</button>
             </div>
             <div class="preview-actions" style="position:relative;">
               <div id="viewer-find-wrap" style="display:inline-flex;align-items:center;gap:4px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;">
@@ -1601,7 +1603,21 @@
       </div>
     </div>
 
+    <!-- RELATED ITEMS (FAMILY & DUPLICATES) MODAL -->
+    <div id="related-items-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:780px;width:94vw;max-height:84vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Related Items — Family &amp; Exact Duplicates</h2>
+            <p id="related-items-summary" class="muted" style="font-size:12px;margin:2px 0 0;"></p>
+          </div>
+          <button type="button" id="close-related-items-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div id="related-items-body" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px;"></div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201q"></script>
+  <script src="/app.js?v=20261201r"></script>
 </body>
 </html>

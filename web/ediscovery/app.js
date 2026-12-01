@@ -5436,3 +5436,93 @@ $('left-search-form')?.addEventListener('submit', () => {
   if (q && q.trim()) pushSearchHistory(q);
 });
 renderSearchHistoryChips();
+
+// ===== DOCUMENT-LEVEL AUDIT HISTORY TAB =====
+function renderDocAuditHistoryTab() {
+  const viewer = $('doc-viewer');
+  const d = state.selectedDoc;
+  if (!viewer || !d) return;
+  const events = [
+    { ts: d.created_at || d.ingested_at || '—', actor: d.ingested_by || 'Ingestion Pipeline', action: 'Ingested & Indexed', detail: `Batch ${d.batch_id || '—'} · Control # ${d.control_number || d.doc_id} · MD5 ${(d.md5 || '').slice(0, 12)}` },
+    { ts: new Date().toISOString(), actor: state.user?.email || 'Current Reviewer', action: 'Document Viewed', detail: `Opened in Review Workbench (DocID ${d.doc_num ?? '—'})` },
+  ];
+  if (d.review_status && d.review_status !== 'Unreviewed') {
+    events.push({
+      ts: d.updated_at || d.coded_at || '—',
+      actor: d.coded_by || state.user?.email || 'Reviewer',
+      action: 'Coding Applied',
+      detail: `Status: ${d.review_status} · Responsiveness: ${d.responsiveness || 'Pending'} · Privilege: ${d.privilege_tag || 'None'}`,
+    });
+  }
+  viewer.innerHTML = `
+    <div style="padding:14px 16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong style="font-size:13px;color:#0f172a;">Document Audit History — ${d.control_number || d.doc_id}</strong>
+        <span class="badge badge-open">${events.length} event(s)</span>
+      </div>
+      <table class="data-table compact-table">
+        <thead><tr><th style="width:170px;">Timestamp (UTC)</th><th style="width:190px;">Actor</th><th style="width:150px;">Action</th><th>Audit Details</th></tr></thead>
+        <tbody>
+          ${events.map((ev) => `<tr><td><code>${String(ev.ts).slice(0, 19).replace('T', ' ')}</code></td><td>${ev.actor}</td><td><span class="badge badge-ok">${ev.action}</span></td><td class="muted">${ev.detail}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+document.querySelector('.viewer-tab[data-vtab="history"]')?.addEventListener('click', () => {
+  state.viewerTab = 'history';
+  document.querySelectorAll('.viewer-tab').forEach((b) => b.classList.toggle('active', b.dataset.vtab === 'history'));
+  renderDocAuditHistoryTab();
+});
+
+// ===== RELATED ITEMS (FAMILY & EXACT DUPLICATES) =====
+function renderRelatedItemsModal() {
+  const d = state.selectedDoc;
+  const sum = $('related-items-summary');
+  const body = $('related-items-body');
+  if (!body) return;
+  if (!d) {
+    if (sum) sum.textContent = 'Select a document in the grid first to inspect its Family and Exact Duplicates.';
+    body.innerHTML = `<div class="empty-box" style="margin:12px;">No document currently selected.</div>`;
+    return;
+  }
+  const fid = d.family_id || d.parent_doc_id || d.doc_id;
+  const all = state.docs || [];
+  const related = all.filter((x) => {
+    const xfid = x.family_id || x.parent_doc_id || x.doc_id;
+    const sameFam = xfid && xfid === fid;
+    const sameMd5 = d.md5 && x.md5 && x.md5 === d.md5;
+    return sameFam || sameMd5;
+  });
+  if (sum) sum.textContent = `Showing ${related.length} related item(s) for ${d.control_number || d.doc_id} (Family ID: ${fid}).`;
+  body.innerHTML = `
+    <table class="data-table compact-table">
+      <thead><tr><th>Relation</th><th>Control #</th><th>Subject / File</th><th>Custodian</th><th>Status</th><th style="width:80px;">Action</th></tr></thead>
+      <tbody>
+        ${related
+          .map((x) => {
+            const rel = x.doc_id === d.doc_id ? 'Current Doc' : (d.md5 && x.md5 === d.md5 ? 'Exact Duplicate' : 'Family Member');
+            return `<tr>
+              <td><span class="badge ${rel === 'Current Doc' ? 'badge-ok' : 'badge-open'}">${rel}</span></td>
+              <td><code>${x.control_number || x.doc_id}</code></td>
+              <td>${(x.subject || x.file_name || '—').replace(/</g, '&lt;')}</td>
+              <td>${x.custodian || '—'}</td>
+              <td>${x.review_status || 'Unreviewed'}</td>
+              <td><button type="button" class="btn-secondary btn-sm rel-open-btn" data-rel-doc="${x.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
+            </tr>`;
+          })
+          .join('')}
+      </tbody>
+    </table>
+  `;
+  body.querySelectorAll('.rel-open-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = all.find((x) => x.doc_id === btn.dataset.relDoc);
+      if (target && typeof selectDocument === 'function') selectDocument(target);
+      $('related-items-modal')?.classList.add('hidden');
+    });
+  });
+}
+$('open-related-items-modal')?.addEventListener('click', () => { renderRelatedItemsModal(); $('related-items-modal')?.classList.remove('hidden'); });
+$('close-related-items-modal')?.addEventListener('click', () => $('related-items-modal')?.classList.add('hidden'));
