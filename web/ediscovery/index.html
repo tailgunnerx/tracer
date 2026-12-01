@@ -424,15 +424,20 @@
                   <option value="default">Default EDRM View</option>
                 </select>
                 <button type="button" id="open-cols-modal" class="btn-secondary btn-sm">Columns / Views</button>
-                <button type="button" id="open-mass-edit-modal" class="btn-secondary btn-sm" title="Mass Edit coding &amp; tags for selected documents">Mass Edit</button>
-                <button type="button" id="open-tally-modal" class="btn-secondary btn-sm" title="Tally frequency breakdown on any column">Tally</button>
-                <button type="button" id="open-priv-log-modal" class="btn-secondary btn-sm" title="Generate &amp; Export Privilege Log">Privilege Log</button>
-                <button type="button" id="btn-export-grid-csv" class="btn-secondary btn-sm" title="Export current document list to CSV">Export CSV</button>
                 <button type="button" id="open-plugins-modal" class="btn-secondary btn-sm hidden" title="Open Review Plugins">Plugins</button>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;position:relative;">
                 <span id="bulk-sel-pill" class="badge badge-ok hidden" style="font-size:11px;cursor:pointer;" title="Click to clear selection">0 selected ×</span>
                 <span id="review-hit-count" class="muted" style="font-size:12px;white-space:nowrap;">0 docs</span>
+                <button type="button" id="btn-grid-actions-menu" class="btn-secondary btn-sm" title="Grid Actions &amp; Tools" style="display:inline-flex;align-items:center;justify-content:center;padding:4px 8px;font-size:14px;line-height:1;">&#9776;</button>
+                <div id="grid-actions-popover" class="hidden" style="position:absolute;top:calc(100% + 6px);right:0;width:210px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 28px rgba(15,23,42,0.16);padding:6px;z-index:95;display:flex;flex-direction:column;gap:2px;">
+                  <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;padding:4px 8px;">Document Grid Tools</div>
+                  <button type="button" id="open-mass-edit-modal" class="ctx-item" style="width:100%;text-align:left;">Mass Edit &amp; Tagging</button>
+                  <button type="button" id="open-tally-modal" class="ctx-item" style="width:100%;text-align:left;">Column Tally</button>
+                  <button type="button" id="open-priv-log-modal" class="ctx-item" style="width:100%;text-align:left;">Privilege Log</button>
+                  <div class="ctx-sep"></div>
+                  <button type="button" id="btn-export-grid-csv" class="ctx-item" style="width:100%;text-align:left;">Export Document List (CSV)</button>
+                </div>
               </div>
             </div>
           </div>
@@ -1545,6 +1550,6 @@
     </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201m"></script>
+  <script src="/app.js?v=20261201n"></script>
 </body>
 </html>

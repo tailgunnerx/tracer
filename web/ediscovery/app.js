@@ -5144,3 +5144,14 @@ $('export-priv-log-csv-btn')?.addEventListener('click', () => {
   a.download = `Matter_${state.activeMatterCode || 'Case'}_PrivilegeLog_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
 });
+
+// Grid Actions 3-bar menu toggle & auto-close
+$('btn-grid-actions-menu')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('grid-actions-popover')?.classList.toggle('hidden');
+});
+$('grid-actions-popover')?.addEventListener('click', (e) => {
+  if (e.target.closest('button')) $('grid-actions-popover')?.classList.add('hidden');
+  e.stopPropagation();
+});
+document.addEventListener('click', () => $('grid-actions-popover')?.classList.add('hidden'));
