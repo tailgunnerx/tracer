@@ -5036,3 +5036,111 @@ $('viewer-find-next')?.addEventListener('click', () => {
   const cntEl = $('viewer-find-count');
   if (cntEl && total) cntEl.textContent = `${_viewerJumpIdx + 1}/${total}`;
 });
+
+// ===== COLUMN TALLY / FREQUENCY BREAKDOWN =====
+function renderTallyResults() {
+  const field = $('tally-field-select')?.value || 'custodian';
+  const body = $('tally-results-body');
+  if (!body) return;
+  const docs = state.docs || [];
+  const counts = new Map();
+  for (const d of docs) {
+    const val = String(d[field] || '—').trim() || '—';
+    counts.set(val, (counts.get(val) || 0) + 1);
+  }
+  const rows = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  const total = Math.max(1, docs.length);
+  body.innerHTML = `
+    <table class="data-table compact-table">
+      <thead><tr><th>Value</th><th style="width:80px;text-align:right;">Count</th><th style="width:90px;text-align:right;">Share</th></tr></thead>
+      <tbody>
+        ${rows.map(([v, c]) => `<tr><td>${v.replace(/</g, '&lt;')}</td><td style="text-align:right;font-weight:600;">${c}</td><td style="text-align:right;" class="muted">${((c / total) * 100).toFixed(1)}%</td></tr>`).join('')}
+      </tbody>
+    </table>
+  `;
+}
+$('open-tally-modal')?.addEventListener('click', () => { renderTallyResults(); $('tally-modal')?.classList.remove('hidden'); });
+$('close-tally-modal')?.addEventListener('click', () => $('tally-modal')?.classList.add('hidden'));
+$('tally-field-select')?.addEventListener('change', renderTallyResults);
+
+// ===== AUTOMATED PRIVILEGE LOG GENERATOR =====
+function getPrivilegedDocs() {
+  return (state.docs || []).filter((d) => {
+    const p = (d.privilege_tag || '').toLowerCase();
+    return p && p !== 'none';
+  });
+}
+
+function renderPrivilegeLogModal() {
+  const privDocs = getPrivilegedDocs();
+  const sum = $('priv-log-summary');
+  const wrap = $('priv-log-table-wrap');
+  if (sum) sum.textContent = `${privDocs.length} privileged / withheld document(s) identified in Matter #${state.activeMatterCode || '—'}.`;
+  if (!wrap) return;
+  if (!privDocs.length) {
+    wrap.innerHTML = `<div class="empty-box" style="margin:12px;">No documents are currently tagged with a Privilege Tag (Attorney-Client Privileged, Work Product, or Confidential). Tag documents in Review to populate the Privilege Log.</div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table class="data-table compact-table">
+      <thead>
+        <tr>
+          <th>Priv ID</th><th>Control #</th><th>Date</th><th>Custodian</th><th>Author / From</th><th>Subject / File</th><th>Privilege Basis</th><th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${privDocs
+          .map((d, i) => {
+            const basis = d.privilege_tag || 'Attorney-Client Privileged';
+            const desc = basis.includes('Work Product')
+              ? 'Communication / document prepared in anticipation of litigation.'
+              : 'Confidential communication reflecting legal advice with counsel.';
+            return `<tr>
+              <td><strong>PRIV-${String(i + 1).padStart(4, '0')}</strong></td>
+              <td><code>${d.control_number || d.doc_id}</code></td>
+              <td>${(d.date_sent || d.created_at || '').slice(0, 10) || '—'}</td>
+              <td>${d.custodian || '—'}</td>
+              <td>${d.email_from || d.author || '—'}</td>
+              <td>${(d.subject || d.file_name || '—').replace(/</g, '&lt;')}</td>
+              <td><span class="badge badge-warn">${basis}</span></td>
+              <td class="muted">${desc}</td>
+            </tr>`;
+          })
+          .join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+$('open-priv-log-modal')?.addEventListener('click', () => { renderPrivilegeLogModal(); $('priv-log-modal')?.classList.remove('hidden'); });
+$('close-priv-log-modal')?.addEventListener('click', () => $('priv-log-modal')?.classList.add('hidden'));
+$('cancel-priv-log-btn')?.addEventListener('click', () => $('priv-log-modal')?.classList.add('hidden'));
+$('export-priv-log-csv-btn')?.addEventListener('click', () => {
+  const privDocs = getPrivilegedDocs();
+  if (!privDocs.length) return;
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['PrivID', 'ControlNumber', 'DocID', 'Date', 'Custodian', 'From', 'To', 'Subject_File', 'PrivilegeBasis', 'PrivilegeDescription'].map(esc).join(',')];
+  privDocs.forEach((d, i) => {
+    const basis = d.privilege_tag || 'Attorney-Client Privileged';
+    const desc = basis.includes('Work Product')
+      ? 'Communication / document prepared in anticipation of litigation.'
+      : 'Confidential communication reflecting legal advice with counsel.';
+    lines.push([
+      `PRIV-${String(i + 1).padStart(4, '0')}`,
+      d.control_number || d.doc_id,
+      d.doc_num ?? '',
+      (d.date_sent || d.created_at || '').slice(0, 10),
+      d.custodian || '',
+      d.email_from || d.author || '',
+      d.email_to || '',
+      d.subject || d.file_name || '',
+      basis,
+      desc,
+    ].map(esc).join(','));
+  });
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Matter_${state.activeMatterCode || 'Case'}_PrivilegeLog_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+});

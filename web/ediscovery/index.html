@@ -425,6 +425,8 @@
                 </select>
                 <button type="button" id="open-cols-modal" class="btn-secondary btn-sm">Columns / Views</button>
                 <button type="button" id="open-mass-edit-modal" class="btn-secondary btn-sm" title="Mass Edit coding &amp; tags for selected documents">Mass Edit</button>
+                <button type="button" id="open-tally-modal" class="btn-secondary btn-sm" title="Tally frequency breakdown on any column">Tally</button>
+                <button type="button" id="open-priv-log-modal" class="btn-secondary btn-sm" title="Generate &amp; Export Privilege Log">Privilege Log</button>
                 <button type="button" id="btn-export-grid-csv" class="btn-secondary btn-sm" title="Export current document list to CSV">Export CSV</button>
                 <button type="button" id="open-plugins-modal" class="btn-secondary btn-sm hidden" title="Open Review Plugins">Plugins</button>
               </div>
@@ -1501,7 +1503,48 @@
       </div>
     </div>
 
+    <!-- COLUMN TALLY / FREQUENCY MODAL -->
+    <div id="tally-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:560px;width:92vw;max-height:84vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h2 style="margin:0;font-size:16px;">Column Tally &amp; Frequency Breakdown</h2>
+          <button type="button" id="close-tally-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+          <label style="margin:0;flex:1;">
+            <span style="font-size:11.5px;color:#64748b;">Field to Tally</span>
+            <select id="tally-field-select">
+              <option value="custodian">Custodian</option>
+              <option value="magic_type">File / Magic Type</option>
+              <option value="review_status">Review Status</option>
+              <option value="responsiveness">Responsiveness</option>
+              <option value="privilege_tag">Privilege Tag</option>
+            </select>
+          </label>
+        </div>
+        <div id="tally-results-body" style="overflow-y:auto;flex:1;"></div>
+      </div>
+    </div>
+
+    <!-- AUTOMATED PRIVILEGE LOG GENERATOR MODAL -->
+    <div id="priv-log-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:920px;width:95vw;max-height:86vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Automated Privilege Log Generator</h2>
+            <p id="priv-log-summary" class="muted" style="font-size:12px;margin:2px 0 0;"></p>
+          </div>
+          <button type="button" id="close-priv-log-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div id="priv-log-table-wrap" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin:10px 0;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
+          <button type="button" id="cancel-priv-log-btn" class="btn-secondary">Close</button>
+          <button type="button" id="export-priv-log-csv-btn" class="btn-discovery">Export Privilege Log (CSV)</button>
+        </div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201l"></script>
+  <script src="/app.js?v=20261201m"></script>
 </body>
 </html>
