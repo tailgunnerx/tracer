@@ -5526,3 +5526,132 @@ function renderRelatedItemsModal() {
 }
 $('open-related-items-modal')?.addEventListener('click', () => { renderRelatedItemsModal(); $('related-items-modal')?.classList.remove('hidden'); });
 $('close-related-items-modal')?.addEventListener('click', () => $('related-items-modal')?.classList.add('hidden'));
+
+// ===== INTERACTIVE REDACTIONS, MARKUP SETS & TRANSPARENCY TOGGLE =====
+let _redactDrawMode = false;
+let _redactViewMode = 'solid'; // 'solid' | 'transparent' | 'hidden'
+
+function redactStorageKey(docId, markupSet) {
+  return `tracer_redactions_${docId}_${markupSet}`;
+}
+function loadDocRedactions(docId, markupSet) {
+  try { return JSON.parse(localStorage.getItem(redactStorageKey(docId, markupSet)) || '[]'); } catch { return []; }
+}
+function saveDocRedactions(docId, markupSet, list) {
+  try { localStorage.setItem(redactStorageKey(docId, markupSet), JSON.stringify(list)); } catch {}
+}
+
+function renderRedactionOverlay() {
+  const viewer = $('doc-viewer');
+  const d = state.selectedDoc;
+  if (!viewer) return;
+  viewer.querySelectorAll('.tracer-redact-box').forEach((el) => el.remove());
+  const set = $('redact-markup-set')?.value || 'Primary';
+  const list = d ? loadDocRedactions(d.doc_id, set) : [];
+  const pill = $('redact-count-pill');
+  if (pill) pill.textContent = `${list.length} redaction${list.length === 1 ? '' : 's'} (${set})`;
+  if (!d || _redactViewMode === 'hidden') return;
+
+  list.forEach((r, idx) => {
+    const box = document.createElement('div');
+    box.className = 'tracer-redact-box';
+    const isWhite = r.style === 'white';
+    const label = r.style === 'text-priv' ? 'PRIVILEGED' : r.style === 'text-pii' ? 'PII REDACTED' : r.style === 'text-conf' ? 'CONFIDENTIAL' : '';
+    box.style.cssText = `
+      position:absolute;left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;
+      background:${isWhite ? '#ffffff' : '#0f172a'};
+      color:${isWhite ? '#0f172a' : '#ffffff'};
+      border:${isWhite ? '2px solid #0f172a' : '1px solid #000'};
+      opacity:${_redactViewMode === 'transparent' ? '0.45' : '1'};
+      display:flex;align-items:center;justify-content:center;
+      font-size:11px;font-weight:700;letter-spacing:0.06em;z-index:25;user-select:none;
+    `;
+    box.title = `${set} · ${label || r.style} · by ${r.author || 'Reviewer'} (double-click to remove)`;
+    box.textContent = label;
+    box.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      const cur = loadDocRedactions(d.doc_id, set);
+      cur.splice(idx, 1);
+      saveDocRedactions(d.doc_id, set, cur);
+      renderRedactionOverlay();
+    });
+    viewer.appendChild(box);
+  });
+}
+
+$('btn-viewer-redact-bar')?.addEventListener('click', () => {
+  const bar = $('viewer-redact-toolbar');
+  if (!bar) return;
+  const hidden = bar.classList.toggle('hidden');
+  if (!hidden) renderRedactionOverlay();
+});
+$('redact-markup-set')?.addEventListener('change', renderRedactionOverlay);
+$('redact-draw-toggle')?.addEventListener('click', () => {
+  _redactDrawMode = !_redactDrawMode;
+  const btn = $('redact-draw-toggle');
+  if (btn) {
+    btn.textContent = _redactDrawMode ? 'Draw Redaction: ON' : 'Draw Redaction: OFF';
+    btn.style.background = _redactDrawMode ? '#dc2626' : '';
+    btn.style.color = _redactDrawMode ? '#ffffff' : '';
+  }
+  const viewer = $('doc-viewer');
+  if (viewer) viewer.style.cursor = _redactDrawMode ? 'crosshair' : '';
+});
+$('redact-opacity-toggle')?.addEventListener('click', () => {
+  _redactViewMode = _redactViewMode === 'solid' ? 'transparent' : _redactViewMode === 'transparent' ? 'hidden' : 'solid';
+  const btn = $('redact-opacity-toggle');
+  if (btn) btn.textContent = _redactViewMode === 'solid' ? 'View: Solid' : _redactViewMode === 'transparent' ? 'View: QC 45%' : 'View: Hidden';
+  renderRedactionOverlay();
+});
+$('redact-clear-doc')?.addEventListener('click', () => {
+  if (!state.selectedDoc) return;
+  const set = $('redact-markup-set')?.value || 'Primary';
+  saveDocRedactions(state.selectedDoc.doc_id, set, []);
+  renderRedactionOverlay();
+});
+
+let _redactDrag = null;
+$('doc-viewer')?.addEventListener('mousedown', (e) => {
+  if (!_redactDrawMode || !state.selectedDoc) return;
+  const viewer = $('doc-viewer');
+  const rect = viewer.getBoundingClientRect();
+  const x = e.clientX - rect.left + viewer.scrollLeft;
+  const y = e.clientY - rect.top + viewer.scrollTop;
+  const preview = document.createElement('div');
+  preview.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:0;height:0;background:rgba(15,23,42,0.55);border:1px dashed #ef4444;z-index:30;pointer-events:none;`;
+  viewer.appendChild(preview);
+  _redactDrag = { startX: x, startY: y, preview };
+});
+document.addEventListener('mousemove', (e) => {
+  if (!_redactDrag) return;
+  const viewer = $('doc-viewer');
+  const rect = viewer.getBoundingClientRect();
+  const cx = e.clientX - rect.left + viewer.scrollLeft;
+  const cy = e.clientY - rect.top + viewer.scrollTop;
+  const x = Math.min(_redactDrag.startX, cx);
+  const y = Math.min(_redactDrag.startY, cy);
+  const w = Math.abs(cx - _redactDrag.startX);
+  const h = Math.abs(cy - _redactDrag.startY);
+  _redactDrag.preview.style.left = `${x}px`;
+  _redactDrag.preview.style.top = `${y}px`;
+  _redactDrag.preview.style.width = `${w}px`;
+  _redactDrag.preview.style.height = `${h}px`;
+});
+document.addEventListener('mouseup', () => {
+  if (!_redactDrag) return;
+  const { preview } = _redactDrag;
+  const x = parseFloat(preview.style.left) || 0;
+  const y = parseFloat(preview.style.top) || 0;
+  const w = parseFloat(preview.style.width) || 0;
+  const h = parseFloat(preview.style.height) || 0;
+  preview.remove();
+  _redactDrag = null;
+  if (w >= 12 && h >= 10 && state.selectedDoc) {
+    const set = $('redact-markup-set')?.value || 'Primary';
+    const style = $('redact-style-select')?.value || 'black';
+    const cur = loadDocRedactions(state.selectedDoc.doc_id, set);
+    cur.push({ x, y, w, h, style, author: state.user?.email || 'Reviewer', created_at: new Date().toISOString() });
+    saveDocRedactions(state.selectedDoc.doc_id, set, cur);
+    renderRedactionOverlay();
+  }
+});
