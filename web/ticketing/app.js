@@ -650,17 +650,69 @@ async function renderTicketDetail() {
   ];
   const nextPendingStage = workflowSegments.find((s) => !s.doneBy);
   const allStagesComplete = !nextPendingStage;
+  const assigneeUser = state.directory.find((u) => u.email === t.assignee_email);
+  const assigneeDisplay = assigneeUser ? assigneeUser.display_name : (t.assignee_email || 'Unassigned');
 
   panel.innerHTML = `
-    <div class="issue-topbar">
+    <div class="issue-topbar" style="position:relative;">
       <div class="brand-row">
         <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
         <span class="badge badge-open" style="font-size:12.5px;">#${formatTaskId(t.ticket_id)}</span>
         <span class="muted">${resolvedClientName} · Matter #${t.matter_code} · ${t.category}</span>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span class="badge" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;font-weight:600;">Assigned: ${assigneeDisplay}</span>
         ${priorityBadge(t.priority)}
         <span class="badge ${statusClass(t.status)}">${t.status}</span>
+        <button type="button" id="ticket-props-toggle-btn" class="btn-secondary btn-sm" title="Edit Ticket Properties" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">
+          <span style="font-size:15px;line-height:1;">&#9776;</span>
+          <span>Properties</span>
+        </button>
+      </div>
+
+      <!-- Collapsible Three-Bar Ticket Properties Popover (Closed by Default) -->
+      <div id="ticket-props-menu" class="hidden" style="position:absolute;top:calc(100% + 8px);right:0;width:320px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,0.16);padding:16px;z-index:80;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
+          <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Ticket Properties</strong>
+          <button type="button" id="ticket-props-close-btn" style="background:none;border:none;font-size:18px;line-height:1;color:#64748b;cursor:pointer;padding:2px 6px;" title="Close">&times;</button>
+        </div>
+        <div class="inspector-row">
+          <label><span>Status</span>
+            <select id="status-select">
+              <option ${t.status === 'Open' ? 'selected' : ''}>Open</option>
+              <option ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+              <option ${t.status === 'Closed' ? 'selected' : ''}>Closed</option>
+            </select>
+          </label>
+        </div>
+        <div class="inspector-row">
+          <label><span>Priority</span>
+            <select id="priority-select">
+              <option ${t.priority === 'Standard' ? 'selected' : ''}>Standard</option>
+              <option ${t.priority === 'Rush / Same-Day' ? 'selected' : ''}>Rush / Same-Day</option>
+              <option ${t.priority === 'Court/SEC Deadline' ? 'selected' : ''}>Court/SEC Deadline</option>
+            </select>
+          </label>
+        </div>
+        <div class="inspector-row">
+          <label><span>Assignee</span>
+            <select id="assignee-select">${assigneeOpts}</select>
+          </label>
+        </div>
+        <div class="inspector-row">
+          <label><span>SLA Due Date</span>
+            <input id="due-select" type="date" value="${t.due_date || ''}" />
+          </label>
+        </div>
+        <div style="margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;margin-bottom:6px;">Chain-of-Custody &amp; Billing</div>
+          <div class="inspector-kv"><span class="muted">Reporter</span><strong>${t.requester_email}</strong></div>
+          <div class="inspector-kv"><span class="muted">Billing Code</span><code>${t.billing_code || '—'}</code></div>
+          <div class="inspector-kv"><span class="muted">Carrier / Drop</span><span>${t.carrier_tracking || '—'}</span></div>
+          <div class="inspector-kv"><span class="muted">Seal #</span><span>${t.evidence_seal_no || '—'}</span></div>
+          <div class="inspector-kv"><span class="muted">HSM Key Ref</span><code>${t.hsm_key_ref || '—'}</code></div>
+          <div class="inspector-kv"><span class="muted">Created</span><span>${formatUtc(t.created_at)}</span></div>
+        </div>
       </div>
     </div>
 
@@ -723,8 +775,8 @@ async function renderTicketDetail() {
 
     ${approvalHtml}
 
-    <div class="issue-layout">
-      <!-- LEFT MAIN WORKSPACE -->
+    <div class="issue-layout" style="display:block;">
+      <!-- FULL-WIDTH MAIN WORKSPACE -->
       <div class="issue-main">
         <div class="card">
           <h2 style="margin:0 0 8px;font-size:19px;">${t.title}</h2>
@@ -805,47 +857,6 @@ async function renderTicketDetail() {
           </div>
         </div>
       </div>
-
-      <!-- RIGHT STICKY PROPERTIES INSPECTOR -->
-      <aside class="issue-inspector">
-        <div class="inspector-title">Ticket Properties</div>
-        <div class="inspector-row">
-          <label><span>Status</span>
-            <select id="status-select">
-              <option ${t.status === 'Open' ? 'selected' : ''}>Open</option>
-              <option ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
-              <option ${t.status === 'Closed' ? 'selected' : ''}>Closed</option>
-            </select>
-          </label>
-        </div>
-        <div class="inspector-row">
-          <label><span>Priority</span>
-            <select id="priority-select">
-              <option ${t.priority === 'Standard' ? 'selected' : ''}>Standard</option>
-              <option ${t.priority === 'Rush / Same-Day' ? 'selected' : ''}>Rush / Same-Day</option>
-              <option ${t.priority === 'Court/SEC Deadline' ? 'selected' : ''}>Court/SEC Deadline</option>
-            </select>
-          </label>
-        </div>
-        <div class="inspector-row">
-          <label><span>Assignee</span>
-            <select id="assignee-select">${assigneeOpts}</select>
-          </label>
-        </div>
-        <div class="inspector-row">
-          <label><span>SLA Due Date</span>
-            <input id="due-select" type="date" value="${t.due_date || ''}" />
-          </label>
-        </div>
-
-        <div class="inspector-title" style="margin-top:16px;">Chain-of-Custody &amp; Billing</div>
-        <div class="inspector-kv"><span class="muted">Reporter</span><strong>${t.requester_email}</strong></div>
-        <div class="inspector-kv"><span class="muted">Billing Code</span><code>${t.billing_code || '—'}</code></div>
-        <div class="inspector-kv"><span class="muted">Carrier / Drop</span><span>${t.carrier_tracking || '—'}</span></div>
-        <div class="inspector-kv"><span class="muted">Seal #</span><span>${t.evidence_seal_no || '—'}</span></div>
-        <div class="inspector-kv"><span class="muted">HSM Key Ref</span><code>${t.hsm_key_ref || '—'}</code></div>
-        <div class="inspector-kv"><span class="muted">Created</span><span>${formatUtc(t.created_at)}</span></div>
-      </aside>
     </div>
   `;
 
@@ -853,6 +864,17 @@ async function renderTicketDetail() {
     $('issue-shell').classList.add('hidden');
     $('queue-shell').classList.remove('hidden');
   });
+  $('ticket-props-toggle-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('ticket-props-menu')?.classList.toggle('hidden');
+  });
+  $('ticket-props-close-btn')?.addEventListener('click', () => {
+    $('ticket-props-menu')?.classList.add('hidden');
+  });
+  $('ticket-props-menu')?.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', () => {
+    $('ticket-props-menu')?.classList.add('hidden');
+  }, { once: false });
   panel.querySelectorAll('.issue-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeIssueTab = btn.dataset.itab;
