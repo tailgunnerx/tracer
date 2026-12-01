@@ -676,26 +676,108 @@
         <div class="page-header">
           <div>
             <h1>Client Organizations &amp; Law Firm Directory</h1>
-            <p class="muted">Register client law firms, primary contacts, and SFTP domains before provisioning matters and SOWs.</p>
+            <p class="muted">Register client law firms, primary contacts, billing terms, compliance policies, and SFTP domains before provisioning matters and SOWs.</p>
           </div>
-          <button type="button" id="toggle-new-client-btn" class="btn-primary" onclick="document.getElementById('new-client-card')?.classList.toggle('hidden'); document.getElementById('cli-name')?.focus();">+ Add New Client</button>
+          <button type="button" id="toggle-new-client-btn" class="btn-primary" onclick="document.getElementById('new-client-modal')?.classList.remove('hidden'); document.getElementById('cli-name')?.focus();">+ Onboard New Client</button>
         </div>
-        <div id="new-client-card" class="card hidden" style="margin-bottom:18px;max-width:960px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-            <h3 style="margin:0;font-size:15px;">Onboard New Client Organization</h3>
-            <button type="button" class="btn-ghost-sm" onclick="document.getElementById('new-client-card')?.classList.add('hidden');">Cancel</button>
-          </div>
-          <form id="new-client-form" class="modal-grid-2">
-            <label><span>Client / Law Firm Name *</span><input id="cli-name" type="text" placeholder="e.g., Client Law Firm LLP" required /></label>
-            <label><span>FTP / Email Domain *</span><input id="cli-domain" type="text" placeholder="e.g., lawfirm.example" required /></label>
-            <label><span>Primary Counsel Contact *</span><input id="cli-contact" type="text" placeholder="e.g., Primary Counsel Name" required /></label>
-            <label><span>Contact Email *</span><input id="cli-email" type="email" placeholder="e.g., counsel@lawfirm.example" required /></label>
-            <label><span>Phone</span><input id="cli-phone" type="text" placeholder="e.g., (212) 555-0100" /></label>
-            <label><span>Billing Address</span><input id="cli-addr" type="text" placeholder="e.g., 100 Main St, New York, NY" /></label>
-            <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
-              <button type="submit" class="btn-primary">Add Client Organization</button>
+
+        <!-- Premium Enterprise Client Onboarding Modal -->
+        <div id="new-client-modal" class="modal-backdrop hidden" style="z-index:90;">
+          <div class="modal-card" style="max-width:860px;max-height:88vh;overflow-y:auto;padding:22px 26px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:16px;">
+              <div>
+                <h2 style="margin:0;font-size:19px;color:#0f172a;">Onboard New Client Organization</h2>
+                <p class="muted" style="margin:3px 0 0;font-size:12.5px;">Capture complete legal entity, contact, commercial billing, security compliance, and eDiscovery delivery defaults.</p>
+              </div>
+              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;" aria-label="Close" onclick="document.getElementById('new-client-modal')?.classList.add('hidden');">&times;</button>
             </div>
-          </form>
+            <form id="new-client-form" onsubmit="setTimeout(() => document.getElementById('new-client-modal')?.classList.add('hidden'), 150);">
+              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
+              <div class="modal-grid-2" style="margin-bottom:16px;">
+                <label><span>Client / Law Firm Name *</span><input id="cli-name" type="text" placeholder="e.g., Skadden, Arps / Acme Legal" required /></label>
+                <label><span>Organization Type</span>
+                  <select id="cli-org-type">
+                    <option>Law Firm (AmLaw / Litigation)</option>
+                    <option>Corporate Legal Department</option>
+                    <option>Government / Regulatory Agency</option>
+                    <option>Boutique / Advisory Counsel</option>
+                  </select>
+                </label>
+                <label><span>FTP / Email Domain *</span><input id="cli-domain" type="text" placeholder="e.g., lawfirm.example" required /></label>
+                <label><span>Tax ID / EIN (Optional)</span><input id="cli-ein" type="text" placeholder="e.g., 12-3456789" /></label>
+                <label style="grid-column:1/-1;"><span>Primary Office &amp; Billing Address</span><input id="cli-addr" type="text" placeholder="e.g., 100 Main St, Suite 2400, New York, NY 10001" /></label>
+              </div>
+
+              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">2. Key Contacts &amp; Escalation</div>
+              <div class="modal-grid-2" style="margin-bottom:16px;">
+                <label><span>Primary Counsel Contact *</span><input id="cli-contact" type="text" placeholder="e.g., Lead Partner or Counsel Name" required /></label>
+                <label><span>Primary Contact Email *</span><input id="cli-email" type="email" placeholder="e.g., counsel@lawfirm.example" required /></label>
+                <label><span>Primary Phone</span><input id="cli-phone" type="text" placeholder="e.g., (212) 555-0100" /></label>
+                <label><span>Litigation Support / Technical Contact</span><input id="cli-litsupp" type="text" placeholder="e.g., LitSupport Lead &lt;litsupp@lawfirm.example&gt;" /></label>
+                <label style="grid-column:1/-1;"><span>Accounts Payable / Billing Email</span><input id="cli-ap-email" type="email" placeholder="e.g., ap@lawfirm.example" /></label>
+              </div>
+
+              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">3. Billing, SOW &amp; Commercial Terms</div>
+              <div class="modal-grid-2" style="margin-bottom:16px;">
+                <label><span>Billing Model</span>
+                  <select id="cli-billing-model">
+                    <option>Per-GB Hosting + Processing + PM Hourly</option>
+                    <option>All-Inclusive Per-GB Subscription</option>
+                    <option>Fixed-Fee Matter SOW</option>
+                  </select>
+                </label>
+                <label><span>Payment Terms</span>
+                  <select id="cli-pay-terms">
+                    <option>Net 30</option>
+                    <option>Net 45</option>
+                    <option>Net 60</option>
+                    <option>Due on Receipt</option>
+                  </select>
+                </label>
+                <label><span>Default Hosting Rate ($ / GB / Mo)</span><input id="cli-host-rate" type="number" step="0.5" value="18.00" /></label>
+                <label><span>Default PO / Matter Code Prefix</span><input id="cli-po-prefix" type="text" placeholder="e.g., PO-2026-" /></label>
+              </div>
+
+              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">4. Security, Compliance &amp; eDiscovery Defaults</div>
+              <div class="modal-grid-2" style="margin-bottom:16px;">
+                <label><span>Compliance Framework</span>
+                  <select id="cli-compliance">
+                    <option>SOC 2 Type II (Standard)</option>
+                    <option>HIPAA / BAA Required</option>
+                    <option>FedRAMP / Government Isolation</option>
+                    <option>ITAR / Export Controlled</option>
+                  </select>
+                </label>
+                <label><span>Data Residency Region</span>
+                  <select id="cli-region">
+                    <option>US-East (Ashburn)</option>
+                    <option>US-West (Phoenix)</option>
+                    <option>EU-Central (Frankfurt — GDPR)</option>
+                  </select>
+                </label>
+                <label><span>Default Production Format</span>
+                  <select id="cli-prod-fmt">
+                    <option>300 DPI TIFF + Concordance (.DAT / .OPT)</option>
+                    <option>Searchable PDF + Load File</option>
+                    <option>Native Only + Metadata CSV</option>
+                  </select>
+                </label>
+                <label><span>Default Time Zone</span>
+                  <select id="cli-tz">
+                    <option>UTC (Recommended)</option>
+                    <option>America/New_York (EST/EDT)</option>
+                    <option>America/Los_Angeles (PST/PDT)</option>
+                  </select>
+                </label>
+                <label style="grid-column:1/-1;"><span>Onboarding &amp; Standing Legal Instructions</span><input id="cli-notes" type="text" placeholder="e.g., Mandatory two-person QC before production delivery; include native Excel files." /></label>
+              </div>
+
+              <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e2e8f0;padding-top:14px;">
+                <button type="button" class="btn-secondary" onclick="document.getElementById('new-client-modal')?.classList.add('hidden');">Cancel</button>
+                <button type="submit" class="btn-primary">Create Client Organization</button>
+              </div>
+            </form>
+          </div>
         </div>
         <div class="card table-card">
           <table class="data-table">
