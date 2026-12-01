@@ -797,26 +797,56 @@
         </div>
         <div class="card" style="margin-bottom:18px;max-width:960px;">
           <h3 style="margin:0 0 10px;font-size:15px;">Submit Internal IT Support Ticket</h3>
-          <form id="new-it-form" class="modal-grid-2">
-            <label><span>Summary *</span><input id="it-title" type="text" placeholder="e.g., Install SSHFS-Win &amp; OCR utility on Specialist Workstation" required /></label>
-            <label><span>Category</span>
-              <select id="it-cat">
-                <option>Software Install</option>
-                <option>Workstation / Hardware</option>
-                <option>VPN / SFTP Mount</option>
-                <option>Access &amp; Permissions</option>
-                <option>Troubleshooting</option>
-              </select>
-            </label>
-            <label><span>Priority</span>
-              <select id="it-pri"><option>Standard</option><option>Rush / Same-Day</option><option>Critical Outage</option></select>
-            </label>
-            <label><span>Assigned IT Tech</span><input id="it-asg" type="text" value="it@tracerlegal.com" /></label>
-            <label style="grid-column:1/-1;"><span>Details *</span><textarea id="it-desc" rows="2" placeholder="Describe the software needed or issue encountered..." required></textarea></label>
-            <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
-              <button type="submit" class="btn-primary">Submit IT Ticket</button>
+        <div class="page-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h1>Internal IT Help Desk</h1>
+            <p class="muted">Track workstation provisioning, VPN/SFTP mounts, software installs, and internal access requests. Click any ticket row to inspect full details.</p>
+          </div>
+          <button type="button" id="open-new-it-btn" class="btn-primary" onclick="document.getElementById('new-it-modal')?.classList.remove('hidden'); document.getElementById('it-title')?.focus();">+ New IT Ticket</button>
+        </div>
+        <div id="new-it-modal" class="modal-backdrop hidden" style="z-index:90;">
+          <div class="modal-card" style="max-width:680px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 24px 14px;background:#ffffff;flex-shrink:0;">
+              <div>
+                <h2 style="margin:0;font-size:18px;color:#0f172a;">Submit Internal IT Support Ticket</h2>
+                <p class="muted" style="margin:3px 0 0;font-size:12.5px;">Route workstation, VPN/SFTP, software, or access requests to internal IT.</p>
+              </div>
+              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('new-it-modal')?.classList.add('hidden');">&times;</button>
             </div>
-          </form>
+            <form id="new-it-form" class="modal-grid-2" style="overflow-y:auto;flex:1;padding:18px 24px 22px;" onsubmit="setTimeout(() => document.getElementById('new-it-modal')?.classList.add('hidden'), 150);">
+              <label><span>Summary *</span><input id="it-title" type="text" placeholder="e.g., Install SSHFS-Win &amp; OCR utility on Specialist Workstation" required /></label>
+              <label><span>Category</span>
+                <select id="it-cat">
+                  <option>Software Install</option>
+                  <option>Workstation / Hardware</option>
+                  <option>VPN / SFTP Mount</option>
+                  <option>Access &amp; Permissions</option>
+                  <option>Troubleshooting</option>
+                </select>
+              </label>
+              <label><span>Priority</span>
+                <select id="it-pri"><option>Standard</option><option>Rush / Same-Day</option><option>Critical Outage</option></select>
+              </label>
+              <label><span>Assigned IT Tech</span><input id="it-asg" type="text" value="it@tracerlegal.com" /></label>
+              <label style="grid-column:1/-1;"><span>Details *</span><textarea id="it-desc" rows="3" placeholder="Describe the software needed or issue encountered..." required></textarea></label>
+              <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e2e8f0;padding-top:14px;">
+                <button type="button" class="btn-secondary" onclick="document.getElementById('new-it-modal')?.classList.add('hidden');">Cancel</button>
+                <button type="submit" class="btn-primary">Submit IT Ticket</button>
+              </div>
+            </form>
+          </div>
+        </div>
+        <div id="it-detail-modal" class="modal-backdrop hidden" style="z-index:92;">
+          <div class="modal-card" style="max-width:660px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 24px 14px;background:#ffffff;flex-shrink:0;">
+              <div>
+                <h2 id="it-detail-title" style="margin:0;font-size:18px;color:#0f172a;">IT Ticket Details</h2>
+                <p id="it-detail-sub" class="muted" style="margin:3px 0 0;font-size:12.5px;"></p>
+              </div>
+              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('it-detail-modal')?.classList.add('hidden');">&times;</button>
+            </div>
+            <div id="it-detail-body" style="overflow-y:auto;flex:1;padding:18px 24px 22px;"></div>
+          </div>
         </div>
         <div class="card table-card" style="overflow-x:auto;">
           <table class="data-table" style="min-width:980px;">
@@ -828,27 +858,56 @@
 
       <!-- TAB 8: STAFF DIRECTORY + LIVE ACCOUNT PROVISIONING (@IT) -->
       <section id="tab-directory" class="tab-panel subpage-scroll hidden">
-        <div class="page-header">
+        <div class="page-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
             <h1>Staff Access Directory &amp; Provisioning (<code>@IT</code>)</h1>
-            <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault). Accounts provisioned here work immediately for live login.</p>
+            <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault). Click any staff member to inspect their access profile.</p>
+          </div>
+          <button type="button" id="open-new-staff-btn" class="btn-primary" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
+        </div>
+
+        <!-- Provision New Staff Account Modal (Pinned Header + Close X) -->
+        <div id="new-staff-modal" class="modal-backdrop hidden" style="z-index:90;">
+          <div class="modal-card" style="max-width:680px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 24px 14px;background:#ffffff;flex-shrink:0;">
+              <div>
+                <h2 style="margin:0;font-size:18px;color:#0f172a;">Provision New Tracer Staff Account</h2>
+                <p class="muted" style="margin:3px 0 0;font-size:12.5px;">Accounts provisioned here work immediately for live login across authorized Tracer apps.</p>
+              </div>
+              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('new-staff-modal')?.classList.add('hidden');">&times;</button>
+            </div>
+            <form id="new-staff-form" class="modal-grid-2" style="overflow-y:auto;flex:1;padding:18px 24px 22px;" onsubmit="setTimeout(() => document.getElementById('new-staff-modal')?.classList.add('hidden'), 150);">
+              <label><span>Work Email *</span><input id="st-email" type="email" placeholder="e.g., specialist3@tracerlegal.com" required /></label>
+              <label><span>Display Name *</span><input id="st-name" type="text" placeholder="e.g., Full Name (@handle)" required /></label>
+              <label><span>Role Title *</span><input id="st-role" type="text" placeholder="e.g., eDiscovery Specialist" required /></label>
+              <label><span>Initial Password *</span><input id="st-pass" type="text" value="tracer-demo" required /></label>
+              <div style="grid-column:1/-1;display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:8px 0;">
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-desk" type="checkbox" checked style="width:auto;" /> <span>tracer Desk Access</span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-disc" type="checkbox" style="width:auto;" /> <span>tracer Discovery Access</span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-admin" type="checkbox" style="width:auto;" /> <span>Full Admin Scope</span></label>
+              </div>
+              <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e2e8f0;padding-top:14px;">
+                <button type="button" class="btn-secondary" onclick="document.getElementById('new-staff-modal')?.classList.add('hidden');">Cancel</button>
+                <button type="submit" class="btn-primary">Provision Staff Account</button>
+              </div>
+            </form>
           </div>
         </div>
-        <div class="card" style="margin-bottom:18px;max-width:960px;">
-          <h3 style="margin:0 0 10px;font-size:15px;">Provision New Tracer Staff Account</h3>
-          <form id="new-staff-form" class="modal-grid-2">
-            <label><span>Work Email *</span><input id="st-email" type="email" placeholder="e.g., specialist3@tracerlegal.com" required /></label>
-            <label><span>Display Name *</span><input id="st-name" type="text" placeholder="e.g., Full Name (@handle)" required /></label>
-            <label><span>Role Title *</span><input id="st-role" type="text" placeholder="e.g., eDiscovery Specialist" required /></label>
-            <label><span>Initial Password *</span><input id="st-pass" type="text" value="tracer-demo" required /></label>
-            <div style="grid-column:1/-1;display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
-              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="st-desk" type="checkbox" checked style="width:auto;" /> <span>tracer Desk Access</span></label>
-              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="st-disc" type="checkbox" style="width:auto;" /> <span>tracer Discovery Access</span></label>
-              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="st-admin" type="checkbox" style="width:auto;" /> <span>Full Admin Scope</span></label>
-              <button type="submit" class="btn-primary" style="margin-left:auto;">Provision Staff Account</button>
+
+        <!-- Staff Member Profile Modal (Pinned Header + Close X) -->
+        <div id="staff-detail-modal" class="modal-backdrop hidden" style="z-index:92;">
+          <div class="modal-card" style="max-width:620px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 24px 14px;background:#ffffff;flex-shrink:0;">
+              <div>
+                <h2 id="staff-detail-title" style="margin:0;font-size:18px;color:#0f172a;">Staff Profile</h2>
+                <p id="staff-detail-sub" class="muted" style="margin:3px 0 0;font-size:12.5px;"></p>
+              </div>
+              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('staff-detail-modal')?.classList.add('hidden');">&times;</button>
             </div>
-          </form>
+            <div id="staff-detail-body" style="overflow-y:auto;flex:1;padding:18px 24px 22px;"></div>
+          </div>
         </div>
+
         <div class="card table-card">
           <table class="data-table">
             <thead>
@@ -866,6 +925,20 @@
       </section>
         </main>
       </div>
+    </div>
+  </div>
+
+  <!-- CLIENT ORGANIZATION DETAIL MODAL (Root-level so accessible from Clients tab) -->
+  <div id="client-detail-modal" class="modal-backdrop hidden" style="z-index:92;">
+    <div class="modal-card" style="max-width:820px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 26px 14px;background:#ffffff;flex-shrink:0;">
+        <div>
+          <h2 id="client-detail-title" style="margin:0;font-size:19px;color:#0f172a;">Client Organization Profile</h2>
+          <p id="client-detail-sub" class="muted" style="margin:3px 0 0;font-size:12.5px;"></p>
+        </div>
+        <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('client-detail-modal')?.classList.add('hidden');">&times;</button>
+      </div>
+      <div id="client-detail-body" style="overflow-y:auto;flex:1;padding:18px 26px 24px;"></div>
     </div>
   </div>
 
@@ -1007,6 +1080,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261201m"></script>
+  <script src="/app.js?v=20261201n"></script>
 </body>
 </html>

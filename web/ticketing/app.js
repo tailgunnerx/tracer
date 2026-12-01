@@ -1262,18 +1262,68 @@ function renderOperationsReport() {
     : `<tr><td colspan="5" class="muted">No daily activity events recorded yet.</td></tr>`;
 }
 
+function getClientExtras(key) {
+  try { return JSON.parse(localStorage.getItem(`tracer_client_extra_${(key || '').toLowerCase()}`) || '{}'); } catch { return {}; }
+}
+function saveClientExtras(key, data) {
+  try { localStorage.setItem(`tracer_client_extra_${(key || '').toLowerCase()}`, JSON.stringify(data)); } catch {}
+}
+
+function openClientDetailModal(c) {
+  const ex = getClientExtras(c.firm_domain || c.name);
+  const linkedMatters = (state.matters || []).filter((m) => (m.client || '').toLowerCase() === (c.name || '').toLowerCase());
+  $('client-detail-title').textContent = `${c.name} (${c.client_id})`;
+  $('client-detail-sub').textContent = `${ex.org_type || 'Law Firm / Client Organization'} · SFTP Domain: /${c.firm_domain}/`;
+  $('client-detail-body').innerHTML = `
+    <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${c.client_id}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Organization Type</div><strong>${ex.org_type || 'Law Firm (AmLaw / Litigation)'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">FTP / Email Domain</div><code>/${c.firm_domain}/</code></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Tax ID / EIN</div><strong>${ex.ein || '—'}</strong></div>
+      <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Office &amp; Billing Address</div><strong>${c.billing_address || '—'}</strong></div>
+    </div>
+
+    <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">2. Key Contacts &amp; Escalation</div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Counsel</div><strong>${c.primary_contact || '—'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Email</div><strong>${c.contact_email || '—'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Phone</div><strong>${c.contact_phone || '—'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Litigation Support Contact</div><strong>${ex.litsupp || '—'}</strong></div>
+      <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Accounts Payable / Billing Email</div><strong>${ex.ap_email || c.contact_email || '—'}</strong></div>
+    </div>
+
+    <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">3. Billing, SOW &amp; Commercial Terms</div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Billing Model</div><strong>${ex.billing_model || 'Per-GB Hosting + Processing + PM Hourly'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Payment Terms</div><strong>${ex.pay_terms || 'Net 30'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default Hosting Rate</div><strong>$${ex.host_rate || '18.00'} / GB / Mo</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default PO / Matter Prefix</div><strong>${ex.po_prefix || '—'}</strong></div>
+    </div>
+
+    <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">4. Security, Compliance &amp; Active Matters (${linkedMatters.length})</div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;font-size:12.5px;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Compliance Framework</div><strong>${ex.compliance || 'SOC 2 Type II (Standard)'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Data Residency Region</div><strong>${ex.region || 'US-East (Ashburn)'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default Production Format</div><strong>${ex.prod_fmt || '300 DPI TIFF + Concordance (.DAT / .OPT)'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Active Matters</div><strong>${linkedMatters.length ? linkedMatters.map((m) => `#${m.matter_code} ${m.name}`).join(', ') : 'None yet'}</strong></div>
+    </div>
+  `;
+  $('client-detail-modal')?.classList.remove('hidden');
+}
+
 function renderClients() {
   if ($('badge-clients')) $('badge-clients').textContent = state.clients.length;
   const tbody = $('clients-tbody');
   if (!tbody) return;
   if (!state.clients.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="muted">No client organizations onboarded yet. @IT can add clients above.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">No client organizations onboarded yet. Click "+ Onboard New Client" above.</td></tr>`;
     return;
   }
   tbody.innerHTML = state.clients
     .map(
-      (c) => `
-      <tr>
+      (c, idx) => `
+      <tr data-client-idx="${idx}" style="cursor:pointer;" title="Click to inspect full client profile">
         <td><strong>${c.client_id}</strong></td>
         <td><strong>${c.name}</strong><div class="muted" style="font-size:11.5px;">${c.billing_address || ''}</div></td>
         <td><code>/${c.firm_domain}/</code></td>
@@ -1283,6 +1333,12 @@ function renderClients() {
       </tr>`
     )
     .join('');
+  tbody.querySelectorAll('tr[data-client-idx]').forEach((row) => {
+    row.addEventListener('click', () => {
+      if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+      openClientDetailModal(state.clients[Number(row.dataset.clientIdx)]);
+    });
+  });
 }
 
 function renderItTickets() {
@@ -1339,11 +1395,30 @@ function renderItTickets() {
   });
 }
 
+function openStaffDetailModal(u) {
+  const assignedCount = (state.tickets || []).filter((t) => t.assignee_email === u.email && t.status !== 'Closed').length;
+  $('staff-detail-title').textContent = u.display_name || u.email;
+  $('staff-detail-sub').textContent = `${u.role || 'Staff Member'} · ${u.email}`;
+  $('staff-detail-body').innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:10px;font-size:12.5px;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Display Name</div><strong>${u.display_name}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Work Email</div><strong>${u.email}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Role Title</div><strong>${u.role || '—'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Active Assigned Tasks</div><strong>${assignedCount}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Desk Access</div><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Discovery Access</div><span class="badge ${u.discovery_access ? 'badge-closed' : 'badge-blocked'}">${u.discovery_access ? 'Allowed' : '403 Blocked'}</span></div>
+    </div>
+  `;
+  $('staff-detail-modal')?.classList.remove('hidden');
+}
+
 function renderDirectory() {
-  $('directory-tbody').innerHTML = state.directory
+  const tbody = $('directory-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = state.directory
     .map(
-      (u) => `
-      <tr>
+      (u, idx) => `
+      <tr data-staff-idx="${idx}" style="cursor:pointer;" title="Click to view staff access profile">
         <td><strong>${u.display_name}</strong></td>
         <td>${u.email}</td>
         <td>${u.role}</td>
@@ -1352,6 +1427,12 @@ function renderDirectory() {
       </tr>`
     )
     .join('');
+  tbody.querySelectorAll('tr[data-staff-idx]').forEach((row) => {
+    row.addEventListener('click', () => {
+      if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+      openStaffDetailModal(state.directory[Number(row.dataset.staffIdx)]);
+    });
+  });
 }
 
 async function refreshData() {
@@ -2221,6 +2302,57 @@ function renderOpsWeeklyChanges() {
 }
 document.querySelector('.wtab[data-wtab="reports"]')?.addEventListener('click', () => setTimeout(renderOpsWeeklyChanges, 150));
 $('refresh-reports')?.addEventListener('click', () => setTimeout(renderOpsWeeklyChanges, 250));
+
+// Click-to-inspect Internal IT Help Desk ticket rows
+$('it-tbody')?.addEventListener('click', (e) => {
+  if (e.target.closest('select,input,button')) return;
+  if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+  const row = e.target.closest('tr');
+  if (!row) return;
+  const itId = row.querySelector('td strong')?.textContent?.trim();
+  const it = (state.itTickets || []).find((x) => x.it_ticket_id === itId);
+  if (!it) return;
+  $('it-detail-title').textContent = `${it.it_ticket_id} — ${it.title}`;
+  $('it-detail-sub').textContent = `${it.category} · ${it.priority} · Status: ${it.status}`;
+  $('it-detail-body').innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:10px;margin-bottom:14px;font-size:12.5px;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">IT Ticket ID</div><strong>${it.it_ticket_id}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Category</div><strong>${it.category}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Requester</div><strong>${it.requester_email}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Status</div><strong>${it.status}</strong></div>
+    </div>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;margin-bottom:12px;">
+      <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:4px;">Description</div>
+      <div style="font-size:13px;white-space:pre-wrap;">${it.description || '—'}</div>
+    </div>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;">
+      <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:4px;">Resolution Notes</div>
+      <div style="font-size:13px;white-space:pre-wrap;">${it.resolution_notes || 'No resolution notes recorded yet.'}</div>
+    </div>
+  `;
+  $('it-detail-modal')?.classList.remove('hidden');
+});
+
+// Universal click-to-sort on Clients, SOWs, IT Help Desk, and Staff Directory tables
+document.querySelectorAll('#tab-clients th, #tab-sows th, #tab-it th, #tab-directory th').forEach((th) => {
+  th.style.cursor = 'pointer';
+  th.title = 'Click to sort';
+  th.addEventListener('click', () => {
+    const table = th.closest('table');
+    const tbody = table?.querySelector('tbody');
+    if (!tbody) return;
+    const idx = Array.from(th.parentElement.children).indexOf(th);
+    const asc = th.dataset.sortDir !== 'asc';
+    th.dataset.sortDir = asc ? 'asc' : 'desc';
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    rows.sort((a, b) => {
+      const av = (a.children[idx]?.textContent || '').trim().toLowerCase();
+      const bv = (b.children[idx]?.textContent || '').trim().toLowerCase();
+      return asc ? av.localeCompare(bv, undefined, { numeric: true }) : bv.localeCompare(av, undefined, { numeric: true });
+    });
+    rows.forEach((r) => tbody.appendChild(r));
+  });
+});
 
 // Unlock each stage's Sign-Off button only after ALL mandatory verification checkboxes for that stage are checked
 document.addEventListener('change', (e) => {
