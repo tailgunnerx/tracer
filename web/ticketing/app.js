@@ -1555,6 +1555,129 @@ $('export-ceo-report')?.addEventListener('click', () => {
   a.download = `tracer_pm_operations_report_${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
 });
+
+$('export-pm-pdf')?.addEventListener('click', () => {
+  const report = state.opsReport || {};
+  const tickets = state.tickets || [];
+  const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
+  const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
+  const rev = Number(report.total_sow_revenue || report.estimated_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
+  const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const win = window.open('', 'tracer_pm_pdf_report', 'width=980,height=780');
+  if (!win) return;
+  win.document.write(`<!doctype html><html><head><title>Tracer PM Operations Report — ${today}</title>
+    <style>
+      body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:32px;background:#fff;}
+      h1{margin:0 0 4px;font-size:22px;} .sub{color:#64748b;font-size:13px;margin-bottom:20px;}
+      .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px;}
+      .kpi{border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;background:#f8fafc;}
+      .kpi .v{font-size:22px;font-weight:700;color:#0f172a;} .kpi .l{font-size:11.5px;color:#64748b;margin-top:2px;}
+      table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px;}
+      th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;}
+      th{background:#f1f5f9;font-weight:700;}
+      @media print { .no-print{display:none;} body{margin:16px;} }
+    </style></head><body>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+      <div><h1>Tracer Legal Operations — Project Manager Brief</h1><div class="sub">Prepared by ${state.user?.display_name || 'Project Manager'} · ${today}</div></div>
+      <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">Save as PDF / Print</button>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${tickets.length}</div><div class="l">Total Tasks</div></div>
+      <div class="kpi"><div class="v">${openCnt}</div><div class="l">Active / Open</div></div>
+      <div class="kpi"><div class="v">${closedCnt}</div><div class="l">Completed</div></div>
+      <div class="kpi"><div class="v">$${rev}</div><div class="l">SOW-Backed Revenue</div></div>
+    </div>
+    <h2 style="font-size:15px;margin:0 0 6px;">Active Task Queue</h2>
+    <table><thead><tr><th>Task ID</th><th>Matter</th><th>Priority</th><th>Status</th><th>Category</th><th>Title</th></tr></thead><tbody>
+      ${tickets.map((t) => `<tr><td><strong>${formatTaskId(t.ticket_id)}</strong></td><td>#${t.matter_code || '—'}</td><td>${t.priority || 'Standard'}</td><td>${t.status}</td><td>${t.category || '—'}</td><td>${(t.title || '').replace(/</g, '&lt;')}</td></tr>`).join('')}
+    </tbody></table>
+    <script>setTimeout(() => window.print(), 250);</script>
+  </body></html>`);
+  win.document.close();
+});
+
+$('export-pm-png')?.addEventListener('click', () => {
+  const report = state.opsReport || {};
+  const tickets = state.tickets || [];
+  const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
+  const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
+  const rev = Number(report.total_sow_revenue || report.estimated_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
+  const today = new Date().toISOString().slice(0, 10);
+
+  const c = document.createElement('canvas');
+  c.width = 1400;
+  c.height = 860;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  // Header band
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, c.width, 108);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 30px Segoe UI, sans-serif';
+  ctx.fillText('Tracer Legal Operations — Project Manager Report', 48, 54);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '16px Segoe UI, sans-serif';
+  ctx.fillText(`Prepared by ${state.user?.display_name || 'Project Manager'}  ·  ${today}`, 48, 84);
+
+  // 4 KPI Cards
+  const kpis = [
+    ['Total Tasks', String(tickets.length), '#0f172a'],
+    ['Active / Open', String(openCnt), '#d97706'],
+    ['Completed', String(closedCnt), '#059669'],
+    ['SOW Revenue', `$${rev}`, '#1d4ed8'],
+  ];
+  kpis.forEach(([lbl, val, col], idx) => {
+    const x = 48 + idx * 332;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x, 138, 308, 112);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, 138, 308, 112);
+    ctx.fillStyle = col;
+    ctx.font = 'bold 36px Segoe UI, sans-serif';
+    ctx.fillText(val, x + 22, 196);
+    ctx.fillStyle = '#64748b';
+    ctx.font = '600 15px Segoe UI, sans-serif';
+    ctx.fillText(lbl, x + 22, 228);
+  });
+
+  // Task table
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 20px Segoe UI, sans-serif';
+  ctx.fillText('Active Task Queue Summary', 48, 302);
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(48, 318, 1304, 38);
+  ctx.fillStyle = '#334155';
+  ctx.font = 'bold 14px Segoe UI, sans-serif';
+  ctx.fillText('TASK ID', 64, 342);
+  ctx.fillText('MATTER', 170, 342);
+  ctx.fillText('PRIORITY', 280, 342);
+  ctx.fillText('STATUS', 450, 342);
+  ctx.fillText('TITLE', 590, 342);
+
+  tickets.slice(0, 12).forEach((t, i) => {
+    const y = 384 + i * 36;
+    if (i % 2 === 1) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(48, y - 24, 1304, 36);
+    }
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 14px Segoe UI, sans-serif';
+    ctx.fillText(formatTaskId(t.ticket_id), 64, y);
+    ctx.font = '14px Segoe UI, sans-serif';
+    ctx.fillText(`#${t.matter_code || '—'}`, 170, y);
+    ctx.fillText(String(t.priority || 'Standard').slice(0, 18), 280, y);
+    ctx.fillText(String(t.status || 'Open'), 450, y);
+    ctx.fillText(String(t.title || '').slice(0, 68), 590, y);
+  });
+
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = `tracer_pm_operations_report_${today}.png`;
+  a.click();
+});
 $('new-client-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   await api('/api/clients', {
