@@ -2528,14 +2528,17 @@ kbd {
 .xlsx-viewer-wrap {
   display: flex;
   flex-direction: column;
+  height: 100%;
+  min-height: 260px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   background: #ffffff;
   overflow: hidden;
 }
 .xlsx-grid-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
-  max-height: 60vh;
 }
 .xlsx-table {
   border-collapse: collapse;
@@ -2573,11 +2576,15 @@ kbd {
 }
 .xlsx-sheet-tabs {
   display: flex;
-  gap: 4px;
-  padding: 6px 10px;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 8px 10px;
   background: #f1f5f9;
   border-top: 1px solid #cbd5e1;
   overflow-x: auto;
+  position: relative;
+  z-index: 3;
 }
 .xlsx-sheet-tab {
   padding: 5px 12px;
@@ -2598,6 +2605,7 @@ kbd {
 /* Relativity-Grade Interactive Native Excel Viewer */
 .xl-toolbar {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -2608,6 +2616,7 @@ kbd {
 }
 .xl-formula-bar {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 0;
   border-bottom: 1px solid #cbd5e1;
