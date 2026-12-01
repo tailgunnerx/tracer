@@ -2525,11 +2525,18 @@ kbd {
 }
 
 /* Native Excel / Spreadsheet Multi-Sheet Viewer */
+.preview-body:has(.xlsx-viewer-wrap) {
+  padding: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
 .xlsx-viewer-wrap {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   height: 100%;
-  min-height: 260px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   background: #ffffff;
