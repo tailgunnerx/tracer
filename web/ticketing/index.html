@@ -676,11 +676,15 @@
         <div class="page-header">
           <div>
             <h1>Client Organizations &amp; Law Firm Directory</h1>
-            <p class="muted">Managed by <code>@IT</code> and <code>@bruce</code>. Register client law firms, primary contacts, and SFTP domains before provisioning matters and SOWs.</p>
+            <p class="muted">Register client law firms, primary contacts, and SFTP domains before provisioning matters and SOWs.</p>
           </div>
+          <button type="button" id="toggle-new-client-btn" class="btn-primary" onclick="document.getElementById('new-client-card')?.classList.toggle('hidden'); document.getElementById('cli-name')?.focus();">+ Add New Client</button>
         </div>
-        <div class="card" style="margin-bottom:18px;max-width:960px;">
-          <h3 style="margin:0 0 10px;font-size:15px;">Onboard New Client Organization</h3>
+        <div id="new-client-card" class="card hidden" style="margin-bottom:18px;max-width:960px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="margin:0;font-size:15px;">Onboard New Client Organization</h3>
+            <button type="button" class="btn-ghost-sm" onclick="document.getElementById('new-client-card')?.classList.add('hidden');">Cancel</button>
+          </div>
           <form id="new-client-form" class="modal-grid-2">
             <label><span>Client / Law Firm Name *</span><input id="cli-name" type="text" placeholder="e.g., Client Law Firm LLP" required /></label>
             <label><span>FTP / Email Domain *</span><input id="cli-domain" type="text" placeholder="e.g., lawfirm.example" required /></label>
