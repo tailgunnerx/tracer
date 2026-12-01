@@ -2863,8 +2863,31 @@ $('save-current-from-saved').addEventListener('click', saveCurrentSearch);
 // Preview action buttons (OCR, Pop Out)
 $('btn-ocr').addEventListener('click', () => {
   if (!state.selectedDoc) return;
+  const d = state.selectedDoc;
   const b = $('preview-action-banner');
-  b.textContent = `OCR Verification Complete for ${state.selectedDoc.control_number || state.selectedDoc.doc_id}: ${(state.selectedDocText || '').length} searchable characters indexed in Tantivy.`;
+  const ext = (d.file_ext || '').toLowerCase();
+  const magic = (d.magic_file_type || '').toLowerCase();
+  const ctrl = d.control_number || d.doc_id;
+  if (ext === 'pdf' && !magic.includes('pdf')) {
+    b.style.background = '#fef2f2';
+    b.style.color = '#991b1b';
+    b.style.borderColor = '#fecaca';
+    b.textContent = `OCR Error for ${ctrl}: File has a .pdf extension but is detected as "${d.magic_file_type || 'Plain Text'}" (corrupt or error stub) — no valid PDF or image pages available to OCR.`;
+    b.classList.remove('hidden');
+    return;
+  }
+  if (!['pdf', 'tif', 'tiff', 'png', 'jpg', 'jpeg', 'bmp', 'gif'].includes(ext)) {
+    b.style.background = '#fffbeb';
+    b.style.color = '#92400e';
+    b.style.borderColor = '#fde68a';
+    b.textContent = `OCR Not Applicable for ${ctrl}: Detected as ${d.magic_file_type || ext.toUpperCase()} — native text is already extracted without OCR.`;
+    b.classList.remove('hidden');
+    return;
+  }
+  b.style.background = '';
+  b.style.color = '';
+  b.style.borderColor = '';
+  b.textContent = `OCR Verification Complete for ${ctrl}: ${(state.selectedDocText || '').length} searchable characters indexed in Tantivy.`;
   b.classList.remove('hidden');
 });
 
