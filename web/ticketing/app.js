@@ -640,7 +640,10 @@ async function renderTicketDetail() {
   const rawTracking = (t.carrier_tracking || '').trim();
   const isDirectPath = /^([/\\]|[A-Za-z]:[\\/])/.test(rawTracking);
   const dropSlug = (rawTracking && rawTracking !== 'Electronic' && !isDirectPath) ? rawTracking : `TASK-${formatTaskId(t.ticket_id)}`;
-  const resolvedFilePath = t.source_file_path || (isDirectPath ? rawTracking : `/tracer-ftp/clients/${clientSlug}/Matter_${t.matter_code || '0000'}/${dropSlug}/01_PREP_WORKSPACE/`);
+  const rawPath = t.source_file_path || (isDirectPath ? rawTracking : `/tracer-ftp/clients/${clientSlug}/Matter_${t.matter_code || '0000'}/${dropSlug}/01_PREP_WORKSPACE/`);
+  const resolvedFilePath = rawPath.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(rawPath)
+    ? rawPath
+    : `\\\\tracer-vault.internal${rawPath.replace(/\//g, '\\')}`;
   const isPhysicalMedia = t.media_type && t.media_type !== 'Electronic Drop';
   if (state.activeIssueTab === 'overview' && !isPhysicalMedia) {
     state.activeIssueTab = 'receipts';
