@@ -440,6 +440,7 @@
                   <button type="button" id="open-str-modal" class="ctx-item" style="width:100%;text-align:left;">Search Term Report (STR)</button>
                   <button type="button" id="open-family-qc-modal" class="ctx-item" style="width:100%;text-align:left;">Family Consistency Check</button>
                   <button type="button" id="open-related-items-modal" class="ctx-item" style="width:100%;text-align:left;">Related Items (Family / Dups)</button>
+                  <button type="button" id="open-analytics-modal" class="ctx-item" style="width:100%;text-align:left;">Email Threading &amp; Near-Dups</button>
                   <button type="button" id="open-priv-log-modal" class="ctx-item" style="width:100%;text-align:left;">Privilege Log</button>
                   <button type="button" id="open-prod-set-modal" class="ctx-item" style="width:100%;text-align:left;">Production Set &amp; Load File</button>
                   <div class="ctx-sep"></div>
@@ -1699,7 +1700,25 @@
       </div>
     </div>
 
+    <!-- EMAIL THREADING & NEAR-DUPLICATE ANALYTICS MODAL -->
+    <div id="analytics-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:880px;width:95vw;max-height:86vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Structured Analytics — Email Threading &amp; Near-Duplicates</h2>
+            <p id="analytics-summary" class="muted" style="font-size:12px;margin:2px 0 0;"></p>
+          </div>
+          <button type="button" id="close-analytics-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div style="display:flex;gap:8px;margin:6px 0 10px;">
+          <button type="button" id="an-tab-threads" class="btn-discovery btn-sm">Email Threads (Inclusive)</button>
+          <button type="button" id="an-tab-neardups" class="btn-secondary btn-sm">Near-Duplicates (&ge;75%)</button>
+        </div>
+        <div id="analytics-body" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;"></div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201v"></script>
+  <script src="/app.js?v=20261201w"></script>
 </body>
 </html>

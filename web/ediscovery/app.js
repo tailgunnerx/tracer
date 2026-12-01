@@ -5932,3 +5932,92 @@ $('ps-export-opt-btn')?.addEventListener('click', () => {
   a.download = `${prodName}_Opticon.opt`;
   a.click();
 });
+
+// ===== STRUCTURED ANALYTICS: EMAIL THREADING (INCLUSIVE) & NEAR-DUPLICATES =====
+let _analyticsTab = 'threads';
+function renderAnalyticsModal() {
+  const docs = state.docs || [];
+  const body = $('analytics-body');
+  const sum = $('analytics-summary');
+  if (!body) return;
+
+  $('an-tab-threads')?.classList.toggle('btn-discovery', _analyticsTab === 'threads');
+  $('an-tab-threads')?.classList.toggle('btn-secondary', _analyticsTab !== 'threads');
+  $('an-tab-neardups')?.classList.toggle('btn-discovery', _analyticsTab === 'neardups');
+  $('an-tab-neardups')?.classList.toggle('btn-secondary', _analyticsTab !== 'neardups');
+
+  if (_analyticsTab === 'threads') {
+    const groups = new Map();
+    for (const d of docs) {
+      const subj = (d.subject || '').trim();
+      if (!subj) continue;
+      const norm = subj.replace(/^(\s*(re|fw|fwd)\s*:\s*)+/i, '').trim().toLowerCase();
+      if (!norm) continue;
+      if (!groups.has(norm)) groups.set(norm, []);
+      groups.get(norm).push(d);
+    }
+    const threads = Array.from(groups.entries()).sort((a, b) => b[1].length - a[1].length);
+    const multiCount = threads.filter(([, m]) => m.length > 1).length;
+    if (sum) sum.textContent = `Identified ${threads.length} email thread(s) (${multiCount} multi-message chains). Inclusive emails marked for priority review.`;
+    const rows = [];
+    threads.slice(0, 40).forEach(([norm, members]) => {
+      const sorted = [...members].sort((a, b) => (b.extracted_text || b.body_preview || '').length - (a.extracted_text || a.body_preview || '').length);
+      sorted.forEach((m, i) => {
+        rows.push(`<tr>
+          <td><span class="badge ${i === 0 ? 'badge-ok' : 'badge-open'}">${i === 0 ? 'Inclusive' : 'Non-Inclusive'}</span></td>
+          <td><code>${m.control_number || m.doc_id}</code></td>
+          <td>${(m.subject || norm).replace(/</g, '&lt;')}</td>
+          <td>${m.custodian || '—'}</td>
+          <td>${members.length} msg</td>
+          <td><button type="button" class="btn-secondary btn-sm an-open-btn" data-an-doc="${m.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
+        </tr>`);
+      });
+    });
+    body.innerHTML = rows.length
+      ? `<table class="data-table compact-table"><thead><tr><th>Status</th><th>Control #</th><th>Thread Subject</th><th>Custodian</th><th>Size</th><th>Action</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
+      : `<div class="empty-box" style="margin:12px;">No email subjects found in the current view for threading.</div>`;
+  } else {
+    const tokenSets = docs.slice(0, 150).map((d) => {
+      const words = `${d.subject || ''} ${d.file_name || ''} ${d.extracted_text || d.body_preview || ''}`
+        .toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 3);
+      return { d, set: new Set(words) };
+    });
+    const pairs = [];
+    for (let i = 0; i < tokenSets.length; i++) {
+      if (tokenSets[i].set.size < 4) continue;
+      for (let j = i + 1; j < tokenSets.length; j++) {
+        if (tokenSets[j].set.size < 4) continue;
+        let inter = 0;
+        tokenSets[i].set.forEach((w) => { if (tokenSets[j].set.has(w)) inter++; });
+        const union = tokenSets[i].set.size + tokenSets[j].set.size - inter;
+        const sim = union ? inter / union : 0;
+        if (sim >= 0.75) pairs.push({ a: tokenSets[i].d, b: tokenSets[j].d, pct: Math.round(sim * 100) });
+      }
+    }
+    pairs.sort((x, y) => y.pct - x.pct);
+    if (sum) sum.textContent = `Scanned ${tokenSets.length} documents — found ${pairs.length} near-duplicate pair(s) with ≥75% textual similarity.`;
+    body.innerHTML = pairs.length
+      ? `<table class="data-table compact-table"><thead><tr><th>Similarity</th><th>Principal Doc</th><th>Near-Duplicate</th><th>Action</th></tr></thead><tbody>
+          ${pairs.slice(0, 50).map((p) => `<tr>
+            <td><span class="badge badge-warn">${p.pct}%</span></td>
+            <td><code>${p.a.control_number || p.a.doc_id}</code> · ${(p.a.subject || p.a.file_name || '').slice(0, 42).replace(/</g, '&lt;')}</td>
+            <td><code>${p.b.control_number || p.b.doc_id}</code> · ${(p.b.subject || p.b.file_name || '').slice(0, 42).replace(/</g, '&lt;')}</td>
+            <td><button type="button" class="btn-secondary btn-sm an-open-btn" data-an-doc="${p.a.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
+          </tr>`).join('')}
+        </tbody></table>`
+      : `<div class="empty-box" style="margin:12px;">No near-duplicate pairs (≥75% similarity) detected in the current document set.</div>`;
+  }
+
+  body.querySelectorAll('.an-open-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = docs.find((x) => x.doc_id === btn.dataset.anDoc);
+      if (target && typeof selectDocument === 'function') selectDocument(target);
+      $('analytics-modal')?.classList.add('hidden');
+    });
+  });
+}
+
+$('open-analytics-modal')?.addEventListener('click', () => { renderAnalyticsModal(); $('analytics-modal')?.classList.remove('hidden'); });
+$('close-analytics-modal')?.addEventListener('click', () => $('analytics-modal')?.classList.add('hidden'));
+$('an-tab-threads')?.addEventListener('click', () => { _analyticsTab = 'threads'; renderAnalyticsModal(); });
+$('an-tab-neardups')?.addEventListener('click', () => { _analyticsTab = 'neardups'; renderAnalyticsModal(); });
