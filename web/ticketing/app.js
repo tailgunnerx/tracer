@@ -638,40 +638,100 @@ async function renderTicketDetail() {
       <div style="display:flex;gap:8px;align-items:center;">
         ${priorityBadge(t.priority)}
         <span class="badge ${statusClass(t.status)}">${t.status}</span>
-        <button type="button" id="export-audit-btn" class="btn-secondary btn-sm">Export CoC Audit (JSON)</button>
       </div>
     </div>
 
     <div id="ticket-detail-error" class="alert-error hidden"></div>
 
-    <!-- 5-Stage Horizontal Workflow Progress Stepper -->
+    <!-- Comprehensive eDiscovery Ingestion & Processing Specifications -->
+    <div class="card" style="margin-bottom:14px;background:#f8fafc;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+        <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Standard eDiscovery Processing &amp; Chain-of-Custody Specifications</strong>
+        <span class="badge badge-open">${t.category || 'Ingestion'} · Matter #${t.matter_code || '—'}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:10px;font-size:12px;">
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Client / Matter</div><strong>${t.client_name || '—'} · #${t.matter_code || '—'}</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Source Media / Drop</div><strong>${t.media_type || 'Electronic Drop'}</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Tracking / Seal / Box</div><strong>${t.carrier_tracking || 'Electronic'} / ${t.evidence_seal_no || 'N/A'}</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">SOW Billing Code</div><strong><code>${t.billing_code || 'SOW-STD'}</code></strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Target Time Zone</div><strong>UTC (Normalized)</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Dedupe &amp; De-NIST</div><strong>Global · NIST NSRL ON</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">OCR &amp; Hidden Content</div><strong>Auto-OCR · Preserve Hidden</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Exception &amp; Publish Gate</div><strong>Quarantine · Hold for QA</strong></div>
+      </div>
+    </div>
+
+    <!-- Gated Sequential 5-Stage Verification Workflow (Checklist Required Before Each Sign-Off) -->
     <div class="qa-phase-box">
-      <div class="qa-phase-title">5-Stage Legal Operations Workflow &amp; Mandatory QA Sign-Offs</div>
-      <div class="qa-phase-grid-5">
-        <div class="qa-step ${t.phase_intake_by ? 'done' : ''}">
-          <div class="qa-step-name">1. CPU Intake (@cpu)</div>
-          <div class="qa-step-meta">${t.phase_intake_by ? `✓ ${t.phase_intake_by}` : 'Pending'}</div>
-        </div>
-        <div class="qa-step ${t.phase_cpuboss_by ? 'done' : ''}">
-          <div class="qa-step-name">2. CPU Supervisor</div>
-          <div class="qa-step-meta">${t.phase_cpuboss_by ? `✓ ${t.phase_cpuboss_by}` : 'Verify @lawyer specs'}</div>
-          ${!t.phase_cpuboss_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="cpuboss">Verify Specs</button>` : ''}
-        </div>
-        <div class="qa-step ${t.phase_execution_by ? 'done' : ''}">
-          <div class="qa-step-name">3. Execution (@disco1/@john)</div>
-          <div class="qa-step-meta">${t.phase_execution_by ? `✓ ${t.phase_execution_by}` : 'Ingest / Image / Run'}</div>
-          ${!t.phase_execution_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="execution">Sign Off Execution</button>` : ''}
-        </div>
-        <div class="qa-step ${t.phase_qa_by ? 'done' : ''}">
-          <div class="qa-step-name">4. Specialist QA (@disco2)</div>
-          <div class="qa-step-meta">${t.phase_qa_by ? `✓ ${t.phase_qa_by}` : 'Required before close'}</div>
-          ${!t.phase_qa_by ? `<button type="button" class="btn-secondary btn-sm" data-phase="qa">Sign Off QA</button>` : ''}
-        </div>
-        <div class="qa-step ${t.phase_coord_by ? 'done' : ''}">
-          <div class="qa-step-name">5. Coordinator (@coord1)</div>
-          <div class="qa-step-meta">${t.phase_coord_by ? `✓ ${t.phase_coord_by}` : 'Final sign-off'}</div>
-          ${!t.phase_coord_by ? `<button type="button" class="btn-primary btn-sm" data-phase="coord">Final Sign-Off</button>` : ''}
-        </div>
+      <div class="qa-phase-title">Gated 5-Stage Operational Workflow (All Stage Checks Required Before Sign-Off)</div>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+        ${[
+          {
+            num: 1, key: 'intake', title: 'Stage 1: Intake & Chain of Custody', doneBy: t.phase_intake_by, prevDone: true, btn: null,
+            checks: ['Source media / electronic drop logged with Matter # and Task ID'],
+          },
+          {
+            num: 2, key: 'cpuboss', title: 'Stage 2: Processing Spec Verification (CPU Supervisor)', doneBy: t.phase_cpuboss_by, prevDone: Boolean(t.phase_intake_by), btn: 'Verify Specs & Advance',
+            checks: [
+              'Confirmed Matter #, Custodian(s), and SOW Billing Code match intake request',
+              'Verified Deduplication, De-NIST, Time Zone, and OCR parameters',
+              'Confirmed source Drop ID / media tracking and any encryption passwords',
+            ],
+          },
+          {
+            num: 3, key: 'execution', title: 'Stage 3: Ingestion & Exception QC (Discovery Specialist)', doneBy: t.phase_execution_by, prevDone: Boolean(t.phase_cpuboss_by), btn: 'Sign Off Execution',
+            checks: [
+              'Verified source hash / Drop receipt matches intake log',
+              'Reviewed quarantined exceptions & password-protected items in Ingest Holding',
+              'Confirmed parent-child email & attachment family integrity',
+            ],
+          },
+          {
+            num: 4, key: 'qa', title: 'Stage 4: Specialist QA Verification (QA Reviewer)', doneBy: t.phase_qa_by, prevDone: Boolean(t.phase_execution_by), btn: 'Sign Off QA',
+            checks: [
+              'Spot-checked native rendering (emails, PDFs, Excel/Office) & extracted text',
+              'Verified sequential DocID & Control # assignment and metadata population',
+              'Confirmed zero unapproved Bates/confidentiality stamps on pre-production docs',
+            ],
+          },
+          {
+            num: 5, key: 'coord', title: 'Stage 5: Final PM / Coordinator Release', doneBy: t.phase_coord_by, prevDone: Boolean(t.phase_qa_by), btn: 'Final Release Sign-Off',
+            checks: [
+              'Confirmed processing receipts & volume metrics match billing SOW',
+              'Approved publication to Review workspace & client delivery notification',
+            ],
+          },
+        ]
+          .map((st) => `
+            <div style="border:1px solid ${st.doneBy ? '#86efac' : st.prevDone ? '#cbd5e1' : '#e2e8f0'};background:${st.doneBy ? '#f0fdf4' : st.prevDone ? '#ffffff' : '#f8fafc'};border-radius:8px;padding:10px 12px;opacity:${st.doneBy || st.prevDone ? '1' : '0.6'};">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <strong style="font-size:12.5px;color:#0f172a;">${st.title}</strong>
+                ${
+                  st.doneBy
+                    ? `<span class="badge badge-closed">✓ Verified by ${st.doneBy}</span>`
+                    : !st.prevDone
+                    ? `<span class="muted" style="font-size:11.5px;">Locked — complete Stage ${st.num - 1} first</span>`
+                    : st.btn
+                    ? `<button type="button" class="btn-primary btn-sm stage-signoff-btn" data-phase="${st.key}" disabled title="Check all required items below to unlock">${st.btn}</button>`
+                    : `<span class="muted" style="font-size:11.5px;">Pending</span>`
+                }
+              </div>
+              ${
+                !st.doneBy && st.prevDone && st.btn
+                  ? `<div class="stage-checks-group" data-stage-group="${st.key}" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+                      ${st.checks
+                        .map(
+                          (lbl) => `<label style="display:flex;align-items:center;gap:7px;font-size:12px;color:#334155;cursor:pointer;margin:0;">
+                            <input type="checkbox" class="stage-req-chk" data-for-stage="${st.key}" style="width:auto;" />
+                            <span>${lbl}</span>
+                          </label>`
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+            </div>`)
+          .join('')}
       </div>
     </div>
 
@@ -2135,3 +2195,15 @@ function renderOpsWeeklyChanges() {
 }
 document.querySelector('.wtab[data-wtab="reports"]')?.addEventListener('click', () => setTimeout(renderOpsWeeklyChanges, 150));
 $('refresh-reports')?.addEventListener('click', () => setTimeout(renderOpsWeeklyChanges, 250));
+
+// Unlock each stage's Sign-Off button only after ALL mandatory verification checkboxes for that stage are checked
+document.addEventListener('change', (e) => {
+  const chk = e.target.closest('.stage-req-chk');
+  if (!chk) return;
+  const stageKey = chk.dataset.forStage;
+  const group = document.querySelector(`.stage-checks-group[data-stage-group="${stageKey}"]`);
+  const btn = document.querySelector(`.stage-signoff-btn[data-phase="${stageKey}"]`);
+  if (!group || !btn) return;
+  const allChecked = Array.from(group.querySelectorAll('.stage-req-chk')).every((c) => c.checked);
+  btn.disabled = !allChecked;
+});
