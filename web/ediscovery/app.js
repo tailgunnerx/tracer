@@ -4318,3 +4318,119 @@ document.addEventListener('keydown', async (e) => {
     if (idx >= 0 && idx + 1 < state.docs.length) openDocument(state.docs[idx + 1].doc_id);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Extensible Review Plugins Framework (Per-Matter Admin Toggle + Modal)
+// ---------------------------------------------------------------------------
+window.TracerReviewPlugins = (() => {
+  const registry = [];
+  return {
+    register(plugin) {
+      if (!plugin || !plugin.id || !plugin.name) return;
+      const idx = registry.findIndex((p) => p.id === plugin.id);
+      if (idx >= 0) registry[idx] = plugin;
+      else registry.push(plugin);
+      renderPluginsModal();
+    },
+    list() {
+      return [...registry];
+    },
+  };
+})();
+
+function getMatterPluginsMap() {
+  try { return JSON.parse(localStorage.getItem('tracer_matter_plugins_map') || '{}'); } catch { return {}; }
+}
+
+function isMatterPluginsEnabled(matterCode) {
+  const map = getMatterPluginsMap();
+  return Boolean(map[String(matterCode || '')]);
+}
+
+function setMatterPluginsEnabled(matterCode, enabled) {
+  const map = getMatterPluginsMap();
+  map[String(matterCode || '')] = Boolean(enabled);
+  localStorage.setItem('tracer_matter_plugins_map', JSON.stringify(map));
+}
+
+function syncAdminPluginsToggle() {
+  const enabled = isMatterPluginsEnabled(state.activeMatterCode);
+  const chk = $('admin-plugins-toggle');
+  const badge = $('admin-plugins-status-badge');
+  const reviewBtn = $('open-plugins-modal');
+  if (chk) chk.checked = enabled;
+  if (badge) {
+    badge.textContent = enabled ? 'Enabled' : 'Disabled';
+    badge.className = `badge ${enabled ? 'badge-ok' : 'badge-warn'}`;
+  }
+  if (reviewBtn) reviewBtn.classList.toggle('hidden', !enabled);
+}
+
+function renderPluginsModal() {
+  const body = $('plugins-modal-body');
+  if (!body) return;
+  const plugins = window.TracerReviewPlugins.list();
+  if (!plugins.length) {
+    body.innerHTML = `
+      <div class="empty-box" style="padding:28px 20px;text-align:center;">
+        <div style="font-size:14px;font-weight:700;color:#0f172a;margin-bottom:6px;">No Plugins Installed Yet</div>
+        <div class="muted" style="font-size:12.5px;max-width:460px;margin:0 auto;line-height:1.5;">
+          Plugins are enabled for <strong>Matter #${state.activeMatterCode || '—'}</strong>. Custom and third-party review extensions registered via <code>window.TracerReviewPlugins.register(...)</code> will appear here and can act on the active document or selected batch.
+        </div>
+      </div>`;
+    return;
+  }
+  body.innerHTML = plugins
+    .map(
+      (p) => `
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <div>
+          <strong style="font-size:13.5px;color:#0f172a;">${p.name}</strong>
+          ${p.version ? `<span class="muted" style="font-size:11px;margin-left:6px;">v${p.version}</span>` : ''}
+          <div class="muted" style="font-size:12px;margin-top:2px;">${p.description || ''}</div>
+        </div>
+        <button type="button" class="btn-discovery btn-sm run-review-plugin" data-plugin-id="${p.id}">Run</button>
+      </div>`
+    )
+    .join('');
+
+  body.querySelectorAll('.run-review-plugin').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = window.TracerReviewPlugins.list().find((x) => x.id === btn.dataset.pluginId);
+      if (p && typeof p.run === 'function') {
+        p.run({
+          matterCode: state.activeMatterCode,
+          selectedDoc: state.selectedDoc,
+          selectedDocIds: Array.from(state.selectedDocIds || []),
+          docs: state.docs,
+          api,
+        });
+      }
+    });
+  });
+}
+
+$('admin-plugins-toggle')?.addEventListener('change', (e) => {
+  if (!state.activeMatterCode) return;
+  const enabled = Boolean(e.target.checked);
+  setMatterPluginsEnabled(state.activeMatterCode, enabled);
+  syncAdminPluginsToggle();
+  const msg = $('admin-settings-msg');
+  if (msg) {
+    msg.textContent = enabled
+      ? `Review Plugins enabled for Matter #${state.activeMatterCode}. The Plugins button is now available in Document Review.`
+      : `Review Plugins disabled for Matter #${state.activeMatterCode}.`;
+  }
+});
+
+$('open-plugins-modal')?.addEventListener('click', () => {
+  renderPluginsModal();
+  $('plugins-modal')?.classList.remove('hidden');
+});
+$('close-plugins-modal')?.addEventListener('click', () => $('plugins-modal')?.classList.add('hidden'));
+
+const _origSyncAdminEcaToggle = syncAdminEcaToggle;
+syncAdminEcaToggle = function () {
+  _origSyncAdminEcaToggle();
+  syncAdminPluginsToggle();
+};
