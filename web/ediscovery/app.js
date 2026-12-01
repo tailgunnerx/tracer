@@ -5263,3 +5263,90 @@ $('export-str-csv-btn')?.addEventListener('click', () => {
   a.download = `Matter_${state.activeMatterCode || 'Case'}_STR_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
 });
+
+// ===== SWITCHABLE CODING LAYOUTS =====
+function applyCodingLayout(layout) {
+  const groups = Array.from(document.querySelectorAll('.wb-right .right-scroll > .coding-group'));
+  // groups[0] = layout selector, [1] = hotkeys, [2] = status/resp/priv, [3] = issue tags, [4] = production queue, [5] = save bar
+  if (groups.length < 6) return;
+  const show = (el, vis) => el && el.classList.toggle('hidden', !vis);
+  const statusLbl = $('code-status')?.closest('label');
+  const respLbl = $('code-resp')?.closest('label');
+  const privLbl = $('code-priv')?.closest('label');
+  if (layout === 'first_pass') {
+    show(groups[1], true); show(groups[2], true); show(groups[3], false); show(groups[4], false);
+    show(statusLbl, true); show(respLbl, true); show(privLbl, false);
+  } else if (layout === 'privilege_qc') {
+    show(groups[1], false); show(groups[2], true); show(groups[3], false); show(groups[4], false);
+    show(statusLbl, true); show(respLbl, false); show(privLbl, true);
+  } else if (layout === 'issue_tagging') {
+    show(groups[1], false); show(groups[2], false); show(groups[3], true); show(groups[4], false);
+  } else if (layout === 'production_qc') {
+    show(groups[1], false); show(groups[2], true); show(groups[3], false); show(groups[4], true);
+    show(statusLbl, false); show(respLbl, true); show(privLbl, true);
+  } else {
+    show(groups[1], true); show(groups[2], true); show(groups[3], true); show(groups[4], true);
+    show(statusLbl, true); show(respLbl, true); show(privLbl, true);
+  }
+}
+$('coding-layout-select')?.addEventListener('change', (e) => applyCodingLayout(e.target.value));
+
+// ===== FAMILY CONSISTENCY / CODING CONFLICTS CHECK =====
+function renderFamilyConsistencyModal() {
+  const docs = state.docs || [];
+  const families = new Map();
+  for (const d of docs) {
+    const fid = d.family_id || d.parent_doc_id || d.doc_id;
+    if (!families.has(fid)) families.set(fid, []);
+    families.get(fid).push(d);
+  }
+  const conflicts = [];
+  families.forEach((members, fid) => {
+    if (members.length < 2) return;
+    const resps = new Set(members.map((m) => m.responsiveness || 'Pending'));
+    const privs = new Set(members.map((m) => m.privilege_tag || 'None'));
+    if (resps.size > 1 || privs.size > 1) {
+      conflicts.push({
+        fid,
+        members,
+        respConflict: resps.size > 1 ? Array.from(resps).join(' vs ') : null,
+        privConflict: privs.size > 1 ? Array.from(privs).join(' vs ') : null,
+      });
+    }
+  });
+  const sum = $('family-qc-summary');
+  const body = $('family-qc-body');
+  if (sum) sum.textContent = `Scanned ${families.size} document families (${docs.length} docs) — ${conflicts.length} coding conflict(s) detected.`;
+  if (!body) return;
+  if (!conflicts.length) {
+    body.innerHTML = `<div class="empty-box" style="margin:12px;">All multi-document families have consistent Responsiveness and Privilege coding. Zero conflicts found.</div>`;
+    return;
+  }
+  body.innerHTML = `
+    <table class="data-table compact-table">
+      <thead><tr><th>Family ID</th><th>Members</th><th>Responsiveness Conflict</th><th>Privilege Conflict</th><th style="width:110px;">Action</th></tr></thead>
+      <tbody>
+        ${conflicts
+          .map(
+            (c) => `<tr>
+              <td><code>${c.fid}</code></td>
+              <td>${c.members.length} docs (${c.members.map((m) => m.control_number || m.doc_id).slice(0, 3).join(', ')})</td>
+              <td>${c.respConflict ? `<span class="badge badge-warn">${c.respConflict}</span>` : '<span class="muted">Consistent</span>'}</td>
+              <td>${c.privConflict ? `<span class="badge badge-warn">${c.privConflict}</span>` : '<span class="muted">Consistent</span>'}</td>
+              <td><button type="button" class="btn-secondary btn-sm fam-open-btn" data-fam-doc="${c.members[0].doc_id}">Inspect</button></td>
+            </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
+  `;
+  body.querySelectorAll('.fam-open-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = (state.docs || []).find((d) => d.doc_id === btn.dataset.famDoc);
+      if (target && typeof selectDocument === 'function') selectDocument(target);
+      $('family-qc-modal')?.classList.add('hidden');
+    });
+  });
+}
+$('open-family-qc-modal')?.addEventListener('click', () => { renderFamilyConsistencyModal(); $('family-qc-modal')?.classList.remove('hidden'); });
+$('close-family-qc-modal')?.addEventListener('click', () => $('family-qc-modal')?.classList.add('hidden'));

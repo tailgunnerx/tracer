@@ -435,6 +435,7 @@
                   <button type="button" id="open-mass-edit-modal" class="ctx-item" style="width:100%;text-align:left;">Mass Edit &amp; Tagging</button>
                   <button type="button" id="open-tally-modal" class="ctx-item" style="width:100%;text-align:left;">Column Tally</button>
                   <button type="button" id="open-str-modal" class="ctx-item" style="width:100%;text-align:left;">Search Term Report (STR)</button>
+                  <button type="button" id="open-family-qc-modal" class="ctx-item" style="width:100%;text-align:left;">Family Consistency Check</button>
                   <button type="button" id="open-priv-log-modal" class="ctx-item" style="width:100%;text-align:left;">Privilege Log</button>
                   <div class="ctx-sep"></div>
                   <button type="button" id="btn-export-grid-csv" class="ctx-item" style="width:100%;text-align:left;">Export Document List (CSV)</button>
@@ -520,6 +521,18 @@
           <span id="coding-doc-id" class="muted" style="font-size:11.5px;">No doc selected</span>
         </div>
         <div class="right-scroll">
+          <div class="coding-group" style="padding-bottom:8px;">
+            <label style="margin:0;">
+              <span>Coding Layout</span>
+              <select id="coding-layout-select" style="font-weight:500;">
+                <option value="all">Full Review Layout (All Fields)</option>
+                <option value="first_pass">First-Pass Review (Responsiveness)</option>
+                <option value="privilege_qc">Privilege &amp; Confidentiality QC</option>
+                <option value="issue_tagging">Issue Tagging &amp; Depo Prep</option>
+                <option value="production_qc">Production &amp; Redaction QC</option>
+              </select>
+            </label>
+          </div>
           <div class="coding-group">
             <div class="coding-heading">Quick-Code Hotkeys</div>
             <div class="hotkey-grid">
@@ -1572,7 +1585,21 @@
       </div>
     </div>
 
+    <!-- FAMILY CONSISTENCY / CODING CONFLICTS MODAL -->
+    <div id="family-qc-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:860px;width:94vw;max-height:86vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Family Consistency &amp; Coding Conflict Check</h2>
+            <p id="family-qc-summary" class="muted" style="font-size:12px;margin:2px 0 0;"></p>
+          </div>
+          <button type="button" id="close-family-qc-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div id="family-qc-body" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px;"></div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201o"></script>
+  <script src="/app.js?v=20261201p"></script>
 </body>
 </html>
