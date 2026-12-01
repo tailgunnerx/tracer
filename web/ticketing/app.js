@@ -1713,7 +1713,11 @@ $('export-pm-png')?.addEventListener('click', async () => {
     ctx.font = '12px Segoe UI, sans-serif';
     ctx.fillText(String(v), plotX - 34, y + 4);
   }
-  const days = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Today'];
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const dt = new Date();
+    dt.setDate(dt.getDate() - (6 - i));
+    return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  });
   days.forEach((d, i) => {
     const x = plotX + (plotW * i) / (days.length - 1);
     ctx.fillStyle = '#64748b';
