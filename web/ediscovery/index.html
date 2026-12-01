@@ -434,6 +434,7 @@
                   <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;padding:4px 8px;">Document Grid Tools</div>
                   <button type="button" id="open-mass-edit-modal" class="ctx-item" style="width:100%;text-align:left;">Mass Edit &amp; Tagging</button>
                   <button type="button" id="open-tally-modal" class="ctx-item" style="width:100%;text-align:left;">Column Tally</button>
+                  <button type="button" id="open-str-modal" class="ctx-item" style="width:100%;text-align:left;">Search Term Report (STR)</button>
                   <button type="button" id="open-priv-log-modal" class="ctx-item" style="width:100%;text-align:left;">Privilege Log</button>
                   <div class="ctx-sep"></div>
                   <button type="button" id="btn-export-grid-csv" class="ctx-item" style="width:100%;text-align:left;">Export Document List (CSV)</button>
@@ -1549,7 +1550,29 @@
       </div>
     </div>
 
+    <!-- SEARCH TERM REPORT (STR) MODAL -->
+    <div id="str-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:860px;width:94vw;max-height:86vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Search Term Report (STR)</h2>
+            <p class="muted" style="font-size:12px;margin:2px 0 0;">Enter terms or phrases (one per line) to compute Docs with Hits, Unique Hits, and Total Occurrences across the current collection.</p>
+          </div>
+          <button type="button" id="close-str-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div style="display:flex;gap:10px;align-items:stretch;margin:8px 0 12px;">
+          <textarea id="str-terms-input" rows="4" style="flex:1;font-family:ui-monospace,Consolas,monospace;font-size:12px;" placeholder="SpaceX&#10;Starlink&#10;valuation&#10;privileged&#10;SEC&#10;Enron"></textarea>
+          <div style="display:flex;flex-direction:column;gap:6px;justify-content:flex-start;">
+            <button type="button" id="run-str-btn" class="btn-discovery">Run Report</button>
+            <button type="button" id="export-str-csv-btn" class="btn-secondary">Export CSV</button>
+          </div>
+        </div>
+        <div id="str-summary" class="muted" style="font-size:12px;margin-bottom:8px;"></div>
+        <div id="str-results-wrap" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;"></div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201n"></script>
+  <script src="/app.js?v=20261201o"></script>
 </body>
 </html>

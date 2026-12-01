@@ -5155,3 +5155,111 @@ $('grid-actions-popover')?.addEventListener('click', (e) => {
   e.stopPropagation();
 });
 document.addEventListener('click', () => $('grid-actions-popover')?.classList.add('hidden'));
+
+// ===== SEARCH TERM REPORT (STR) =====
+let _lastStrRows = [];
+function runSearchTermReport() {
+  const raw = ($('str-terms-input')?.value || '').trim();
+  const terms = raw.split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
+  const docs = state.docs || [];
+  const wrap = $('str-results-wrap');
+  const sum = $('str-summary');
+  if (!terms.length || !wrap) {
+    if (wrap) wrap.innerHTML = `<div class="empty-box" style="margin:12px;">Enter one or more search terms above and click <strong>Run Report</strong>.</div>`;
+    return;
+  }
+  const termHitsByDoc = terms.map(() => new Set());
+  const termTotalOcc = terms.map(() => 0);
+  const docMatchCounts = new Map();
+
+  for (const d of docs) {
+    const hay = `${d.subject || ''} ${d.file_name || ''} ${d.extracted_text || ''} ${d.body_preview || ''} ${d.custodian || ''}`;
+    let matchedTermsForDoc = 0;
+    terms.forEach((term, idx) => {
+      const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      const m = hay.match(re);
+      if (m && m.length) {
+        termHitsByDoc[idx].add(d.doc_id);
+        termTotalOcc[idx] += m.length;
+        matchedTermsForDoc++;
+      }
+    });
+    if (matchedTermsForDoc > 0) docMatchCounts.set(d.doc_id, matchedTermsForDoc);
+  }
+
+  const totalDocs = Math.max(1, docs.length);
+  _lastStrRows = terms.map((term, idx) => {
+    const hitSet = termHitsByDoc[idx];
+    let unique = 0;
+    hitSet.forEach((docId) => { if (docMatchCounts.get(docId) === 1) unique++; });
+    return {
+      term,
+      docsWithHits: hitSet.size,
+      uniqueHits: unique,
+      totalOcc: termTotalOcc[idx],
+      pct: ((hitSet.size / totalDocs) * 100).toFixed(1),
+    };
+  });
+
+  if (sum) {
+    sum.textContent = `Evaluated ${terms.length} term(s) across ${docs.length} document(s) — ${docMatchCounts.size} unique document(s) matched at least one term (${((docMatchCounts.size / totalDocs) * 100).toFixed(1)}%).`;
+  }
+  wrap.innerHTML = `
+    <table class="data-table compact-table">
+      <thead>
+        <tr>
+          <th>Search Term</th>
+          <th style="width:120px;text-align:right;">Docs w/ Hits</th>
+          <th style="width:110px;text-align:right;">Unique Hits</th>
+          <th style="width:120px;text-align:right;">Occurrences</th>
+          <th style="width:90px;text-align:right;">% Collection</th>
+          <th style="width:90px;text-align:right;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${_lastStrRows
+          .map(
+            (r) => `<tr>
+              <td><strong>${r.term.replace(/</g, '&lt;')}</strong></td>
+              <td style="text-align:right;font-weight:600;">${r.docsWithHits}</td>
+              <td style="text-align:right;">${r.uniqueHits}</td>
+              <td style="text-align:right;" class="muted">${r.totalOcc}</td>
+              <td style="text-align:right;" class="muted">${r.pct}%</td>
+              <td style="text-align:right;"><button type="button" class="btn-secondary btn-sm str-filter-btn" data-str-term="${r.term.replace(/"/g, '&quot;')}" style="padding:2px 8px;font-size:11px;">Filter</button></td>
+            </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
+  `;
+  wrap.querySelectorAll('.str-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const qInp = $('left-search-q');
+      if (qInp) {
+        qInp.value = btn.dataset.strTerm;
+        $('left-search-form')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      }
+      $('str-modal')?.classList.add('hidden');
+    });
+  });
+}
+
+$('open-str-modal')?.addEventListener('click', () => {
+  const inp = $('str-terms-input');
+  if (inp && !inp.value.trim()) inp.value = 'SpaceX\nStarlink\nvaluation\nprivileged\nSEC\nEnron';
+  runSearchTermReport();
+  $('str-modal')?.classList.remove('hidden');
+});
+$('close-str-modal')?.addEventListener('click', () => $('str-modal')?.classList.add('hidden'));
+$('run-str-btn')?.addEventListener('click', runSearchTermReport);
+$('export-str-csv-btn')?.addEventListener('click', () => {
+  if (!_lastStrRows.length) return;
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['SearchTerm', 'DocsWithHits', 'UniqueHits', 'TotalOccurrences', 'PctCollection'].map(esc).join(',')];
+  _lastStrRows.forEach((r) => lines.push([r.term, r.docsWithHits, r.uniqueHits, r.totalOcc, `${r.pct}%`].map(esc).join(',')));
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Matter_${state.activeMatterCode || 'Case'}_STR_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+});
