@@ -468,6 +468,12 @@
               <button type="button" class="viewer-tab" data-vtab="metadata">Metadata</button>
             </div>
             <div class="preview-actions" style="position:relative;">
+              <div id="viewer-find-wrap" style="display:inline-flex;align-items:center;gap:4px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;">
+                <input id="viewer-find-input" type="text" placeholder="Find in doc..." style="border:none;background:transparent;font-size:12px;width:120px;padding:2px 4px;outline:none;" />
+                <span id="viewer-find-count" class="muted" style="font-size:11px;min-width:34px;text-align:center;"></span>
+                <button type="button" id="viewer-find-prev" class="btn-tool" style="padding:1px 5px;font-size:11px;" title="Previous Match">&#8593;</button>
+                <button type="button" id="viewer-find-next" class="btn-tool" style="padding:1px 5px;font-size:11px;" title="Next Match">&#8595;</button>
+              </div>
               <button type="button" id="btn-export-pdf" class="btn-tool" title="Download Bates-stamped PDF">Download PDF</button>
               <button type="button" id="btn-ocr" class="btn-tool" title="Run OCR text extraction">OCR File</button>
               <button type="button" id="btn-popout" class="btn-tool btn-tool-accent" title="Pop out document preview into a separate window">Pop Out ↗</button>
@@ -1496,6 +1502,6 @@
     </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201k"></script>
+  <script src="/app.js?v=20261201l"></script>
 </body>
 </html>

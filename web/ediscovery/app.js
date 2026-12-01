@@ -4697,15 +4697,21 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
     `;
   } else {
     body.innerHTML = `
-      <div style="display:flex;gap:12px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
-        <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
-          <input type="checkbox" id="hl-pop-text" ${cfg.applyInText ? 'checked' : ''} style="width:auto;" />
-          <span>Text</span>
-        </label>
-        <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
-          <input type="checkbox" id="hl-pop-native" ${cfg.applyInNative ? 'checked' : ''} style="width:auto;" />
-          <span>Native</span>
-        </label>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
+        <div style="display:flex;gap:10px;">
+          <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
+            <input type="checkbox" id="hl-pop-text" ${cfg.applyInText ? 'checked' : ''} style="width:auto;" />
+            <span>Text</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
+            <input type="checkbox" id="hl-pop-native" ${cfg.applyInNative ? 'checked' : ''} style="width:auto;" />
+            <span>Native</span>
+          </label>
+        </div>
+        <div style="display:inline-flex;gap:4px;">
+          <button type="button" id="hl-jump-prev" class="btn-secondary btn-sm" style="padding:2px 7px;font-size:11px;" title="Previous Highlight Hit">&#8593; Hit</button>
+          <button type="button" id="hl-jump-next" class="btn-secondary btn-sm" style="padding:2px 7px;font-size:11px;" title="Next Highlight Hit">&#8595; Hit</button>
+        </div>
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;max-height:210px;overflow-y:auto;">
         ${(cfg.sets || [])
@@ -4734,6 +4740,8 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
       saveMatterHighlightConfig(c);
       applyHighlightsToDocViewer();
     });
+    $('hl-jump-prev')?.addEventListener('click', () => jumpViewerMark('mark.tracer-phl', -1));
+    $('hl-jump-next')?.addEventListener('click', () => jumpViewerMark('mark.tracer-phl', 1));
     body.querySelectorAll('[data-pop-hl-idx]').forEach((cb) => {
       cb.addEventListener('change', () => {
         const c = getMatterHighlightConfig();
@@ -4936,4 +4944,95 @@ $('btn-export-grid-csv')?.addEventListener('click', () => {
   a.href = URL.createObjectURL(blob);
   a.download = `Matter_${state.activeMatterCode || 'Export'}_DocumentList_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
+});
+
+// ===== INLINE FIND-IN-DOCUMENT & HIGHLIGHT HIT NAVIGATION =====
+let _viewerJumpIdx = -1;
+function jumpViewerMark(selector, delta) {
+  const viewer = $('doc-viewer');
+  if (!viewer) return 0;
+  const marks = Array.from(viewer.querySelectorAll(selector));
+  if (!marks.length) return 0;
+  marks.forEach((m) => { m.style.outline = ''; });
+  _viewerJumpIdx = (_viewerJumpIdx + delta + marks.length) % marks.length;
+  const target = marks[_viewerJumpIdx];
+  target.style.outline = '2px solid #2563eb';
+  target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+  return marks.length;
+}
+
+function runInlineViewerFind(jumpFirst = true) {
+  const viewer = $('doc-viewer');
+  const q = ($('viewer-find-input')?.value || '').trim();
+  const cntEl = $('viewer-find-count');
+  if (!viewer) return;
+  _hlObserverPaused = true;
+  try {
+    viewer.querySelectorAll('mark.tracer-find-hit').forEach((m) => m.replaceWith(document.createTextNode(m.textContent || '')));
+    viewer.normalize();
+    _viewerJumpIdx = -1;
+    if (!q) {
+      if (cntEl) cntEl.textContent = '';
+      return;
+    }
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar')) return NodeFilter.FILTER_REJECT;
+        return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    let total = 0;
+    for (const tn of nodes) {
+      const val = tn.nodeValue;
+      if (!re.test(val)) continue;
+      re.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      let m;
+      while ((m = re.exec(val)) !== null) {
+        if (m.index > last) frag.appendChild(document.createTextNode(val.slice(last, m.index)));
+        const mk = document.createElement('mark');
+        mk.className = 'tracer-find-hit';
+        mk.style.backgroundColor = '#fde047';
+        mk.style.color = '#0f172a';
+        mk.style.padding = '0 1px';
+        mk.style.borderRadius = '2px';
+        mk.textContent = m[0];
+        frag.appendChild(mk);
+        total++;
+        last = m.index + m[0].length;
+      }
+      if (last < val.length) frag.appendChild(document.createTextNode(val.slice(last)));
+      tn.replaceWith(frag);
+    }
+    if (cntEl) cntEl.textContent = total ? `1/${total}` : '0/0';
+    if (jumpFirst && total > 0) jumpViewerMark('mark.tracer-find-hit', 1);
+  } finally {
+    setTimeout(() => { _hlObserverPaused = false; }, 30);
+  }
+}
+
+$('viewer-find-input')?.addEventListener('input', () => runInlineViewerFind(true));
+$('viewer-find-input')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const total = jumpViewerMark('mark.tracer-find-hit', e.shiftKey ? -1 : 1);
+    const cntEl = $('viewer-find-count');
+    if (cntEl && total) cntEl.textContent = `${_viewerJumpIdx + 1}/${total}`;
+  }
+});
+$('viewer-find-prev')?.addEventListener('click', () => {
+  const total = jumpViewerMark('mark.tracer-find-hit', -1);
+  const cntEl = $('viewer-find-count');
+  if (cntEl && total) cntEl.textContent = `${_viewerJumpIdx + 1}/${total}`;
+});
+$('viewer-find-next')?.addEventListener('click', () => {
+  const total = jumpViewerMark('mark.tracer-find-hit', 1);
+  const cntEl = $('viewer-find-count');
+  if (cntEl && total) cntEl.textContent = `${_viewerJumpIdx + 1}/${total}`;
 });
