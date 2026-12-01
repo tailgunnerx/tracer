@@ -6021,3 +6021,71 @@ $('open-analytics-modal')?.addEventListener('click', () => { renderAnalyticsModa
 $('close-analytics-modal')?.addEventListener('click', () => $('analytics-modal')?.classList.add('hidden'));
 $('an-tab-threads')?.addEventListener('click', () => { _analyticsTab = 'threads'; renderAnalyticsModal(); });
 $('an-tab-neardups')?.addEventListener('click', () => { _analyticsTab = 'neardups'; renderAnalyticsModal(); });
+
+// ===== PRODUCTION VIEWER TAB (BATES-STAMPED & BURNED-IN REDACTIONS) =====
+function renderProductionViewerTab() {
+  const viewer = $('doc-viewer');
+  const d = state.selectedDoc;
+  if (!viewer || !d) return;
+  const prefix = ($('ps-prefix')?.value || 'SPX').trim().toUpperCase();
+  const bates = `${prefix}${String(d.doc_num || 1).padStart(6, '0')}`;
+  const stamp = $('ps-stamp')?.value || 'CONFIDENTIAL';
+  const isPriv = d.privilege_tag && d.privilege_tag !== 'None';
+  const set = $('redact-markup-set')?.value || 'Primary';
+  const redactions = loadDocRedactions(d.doc_id, set);
+
+  if (isPriv) {
+    viewer.innerHTML = `
+      <div style="max-width:720px;margin:20px auto;background:#fff;border:2px solid #0f172a;padding:48px 36px;text-align:center;box-shadow:0 4px 16px rgba(15,23,42,0.08);">
+        <div style="font-size:12px;font-weight:700;letter-spacing:0.12em;color:#64748b;margin-bottom:12px;">PRODUCTION SLIPSHEET PLACEHOLDER</div>
+        <h2 style="margin:0 0 10px;font-size:20px;color:#0f172a;">DOCUMENT WITHHELD ON BASIS OF PRIVILEGE</h2>
+        <div style="font-size:13px;color:#334155;margin-bottom:24px;">Privilege Basis: <strong>${d.privilege_tag}</strong></div>
+        <div style="display:flex;justify-content:space-between;border-top:1px solid #cbd5e1;padding-top:14px;font-family:ui-monospace,monospace;font-size:12px;color:#0f172a;">
+          <span>${stamp}</span>
+          <strong>${bates}</strong>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const bodyText = (d.extracted_text || d.body_preview || '(No extracted text available)').replace(/</g, '&lt;');
+  viewer.innerHTML = `
+    <div style="max-width:820px;margin:12px auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:24px 28px;box-shadow:0 4px 14px rgba(15,23,42,0.06);position:relative;">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:14px;font-size:11.5px;">
+        <span style="font-weight:700;color:#0f172a;">PRODUCTION VIEW (${set} Markup · ${redactions.length} Burned-In Redaction${redactions.length === 1 ? '' : 's'})</span>
+        <span style="font-family:ui-monospace,monospace;font-weight:700;">${bates}</span>
+      </div>
+      <div style="white-space:pre-wrap;font-size:12.5px;line-height:1.6;color:#1e293b;min-height:320px;">${bodyText}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #cbd5e1;padding-top:10px;margin-top:20px;font-family:ui-monospace,monospace;font-size:11.5px;color:#0f172a;">
+        <span>${stamp}</span>
+        <strong>${bates}</strong>
+      </div>
+    </div>
+  `;
+  _redactViewMode = 'solid';
+  renderRedactionOverlay();
+}
+
+document.querySelector('.viewer-tab[data-vtab="production"]')?.addEventListener('click', () => {
+  state.viewerTab = 'production';
+  document.querySelectorAll('.viewer-tab').forEach((b) => b.classList.toggle('active', b.dataset.vtab === 'production'));
+  renderProductionViewerTab();
+});
+
+// ===== VIEWER ZOOM & ROTATE CONTROLS =====
+let _viewerZoom = 100;
+let _viewerRotate = 0;
+function applyViewerTransform() {
+  const viewer = $('doc-viewer');
+  const lbl = $('viewer-zoom-label');
+  if (lbl) lbl.textContent = `${_viewerZoom}%`;
+  if (!viewer) return;
+  const target = viewer.firstElementChild;
+  if (!target) return;
+  target.style.transformOrigin = 'top left';
+  target.style.transform = `scale(${_viewerZoom / 100}) rotate(${_viewerRotate}deg)`;
+}
+$('viewer-zoom-in')?.addEventListener('click', () => { _viewerZoom = Math.min(200, _viewerZoom + 15); applyViewerTransform(); });
+$('viewer-zoom-out')?.addEventListener('click', () => { _viewerZoom = Math.max(55, _viewerZoom - 15); applyViewerTransform(); });
+$('viewer-rotate-btn')?.addEventListener('click', () => { _viewerRotate = (_viewerRotate + 90) % 360; applyViewerTransform(); });

@@ -499,6 +499,7 @@
               <button type="button" class="viewer-tab active" data-vtab="native">Native</button>
               <button type="button" class="viewer-tab" data-vtab="image">Image</button>
               <button type="button" class="viewer-tab" data-vtab="text">Text</button>
+              <button type="button" class="viewer-tab" data-vtab="production">Production</button>
               <button type="button" class="viewer-tab" data-vtab="metadata">Metadata</button>
               <button type="button" class="viewer-tab" data-vtab="history">History</button>
             </div>
@@ -508,6 +509,12 @@
                 <span id="viewer-find-count" class="muted" style="font-size:11px;min-width:34px;text-align:center;"></span>
                 <button type="button" id="viewer-find-prev" class="btn-tool" style="padding:1px 5px;font-size:11px;" title="Previous Match">&#8593;</button>
                 <button type="button" id="viewer-find-next" class="btn-tool" style="padding:1px 5px;font-size:11px;" title="Next Match">&#8595;</button>
+              </div>
+              <div style="display:inline-flex;align-items:center;gap:2px;">
+                <button type="button" id="viewer-zoom-out" class="btn-tool" style="padding:2px 6px;font-size:12px;" title="Zoom Out">&minus;</button>
+                <span id="viewer-zoom-label" class="muted" style="font-size:11px;min-width:36px;text-align:center;">100%</span>
+                <button type="button" id="viewer-zoom-in" class="btn-tool" style="padding:2px 6px;font-size:12px;" title="Zoom In">+</button>
+                <button type="button" id="viewer-rotate-btn" class="btn-tool" style="padding:2px 6px;font-size:12px;" title="Rotate 90°">&#8635;</button>
               </div>
               <button type="button" id="btn-viewer-redact-bar" class="btn-tool" title="Toggle Redaction &amp; Markup Set Tools">Redact</button>
               <button type="button" id="btn-export-pdf" class="btn-tool" title="Download Bates-stamped PDF">Download PDF</button>
@@ -1719,6 +1726,6 @@
     </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201w"></script>
+  <script src="/app.js?v=20261201x"></script>
 </body>
 </html>
