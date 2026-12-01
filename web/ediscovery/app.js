@@ -2846,41 +2846,149 @@ function renderPopoutWindow() {
   const total = state.docs.length;
   const bates = d.control_number || d.doc_id;
   const safeBody = (state.selectedDocText || '').replace(/</g, '&lt;');
-
-  let contentHtml = '';
-  if (popoutMode === 'image') {
-    contentHtml = `
-      <div class="img-sheet">
-        <div class="img-head"><strong>${d.subject || d.filename}</strong><code>${bates}</code></div>
-        <div class="img-meta">Page 1 of 1 · 300 DPI TIFF/PNG Render · Custodian: ${d.custodian} · Date: ${d.sent_date || '—'}</div>
-        <div class="img-body">${safeBody}</div>
-        <div class="img-foot">CONFIDENTIAL · ${bates}</div>
-      </div>`;
-  } else if (popoutMode === 'text') {
-    contentHtml = `
-      <div class="meta-strip">Extracted / OCR Text · OCR: ${d.ocr_status || 'N/A'} · Control #: <code>${bates}</code></div>
-      <pre>${safeBody || '(No extracted text)'}</pre>`;
-  } else {
-    contentHtml = `
-      <div class="meta-strip"><strong>Native Viewer:</strong> ${d.filename} · <strong>Custodian:</strong> ${d.custodian} · <strong>Type:</strong> ${d.magic_file_type} · <strong>SHA-256:</strong> <code>${(d.sha256 || '').slice(0, 16)}…</code></div>
-      <h2 style="margin:0 0 6px;font-size:18px;">${d.subject || d.filename}</h2>
-      <div style="font-size:12.5px;color:#64748b;margin-bottom:14px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'} · Ticket: <code>${d.ticket_id}</code></div>
-      <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;">${safeBody}</div>`;
-  }
+  const ext = (d.file_ext || '').toLowerCase();
 
   const root = popoutWin.document.getElementById('pop-root');
-  if (root) {
-    popoutWin.document.title = `${bates} (${idx + 1}/${total}) — tracer Discovery`;
-    popoutWin.document.getElementById('pop-counter').textContent = `${idx + 1} / ${total}`;
-    popoutWin.document.getElementById('pop-doc-label').textContent = `${bates} · Matter #${d.matter_code}`;
-    popoutWin.document.getElementById('pop-prev').disabled = idx <= 0;
-    popoutWin.document.getElementById('pop-next').disabled = idx < 0 || idx >= total - 1;
-    ['native', 'image', 'text'].forEach((m) => {
-      const b = popoutWin.document.getElementById(`pop-tab-${m}`);
-      if (b) b.className = `ptab ${popoutMode === m ? 'active' : ''}`;
-    });
-    root.innerHTML = contentHtml;
+  if (!root) return;
+  popoutWin.document.title = `${bates} (${idx + 1}/${total}) — tracer Discovery`;
+  popoutWin.document.getElementById('pop-counter').textContent = `${idx + 1} / ${total}`;
+  popoutWin.document.getElementById('pop-doc-label').textContent = `${bates} · Matter #${d.matter_code}`;
+  popoutWin.document.getElementById('pop-prev').disabled = idx <= 0;
+  popoutWin.document.getElementById('pop-next').disabled = idx < 0 || idx >= total - 1;
+  ['native', 'image', 'text'].forEach((m) => {
+    const b = popoutWin.document.getElementById(`pop-tab-${m}`);
+    if (b) b.className = `ptab ${popoutMode === m ? 'active' : ''}`;
+  });
+
+  if (popoutMode === 'image') {
+    if (!state.selectedDocHasImage || !state.selectedDocImageUrl) {
+      root.innerHTML = `<div style="padding:36px;text-align:center;color:#475569;font-weight:600;">There is no image rendered for this document.</div>`;
+    } else {
+      root.innerHTML = `<div style="background:#e2e8f0;padding:16px;border-radius:8px;text-align:center;"><img src="${state.selectedDocImageUrl}" style="width:100%;max-width:860px;height:auto;background:#fff;border:1px solid #94a3b8;" /></div>`;
+    }
+    return;
   }
+
+  if (popoutMode === 'text') {
+    root.innerHTML = `<pre>${safeBody || '(No extracted text)'}</pre>`;
+    return;
+  }
+
+  const isNativeImage = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext);
+  const isNativePdf = ext === 'pdf';
+  const isNativeExcel = ['xlsx', 'xls', 'csv'].includes(ext);
+
+  if (isNativeImage || isNativePdf || isNativeExcel) {
+    root.innerHTML = `<div style="padding:28px;text-align:center;color:#64748b;">Loading native ${ext.toUpperCase()}...</div>`;
+    const targetDocId = d.doc_id;
+    fetch(`/api/documents/${encodeURIComponent(targetDocId)}/native`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+    })
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('Native unavailable'))))
+      .then((buf) => {
+        if (!popoutWin || popoutWin.closed || state.selectedDoc?.doc_id !== targetDocId || popoutMode !== 'native') return;
+        const r = popoutWin.document.getElementById('pop-root');
+        if (!r) return;
+        if (isNativeExcel && window.XLSX) {
+          const wb = window.XLSX.read(new Uint8Array(buf), { type: 'array', cellFormula: true, cellStyles: true });
+          let xlZoom = 100;
+          let showGrid = true;
+          const renderSheet = (sheetName) => {
+            const ws = wb.Sheets[sheetName];
+            const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+            const maxCols = Math.max(1, ...rows.map((row) => row.length));
+            const colLetters = Array.from({ length: maxCols }, (_, i) => {
+              let s = '';
+              let n = i + 1;
+              while (n > 0) { const rem = (n - 1) % 26; s = String.fromCharCode(65 + rem) + s; n = Math.floor((n - 1) / 26); }
+              return s;
+            });
+            const headHtml = `<tr><th class="xlsx-row-num"></th>${colLetters.map((l) => `<th>${l}</th>`).join('')}</tr>`;
+            const bodyHtml = rows.length
+              ? rows.map((row, rIdx) => `<tr><td class="xlsx-row-num">${rIdx + 1}</td>${colLetters.map((colL, cIdx) => {
+                  const addr = `${colL}${rIdx + 1}`;
+                  const cellObj = ws[addr];
+                  const isNum = typeof row[cIdx] === 'number';
+                  const displayVal = cellObj?.w != null ? String(cellObj.w) : (isNum ? row[cIdx].toLocaleString() : String(row[cIdx] ?? ''));
+                  const formulaVal = cellObj?.f ? `=${cellObj.f}` : displayVal;
+                  return `<td class="${isNum ? 'xl-num' : ''}" data-xl-addr="${addr}" data-xl-fx="${formulaVal.replace(/"/g, '&quot;')}">${displayVal.replace(/</g, '&lt;')}</td>`;
+                }).join('')}</tr>`).join('')
+              : `<tr><td class="xlsx-row-num">1</td><td colspan="${maxCols}" style="color:#64748b;">(Empty sheet)</td></tr>`;
+            const tabsHtml = wb.SheetNames.map(
+              (name) => `<button type="button" class="xlsx-sheet-tab ${name === sheetName ? 'active' : ''}" data-sheet="${name.replace(/"/g, '&quot;')}">${name}</button>`
+            ).join('');
+            r.innerHTML = `
+              <div class="xlsx-viewer-wrap ${showGrid ? '' : 'no-gridlines'}">
+                <div class="xl-toolbar">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">Native Excel Viewer</span>
+                    <span style="font-size:11.5px;color:#64748b;">${wb.SheetNames.length} sheets · ${rows.length} rows × ${maxCols} cols</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <button type="button" id="pop-xl-grid" class="nav-btn">${showGrid ? 'Gridlines: ON' : 'Gridlines: OFF'}</button>
+                    <button type="button" id="pop-xl-zout" class="nav-btn">−</button>
+                    <span style="font-size:11.5px;min-width:36px;text-align:center;">${xlZoom}%</span>
+                    <button type="button" id="pop-xl-zin" class="nav-btn">+</button>
+                    <button type="button" id="pop-xl-dl" class="nav-btn" style="background:#059669;color:#fff;border-color:#059669;">Download Native</button>
+                  </div>
+                </div>
+                <div class="xl-formula-bar">
+                  <div id="pop-xl-ref" class="xl-cell-ref">A1</div>
+                  <div class="xl-fx-label">fx</div>
+                  <div id="pop-xl-fx" class="xl-fx-val">${(ws['A1']?.f ? `=${ws['A1'].f}` : String(rows[0]?.[0] ?? '')).replace(/</g, '&lt;')}</div>
+                </div>
+                <div class="xlsx-grid-scroll">
+                  <table class="xlsx-table" style="font-size:${(12.5 * xlZoom / 100).toFixed(1)}px;"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table>
+                </div>
+                <div class="xlsx-sheet-tabs">${tabsHtml}</div>
+              </div>`;
+            r.querySelectorAll('td[data-xl-addr]').forEach((td) => {
+              td.addEventListener('click', () => {
+                r.querySelectorAll('td.xl-selected').forEach((el) => el.classList.remove('xl-selected'));
+                td.classList.add('xl-selected');
+                const refEl = popoutWin.document.getElementById('pop-xl-ref');
+                const fxEl = popoutWin.document.getElementById('pop-xl-fx');
+                if (refEl) refEl.textContent = td.dataset.xlAddr;
+                if (fxEl) fxEl.textContent = td.dataset.xlFx;
+              });
+            });
+            r.querySelector('td[data-xl-addr="A1"]')?.classList.add('xl-selected');
+            popoutWin.document.getElementById('pop-xl-grid')?.addEventListener('click', () => { showGrid = !showGrid; renderSheet(sheetName); });
+            popoutWin.document.getElementById('pop-xl-zin')?.addEventListener('click', () => { xlZoom = Math.min(150, xlZoom + 15); renderSheet(sheetName); });
+            popoutWin.document.getElementById('pop-xl-zout')?.addEventListener('click', () => { xlZoom = Math.max(70, xlZoom - 15); renderSheet(sheetName); });
+            popoutWin.document.getElementById('pop-xl-dl')?.addEventListener('click', () => {
+              const a = popoutWin.document.createElement('a');
+              a.href = URL.createObjectURL(new Blob([buf], { type: d.mime_type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+              a.download = d.filename || 'spreadsheet.xlsx';
+              a.click();
+            });
+            r.querySelectorAll('.xlsx-sheet-tab').forEach((btn) => {
+              btn.addEventListener('click', () => renderSheet(btn.dataset.sheet));
+            });
+          };
+          renderSheet(wb.SheetNames[0]);
+          return;
+        }
+        const blob = new Blob([buf], { type: d.mime_type || (isNativePdf ? 'application/pdf' : 'application/octet-stream') });
+        const url = URL.createObjectURL(blob);
+        if (isNativeImage) {
+          r.innerHTML = `<div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;"><img src="${url}" style="max-width:100%;max-height:78vh;height:auto;background:#fff;border:1px solid #cbd5e1;" /></div>`;
+        } else {
+          r.innerHTML = `<iframe src="${url}" style="width:100%;height:78vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
+        }
+      })
+      .catch(() => {
+        if (!popoutWin || popoutWin.closed) return;
+        const r = popoutWin.document.getElementById('pop-root');
+        if (r) r.innerHTML = `<div style="padding:24px;color:#64748b;">Unable to load native ${ext.toUpperCase()} file.</div>`;
+      });
+    return;
+  }
+
+  const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes(ext);
+  root.innerHTML = `
+    ${isEmail ? `<h2 style="margin:0 0 6px;font-size:18px;">${d.subject || d.filename}</h2><div style="font-size:12.5px;color:#64748b;margin-bottom:14px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'}</div>` : ''}
+    <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;">${safeBody || '(No native text content extracted)'}</div>`;
 }
 
 async function stepPopout(delta) {
@@ -2909,7 +3017,25 @@ $('btn-popout').addEventListener('click', () => {
       .ptabs{display:inline-flex;background:#f1f5f9;padding:3px;border-radius:8px;gap:3px;}
       .ptab{border:none;background:transparent;padding:5px 12px;border-radius:6px;font-weight:600;font-size:12.5px;color:#475569;cursor:pointer;}
       .ptab.active{background:#fff;color:#047857;box-shadow:0 1px 2px rgba(0,0,0,0.08);}
-      .card{max-width:900px;margin:20px auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:24px;}
+      .card{max-width:1180px;margin:16px auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;}
+      .xlsx-viewer-wrap{display:flex;flex-direction:column;border:1px solid #cbd5e1;border-radius:8px;background:#fff;overflow:hidden;}
+      .xl-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:#f8fafc;border-bottom:1px solid #cbd5e1;flex-wrap:wrap;}
+      .xl-formula-bar{display:flex;align-items:center;border-bottom:1px solid #cbd5e1;background:#fff;font-size:12px;}
+      .xl-cell-ref{width:64px;padding:5px 8px;border-right:1px solid #cbd5e1;font-weight:700;color:#334155;text-align:center;background:#f8fafc;font-family:ui-monospace,monospace;}
+      .xl-fx-label{padding:5px 10px;color:#64748b;font-style:italic;font-weight:700;border-right:1px solid #e2e8f0;}
+      .xl-fx-val{flex:1;padding:5px 10px;color:#0f172a;font-family:ui-monospace,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .xlsx-grid-scroll{overflow:auto;max-height:70vh;}
+      .xlsx-table{border-collapse:collapse;width:100%;font-size:12.5px;}
+      .xlsx-table th,.xlsx-table td{border:1px solid #e2e8f0;padding:5px 10px;white-space:nowrap;text-align:left;}
+      .xlsx-table thead th{background:#f1f5f9;color:#475569;font-weight:600;text-align:center;position:sticky;top:0;z-index:2;}
+      .xlsx-row-num{background:#f8fafc;color:#64748b;font-weight:600;text-align:center!important;width:38px;}
+      .xlsx-table tbody tr:first-child td:not(.xlsx-row-num){font-weight:600;background:#f8fafc;}
+      .xlsx-table td.xl-selected{outline:2px solid #10b981;outline-offset:-2px;background:#ecfdf5!important;}
+      .xlsx-table td.xl-num{text-align:right;font-variant-numeric:tabular-nums;}
+      .xlsx-viewer-wrap.no-gridlines .xlsx-table td{border-color:transparent;}
+      .xlsx-sheet-tabs{display:flex;gap:4px;padding:6px 10px;background:#f1f5f9;border-top:1px solid #cbd5e1;overflow-x:auto;}
+      .xlsx-sheet-tab{padding:5px 12px;border:1px solid #cbd5e1;border-radius:5px;background:#e2e8f0;color:#334155;font-size:12px;font-weight:600;cursor:pointer;}
+      .xlsx-sheet-tab.active{background:#fff;color:#059669;border-color:#10b981;}
       .meta-strip{font-size:12px;color:#475569;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid #e5e7eb;}
       pre{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:13px;background:#f9fafb;padding:16px;border-radius:8px;border:1px solid #e5e7eb;}
       .img-sheet{border:1px solid #cbd5e1;border-radius:8px;padding:24px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,0.05);}
