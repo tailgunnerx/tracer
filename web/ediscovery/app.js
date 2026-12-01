@@ -5750,3 +5750,95 @@ if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
     if (!_hlObserverPaused) applyActiveSearchQueryHighlight();
   }).observe(_hlViewerEl, { childList: true, subtree: true });
 }
+
+// ===== PIVOT / INLINE GRID DASHBOARDS (CROSS-FILTERING) =====
+let _pivotFilter = null;
+function renderPivotDashboard() {
+  const host = $('grid-pivot-dashboard');
+  if (!host || host.classList.contains('hidden')) return;
+  const docs = state.docs || [];
+  const widgets = [
+    { key: 'custodian', title: 'By Custodian', color: '#2563eb' },
+    { key: 'review_status', title: 'By Review Status', color: '#059669' },
+    { key: 'magic_type', title: 'By File Type', color: '#7c3aed' },
+  ];
+  host.innerHTML = widgets
+    .map((w) => {
+      const map = new Map();
+      for (const d of docs) {
+        const v = String(d[w.key] || '—').trim() || '—';
+        map.set(v, (map.get(v) || 0) + 1);
+      }
+      const top = Array.from(map.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const max = Math.max(1, top[0]?.[1] || 1);
+      return `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="font-size:11.5px;color:#0f172a;">${w.title}</strong>
+          ${_pivotFilter && _pivotFilter.key === w.key ? `<button type="button" class="btn-secondary btn-sm pivot-clear-btn" style="padding:1px 6px;font-size:10px;">Clear</button>` : ''}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          ${top
+            .map(([lbl, cnt]) => {
+              const isAct = _pivotFilter && _pivotFilter.key === w.key && _pivotFilter.val === lbl;
+              return `<div class="pivot-bar-row" data-pkey="${w.key}" data-pval="${lbl.replace(/"/g, '&quot;')}" style="cursor:pointer;padding:2px 4px;border-radius:4px;background:${isAct ? '#eff6ff' : 'transparent'};">
+                <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px;">
+                  <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;" title="${lbl.replace(/"/g, '&quot;')}">${lbl.replace(/</g, '&lt;')}</span>
+                  <strong style="font-size:11px;">${cnt}</strong>
+                </div>
+                <div style="height:5px;background:#f1f5f9;border-radius:3px;overflow:hidden;">
+                  <div style="height:100%;width:${Math.round((cnt / max) * 100)}%;background:${w.color};border-radius:3px;"></div>
+                </div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  host.querySelectorAll('.pivot-bar-row').forEach((row) => {
+    row.addEventListener('click', () => {
+      const k = row.dataset.pkey;
+      const v = row.dataset.pval;
+      _pivotFilter = _pivotFilter && _pivotFilter.key === k && _pivotFilter.val === v ? null : { key: k, val: v };
+      applyPivotCrossFilter();
+      renderPivotDashboard();
+    });
+  });
+  host.querySelectorAll('.pivot-clear-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      _pivotFilter = null;
+      applyPivotCrossFilter();
+      renderPivotDashboard();
+    });
+  });
+}
+
+function applyPivotCrossFilter() {
+  const docs = state.docs || [];
+  const rows = Array.from(document.querySelectorAll('#docs-tbody tr'));
+  if (!_pivotFilter) {
+    applyGridPagination();
+    return;
+  }
+  let shown = 0;
+  rows.forEach((tr, idx) => {
+    const d = docs[idx];
+    const match = d && String(d[_pivotFilter.key] || '—').trim() === _pivotFilter.val;
+    tr.style.display = match ? '' : 'none';
+    if (match) shown++;
+  });
+  const cnt = $('review-hit-count');
+  if (cnt) cnt.textContent = `${shown} / ${docs.length} docs (Pivot)`;
+}
+
+$('toggle-pivot-dashboard')?.addEventListener('click', () => {
+  const host = $('grid-pivot-dashboard');
+  if (!host) return;
+  const hidden = host.classList.toggle('hidden');
+  if (!hidden) renderPivotDashboard();
+  else {
+    _pivotFilter = null;
+    applyGridPagination();
+  }
+});
