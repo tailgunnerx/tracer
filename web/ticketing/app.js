@@ -628,12 +628,29 @@ async function renderTicketDetail() {
       </div>`
     : '';
 
+  const resolvedMatter = state.matters.find((m) => String(m.matter_code) === String(t.matter_code));
+  const resolvedClientName = t.client_name || resolvedMatter?.client || '—';
+  const isPhysicalMedia = t.media_type && t.media_type !== 'Electronic Drop';
+  if (state.activeIssueTab === 'overview' && !isPhysicalMedia) {
+    state.activeIssueTab = 'receipts';
+  }
+
+  const workflowSegments = [
+    { key: 'intake', label: '1. Intake', owner: 'CPU', doneBy: t.phase_intake_by },
+    { key: 'cpuboss', label: '2. Spec Check', owner: 'CPU Sup', doneBy: t.phase_cpuboss_by },
+    { key: 'execution', label: '3. Ingestion', owner: 'Discovery', doneBy: t.phase_execution_by },
+    { key: 'qa', label: '4. QA Check', owner: 'QA', doneBy: t.phase_qa_by },
+    { key: 'coord', label: '5. Release', owner: 'PM / Coord', doneBy: t.phase_coord_by },
+  ];
+  const nextPendingStage = workflowSegments.find((s) => !s.doneBy);
+  const allStagesComplete = !nextPendingStage;
+
   panel.innerHTML = `
     <div class="issue-topbar">
       <div class="brand-row">
         <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
         <span class="badge badge-open" style="font-size:12.5px;">#${formatTaskId(t.ticket_id)}</span>
-        <span class="muted">Matter #${t.matter_code} · ${t.category}</span>
+        <span class="muted">${resolvedClientName} · Matter #${t.matter_code} · ${t.category}</span>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         ${priorityBadge(t.priority)}
@@ -643,14 +660,14 @@ async function renderTicketDetail() {
 
     <div id="ticket-detail-error" class="alert-error hidden"></div>
 
-    <!-- Comprehensive eDiscovery Ingestion & Processing Specifications -->
+    <!-- Segment 1: Standard eDiscovery Processing & Chain-of-Custody Specifications (Always Visible, Read-Only) -->
     <div class="card" style="margin-bottom:14px;background:#f8fafc;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-        <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Standard eDiscovery Processing &amp; Chain-of-Custody Specifications</strong>
+        <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Processing &amp; Chain-of-Custody Specifications</strong>
         <span class="badge badge-open">${t.category || 'Ingestion'} · Matter #${t.matter_code || '—'}</span>
       </div>
       <div style="display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:10px;font-size:12px;">
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Client / Matter</div><strong>${t.client_name || '—'} · #${t.matter_code || '—'}</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Client / Matter</div><strong>${resolvedClientName} · #${t.matter_code || '—'}</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Source Media / Drop</div><strong>${t.media_type || 'Electronic Drop'}</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Tracking / Seal / Box</div><strong>${t.carrier_tracking || 'Electronic'} / ${t.evidence_seal_no || 'N/A'}</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">SOW Billing Code</div><strong><code>${t.billing_code || 'SOW-STD'}</code></strong></div>
@@ -661,76 +678,39 @@ async function renderTicketDetail() {
       </div>
     </div>
 
-    <!-- Gated Sequential 5-Stage Verification Workflow (Checklist Required Before Each Sign-Off) -->
-    <div class="qa-phase-box">
-      <div class="qa-phase-title">Gated 5-Stage Operational Workflow (All Stage Checks Required Before Sign-Off)</div>
-      <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
-        ${[
-          {
-            num: 1, key: 'intake', title: 'Stage 1: Intake & Chain of Custody', doneBy: t.phase_intake_by, prevDone: true, btn: null,
-            checks: ['Source media / electronic drop logged with Matter # and Task ID'],
-          },
-          {
-            num: 2, key: 'cpuboss', title: 'Stage 2: Processing Spec Verification (CPU Supervisor)', doneBy: t.phase_cpuboss_by, prevDone: Boolean(t.phase_intake_by), btn: 'Verify Specs & Advance',
-            checks: [
-              'Confirmed Matter #, Custodian(s), and SOW Billing Code match intake request',
-              'Verified Deduplication, De-NIST, Time Zone, and OCR parameters',
-              'Confirmed source Drop ID / media tracking and any encryption passwords',
-            ],
-          },
-          {
-            num: 3, key: 'execution', title: 'Stage 3: Ingestion & Exception QC (Discovery Specialist)', doneBy: t.phase_execution_by, prevDone: Boolean(t.phase_cpuboss_by), btn: 'Sign Off Execution',
-            checks: [
-              'Verified source hash / Drop receipt matches intake log',
-              'Reviewed quarantined exceptions & password-protected items in Ingest Holding',
-              'Confirmed parent-child email & attachment family integrity',
-            ],
-          },
-          {
-            num: 4, key: 'qa', title: 'Stage 4: Specialist QA Verification (QA Reviewer)', doneBy: t.phase_qa_by, prevDone: Boolean(t.phase_execution_by), btn: 'Sign Off QA',
-            checks: [
-              'Spot-checked native rendering (emails, PDFs, Excel/Office) & extracted text',
-              'Verified sequential DocID & Control # assignment and metadata population',
-              'Confirmed zero unapproved Bates/confidentiality stamps on pre-production docs',
-            ],
-          },
-          {
-            num: 5, key: 'coord', title: 'Stage 5: Final PM / Coordinator Release', doneBy: t.phase_coord_by, prevDone: Boolean(t.phase_qa_by), btn: 'Final Release Sign-Off',
-            checks: [
-              'Confirmed processing receipts & volume metrics match billing SOW',
-              'Approved publication to Review workspace & client delivery notification',
-            ],
-          },
-        ]
-          .map((st) => `
-            <div style="border:1px solid ${st.doneBy ? '#86efac' : st.prevDone ? '#cbd5e1' : '#e2e8f0'};background:${st.doneBy ? '#f0fdf4' : st.prevDone ? '#ffffff' : '#f8fafc'};border-radius:8px;padding:10px 12px;opacity:${st.doneBy || st.prevDone ? '1' : '0.6'};">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-                <strong style="font-size:12.5px;color:#0f172a;">${st.title}</strong>
-                ${
-                  st.doneBy
-                    ? `<span class="badge badge-closed">✓ Verified by ${st.doneBy}</span>`
-                    : !st.prevDone
-                    ? `<span class="muted" style="font-size:11.5px;">Locked — complete Stage ${st.num - 1} first</span>`
-                    : st.btn
-                    ? `<button type="button" class="btn-primary btn-sm stage-signoff-btn" data-phase="${st.key}" disabled title="Check all required items below to unlock">${st.btn}</button>`
-                    : `<span class="muted" style="font-size:11.5px;">Pending</span>`
-                }
-              </div>
+    <!-- Segment 2: Always-Visible Workflow Stages + Ticket-Level Sign-Off (Actionable Buttons, Zero Checklists) -->
+    <div class="card" style="margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+        <div>
+          <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Ticket Stage Progress &amp; Sign-Off</strong>
+          <div class="muted" style="font-size:12px;">All stage details remain visible for audit transparency. Use the action buttons to advance or sign off the ticket.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          ${
+            !allStagesComplete
+              ? `<button type="button" id="advance-next-stage-btn" class="btn-secondary btn-sm" data-phase="${nextPendingStage.key}">Advance to ${nextPendingStage.label}</button>
+                 <button type="button" id="signoff-whole-ticket-btn" class="btn-primary btn-sm">Approve &amp; Sign Off Ticket</button>`
+              : `<span class="badge badge-closed" style="font-size:12px;padding:6px 12px;">Ticket Signed Off &amp; Complete</span>`
+          }
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:8px;">
+        ${workflowSegments
+          .map((st) => {
+            const isDone = Boolean(st.doneBy);
+            const isCurrent = nextPendingStage && nextPendingStage.key === st.key;
+            return `<div style="border:1px solid ${isDone ? '#86efac' : isCurrent ? '#3b82f6' : '#e2e8f0'};background:${isDone ? '#f0fdf4' : isCurrent ? '#eff6ff' : '#f8fafc'};border-radius:8px;padding:10px 12px;">
+              <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:4px;">${st.label}</div>
+              <div class="muted" style="font-size:11px;margin-bottom:6px;">Role: ${st.owner}</div>
               ${
-                !st.doneBy && st.prevDone && st.btn
-                  ? `<div class="stage-checks-group" data-stage-group="${st.key}" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
-                      ${st.checks
-                        .map(
-                          (lbl) => `<label style="display:flex;align-items:center;gap:7px;font-size:12px;color:#334155;cursor:pointer;margin:0;">
-                            <input type="checkbox" class="stage-req-chk" data-for-stage="${st.key}" style="width:auto;" />
-                            <span>${lbl}</span>
-                          </label>`
-                        )
-                        .join('')}
-                    </div>`
-                  : ''
+                isDone
+                  ? `<div style="font-size:11px;color:#15803d;font-weight:600;word-break:break-all;">Signed: ${st.doneBy}</div>`
+                  : isCurrent
+                  ? `<div style="font-size:11px;color:#1d4ed8;font-weight:600;">Active Stage</div>`
+                  : `<div style="font-size:11px;color:#94a3b8;">Pending</div>`
               }
-            </div>`)
+            </div>`;
+          })
           .join('')}
       </div>
     </div>
@@ -738,7 +718,7 @@ async function renderTicketDetail() {
     ${approvalHtml}
 
     <div class="issue-layout">
-      <!-- LEFT MAIN WORKSPACE (Tabbed — Not a chat log!) -->
+      <!-- LEFT MAIN WORKSPACE -->
       <div class="issue-main">
         <div class="card">
           <h2 style="margin:0 0 8px;font-size:19px;">${t.title}</h2>
@@ -747,53 +727,33 @@ async function renderTicketDetail() {
 
         <div class="card">
           <div class="issue-tabs">
-            <button type="button" class="issue-tab ${state.activeIssueTab === 'overview' ? 'active' : ''}" data-itab="overview">Conversion &amp; Compliance</button>
             <button type="button" class="issue-tab ${state.activeIssueTab === 'receipts' ? 'active' : ''}" data-itab="receipts">Processing Receipts (${linkedReceipts.length})</button>
             <button type="button" class="issue-tab ${state.activeIssueTab === 'activity' ? 'active' : ''}" data-itab="activity">Activity &amp; Notes (${comments.length})</button>
+            ${
+              isPhysicalMedia
+                ? `<button type="button" class="issue-tab ${state.activeIssueTab === 'overview' ? 'active' : ''}" data-itab="overview">Physical Media Conversion</button>`
+                : ''
+            }
           </div>
 
-          <div id="itab-overview" class="${state.activeIssueTab === 'overview' ? '' : 'hidden'}">
-            <div class="conv-box">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <strong style="font-size:12px;text-transform:uppercase;color:#0369a1;">Physical-to-Scanned Media Conversion Markers (@cpu)</strong>
-                <span class="badge ${t.conversion_stage === 'QC Verified' ? 'badge-closed' : 'badge-open'}">${t.conversion_stage || 'Not Applicable'}</span>
-              </div>
-              <div class="detail-controls" style="margin-bottom:4px;">
-                <label>
-                  <span>Media Type</span>
-                  <select id="conv-media-type">
-                    ${['Electronic Drop', 'Paper Boxes', 'Encrypted HDD', 'USB Flash', 'CD / DVD']
-                      .map((opt) => `<option ${t.media_type === opt ? 'selected' : ''}>${opt}</option>`)
-                      .join('')}
-                  </select>
-                </label>
-                <label>
-                  <span>Conversion Stage</span>
-                  <select id="conv-stage">
-                    ${['Not Applicable', 'Received', 'Prepped', 'Scanned / Imaged', 'OCR Complete', 'QC Verified']
-                      .map((opt) => `<option ${t.conversion_stage === opt ? 'selected' : ''}>${opt}</option>`)
-                      .join('')}
-                  </select>
-                </label>
-                <label>
-                  <span>Box / Media ID</span>
-                  <input id="conv-box-id" type="text" value="${t.box_id || ''}" placeholder="BOX-2026-014" />
-                </label>
-                <label>
-                  <span>Pages Scanned</span>
-                  <input id="conv-pages" type="number" min="0" value="${t.pages_scanned || 0}" />
-                </label>
-                <label>
-                  <span>Images Created</span>
-                  <input id="conv-images" type="number" min="0" value="${t.images_created || 0}" />
-                </label>
-                <div style="display:flex;align-items:flex-end;">
-                  <button type="button" id="save-conv-btn" class="btn-secondary btn-sm full-width">Save Markers</button>
-                </div>
-              </div>
-            </div>
-            ${checklistHtml}
-          </div>
+          ${
+            isPhysicalMedia
+              ? `<div id="itab-overview" class="${state.activeIssueTab === 'overview' ? '' : 'hidden'}">
+                  <div class="conv-box">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                      <strong style="font-size:12px;text-transform:uppercase;color:#0369a1;">Physical-to-Scanned Media Tracking</strong>
+                      <span class="badge ${t.conversion_stage === 'QC Verified' ? 'badge-closed' : 'badge-open'}">${t.conversion_stage || 'Received'}</span>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:10px;font-size:12.5px;">
+                      <div><span class="muted">Media Type:</span> <strong>${t.media_type}</strong></div>
+                      <div><span class="muted">Box / Media ID:</span> <strong>${t.box_id || '—'}</strong></div>
+                      <div><span class="muted">Pages Scanned:</span> <strong>${t.pages_scanned || 0}</strong></div>
+                      <div><span class="muted">Images Created:</span> <strong>${t.images_created || 0}</strong></div>
+                    </div>
+                  </div>
+                </div>`
+              : ''
+          }
 
           <div id="itab-receipts" class="${state.activeIssueTab === 'receipts' ? '' : 'hidden'}">
             ${
@@ -926,26 +886,24 @@ async function renderTicketDetail() {
       await refreshData();
     });
   });
-  $('save-conv-btn')?.addEventListener('click', async () => {
-    await api(`/api/tickets/${t.ticket_id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        conversion_required: $('conv-stage').value !== 'Not Applicable',
-        media_type: $('conv-media-type').value,
-        conversion_stage: $('conv-stage').value,
-        box_id: $('conv-box-id').value.trim(),
-        pages_scanned: Number($('conv-pages').value) || 0,
-        images_created: Number($('conv-images').value) || 0,
-        conversion_tech: state.user?.email || '',
-      }),
-    });
+  $('signoff-whole-ticket-btn')?.addEventListener('click', async () => {
+    const remaining = workflowSegments.filter((s) => !s.doneBy);
+    for (const st of remaining) {
+      await api(`/api/tickets/${t.ticket_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ complete_phase: st.key }),
+      });
+    }
+    if (t.approval_status === 'Pending Approval') {
+      await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ approve: true }) });
+    }
     await refreshData();
   });
   $('approve-ticket-btn')?.addEventListener('click', async () => {
     await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ approve: true }) });
     await refreshData();
   });
-  $('export-audit-btn').addEventListener('click', async () => {
+  $('export-audit-btn')?.addEventListener('click', async () => {
     const res = await fetch(`/api/tickets/${t.ticket_id}/audit`, {
       headers: { Authorization: `Bearer ${state.token}` },
     });
