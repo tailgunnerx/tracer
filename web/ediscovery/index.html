@@ -551,6 +551,8 @@
             </select>
             <button type="button" id="redact-draw-toggle" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">Draw Redaction: OFF</button>
             <button type="button" id="redact-opacity-toggle" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">View: Solid</button>
+            <button type="button" id="redact-auto-pii" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">Auto-Redact PII</button>
+            <button type="button" id="redact-audit-list-btn" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">Audit List</button>
             <button type="button" id="redact-clear-doc" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;color:#b91c1c;">Clear Set</button>
             <span id="redact-count-pill" class="badge badge-warn" style="margin-left:auto;font-size:11px;">0 redactions</span>
           </div>
@@ -1725,7 +1727,21 @@
       </div>
     </div>
 
+    <!-- REDACTION AUDIT & QC LIST MODAL -->
+    <div id="redact-audit-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:680px;width:92vw;max-height:80vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:16px;">Redaction Audit &amp; QC Log</h2>
+            <p id="redact-audit-summary" class="muted" style="font-size:12px;margin:2px 0 0;"></p>
+          </div>
+          <button type="button" id="close-redact-audit-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div id="redact-audit-body" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px;"></div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201x"></script>
+  <script src="/app.js?v=20261201y"></script>
 </body>
 </html>

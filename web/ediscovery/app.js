@@ -6089,3 +6089,97 @@ function applyViewerTransform() {
 $('viewer-zoom-in')?.addEventListener('click', () => { _viewerZoom = Math.min(200, _viewerZoom + 15); applyViewerTransform(); });
 $('viewer-zoom-out')?.addEventListener('click', () => { _viewerZoom = Math.max(55, _viewerZoom - 15); applyViewerTransform(); });
 $('viewer-rotate-btn')?.addEventListener('click', () => { _viewerRotate = (_viewerRotate + 90) % 360; applyViewerTransform(); });
+
+// ===== AUTOMATED PII REGEX REDACTION & REDACTION AUDIT QC LIST =====
+$('redact-auto-pii')?.addEventListener('click', () => {
+  const viewer = $('doc-viewer');
+  const d = state.selectedDoc;
+  if (!viewer || !d) return;
+  const piiRe = /(\b\d{3}-\d{2}-\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b|\(\d{3}\)\s*\d{3}-\d{4}|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|\b(?:\d{4}[-\s]?){3}\d{4}\b)/g;
+  _hlObserverPaused = true;
+  let redactedCount = 0;
+  try {
+    const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p || p.closest('script,style,button,input,select,textarea,.tracer-redact-box,.tracer-pii-mask')) return NodeFilter.FILTER_REJECT;
+        return node.nodeValue && piiRe.test(node.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) { piiRe.lastIndex = 0; nodes.push(n); }
+    for (const tn of nodes) {
+      const val = tn.nodeValue;
+      piiRe.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      let m;
+      while ((m = piiRe.exec(val)) !== null) {
+        if (m.index > last) frag.appendChild(document.createTextNode(val.slice(last, m.index)));
+        const span = document.createElement('span');
+        span.className = 'tracer-pii-mask';
+        span.style.cssText = 'background:#0f172a;color:#ffffff;padding:0 5px;border-radius:3px;font-size:11px;font-weight:700;letter-spacing:0.04em;user-select:none;';
+        span.title = 'Auto-Redacted PII (click to reveal in QC)';
+        span.dataset.origPii = m[0];
+        span.textContent = '[PII REDACTED]';
+        span.addEventListener('click', () => {
+          const revealed = span.textContent !== '[PII REDACTED]';
+          span.textContent = revealed ? '[PII REDACTED]' : span.dataset.origPii;
+          span.style.background = revealed ? '#0f172a' : '#fef08a';
+          span.style.color = revealed ? '#ffffff' : '#854d0e';
+        });
+        frag.appendChild(span);
+        redactedCount++;
+        last = m.index + m[0].length;
+      }
+      if (last < val.length) frag.appendChild(document.createTextNode(val.slice(last)));
+      tn.replaceWith(frag);
+    }
+  } finally {
+    setTimeout(() => { _hlObserverPaused = false; }, 30);
+  }
+  const pill = $('redact-count-pill');
+  if (pill) pill.textContent = `Auto-Redacted ${redactedCount} PII item${redactedCount === 1 ? '' : 's'}`;
+});
+
+function renderRedactionAuditModal() {
+  const d = state.selectedDoc;
+  const sum = $('redact-audit-summary');
+  const body = $('redact-audit-body');
+  if (!body) return;
+  if (!d) {
+    if (sum) sum.textContent = 'Select a document first.';
+    body.innerHTML = `<div class="empty-box" style="margin:12px;">No document selected.</div>`;
+    return;
+  }
+  const sets = ['Primary', 'Secondary', 'Confidentiality', 'AEO'];
+  const all = [];
+  sets.forEach((s) => {
+    loadDocRedactions(d.doc_id, s).forEach((r, idx) => all.push({ ...r, markupSet: s, idx }));
+  });
+  if (sum) sum.textContent = `${all.length} drawn redaction(s) across all Markup Sets on ${d.control_number || d.doc_id}.`;
+  body.innerHTML = all.length
+    ? `<table class="data-table compact-table"><thead><tr><th>Markup Set</th><th>Style</th><th>Author</th><th>Created (UTC)</th><th>Action</th></tr></thead><tbody>
+        ${all.map((r) => `<tr>
+          <td><span class="badge badge-open">${r.markupSet}</span></td>
+          <td>${r.style}</td>
+          <td>${r.author || 'Reviewer'}</td>
+          <td><code>${(r.created_at || '').slice(0, 19).replace('T', ' ')}</code></td>
+          <td><button type="button" class="btn-secondary btn-sm ra-del-btn" data-ra-set="${r.markupSet}" data-ra-idx="${r.idx}" style="color:#b91c1c;padding:2px 8px;font-size:11px;">Delete</button></td>
+        </tr>`).join('')}
+      </tbody></table>`
+    : `<div class="empty-box" style="margin:12px;">No drawn redactions recorded on this document yet.</div>`;
+  body.querySelectorAll('.ra-del-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const s = btn.dataset.raSet;
+      const cur = loadDocRedactions(d.doc_id, s);
+      cur.splice(Number(btn.dataset.raIdx), 1);
+      saveDocRedactions(d.doc_id, s, cur);
+      renderRedactionOverlay();
+      renderRedactionAuditModal();
+    });
+  });
+}
+$('redact-audit-list-btn')?.addEventListener('click', () => { renderRedactionAuditModal(); $('redact-audit-modal')?.classList.remove('hidden'); });
+$('close-redact-audit-modal')?.addEventListener('click', () => $('redact-audit-modal')?.classList.add('hidden'));
