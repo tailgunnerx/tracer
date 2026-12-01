@@ -5842,3 +5842,93 @@ $('toggle-pivot-dashboard')?.addEventListener('click', () => {
     applyGridPagination();
   }
 });
+
+// ===== PRODUCTION SET, BATES STAMPING & CONCORDANCE .DAT / OPTICON .OPT EXPORT =====
+function buildProductionPreviewRows() {
+  const { docs } = getTargetDocsForBulk();
+  const prefix = ($('ps-prefix')?.value || 'SPX').trim().toUpperCase();
+  let seq = Math.max(1, Number($('ps-start')?.value) || 1);
+  const stamp = $('ps-stamp')?.value || '';
+  const slipPriv = Boolean($('ps-slipsheet-priv')?.checked);
+  return docs.map((d) => {
+    const bates = `${prefix}${String(seq++).padStart(6, '0')}`;
+    const isPriv = d.privilege_tag && d.privilege_tag !== 'None';
+    const action = isPriv && slipPriv ? 'SLIPSHEET (WITHHELD)' : 'PRODUCE NATIVE + IMAGE';
+    return { d, bates, isPriv, action, stamp };
+  });
+}
+
+function renderProductionSetModal() {
+  const rows = buildProductionPreviewRows();
+  const privCount = rows.filter((r) => r.isPriv).length;
+  const banner = $('ps-conflict-banner');
+  if (banner) {
+    if (privCount > 0) {
+      banner.textContent = `Privilege Conflict Check: ${privCount} document(s) in this set carry a Privilege Tag — ${$('ps-slipsheet-priv')?.checked ? 'will be replaced with placeholder Slipsheets.' : 'WARNING: Slipsheets disabled!'}`;
+      banner.classList.remove('hidden');
+    } else {
+      banner.textContent = `Privilege Conflict Check Passed: 0 privileged documents in this production set.`;
+      banner.classList.remove('hidden');
+    }
+  }
+  const rangeEl = $('ps-range-label');
+  if (rangeEl) {
+    rangeEl.textContent = rows.length
+      ? `Bates Range: ${rows[0].bates} – ${rows[rows.length - 1].bates} (${rows.length} docs)`
+      : 'No documents in production set.';
+  }
+  const wrap = $('ps-preview-wrap');
+  if (!wrap) return;
+  wrap.innerHTML = `
+    <table class="data-table compact-table">
+      <thead><tr><th>BegBates</th><th>Control #</th><th>Custodian</th><th>Subject / File</th><th>Endorsement</th><th>Output Mode</th></tr></thead>
+      <tbody>
+        ${rows.slice(0, 60).map((r) => `<tr>
+          <td><strong><code>${r.bates}</code></strong></td>
+          <td><code>${r.d.control_number || r.d.doc_id}</code></td>
+          <td>${r.d.custodian || '—'}</td>
+          <td>${(r.d.subject || r.d.file_name || '—').replace(/</g, '&lt;')}</td>
+          <td>${r.stamp || '—'}</td>
+          <td><span class="badge ${r.isPriv ? 'badge-warn' : 'badge-ok'}">${r.action}</span></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+['ps-prefix', 'ps-start', 'ps-stamp', 'ps-slipsheet-priv'].forEach((id) => {
+  $(id)?.addEventListener(id === 'ps-prefix' || id === 'ps-start' ? 'input' : 'change', renderProductionSetModal);
+});
+$('open-prod-set-modal')?.addEventListener('click', () => { renderProductionSetModal(); $('prod-set-modal')?.classList.remove('hidden'); });
+$('close-prod-set-modal')?.addEventListener('click', () => $('prod-set-modal')?.classList.add('hidden'));
+
+$('ps-export-dat-btn')?.addEventListener('click', () => {
+  const rows = buildProductionPreviewRows();
+  if (!rows.length) return;
+  const prodName = ($('ps-name')?.value || 'PROD-001').trim();
+  const Q = '\u00FE'; // Concordance thorn quote
+  const D = '\u0014'; // Concordance DC4 delimiter
+  const rowLine = (vals) => vals.map((v) => `${Q}${String(v ?? '').replace(/[\r\n]+/g, ' ')}${Q}`).join(D);
+  const lines = [rowLine(['BEGBATES', 'ENDBATES', 'CONTROL_NO', 'CUSTODIAN', 'SUBJECT', 'FILENAME', 'MD5HASH', 'CONFIDENTIALITY', 'OUTPUT_MODE', 'NATIVE_LINK'])];
+  rows.forEach((r) => {
+    const nativePath = r.isPriv && $('ps-slipsheet-priv')?.checked ? '' : `NATIVES\\${r.bates}_${r.d.file_name || 'doc'}`;
+    lines.push(rowLine([r.bates, r.bates, r.d.control_number || r.d.doc_id, r.d.custodian || '', r.d.subject || '', r.d.file_name || '', r.d.md5 || '', r.stamp, r.action, nativePath]));
+  });
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${prodName}_Concordance.dat`;
+  a.click();
+});
+
+$('ps-export-opt-btn')?.addEventListener('click', () => {
+  const rows = buildProductionPreviewRows();
+  if (!rows.length) return;
+  const prodName = ($('ps-name')?.value || 'PROD-001').trim();
+  const lines = rows.map((r) => `${r.bates},${prodName},IMAGES\\001\\${r.bates}.tif,Y,,,1`);
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${prodName}_Opticon.opt`;
+  a.click();
+});

@@ -441,6 +441,7 @@
                   <button type="button" id="open-family-qc-modal" class="ctx-item" style="width:100%;text-align:left;">Family Consistency Check</button>
                   <button type="button" id="open-related-items-modal" class="ctx-item" style="width:100%;text-align:left;">Related Items (Family / Dups)</button>
                   <button type="button" id="open-priv-log-modal" class="ctx-item" style="width:100%;text-align:left;">Privilege Log</button>
+                  <button type="button" id="open-prod-set-modal" class="ctx-item" style="width:100%;text-align:left;">Production Set &amp; Load File</button>
                   <div class="ctx-sep"></div>
                   <button type="button" id="btn-export-grid-csv" class="ctx-item" style="width:100%;text-align:left;">Export Document List (CSV)</button>
                 </div>
@@ -1658,7 +1659,47 @@
       </div>
     </div>
 
+    <!-- PRODUCTION SET, BATES STAMPING & LOAD FILE (.DAT / .OPT) MODAL -->
+    <div id="prod-set-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:780px;width:94vw;max-height:86vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Production Set, Bates Stamping &amp; Load File Export</h2>
+            <p class="muted" style="font-size:12px;margin:2px 0 0;">Stage a Bates-numbered production, run privilege conflict checks, and export Concordance <code>.DAT</code> &amp; Opticon <code>.OPT</code> load files.</p>
+          </div>
+          <button type="button" id="close-prod-set-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-grid-2" style="margin:8px 0 12px;display:grid;grid-template-columns:repeat(4,minmax(130px,1fr));gap:10px;">
+          <label><span>Production Set Name</span><input id="ps-name" type="text" value="PROD-001" /></label>
+          <label><span>Bates Prefix</span><input id="ps-prefix" type="text" value="SPX" /></label>
+          <label><span>Start Number</span><input id="ps-start" type="number" min="1" value="1" /></label>
+          <label><span>Endorsement Stamp</span>
+            <select id="ps-stamp">
+              <option value="CONFIDENTIAL">CONFIDENTIAL</option>
+              <option value="HIGHLY CONFIDENTIAL — AEO">HIGHLY CONFIDENTIAL — AEO</option>
+              <option value="">None</option>
+            </select>
+          </label>
+        </div>
+        <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px;font-size:12.5px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
+            <input id="ps-slipsheet-priv" type="checkbox" checked style="width:auto;" />
+            <span>Auto-generate Slipsheets for Privileged documents (withhold natives)</span>
+          </label>
+        </div>
+        <div id="ps-conflict-banner" class="status-banner hidden" style="margin-bottom:10px;"></div>
+        <div id="ps-preview-wrap" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:12px;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid #e2e8f0;">
+          <span id="ps-range-label" class="muted" style="font-size:12px;"></span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="ps-export-opt-btn" class="btn-secondary btn-sm">Export .OPT (Opticon)</button>
+            <button type="button" id="ps-export-dat-btn" class="btn-discovery btn-sm">Export .DAT (Concordance)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201u"></script>
+  <script src="/app.js?v=20261201v"></script>
 </body>
 </html>
