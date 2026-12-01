@@ -897,10 +897,12 @@ function renderDocumentPreview() {
         .then((buf) => {
           if (state.selectedDoc?.doc_id !== targetDocId || state.viewerTab !== 'native') return;
           if (isNativeExcel && window.XLSX) {
-            const wb = window.XLSX.read(new Uint8Array(buf), { type: 'array' });
+            const wb = window.XLSX.read(new Uint8Array(buf), { type: 'array', cellFormula: true, cellStyles: true });
+            let xlZoom = 100;
+            let showGrid = true;
             const renderSheet = (sheetName) => {
               const ws = wb.Sheets[sheetName];
-              const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+              const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
               const maxCols = Math.max(1, ...rows.map((r) => r.length));
               const colLetters = Array.from({ length: maxCols }, (_, i) => {
                 let s = '';
@@ -910,21 +912,64 @@ function renderDocumentPreview() {
               });
               const headHtml = `<tr><th class="xlsx-row-num"></th>${colLetters.map((l) => `<th>${l}</th>`).join('')}</tr>`;
               const bodyHtml = rows.length
-                ? rows.map((r, rIdx) => `<tr><td class="xlsx-row-num">${rIdx + 1}</td>${colLetters.map((_, cIdx) => {
-                    const raw = String(r[cIdx] ?? '').replace(/</g, '&lt;');
-                    return `<td>${highlightKeywords(raw).html}</td>`;
+                ? rows.map((r, rIdx) => `<tr><td class="xlsx-row-num">${rIdx + 1}</td>${colLetters.map((colL, cIdx) => {
+                    const addr = `${colL}${rIdx + 1}`;
+                    const cellObj = ws[addr];
+                    const isNum = typeof r[cIdx] === 'number';
+                    const displayVal = cellObj?.w != null ? String(cellObj.w) : (isNum ? r[cIdx].toLocaleString() : String(r[cIdx] ?? ''));
+                    const formulaVal = cellObj?.f ? `=${cellObj.f}` : displayVal;
+                    const safeDisp = displayVal.replace(/</g, '&lt;');
+                    const safeFormula = formulaVal.replace(/"/g, '&quot;');
+                    return `<td class="${isNum ? 'xl-num' : ''}" data-xl-addr="${addr}" data-xl-fx="${safeFormula}">${highlightKeywords(safeDisp).html}</td>`;
                   }).join('')}</tr>`).join('')
                 : `<tr><td class="xlsx-row-num">1</td><td colspan="${maxCols}" class="muted">(Empty sheet)</td></tr>`;
               const tabsHtml = wb.SheetNames.map(
                 (name) => `<button type="button" class="xlsx-sheet-tab ${name === sheetName ? 'active' : ''}" data-sheet="${name.replace(/"/g, '&quot;')}">${name}</button>`
               ).join('');
+              const hiddenSheets = (wb.Workbook?.Sheets || []).filter((s) => s.Hidden).length;
               $('doc-viewer').innerHTML = `
-                <div class="xlsx-viewer-wrap">
+                <div id="xl-wrap" class="xlsx-viewer-wrap ${showGrid ? '' : 'no-gridlines'}">
+                  <div class="xl-toolbar">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span class="badge badge-ok" style="background:#dcfce7;color:#166534;">Native Excel Viewer</span>
+                      <span class="muted" style="font-size:11.5px;">${wb.SheetNames.length} sheet${wb.SheetNames.length === 1 ? '' : 's'} · ${rows.length} rows × ${maxCols} cols${hiddenSheets ? ` · ${hiddenSheets} hidden` : ''}</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <button type="button" id="xl-grid-btn" class="btn-secondary btn-sm">${showGrid ? 'Gridlines: ON' : 'Gridlines: OFF'}</button>
+                      <button type="button" id="xl-zoom-out" class="btn-secondary btn-sm">−</button>
+                      <span id="xl-zoom-lbl" style="font-size:11.5px;min-width:38px;text-align:center;">${xlZoom}%</span>
+                      <button type="button" id="xl-zoom-in" class="btn-secondary btn-sm">+</button>
+                      <button type="button" id="xl-dl-native" class="btn-discovery btn-sm">Download Native</button>
+                    </div>
+                  </div>
+                  <div class="xl-formula-bar">
+                    <div id="xl-cell-ref" class="xl-cell-ref">A1</div>
+                    <div class="xl-fx-label">fx</div>
+                    <div id="xl-fx-val" class="xl-fx-val">${(ws['A1']?.f ? `=${ws['A1'].f}` : String(rows[0]?.[0] ?? '')).replace(/</g, '&lt;')}</div>
+                  </div>
                   <div class="xlsx-grid-scroll">
-                    <table class="xlsx-table"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table>
+                    <table class="xlsx-table" style="font-size:${(12.5 * xlZoom / 100).toFixed(1)}px;"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table>
                   </div>
                   <div class="xlsx-sheet-tabs">${tabsHtml}</div>
                 </div>`;
+              $('doc-viewer').querySelectorAll('td[data-xl-addr]').forEach((td) => {
+                td.addEventListener('click', () => {
+                  $('doc-viewer').querySelectorAll('td.xl-selected').forEach((el) => el.classList.remove('xl-selected'));
+                  td.classList.add('xl-selected');
+                  if ($('xl-cell-ref')) $('xl-cell-ref').textContent = td.dataset.xlAddr;
+                  if ($('xl-fx-val')) $('xl-fx-val').textContent = td.dataset.xlFx;
+                });
+              });
+              $('doc-viewer').querySelector('td[data-xl-addr="A1"]')?.classList.add('xl-selected');
+              $('xl-grid-btn')?.addEventListener('click', () => { showGrid = !showGrid; renderSheet(sheetName); });
+              $('xl-zoom-in')?.addEventListener('click', () => { xlZoom = Math.min(150, xlZoom + 15); renderSheet(sheetName); });
+              $('xl-zoom-out')?.addEventListener('click', () => { xlZoom = Math.max(70, xlZoom - 15); renderSheet(sheetName); });
+              $('xl-dl-native')?.addEventListener('click', () => {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([buf], { type: d.mime_type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+                a.download = d.filename || 'spreadsheet.xlsx';
+                a.click();
+              });
               $('doc-viewer').querySelectorAll('.xlsx-sheet-tab').forEach((btn) => {
                 btn.addEventListener('click', () => renderSheet(btn.dataset.sheet));
               });

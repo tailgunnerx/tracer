@@ -2594,3 +2594,62 @@ kbd {
   color: #059669;
   border-color: #10b981;
 }
+
+/* Relativity-Grade Interactive Native Excel Viewer */
+.xl-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #f8fafc;
+  border-bottom: 1px solid #cbd5e1;
+  flex-wrap: wrap;
+}
+.xl-formula-bar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  border-bottom: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 12px;
+}
+.xl-cell-ref {
+  width: 64px;
+  padding: 5px 8px;
+  border-right: 1px solid #cbd5e1;
+  font-weight: 700;
+  color: #334155;
+  text-align: center;
+  background: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.xl-fx-label {
+  padding: 5px 10px;
+  color: #64748b;
+  font-style: italic;
+  font-weight: 700;
+  border-right: 1px solid #e2e8f0;
+  user-select: none;
+}
+.xl-fx-val {
+  flex: 1;
+  padding: 5px 10px;
+  color: #0f172a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xlsx-table td.xl-selected {
+  outline: 2px solid #10b981;
+  outline-offset: -2px;
+  background: #ecfdf5 !important;
+}
+.xlsx-table td.xl-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.xlsx-viewer-wrap.no-gridlines .xlsx-table td {
+  border-color: transparent;
+}
