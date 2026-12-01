@@ -683,15 +683,15 @@
 
         <!-- Premium Enterprise Client Onboarding Modal -->
         <div id="new-client-modal" class="modal-backdrop hidden" style="z-index:90;">
-          <div class="modal-card" style="max-width:860px;max-height:88vh;overflow-y:auto;padding:22px 26px;">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:16px;">
+          <div class="modal-card" style="max-width:860px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 26px 14px;background:#ffffff;flex-shrink:0;">
               <div>
                 <h2 style="margin:0;font-size:19px;color:#0f172a;">Onboard New Client Organization</h2>
                 <p class="muted" style="margin:3px 0 0;font-size:12.5px;">Capture complete legal entity, contact, commercial billing, security compliance, and eDiscovery delivery defaults.</p>
               </div>
-              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;" aria-label="Close" onclick="document.getElementById('new-client-modal')?.classList.add('hidden');">&times;</button>
+              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('new-client-modal')?.classList.add('hidden');">&times;</button>
             </div>
-            <form id="new-client-form" onsubmit="setTimeout(() => document.getElementById('new-client-modal')?.classList.add('hidden'), 150);">
+            <form id="new-client-form" style="overflow-y:auto;flex:1;padding:18px 26px 22px;" onsubmit="setTimeout(() => document.getElementById('new-client-modal')?.classList.add('hidden'), 150);">
               <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
               <div class="modal-grid-2" style="margin-bottom:16px;">
                 <label><span>Client / Law Firm Name *</span><input id="cli-name" type="text" placeholder="e.g., Skadden, Arps / Acme Legal" required /></label>
