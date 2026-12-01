@@ -75,6 +75,10 @@ function priorityBadge(p) {
   return `<span class="badge" style="background:#f3f4f6;color:#4b5563;">Standard</span>`;
 }
 
+function displayStatus(s) {
+  return s === 'Closed' ? 'Completed' : (s || 'Open');
+}
+
 function ticketStageInfo(t) {
   let done = 0;
   if (t.phase_intake_by) done++;
@@ -86,7 +90,7 @@ function ticketStageInfo(t) {
   let stageLabel = 'CPU Intake / Supervisor QC';
   if (t.status === 'Closed') {
     stageKey = 'closed';
-    stageLabel = 'Closed';
+    stageLabel = 'Completed';
   } else if (t.phase_qa_by) {
     stageKey = 'coord';
     stageLabel = 'Coordinator Sign-Off';
@@ -370,7 +374,7 @@ function renderDashboard() {
             <td>${priorityBadge(t.priority)}</td>
             <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${t.assignee_email}</span></td>
             <td>${st.stageLabel} (${st.done}/${st.total})</td>
-            <td><span class="badge ${statusClass(t.status)}">${t.status}</span></td>
+            <td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td>
           </tr>`;
         })
         .join('')
@@ -434,7 +438,7 @@ function renderQueue() {
             </div>
           </td>
           <td>${t.due_date || '—'}</td>
-          <td><span class="badge ${statusClass(t.status)}">${t.status}</span></td>
+          <td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td>
         </tr>`;
       })
       .join('');
@@ -452,7 +456,7 @@ function renderQueue() {
     { key: 'exec', title: '2. Execution / Imaging' },
     { key: 'qa', title: '3. Specialist QA (@disco2)' },
     { key: 'coord', title: '4. Coordinator (@coord1)' },
-    { key: 'closed', title: '5. Closed' },
+    { key: 'closed', title: '5. Completed' },
   ];
   const kb = $('queue-kanban-wrap');
   kb.innerHTML = cols
@@ -671,7 +675,7 @@ async function renderTicketDetail() {
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <span class="badge" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;font-weight:600;">Assigned: ${assigneeDisplay}</span>
         ${priorityBadge(t.priority)}
-        <span class="badge ${statusClass(t.status)}">${t.status}</span>
+        <span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span>
         <button type="button" id="ticket-props-toggle-btn" class="btn-secondary btn-sm" title="Edit Ticket Properties" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">
           <span style="font-size:15px;line-height:1;">&#9776;</span>
           <span>Properties</span>
@@ -687,9 +691,9 @@ async function renderTicketDetail() {
         <div class="inspector-row">
           <label><span>Status</span>
             <select id="status-select">
-              <option ${t.status === 'Open' ? 'selected' : ''}>Open</option>
-              <option ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
-              <option ${t.status === 'Closed' ? 'selected' : ''}>Closed</option>
+              <option value="Open" ${t.status === 'Open' ? 'selected' : ''}>Open</option>
+              <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+              <option value="Closed" ${t.status === 'Closed' ? 'selected' : ''}>Completed</option>
             </select>
           </label>
         </div>
