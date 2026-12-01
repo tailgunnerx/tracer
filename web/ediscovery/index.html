@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261201a" />
+  <link rel="stylesheet" href="/styles.css?v=20261201b" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -194,17 +194,10 @@
             </button>
           </div>
         </div>
-        <div id="matters-sort-bar" class="matters-sort-bar">
-          <button type="button" class="sort-col" data-sort="matter_id">ID <span class="sort-ind"></span></button>
-          <button type="button" class="sort-col" data-sort="name">Matter <span class="sort-ind"></span></button>
-          <button type="button" class="sort-col" data-sort="client">Client <span class="sort-ind"></span></button>
-          <button type="button" class="sort-col num" data-sort="docs">Docs <span class="sort-ind"></span></button>
-          <button type="button" class="sort-col num" data-sort="size_gb">Size <span class="sort-ind"></span></button>
-          <button type="button" class="sort-col" data-sort="created_at">Date Created <span class="sort-ind"></span></button>
-          <button type="button" class="sort-col" data-sort="status">Status <span class="sort-ind"></span></button>
-          <span class="sort-col-static"></span>
+        <div class="matters-split-layout">
+          <div id="matters-grid" class="matters-left-rail"></div>
+          <div id="matter-detail-pane" class="matters-right-detail"></div>
         </div>
-        <div id="matters-grid" class="matters-scroll-list"></div>
       </div>
     </div>
   </div>
@@ -1379,6 +1372,6 @@
     </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201f"></script>
+  <script src="/app.js?v=20261201g"></script>
 </body>
 </html>

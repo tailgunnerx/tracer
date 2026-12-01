@@ -1584,137 +1584,124 @@ function renderMattersDirectory() {
     return;
   }
 
+  const detailPane = $('matter-detail-pane');
+  if (!state.selectedMatterCode || !matters.some((m) => m.matter_code === state.selectedMatterCode)) {
+    state.selectedMatterCode = matters[0].matter_code;
+  }
+
   list.innerHTML = matters
     .map((m) => {
+      const isSelected = m.matter_code === state.selectedMatterCode;
       const isArchived = Boolean(m.archived);
       const totalDocs = m.doc_count || 0;
-      const emails = m.email_count || 0;
-      const texts = m.text_count || 0;
-      const images = m.image_count || 0;
-      const sizeStr = formatBytesSize(m.total_bytes);
-      const ageSuffix = formatAgeSuffix(m.created_at);
       return `
-        <div class="matter-row" data-code="${m.matter_code}">
-          <div class="matter-summary">
-            <div class="matter-id-cell">
-              <span class="expand-chevron" aria-hidden="true">▸</span>
-              <span>${m.matter_id}</span>
-            </div>
-            <div class="matter-title" title="${m.name}">${m.name}</div>
-            <div class="matter-client" title="${m.client}">${m.client}</div>
-            <div class="matter-num"><strong>${totalDocs.toLocaleString()}</strong></div>
-            <div class="matter-num">${sizeStr}</div>
-            <div class="matter-date">${m.created_at} <span class="age">${ageSuffix}</span></div>
-            <div>
-              ${
-                isArchived
-                  ? `<span class="badge badge-archived">Archived</span>`
-                  : `<span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>`
-              }
-            </div>
-            <div style="text-align:right;display:flex;gap:5px;justify-content:flex-end;flex-wrap:nowrap;">
-              <button type="button" class="btn-open-ingest" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Ingest</button>
-              ${isMatterEcaEnabled(m.matter_code) ? `<button type="button" class="btn-secondary btn-sm btn-open-eca" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">ECA</button>` : ''}
-              <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Review</button>
-              <button type="button" class="btn-secondary btn-sm btn-open-prods" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Productions</button>
-              <button type="button" class="btn-secondary btn-sm btn-open-admin" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Admin</button>
-            </div>
+        <div class="matter-rail-item ${isSelected ? 'active' : ''}" data-select-matter="${m.matter_code}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong style="font-size:12px;color:#059669;">#${m.matter_code}</strong>
+            ${
+              isArchived
+                ? `<span class="badge badge-archived" style="font-size:10.5px;">Archived</span>`
+                : `<span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}" style="font-size:10.5px;">${m.status}</span>`
+            }
           </div>
-          <div class="matter-details">
-            <div class="matter-metrics">
-              <div class="metric-box">
-                <div class="metric-val">${totalDocs.toLocaleString()}</div>
-                <div class="metric-lbl">Total Documents</div>
-              </div>
-              <div class="metric-box">
-                <div class="metric-val">${emails.toLocaleString()}</div>
-                <div class="metric-lbl">Emails (.eml/.msg)</div>
-              </div>
-              <div class="metric-box">
-                <div class="metric-val">${texts.toLocaleString()}</div>
-                <div class="metric-lbl">Text &amp; Office Docs</div>
-              </div>
-              <div class="metric-box">
-                <div class="metric-val">${images.toLocaleString()}</div>
-                <div class="metric-lbl">Image Files</div>
-              </div>
-              <div class="metric-box">
-                <div class="metric-val">${sizeStr}</div>
-                <div class="metric-lbl">Native Vault Size</div>
-              </div>
-            </div>
-            <div class="matter-meta-grid">
-              <div><strong>Matter ID:</strong> <code>${m.matter_id}</code></div>
-              <div><strong>Type:</strong> ${m.matter_type}</div>
-              <div><strong>Date Created:</strong> ${m.created_at} ${ageSuffix}</div>
-              <div><strong>Custodians:</strong> ${m.custodian_count || 0}</div>
-              <div><strong>Lead Counsel:</strong> ${m.lead_counsel || '—'}</div>
-              <div><strong>Bates Prefix:</strong> <code>${m.bates_prefix || 'CUST01'}</code></div>
-            </div>
-            <div class="matter-detail-actions">
-              <button type="button" class="btn-secondary btn-sm btn-archive-toggle" data-archive-id="${m.matter_id}" data-archived="${isArchived}">
-                ${isArchived ? 'Restore to Active Matters' : 'Mark as Archived'}
-              </button>
-            </div>
+          <div style="font-weight:700;font-size:13.5px;color:#0f172a;margin-top:4px;line-height:1.3;">${m.name}</div>
+          <div class="muted" style="font-size:11.5px;margin-top:4px;display:flex;justify-content:space-between;">
+            <span>${m.client || '—'}</span>
+            <span><strong>${totalDocs.toLocaleString()}</strong> docs</span>
           </div>
         </div>`;
     })
     .join('');
 
-  list.querySelectorAll('.matter-summary').forEach((summary) => {
-    summary.addEventListener('click', (e) => {
-      if (
-        e.target.closest('.btn-open-vault') ||
-        e.target.closest('.btn-open-admin') ||
-        e.target.closest('.btn-open-ingest') ||
-        e.target.closest('.btn-open-eca') ||
-        e.target.closest('.btn-open-prods')
-      ) return;
-      summary.closest('.matter-row').classList.toggle('expanded');
+  list.querySelectorAll('.matter-rail-item').forEach((item) => {
+    item.addEventListener('click', () => {
+      state.selectedMatterCode = item.dataset.selectMatter;
+      renderMattersDirectory();
     });
   });
 
-  list.querySelectorAll('.btn-open-ingest').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
+  const m = matters.find((x) => x.matter_code === state.selectedMatterCode) || matters[0];
+  if (detailPane && m) {
+    const isArchived = Boolean(m.archived);
+    const totalDocs = m.doc_count || 0;
+    const emails = m.email_count || 0;
+    const texts = m.text_count || 0;
+    const images = m.image_count || 0;
+    const sizeStr = formatBytesSize(m.total_bytes);
+    const ageSuffix = formatAgeSuffix(m.created_at);
+
+    detailPane.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="badge badge-ok" style="font-size:12px;">Matter #${m.matter_code}</span>
+            ${
+              isArchived
+                ? `<span class="badge badge-archived">Archived</span>`
+                : `<span class="badge ${m.status === 'Production Ready' ? 'badge-ok' : 'badge-warn'}">${m.status}</span>`
+            }
+          </div>
+          <h2 style="margin:8px 0 4px;font-size:21px;color:#0f172a;">${m.name}</h2>
+          <div class="muted" style="font-size:13px;">${m.client || '—'} · ${m.matter_type || 'Litigation'} · Created ${m.created_at} ${ageSuffix}</div>
+        </div>
+        <button type="button" class="btn-secondary btn-sm btn-archive-toggle" data-archive-id="${m.matter_id}" data-archived="${isArchived}">
+          ${isArchived ? 'Restore to Active' : 'Archive Matter'}
+        </button>
+      </div>
+
+      <div class="matter-launch-bar">
+        <button type="button" class="btn-open-ingest" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Ingest Holding</button>
+        ${isMatterEcaEnabled(m.matter_code) ? `<button type="button" class="btn-secondary btn-open-eca" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">ECA Analytics</button>` : ''}
+        <button type="button" class="btn-open-vault" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Document Review →</button>
+        <button type="button" class="btn-secondary btn-open-prods" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Productions</button>
+        <button type="button" class="btn-secondary btn-open-admin" data-open-code="${m.matter_code}" data-open-name="${m.name}" data-open-prefix="${m.bates_prefix || 'TRCR'}">Matter Admin</button>
+      </div>
+
+      <div class="matter-metrics" style="margin-bottom:18px;">
+        <div class="metric-box"><div class="metric-val">${totalDocs.toLocaleString()}</div><div class="metric-lbl">Total Documents</div></div>
+        <div class="metric-box"><div class="metric-val">${emails.toLocaleString()}</div><div class="metric-lbl">Emails (.eml/.msg)</div></div>
+        <div class="metric-box"><div class="metric-val">${texts.toLocaleString()}</div><div class="metric-lbl">Text &amp; Office Docs</div></div>
+        <div class="metric-box"><div class="metric-val">${images.toLocaleString()}</div><div class="metric-lbl">Image Files</div></div>
+        <div class="metric-box"><div class="metric-val">${sizeStr}</div><div class="metric-lbl">Native Vault Size</div></div>
+      </div>
+
+      <div class="matter-meta-grid" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+        <div><strong>Matter ID:</strong> <code>${m.matter_id}</code></div>
+        <div><strong>Matter Type:</strong> ${m.matter_type || '—'}</div>
+        <div><strong>Lead Counsel:</strong> ${m.lead_counsel || '—'}</div>
+        <div><strong>Custodians:</strong> ${m.custodian_count || 0}</div>
+        <div><strong>Bates Prefix:</strong> <code>${m.bates_prefix || 'CUST01'}</code></div>
+        <div><strong>Dedupe Scope:</strong> ${m.dedupe_scope || 'GLOBAL'}</div>
+        <div><strong>OCR Policy:</strong> ${m.ocr_mode || 'Auto-OCR'}</div>
+        <div><strong>Retention:</strong> ${m.retention_policy || 'Active Until Manual Archive'}</div>
+        <div><strong>ECA Add-on:</strong> ${isMatterEcaEnabled(m.matter_code) ? 'Enabled' : 'Disabled'}</div>
+      </div>`;
+
+    detailPane.querySelector('.btn-open-ingest')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
       openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'ingest');
     });
-  });
-
-  list.querySelectorAll('.btn-open-eca').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
+    detailPane.querySelector('.btn-open-eca')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
       openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'eca');
     });
-  });
-
-  list.querySelectorAll('.btn-open-vault').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
+    detailPane.querySelector('.btn-open-vault')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
       openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'search');
     });
-  });
-
-  list.querySelectorAll('.btn-open-prods').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
+    detailPane.querySelector('.btn-open-prods')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
       openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'productions');
     });
-  });
-
-  list.querySelectorAll('.btn-open-admin').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
+    detailPane.querySelector('.btn-open-admin')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
       openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'members');
     });
-  });
-
-  list.querySelectorAll('.btn-archive-toggle').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
+    detailPane.querySelector('.btn-archive-toggle')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
       toggleArchiveMatter(btn.dataset.archiveId, btn.dataset.archived === 'true');
     });
-  });
+  }
 }
 
 function getMatterEcaMap() {

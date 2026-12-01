@@ -2653,3 +2653,48 @@ kbd {
 .xlsx-viewer-wrap.no-gridlines .xlsx-table td {
   border-color: transparent;
 }
+
+/* Master-Detail Split-Pane Matters Directory */
+.matters-split-layout {
+  display: grid;
+  grid-template-columns: 350px minmax(0, 1fr);
+  min-height: 540px;
+  border-top: 1px solid #e2e8f0;
+}
+.matters-left-rail {
+  border-right: 1px solid #e2e8f0;
+  max-height: 68vh;
+  overflow-y: auto;
+  background: #f8fafc;
+}
+.matter-rail-item {
+  padding: 13px 16px;
+  border-bottom: 1px solid #e2e8f0;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+  background: #ffffff;
+  transition: background 0.12s ease, border-left-color 0.12s ease;
+}
+.matter-rail-item:hover {
+  background: #f1f5f9;
+}
+.matter-rail-item.active {
+  background: #ecfdf5;
+  border-left-color: #10b981;
+}
+.matters-right-detail {
+  padding: 22px 26px;
+  background: #ffffff;
+  overflow-y: auto;
+  max-height: 68vh;
+}
+.matter-launch-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 16px 0 20px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
