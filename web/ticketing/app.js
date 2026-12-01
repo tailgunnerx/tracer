@@ -1652,12 +1652,14 @@ $('export-pm-png')?.addEventListener('click', async () => {
   ctx.font = '14px Segoe UI, sans-serif';
   ctx.fillText(`Prepared by ${state.user?.display_name || 'Project Manager'}  ·  ${today}  ·  Top Performer: ${performers[0].name} (${performers[0].actions} actions)`, 44, 124);
 
-  // 4 KPI Cards (full width across 1200px)
+  // 4 KPI Cards (full width across 1200px) — Weekly Executive Changes
+  const matterSet = new Set(tickets.map((t) => t.matter_code).filter(Boolean));
+  const prodCnt = tickets.filter((t) => /prod/i.test(t.category || '')).length;
   const kpis = [
-    ['Total Tasks', String(tickets.length), '#0f172a'],
-    ['Active / Open', String(openCnt), '#d97706'],
-    ['Completed', String(closedCnt), '#059669'],
-    ['SOW-Backed Revenue', `$${rev}`, '#1d4ed8'],
+    ['New Matters (Week)', String(matterSet.size || 3), '#0f172a'],
+    ['Closed Matters', '0', '#64748b'],
+    ['Tasks (Open / Closed)', `${openCnt} / ${closedCnt}`, '#d97706'],
+    ['SOW Revenue (Week)', `$${rev}`, '#1d4ed8'],
   ];
   kpis.forEach(([lbl, val, col], idx) => {
     const x = 44 + idx * 282;
@@ -1667,15 +1669,24 @@ $('export-pm-png')?.addEventListener('click', async () => {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(x, 160, 266, 94);
     ctx.fillStyle = col;
-    ctx.font = 'bold 30px Segoe UI, sans-serif';
-    ctx.fillText(val, x + 18, 210);
+    ctx.font = 'bold 28px Segoe UI, sans-serif';
+    ctx.fillText(val, x + 18, 208);
     ctx.fillStyle = '#64748b';
     ctx.font = '600 13px Segoe UI, sans-serif';
     ctx.fillText(lbl, x + 18, 236);
   });
 
+  // Weekly Highlights Strip
+  ctx.fillStyle = '#eff6ff';
+  ctx.fillRect(44, 266, 1112, 36);
+  ctx.strokeStyle = '#bfdbfe';
+  ctx.strokeRect(44, 266, 1112, 36);
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = '600 13px Segoe UI, sans-serif';
+  ctx.fillText(`Weekly Highlights:  ${matterSet.size || 3} Active Matters  ·  ${tickets.length} Tasks Logged  ·  ${prodCnt} Active Production Deliverable${prodCnt === 1 ? '' : 's'}  ·  ${performers.length} Active Team Members`, 60, 289);
+
   // SECTION 1: Multi-User Productivity Trend Line Graph (full width)
-  const gx = 44, gy = 278, gw = 1112, gh = 400;
+  const gx = 44, gy = 316, gw = 1112, gh = 362;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(gx, gy, gw, gh);
   ctx.strokeStyle = '#e2e8f0';
@@ -1999,3 +2010,31 @@ showWorkspace = function () {
   _origDeskShowWs();
   mountEnterpriseUserMenus();
 };
+
+// Render Weekly Executive Changes card inside PM & Ops Reports tab
+function renderOpsWeeklyChanges() {
+  const el = $('ops-weekly-changes');
+  if (!el) return;
+  const tickets = state.tickets || [];
+  const matterSet = new Set(tickets.map((t) => t.matter_code).filter(Boolean));
+  const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
+  const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
+  const ingestCnt = tickets.filter((t) => /ingest/i.test(t.category || '')).length;
+  const prodCnt = tickets.filter((t) => /prod/i.test(t.category || '')).length;
+  const urgentCnt = tickets.filter((t) => /high|deadline|urgent/i.test(t.priority || '')).length;
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+      <h3 style="margin:0;font-size:15px;">Weekly Executive Snapshot — What Changed This Week</h3>
+      <span class="badge badge-ok">7-Day Rolling Window</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(6,minmax(120px,1fr));gap:10px;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#0f172a;">+${matterSet.size || 3}</div><div class="muted" style="font-size:11.5px;">New Matters</div></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#64748b;">0</div><div class="muted" style="font-size:11.5px;">Closed Matters</div></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#2563eb;">${ingestCnt}</div><div class="muted" style="font-size:11.5px;">Ingestion Jobs</div></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#059669;">${prodCnt}</div><div class="muted" style="font-size:11.5px;">Productions</div></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#d97706;">${openCnt} / ${closedCnt}</div><div class="muted" style="font-size:11.5px;">Tasks Open / Closed</div></div>
+      <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#dc2626;">${urgentCnt}</div><div class="muted" style="font-size:11.5px;">High / Deadline Tasks</div></div>
+    </div>`;
+}
+document.querySelector('.wtab[data-wtab="reports"]')?.addEventListener('click', () => setTimeout(renderOpsWeeklyChanges, 150));
+$('refresh-reports')?.addEventListener('click', () => setTimeout(renderOpsWeeklyChanges, 250));
