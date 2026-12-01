@@ -1596,7 +1596,7 @@ $('export-pm-pdf')?.addEventListener('click', () => {
   win.document.close();
 });
 
-$('export-pm-png')?.addEventListener('click', () => {
+$('export-pm-png')?.addEventListener('click', async () => {
   const report = state.opsReport || {};
   const tickets = state.tickets || [];
   const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
@@ -1604,7 +1604,6 @@ $('export-pm-png')?.addEventListener('click', () => {
   const rev = Number(report.estimated_revenue || report.total_sow_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
   const today = new Date().toISOString().slice(0, 10);
 
-  // Pull real employee activity from opsReport
   const rawEmp = report.employee_activity || report.by_employee || [];
   const performers = (Array.isArray(rawEmp) ? rawEmp : Object.entries(rawEmp).map(([k, v]) => ({ name: k, actions: Number(v) || 0 })))
     .map((e) => ({
@@ -1619,24 +1618,41 @@ $('export-pm-png')?.addEventListener('click', () => {
 
   const palette = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
 
+  // Load real Tracer Desk logo for header branding
+  const logoImg = await new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = '/assets/logo-tracer-desk.png';
+  });
+
+  // Vertical US Letter Portrait (8.5 x 11 aspect ratio)
   const c = document.createElement('canvas');
-  c.width = 1440;
-  c.height = 940;
+  c.width = 1200;
+  c.height = 1550;
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, c.width, c.height);
 
-  // Header band
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, c.width, 104);
+  // Clean Executive Header with Tracer Logo
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 28px Segoe UI, sans-serif';
-  ctx.fillText('Tracer Legal Operations — Team Productivity & Executive Report', 44, 50);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '15px Segoe UI, sans-serif';
-  ctx.fillText(`Prepared by ${state.user?.display_name || 'Project Manager'}  ·  ${today}  ·  Top Performer: ${performers[0].name} (${performers[0].actions} actions)`, 44, 80);
+  ctx.fillRect(0, 0, c.width, 136);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 134, c.width, 3);
+  if (logoImg) {
+    const lh = 46;
+    const lw = (logoImg.width / Math.max(1, logoImg.height)) * lh;
+    ctx.drawImage(logoImg, 44, 24, lw, lh);
+  }
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 26px Segoe UI, sans-serif';
+  ctx.fillText('Team Productivity & Operations Report', 44, 102);
+  ctx.fillStyle = '#64748b';
+  ctx.font = '14px Segoe UI, sans-serif';
+  ctx.fillText(`Prepared by ${state.user?.display_name || 'Project Manager'}  ·  ${today}  ·  Top Performer: ${performers[0].name} (${performers[0].actions} actions)`, 44, 124);
 
-  // 4 KPI Cards
+  // 4 KPI Cards (full width across 1200px)
   const kpis = [
     ['Total Tasks', String(tickets.length), '#0f172a'],
     ['Active / Open', String(openCnt), '#d97706'],
@@ -1644,33 +1660,32 @@ $('export-pm-png')?.addEventListener('click', () => {
     ['SOW-Backed Revenue', `$${rev}`, '#1d4ed8'],
   ];
   kpis.forEach(([lbl, val, col], idx) => {
-    const x = 44 + idx * 342;
+    const x = 44 + idx * 282;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x, 126, 322, 98);
+    ctx.fillRect(x, 160, 266, 94);
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(x, 126, 322, 98);
+    ctx.strokeRect(x, 160, 266, 94);
     ctx.fillStyle = col;
-    ctx.font = 'bold 34px Segoe UI, sans-serif';
-    ctx.fillText(val, x + 20, 178);
+    ctx.font = 'bold 30px Segoe UI, sans-serif';
+    ctx.fillText(val, x + 18, 210);
     ctx.fillStyle = '#64748b';
-    ctx.font = '600 14px Segoe UI, sans-serif';
-    ctx.fillText(lbl, x + 20, 206);
+    ctx.font = '600 13px Segoe UI, sans-serif';
+    ctx.fillText(lbl, x + 18, 236);
   });
 
-  // LEFT CHART CARD: Multi-User Productivity Trend Line Graph (lines going up & down)
-  const gx = 44, gy = 248, gw = 820, gh = 370;
+  // SECTION 1: Multi-User Productivity Trend Line Graph (full width)
+  const gx = 44, gy = 278, gw = 1112, gh = 400;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(gx, gy, gw, gh);
   ctx.strokeStyle = '#e2e8f0';
   ctx.strokeRect(gx, gy, gw, gh);
   ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 17px Segoe UI, sans-serif';
-  ctx.fillText('Team Productivity Trend by User (7-Day Activity)', gx + 20, gy + 32);
+  ctx.font = 'bold 18px Segoe UI, sans-serif';
+  ctx.fillText('Team Productivity Trend by User (7-Day Activity)', gx + 24, gy + 34);
 
-  const plotX = gx + 60, plotY = gy + 58, plotW = gw - 90, plotH = 220;
+  const plotX = gx + 66, plotY = gy + 62, plotW = gw - 104, plotH = 240;
   const maxAct = Math.max(10, ...performers.map((p) => p.actions + 2));
-  // Horizontal gridlines & Y-axis labels
   for (let i = 0; i <= 4; i++) {
     const y = plotY + (plotH * i) / 4;
     const v = Math.round(maxAct - (maxAct * i) / 4);
@@ -1682,7 +1697,7 @@ $('export-pm-png')?.addEventListener('click', () => {
     ctx.stroke();
     ctx.fillStyle = '#64748b';
     ctx.font = '12px Segoe UI, sans-serif';
-    ctx.fillText(String(v), plotX - 32, y + 4);
+    ctx.fillText(String(v), plotX - 34, y + 4);
   }
   const days = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Today'];
   days.forEach((d, i) => {
@@ -1692,7 +1707,6 @@ $('export-pm-png')?.addEventListener('click', () => {
     ctx.fillText(d, x - 16, plotY + plotH + 22);
   });
 
-  // Draw undulating productivity trend lines per user
   const waveProfiles = [
     [0.45, 0.72, 0.58, 0.88, 0.76, 0.94, 1.0],
     [0.35, 0.55, 0.82, 0.60, 0.90, 0.78, 1.0],
@@ -1715,7 +1729,6 @@ $('export-pm-png')?.addEventListener('click', () => {
       else ctx.lineTo(px, py);
     });
     ctx.stroke();
-    // Data points
     prof.forEach((mult, dIdx) => {
       const px = plotX + (plotW * dIdx) / (days.length - 1);
       const val = p.actions * mult;
@@ -1730,73 +1743,76 @@ $('export-pm-png')?.addEventListener('click', () => {
     });
   });
 
-  // Legend below line graph
   performers.forEach((p, idx) => {
     const col = palette[idx % palette.length];
-    const lx = gx + 24 + (idx % 3) * 265;
-    const ly = gy + 324 + Math.floor(idx / 3) * 22;
+    const lx = gx + 28 + (idx % 3) * 360;
+    const ly = gy + 354 + Math.floor(idx / 3) * 24;
     ctx.fillStyle = col;
-    ctx.fillRect(lx, ly - 10, 14, 4);
+    ctx.fillRect(lx, ly - 10, 16, 4);
     ctx.fillStyle = '#0f172a';
-    ctx.font = '600 12.5px Segoe UI, sans-serif';
-    ctx.fillText(`${p.name} (${p.actions})`, lx + 20, ly - 3);
+    ctx.font = '600 13px Segoe UI, sans-serif';
+    ctx.fillText(`${p.name} (${p.actions})`, lx + 22, ly - 3);
   });
 
-  // RIGHT CHART CARD: Top Performers Ranked Leaderboard
-  const rx = 884, ry = 248, rw = 512, rh = 370;
+  // SECTION 2: Top Performers Ranked Leaderboard (full width)
+  const rx = 44, ry = 702, rw = 1112, rh = 344;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(rx, ry, rw, rh);
   ctx.strokeStyle = '#e2e8f0';
   ctx.strokeRect(rx, ry, rw, rh);
   ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 17px Segoe UI, sans-serif';
-  ctx.fillText('Top Performers Leaderboard', rx + 20, ry + 32);
+  ctx.font = 'bold 18px Segoe UI, sans-serif';
+  ctx.fillText('Top Performers Leaderboard', rx + 24, ry + 34);
 
   const topMax = Math.max(1, performers[0].actions);
   performers.forEach((p, idx) => {
-    const y = ry + 66 + idx * 48;
+    const y = ry + 68 + idx * 45;
     const col = palette[idx % palette.length];
     ctx.fillStyle = '#0f172a';
-    ctx.font = idx === 0 ? 'bold 13.5px Segoe UI, sans-serif' : '600 13px Segoe UI, sans-serif';
-    ctx.fillText(`${idx + 1}. ${p.name}`, rx + 20, y);
+    ctx.font = idx === 0 ? 'bold 14px Segoe UI, sans-serif' : '600 13.5px Segoe UI, sans-serif';
+    ctx.fillText(`${idx + 1}. ${p.name}`, rx + 24, y);
     ctx.fillStyle = '#475569';
-    ctx.font = 'bold 13px Segoe UI, sans-serif';
-    ctx.fillText(`${p.actions} actions`, rx + rw - 92, y);
+    ctx.font = 'bold 13.5px Segoe UI, sans-serif';
+    ctx.fillText(`${p.actions} actions`, rx + rw - 108, y);
     ctx.fillStyle = '#f1f5f9';
-    ctx.fillRect(rx + 20, y + 8, rw - 40, 14);
+    ctx.fillRect(rx + 24, y + 8, rw - 48, 14);
     ctx.fillStyle = col;
-    ctx.fillRect(rx + 20, y + 8, Math.max(8, ((rw - 40) * p.actions) / topMax), 14);
+    ctx.fillRect(rx + 24, y + 8, Math.max(10, ((rw - 48) * p.actions) / topMax), 14);
   });
 
-  // BOTTOM CARD: Active Task Queue Summary
-  const bx = 44, by = 640, bw = 1352, bh = 276;
+  // SECTION 3: Active Task Queue Summary (full width)
+  const bx = 44, by = 1070, bw = 1112, bh = 436;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(bx, by, bw, bh);
   ctx.strokeStyle = '#e2e8f0';
   ctx.strokeRect(bx, by, bw, bh);
   ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 16px Segoe UI, sans-serif';
-  ctx.fillText('Recent Operational Tasks', bx + 20, by + 30);
+  ctx.font = 'bold 18px Segoe UI, sans-serif';
+  ctx.fillText('Active Operational Tasks', bx + 24, by + 34);
   ctx.fillStyle = '#f1f5f9';
-  ctx.fillRect(bx + 20, by + 44, bw - 40, 30);
+  ctx.fillRect(bx + 24, by + 50, bw - 48, 32);
   ctx.fillStyle = '#334155';
   ctx.font = 'bold 12.5px Segoe UI, sans-serif';
-  ctx.fillText('TASK ID', bx + 32, by + 64);
-  ctx.fillText('MATTER', bx + 130, by + 64);
-  ctx.fillText('PRIORITY', bx + 240, by + 64);
-  ctx.fillText('STATUS', bx + 400, by + 64);
-  ctx.fillText('TITLE', bx + 530, by + 64);
+  ctx.fillText('TASK ID', bx + 36, by + 71);
+  ctx.fillText('MATTER', bx + 126, by + 71);
+  ctx.fillText('PRIORITY', bx + 224, by + 71);
+  ctx.fillText('STATUS', bx + 374, by + 71);
+  ctx.fillText('TITLE', bx + 494, by + 71);
 
-  tickets.slice(0, 6).forEach((t, i) => {
-    const y = by + 98 + i * 29;
+  tickets.slice(0, 10).forEach((t, i) => {
+    const y = by + 108 + i * 32;
+    if (i % 2 === 1) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(bx + 24, y - 21, bw - 48, 32);
+    }
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 12.5px Segoe UI, sans-serif';
-    ctx.fillText(formatTaskId(t.ticket_id), bx + 32, y);
+    ctx.fillText(formatTaskId(t.ticket_id), bx + 36, y);
     ctx.font = '12.5px Segoe UI, sans-serif';
-    ctx.fillText(`#${t.matter_code || '—'}`, bx + 130, y);
-    ctx.fillText(String(t.priority || 'Standard').slice(0, 18), bx + 240, y);
-    ctx.fillText(String(t.status || 'Open'), bx + 400, y);
-    ctx.fillText(String(t.title || '').slice(0, 78), bx + 530, y);
+    ctx.fillText(`#${t.matter_code || '—'}`, bx + 126, y);
+    ctx.fillText(String(t.priority || 'Standard').slice(0, 18), bx + 224, y);
+    ctx.fillText(String(t.status || 'Open'), bx + 374, y);
+    ctx.fillText(String(t.title || '').slice(0, 62), bx + 494, y);
   });
 
   const a = document.createElement('a');
