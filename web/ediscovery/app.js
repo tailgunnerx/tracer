@@ -26,7 +26,19 @@ function renderMimeAppIcon(d) {
   return `<span class="mime-app-ico mime-txt" title="${d.magic_file_type || d.mime_type || 'Text Document'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`;
 }
 
+function renderFamilyRoleIcon(d) {
+  if (d.parent_doc_id) {
+    return `<span title="Child / Attachment Document (Parent: ${d.parent_doc_id})" style="display:inline-flex;align-items:center;justify-content:center;padding-left:6px;color:#3b82f6;"><svg width="12" height="12" viewBox="0 0 24 24" fill="#3b82f6" stroke="#1d4ed8" stroke-width="1.5"><circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0z"/></svg></span>`;
+  }
+  const hasChildren = (state.docs || []).some((x) => x.parent_doc_id === d.doc_id || (d.family_id && x.family_id === d.family_id && x.doc_id !== d.doc_id));
+  if (hasChildren) {
+    return `<span title="Parent Document (Family: ${d.family_id || d.doc_id})" style="display:inline-flex;align-items:center;justify-content:center;color:#2563eb;"><svg width="17" height="17" viewBox="0 0 24 24" fill="#2563eb" stroke="#1e40af" stroke-width="1.4"><circle cx="12" cy="7" r="4.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0z"/></svg></span>`;
+  }
+  return `<span class="muted" title="Standalone Document" style="font-size:11px;">—</span>`;
+}
+
 const ALL_METADATA_COLS = [
+  { key: 'family_icon', label: 'Family', render: (d) => renderFamilyRoleIcon(d) },
   { key: 'mime_icon', label: 'Type', render: (d) => renderMimeAppIcon(d) },
   { key: 'control_number', label: 'Control #', render: (d) => `<code>${d.control_number || d.doc_id}</code>` },
   { key: 'doc_id', label: 'Doc ID', render: (d) => `<code>${d.doc_id}</code>` },
@@ -51,7 +63,7 @@ const ALL_METADATA_COLS = [
 ];
 
 const DEFAULT_COLS = [
-  'mime_icon', 'control_number', 'doc_id', 'subject', 'filename', 'custodian',
+  'family_icon', 'mime_icon', 'control_number', 'doc_id', 'subject', 'filename', 'custodian',
   'ocr_status', 'review_status', 'privilege_tag', 'responsiveness', 'md5',
 ];
 
