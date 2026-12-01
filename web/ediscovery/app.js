@@ -28,11 +28,11 @@ function renderMimeAppIcon(d) {
 
 function renderFamilyRoleIcon(d) {
   if (d.parent_doc_id) {
-    return `<span title="Child / Attachment Document (Parent: ${d.parent_doc_id})" style="display:inline-flex;align-items:center;justify-content:center;padding-left:6px;color:#3b82f6;"><svg width="12" height="12" viewBox="0 0 24 24" fill="#3b82f6" stroke="#1d4ed8" stroke-width="1.5"><circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0z"/></svg></span>`;
+    return `<button type="button" class="fam-ico-btn" data-fam-doc="${d.doc_id}" title="Child / Attachment Document (Click to view Family)" style="background:none;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:2px 2px 2px 6px;color:#3b82f6;"><svg width="12" height="12" viewBox="0 0 24 24" fill="#3b82f6" stroke="#1d4ed8" stroke-width="1.5"><circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0z"/></svg></button>`;
   }
   const hasChildren = (state.docs || []).some((x) => x.parent_doc_id === d.doc_id || (d.family_id && x.family_id === d.family_id && x.doc_id !== d.doc_id));
   if (hasChildren) {
-    return `<span title="Parent Document (Family: ${d.family_id || d.doc_id})" style="display:inline-flex;align-items:center;justify-content:center;color:#2563eb;"><svg width="17" height="17" viewBox="0 0 24 24" fill="#2563eb" stroke="#1e40af" stroke-width="1.4"><circle cx="12" cy="7" r="4.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0z"/></svg></span>`;
+    return `<button type="button" class="fam-ico-btn" data-fam-doc="${d.doc_id}" title="Parent Document (Click to view Family)" style="background:none;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:2px;color:#2563eb;"><svg width="17" height="17" viewBox="0 0 24 24" fill="#2563eb" stroke="#1e40af" stroke-width="1.4"><circle cx="12" cy="7" r="4.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0z"/></svg></button>`;
   }
   return `<span class="muted" title="Standalone Document" style="font-size:11px;">—</span>`;
 }
@@ -6232,3 +6232,22 @@ function renderRedactionAuditModal() {
 }
 $('redact-audit-list-btn')?.addEventListener('click', () => { renderRedactionAuditModal(); $('redact-audit-modal')?.classList.remove('hidden'); });
 $('close-redact-audit-modal')?.addEventListener('click', () => $('redact-audit-modal')?.classList.add('hidden'));
+
+// Clickable Family icons in the grid + Right-Click "Inspect Family Tree" modal trigger
+$('docs-tbody')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.fam-ico-btn');
+  if (!btn) return;
+  e.stopPropagation();
+  const doc = (state.docs || []).find((x) => x.doc_id === btn.dataset.famDoc);
+  if (doc) {
+    state.selectedDoc = doc;
+    renderRelatedItemsModal();
+    $('related-items-modal')?.classList.remove('hidden');
+  }
+});
+document.querySelector('[data-ctx="family"]')?.addEventListener('click', () => {
+  setTimeout(() => {
+    renderRelatedItemsModal();
+    $('related-items-modal')?.classList.remove('hidden');
+  }, 50);
+});
