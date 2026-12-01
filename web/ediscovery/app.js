@@ -4689,13 +4689,11 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
   const cfg = getMatterHighlightConfig();
   if (!cfg.enabled) {
     body.innerHTML = `
-      <div class="muted" style="margin-bottom:10px;">Persistent Highlighting is currently <strong>disabled</strong> for Matter #${state.activeMatterCode || '—'}. Enable it in <strong>Matter Admin → Matter Settings &amp; Modules</strong>.</div>
-      <button type="button" id="hl-pop-open-cfg" class="btn-secondary btn-sm full-width">Open Highlighting Setup</button>
+      <div class="muted">Persistent Highlighting is currently <strong>disabled</strong> for Matter #${state.activeMatterCode || '—'}. A Matter Admin must enable and run highlighting in <strong>Matter Admin → Matter Settings &amp; Modules</strong>.</div>
     `;
   } else if (!cfg.executedAt) {
     body.innerHTML = `
-      <div class="muted" style="margin-bottom:10px;">Highlighting is enabled, but parameters have not been run yet for this case.</div>
-      <button type="button" id="hl-pop-open-cfg" class="btn-discovery btn-sm full-width">Configure &amp; Run Highlighting</button>
+      <div class="muted">Highlighting is enabled for this matter, but a Matter Admin has not run the highlighting parameters yet.</div>
     `;
   } else {
     body.innerHTML = `
@@ -4709,7 +4707,7 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
           <span>Native</span>
         </label>
       </div>
-      <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;max-height:190px;overflow-y:auto;">
+      <div style="display:flex;flex-direction:column;gap:6px;max-height:210px;overflow-y:auto;">
         ${(cfg.sets || [])
           .map(
             (s, idx) => `<label style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin:0;cursor:pointer;">
@@ -4723,7 +4721,6 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
           )
           .join('')}
       </div>
-      <button type="button" id="hl-pop-open-cfg" class="btn-secondary btn-sm full-width">Configure &amp; Run Sets...</button>
     `;
     $('hl-pop-text')?.addEventListener('change', (e) => {
       const c = getMatterHighlightConfig();
@@ -4746,10 +4743,6 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
       });
     });
   }
-  $('hl-pop-open-cfg')?.addEventListener('click', () => {
-    $('viewer-highlights-popover')?.classList.add('hidden');
-    openHighlightConfigModal();
-  });
 }
 
 $('btn-viewer-highlights-menu')?.addEventListener('click', (e) => {
