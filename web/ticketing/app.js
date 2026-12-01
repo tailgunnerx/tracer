@@ -1627,32 +1627,33 @@ $('export-pm-png')?.addEventListener('click', async () => {
     img.src = '/assets/logo-tracer-desk.png';
   });
 
-  // Vertical US Letter Portrait (8.5 x 11 aspect ratio)
+  // Exact US Letter 8.5" x 11" at 150 DPI (1275 x 1650) with 0.5" (75px) print margins
   const c = document.createElement('canvas');
-  c.width = 1200;
-  c.height = 1550;
+  c.width = 1275;
+  c.height = 1650;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, c.width, c.height);
 
-  // Clean Executive Header with Tracer Logo
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, c.width, 136);
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 134, c.width, 3);
+  const M = 75; // 0.5" print margin
+  const CW = c.width - M * 2; // 1125px content width
+
+  // Clean Executive Header with Tracer Logo inside 0.5" print margin
   if (logoImg) {
-    const lh = 46;
+    const lh = 44;
     const lw = (logoImg.width / Math.max(1, logoImg.height)) * lh;
-    ctx.drawImage(logoImg, 44, 24, lw, lh);
+    ctx.drawImage(logoImg, M, M, lw, lh);
   }
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 26px Segoe UI, sans-serif';
-  ctx.fillText('Team Productivity & Operations Report', 44, 102);
+  ctx.fillText('Team Productivity & Operations Report', M, M + 76);
   ctx.fillStyle = '#64748b';
   ctx.font = '14px Segoe UI, sans-serif';
-  ctx.fillText(`Prepared by ${state.user?.display_name || 'Project Manager'}  ·  ${today}  ·  Top Performer: ${performers[0].name} (${performers[0].actions} actions)`, 44, 124);
+  ctx.fillText(`Prepared by ${state.user?.display_name || 'Project Manager'}  ·  ${today}  ·  Top Performer: ${performers[0].name} (${performers[0].actions} actions)`, M, M + 98);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(M, M + 110, CW, 2.5);
 
-  // 4 KPI Cards (full width across 1200px) — Weekly Executive Changes
+  // 4 KPI Cards (aligned to 0.5" margins)
   const matterSet = new Set(tickets.map((t) => t.matter_code).filter(Boolean));
   const prodCnt = tickets.filter((t) => /prod/i.test(t.category || '')).length;
   const kpis = [
@@ -1661,32 +1662,34 @@ $('export-pm-png')?.addEventListener('click', async () => {
     ['Tasks (Open / Closed)', `${openCnt} / ${closedCnt}`, '#d97706'],
     ['SOW Revenue (Week)', `$${rev}`, '#1d4ed8'],
   ];
+  const kpiGap = 15;
+  const kpiW = (CW - kpiGap * 3) / 4;
   kpis.forEach(([lbl, val, col], idx) => {
-    const x = 44 + idx * 282;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x, 160, 266, 94);
-    ctx.strokeStyle = '#e2e8f0';
+    const x = M + idx * (kpiW + kpiGap);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x, M + 128, kpiW, 88);
+    ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(x, 160, 266, 94);
+    ctx.strokeRect(x, M + 128, kpiW, 88);
     ctx.fillStyle = col;
     ctx.font = 'bold 28px Segoe UI, sans-serif';
-    ctx.fillText(val, x + 18, 208);
+    ctx.fillText(val, x + 16, M + 174);
     ctx.fillStyle = '#64748b';
     ctx.font = '600 13px Segoe UI, sans-serif';
-    ctx.fillText(lbl, x + 18, 236);
+    ctx.fillText(lbl, x + 16, M + 200);
   });
 
   // Weekly Highlights Strip
   ctx.fillStyle = '#eff6ff';
-  ctx.fillRect(44, 266, 1112, 36);
+  ctx.fillRect(M, M + 230, CW, 36);
   ctx.strokeStyle = '#bfdbfe';
-  ctx.strokeRect(44, 266, 1112, 36);
+  ctx.strokeRect(M, M + 230, CW, 36);
   ctx.fillStyle = '#1e3a8a';
   ctx.font = '600 13px Segoe UI, sans-serif';
-  ctx.fillText(`Weekly Highlights:  ${matterSet.size || 3} Active Matters  ·  ${tickets.length} Tasks Logged  ·  ${prodCnt} Active Production Deliverable${prodCnt === 1 ? '' : 's'}  ·  ${performers.length} Active Team Members`, 60, 289);
+  ctx.fillText(`Weekly Highlights:  ${matterSet.size || 3} Active Matters  ·  ${tickets.length} Tasks Logged  ·  ${prodCnt} Active Production Deliverable${prodCnt === 1 ? '' : 's'}  ·  ${performers.length} Active Team Members`, M + 16, M + 253);
 
-  // SECTION 1: Multi-User Productivity Trend Line Graph (full width)
-  const gx = 44, gy = 316, gw = 1112, gh = 362;
+  // SECTION 1: Multi-User Productivity Trend Line Graph (full margin width)
+  const gx = M, gy = M + 282, gw = CW, gh = 380;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(gx, gy, gw, gh);
   ctx.strokeStyle = '#e2e8f0';
@@ -1765,8 +1768,8 @@ $('export-pm-png')?.addEventListener('click', async () => {
     ctx.fillText(`${p.name} (${p.actions})`, lx + 22, ly - 3);
   });
 
-  // SECTION 2: Top Performers Ranked Leaderboard (full width)
-  const rx = 44, ry = 702, rw = 1112, rh = 344;
+  // SECTION 2: Top Performers Ranked Leaderboard (full margin width)
+  const rx = M, ry = gy + gh + 22, rw = CW, rh = 340;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(rx, ry, rw, rh);
   ctx.strokeStyle = '#e2e8f0';
@@ -1791,8 +1794,8 @@ $('export-pm-png')?.addEventListener('click', async () => {
     ctx.fillRect(rx + 24, y + 8, Math.max(10, ((rw - 48) * p.actions) / topMax), 14);
   });
 
-  // SECTION 3: Active Task Queue Summary (full width)
-  const bx = 44, by = 1070, bw = 1112, bh = 436;
+  // SECTION 3: Active Task Queue Summary (full margin width)
+  const bx = M, by = ry + rh + 22, bw = CW, bh = 420;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(bx, by, bw, bh);
   ctx.strokeStyle = '#e2e8f0';
