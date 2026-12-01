@@ -497,7 +497,10 @@
       <!-- PANEL 4 (RIGHT): Review Coding & Tagging with Hotkeys -->
       <aside class="wb-right">
         <div class="right-header">
-          <strong>Review Coding &amp; Tags</strong>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <strong>Review Coding</strong>
+            <button type="button" id="btn-toggle-coding-mode" class="btn-secondary btn-sm" style="padding:2px 7px;font-size:11px;" title="Toggle Edit vs Read-Only mode">Edit Mode</button>
+          </div>
           <span id="coding-doc-id" class="muted" style="font-size:11.5px;">No doc selected</span>
         </div>
         <div class="right-scroll">
@@ -568,7 +571,11 @@
               <span>Authorized Desk Ticket ID</span>
               <input id="code-ticket" type="text" value="TKT-1002" />
             </label>
-            <button type="button" id="save-coding-btn" class="btn-discovery full-width">Save Coding &amp; Tags</button>
+            <div style="display:flex;gap:6px;margin-bottom:6px;">
+              <button type="button" id="btn-copy-prev-coding" class="btn-secondary btn-sm" style="flex:1;" title="Copy coding choices from previous document">Copy Previous</button>
+              <button type="button" id="save-coding-btn" class="btn-secondary btn-sm" style="flex:1;">Save</button>
+            </div>
+            <button type="button" id="save-and-next-btn" class="btn-discovery full-width" title="Save coding and advance to next document (Ctrl+Enter)">Save &amp; Next →</button>
             <div id="coding-status-msg" class="coding-msg hidden"></div>
           </div>
         </div>
@@ -1437,6 +1444,6 @@
     </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201i"></script>
+  <script src="/app.js?v=20261201j"></script>
 </body>
 </html>

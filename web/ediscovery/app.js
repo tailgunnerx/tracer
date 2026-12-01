@@ -4763,3 +4763,77 @@ if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
     if (!_hlObserverPaused) applyHighlightsToDocViewer();
   }).observe(_hlViewerEl, { childList: true, subtree: true });
 }
+
+// ===== REVIEW ERGONOMICS: READ-ONLY / EDIT MODE, COPY PREVIOUS, SAVE & NEXT =====
+let _codingReadOnly = false;
+let _lastSavedCodingSnapshot = null;
+
+function applyCodingReadOnlyState() {
+  const btn = $('btn-toggle-coding-mode');
+  if (btn) {
+    btn.textContent = _codingReadOnly ? 'Read-Only' : 'Edit Mode';
+    btn.style.background = _codingReadOnly ? '#fef3c7' : '';
+    btn.style.color = _codingReadOnly ? '#92400e' : '';
+    btn.style.borderColor = _codingReadOnly ? '#f59e0b' : '';
+  }
+  const panel = document.querySelector('.wb-right .right-scroll');
+  if (!panel) return;
+  panel.querySelectorAll('select, input, button:not(#btn-toggle-coding-mode)').forEach((el) => {
+    el.disabled = _codingReadOnly;
+  });
+}
+
+$('btn-toggle-coding-mode')?.addEventListener('click', () => {
+  _codingReadOnly = !_codingReadOnly;
+  applyCodingReadOnlyState();
+});
+
+function captureCurrentCodingSnapshot() {
+  const tags = Array.from(document.querySelectorAll('#issue-tags-list input[type="checkbox"]:checked')).map((c) => c.value);
+  _lastSavedCodingSnapshot = {
+    status: $('code-status')?.value || 'Reviewed',
+    resp: $('code-resp')?.value || 'Pending',
+    priv: $('code-priv')?.value || 'None',
+    tags,
+  };
+}
+
+$('save-coding-btn')?.addEventListener('click', captureCurrentCodingSnapshot);
+
+$('btn-copy-prev-coding')?.addEventListener('click', () => {
+  if (!_lastSavedCodingSnapshot) {
+    const msg = $('coding-status-msg');
+    if (msg) {
+      msg.textContent = 'Save coding on a document first to use Copy Previous.';
+      msg.classList.remove('hidden');
+    }
+    return;
+  }
+  if ($('code-status')) $('code-status').value = _lastSavedCodingSnapshot.status;
+  if ($('code-resp')) $('code-resp').value = _lastSavedCodingSnapshot.resp;
+  if ($('code-priv')) $('code-priv').value = _lastSavedCodingSnapshot.priv;
+  const tagSet = new Set(_lastSavedCodingSnapshot.tags || []);
+  document.querySelectorAll('#issue-tags-list input[type="checkbox"]').forEach((cb) => {
+    cb.checked = tagSet.has(cb.value);
+  });
+  const msg = $('coding-status-msg');
+  if (msg) {
+    msg.textContent = 'Copied coding choices from previous document. Click Save or Save & Next to apply.';
+    msg.classList.remove('hidden');
+  }
+});
+
+$('save-and-next-btn')?.addEventListener('click', async () => {
+  if (_codingReadOnly || !state.selectedDoc) return;
+  captureCurrentCodingSnapshot();
+  $('save-coding-btn')?.click();
+  setTimeout(() => {
+    const docs = state.docs || [];
+    const curIdx = docs.findIndex((d) => d.doc_id === state.selectedDoc?.doc_id);
+    if (curIdx >= 0 && curIdx + 1 < docs.length) {
+      const nextDoc = docs[curIdx + 1];
+      if (typeof selectDocument === 'function') selectDocument(nextDoc);
+      else document.querySelector(`#docs-tbody tr:nth-child(${curIdx + 2})`)?.click();
+    }
+  }, 260);
+});
