@@ -4837,3 +4837,103 @@ $('save-and-next-btn')?.addEventListener('click', async () => {
     }
   }, 260);
 });
+
+// ===== MASS EDIT / MASS TAGGING & EXPORT DOCUMENT LIST TO CSV =====
+function getTargetDocsForBulk() {
+  const checkedIds = new Set(
+    Array.from(document.querySelectorAll('#docs-tbody input.doc-row-chk:checked, #docs-tbody input[type="checkbox"]:checked'))
+      .map((cb) => cb.dataset.docId || cb.value || cb.closest('tr')?.dataset?.docId)
+      .filter(Boolean)
+  );
+  const allDocs = state.docs || [];
+  if (checkedIds.size > 0) {
+    return { mode: 'selected', docs: allDocs.filter((d) => checkedIds.has(d.doc_id) || checkedIds.has(String(d.doc_num))) };
+  }
+  return { mode: 'all', docs: allDocs };
+}
+
+$('open-mass-edit-modal')?.addEventListener('click', () => {
+  const { mode, docs } = getTargetDocsForBulk();
+  const info = $('mass-edit-target-info');
+  if (info) {
+    info.textContent = mode === 'selected'
+      ? `Applying changes to ${docs.length} checked document(s).`
+      : `No checkboxes selected — will apply to all ${docs.length} currently displayed document(s).`;
+  }
+  $('me-progress')?.classList.add('hidden');
+  $('mass-edit-modal')?.classList.remove('hidden');
+});
+$('close-mass-edit-modal')?.addEventListener('click', () => $('mass-edit-modal')?.classList.add('hidden'));
+$('cancel-mass-edit-btn')?.addEventListener('click', () => $('mass-edit-modal')?.classList.add('hidden'));
+
+$('apply-mass-edit-btn')?.addEventListener('click', async () => {
+  const { docs } = getTargetDocsForBulk();
+  if (!docs.length) return;
+  const stVal = $('me-status')?.value || '';
+  const respVal = $('me-resp')?.value || '';
+  const privVal = $('me-priv')?.value || '';
+  const addTag = $('me-tag')?.value.trim() || '';
+  if (!stVal && !respVal && !privVal && !addTag) {
+    const p = $('me-progress');
+    if (p) { p.textContent = 'Select at least one field to update.'; p.classList.remove('hidden'); }
+    return;
+  }
+  const prog = $('me-progress');
+  const btn = $('apply-mass-edit-btn');
+  if (btn) btn.disabled = true;
+  if (prog) { prog.textContent = `Updating 0 / ${docs.length} documents...`; prog.classList.remove('hidden'); }
+
+  const ticketId = $('code-ticket')?.value.trim() || 'TKT-1002';
+  let done = 0;
+  for (const d of docs) {
+    const existingTags = Array.isArray(d.issue_tags) ? [...d.issue_tags] : [];
+    if (addTag && !existingTags.includes(addTag)) existingTags.push(addTag);
+    const payload = {
+      review_status: stVal || d.review_status || 'Reviewed',
+      responsiveness: respVal || d.responsiveness || 'Pending',
+      privilege_tag: privVal || d.privilege_tag || 'None',
+      issue_tags: existingTags,
+      ticket_id: ticketId,
+    };
+    try {
+      await api(`/api/documents/${encodeURIComponent(d.doc_id)}/coding`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch {}
+    done++;
+    if (prog && (done % 5 === 0 || done === docs.length)) {
+      prog.textContent = `Updated ${done} / ${docs.length} documents...`;
+    }
+  }
+  if (btn) btn.disabled = false;
+  if (prog) prog.textContent = `Mass Edit complete: updated ${done} document(s).`;
+  if (typeof loadDocuments === 'function') await loadDocuments();
+});
+
+$('btn-export-grid-csv')?.addEventListener('click', () => {
+  const { docs } = getTargetDocsForBulk();
+  if (!docs.length) return;
+  const cols = [
+    ['DocID', (d) => d.doc_num ?? ''],
+    ['ControlNumber', (d) => d.control_number || d.doc_id || ''],
+    ['EmailSubject', (d) => d.subject || ''],
+    ['FileName', (d) => d.file_name || ''],
+    ['Custodian', (d) => d.custodian || ''],
+    ['FileType', (d) => d.magic_type || d.file_ext || ''],
+    ['ReviewStatus', (d) => d.review_status || 'Unreviewed'],
+    ['Responsiveness', (d) => d.responsiveness || 'Pending'],
+    ['PrivilegeTag', (d) => d.privilege_tag || 'None'],
+    ['MD5', (d) => d.md5 || ''],
+  ];
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [cols.map(([h]) => esc(h)).join(',')];
+  for (const d of docs) {
+    lines.push(cols.map(([, fn]) => esc(fn(d))).join(','));
+  }
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Matter_${state.activeMatterCode || 'Export'}_DocumentList_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+});

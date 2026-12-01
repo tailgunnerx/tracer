@@ -424,6 +424,8 @@
                   <option value="default">Default EDRM View</option>
                 </select>
                 <button type="button" id="open-cols-modal" class="btn-secondary btn-sm">Columns / Views</button>
+                <button type="button" id="open-mass-edit-modal" class="btn-secondary btn-sm" title="Mass Edit coding &amp; tags for selected documents">Mass Edit</button>
+                <button type="button" id="btn-export-grid-csv" class="btn-secondary btn-sm" title="Export current document list to CSV">Export CSV</button>
                 <button type="button" id="open-plugins-modal" class="btn-secondary btn-sm hidden" title="Open Review Plugins">Plugins</button>
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
@@ -1443,7 +1445,57 @@
       </div>
     </div>
 
+    <!-- MASS EDIT / MASS TAGGING MODAL -->
+    <div id="mass-edit-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:520px;width:92vw;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:16px;">Mass Edit &amp; Mass Tagging</h2>
+            <p id="mass-edit-target-info" class="muted" style="font-size:12px;margin:2px 0 0;"></p>
+          </div>
+          <button type="button" id="close-mass-edit-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;margin:12px 0;">
+          <label><span>Review Status (leave unchanged to skip)</span>
+            <select id="me-status">
+              <option value="">— No Change —</option>
+              <option value="Unreviewed">Unreviewed</option>
+              <option value="Reviewed">Reviewed</option>
+              <option value="Needs QC">Needs QC</option>
+              <option value="Flagged">Flagged</option>
+            </select>
+          </label>
+          <label><span>Responsiveness</span>
+            <select id="me-resp">
+              <option value="">— No Change —</option>
+              <option value="Pending">Pending</option>
+              <option value="Responsive">Responsive</option>
+              <option value="Non-Responsive">Non-Responsive</option>
+              <option value="Hot Doc">Hot Doc</option>
+            </select>
+          </label>
+          <label><span>Privilege Tag</span>
+            <select id="me-priv">
+              <option value="">— No Change —</option>
+              <option value="None">None</option>
+              <option value="Attorney-Client Privileged">Attorney-Client Privileged</option>
+              <option value="Work Product">Work Product</option>
+              <option value="Confidential">Confidential</option>
+            </select>
+          </label>
+          <label><span>Append Issue / Workflow Tag (optional)</span>
+            <input id="me-tag" type="text" placeholder="e.g., Hot Docs or Issue #1 — Contract Breach" />
+          </label>
+        </div>
+        <div id="me-progress" class="status-banner hidden" style="margin-bottom:10px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid #e2e8f0;">
+          <button type="button" id="cancel-mass-edit-btn" class="btn-secondary">Cancel</button>
+          <button type="button" id="apply-mass-edit-btn" class="btn-discovery">Apply Mass Edit</button>
+        </div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201j"></script>
+  <script src="/app.js?v=20261201k"></script>
 </body>
 </html>
