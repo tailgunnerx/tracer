@@ -5502,15 +5502,19 @@ $('toggle-inline-col-filters')?.addEventListener('click', () => {
   renderInlineColumnFilterRow();
 });
 
-// ===== SEARCH HISTORY (RECENT QUERIES) =====
+// ===== SEARCH HISTORY (SCOPED PER MATTER) =====
+try { localStorage.removeItem('tracer_search_history'); } catch {}
+function searchHistoryKey() {
+  return `tracer_search_history_${state.activeMatterCode || 'default'}`;
+}
 function getSearchHistory() {
-  try { return JSON.parse(localStorage.getItem('tracer_search_history') || '[]'); } catch { return []; }
+  try { return JSON.parse(localStorage.getItem(searchHistoryKey()) || '[]'); } catch { return []; }
 }
 function pushSearchHistory(q) {
   const clean = (q || '').trim();
   if (!clean) return;
   const hist = [clean, ...getSearchHistory().filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
-  try { localStorage.setItem('tracer_search_history', JSON.stringify(hist)); } catch {}
+  try { localStorage.setItem(searchHistoryKey(), JSON.stringify(hist)); } catch {}
   renderSearchHistoryChips();
 }
 function renderSearchHistoryChips() {
@@ -5538,12 +5542,12 @@ function renderSearchHistoryChips() {
     btn.addEventListener('click', () => {
       const cur = getSearchHistory();
       cur.splice(Number(btn.dataset.shDel), 1);
-      try { localStorage.setItem('tracer_search_history', JSON.stringify(cur)); } catch {}
+      try { localStorage.setItem(searchHistoryKey(), JSON.stringify(cur)); } catch {}
       renderSearchHistoryChips();
     });
   });
   $('sh-clear-all')?.addEventListener('click', () => {
-    try { localStorage.removeItem('tracer_search_history'); } catch {}
+    try { localStorage.removeItem(searchHistoryKey()); } catch {}
     renderSearchHistoryChips();
   });
 }
