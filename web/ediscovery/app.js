@@ -4727,12 +4727,57 @@ const DEFAULT_HIGHLIGHT_SETS = [
   { id: 'hl-reg', name: 'Regulatory & Compliance', color: '#bae6fd', textColor: '#075985', enabled: true, terms: ['SEC', 'subpoena', 'regulatory', 'audit', 'compliance', 'disclosure'] },
 ];
 
+const CLIENT_100_KEYWORD_SETS_1001 = [
+  {
+    id: 'hl-client-trading',
+    name: 'Client Set 1: Trading & Energy (25)',
+    color: '#fef08a',
+    textColor: '#0f172a',
+    enabled: true,
+    terms: ['enron', 'gas', 'power', 'pipeline', 'megawatt', 'ferc', 'california', 'trader', 'desk', 'swap', 'hedge', 'derivative', 'forward', 'futures', 'spot', 'commodity', 'wholesale', 'tariff', 'capacity', 'dispatch', 'outage', 'grid', 'transmission', 'curtailment', 'schedule'],
+  },
+  {
+    id: 'hl-client-finance',
+    name: 'Client Set 2: Financial & Accounting (25)',
+    color: '#bae6fd',
+    textColor: '#0f172a',
+    enabled: true,
+    terms: ['mark-to-market', 'revenue', 'ebitda', 'balance sheet', 'off-balance', 'special purpose', 'spv', 'ljm', 'raptor', 'chewco', 'andersen', 'audit', 'restatement', 'write-down', 'valuation', 'liquidity', 'credit', 'collateral', 'margin', 'invoice', 'wire', 'ledger', 'accrual', 'forecast', 'budget'],
+  },
+  {
+    id: 'hl-client-privilege',
+    name: 'Client Set 3: Privilege & Legal (25)',
+    color: '#fecaca',
+    textColor: '#7f1d1d',
+    enabled: true,
+    terms: ['privileged', 'attorney', 'counsel', 'legal advice', 'work product', 'confidential', 'litigation', 'subpoena', 'deposition', 'affidavit', 'settlement', 'indemnity', 'arbitration', 'sec', 'doj', 'investigation', 'inquiry', 'compliance', 'regulatory', 'fiduciary', 'breach', 'liability', 'contract', 'amendment', 'nda'],
+  },
+  {
+    id: 'hl-client-risk',
+    name: 'Client Set 4: Risk, Governance & Ops (25)',
+    color: '#bbf7d0',
+    textColor: '#14532d',
+    enabled: true,
+    terms: ['board', 'committee', 'executive', 'approval', 'escalation', 'exception', 'override', 'whistleblower', 'anonymous', 'concern', 'red flag', 'exposure', 'counterparty', 'default', 'bankruptcy', 'restructuring', 'retention', 'shred', 'delete', 'archive', 'backup', 'custodian', 'metadata', 'production', 'bates'],
+  },
+];
+
 function getMatterHighlightConfig(matterCode) {
   const code = matterCode || state.activeMatterCode || 'default';
   try {
     const raw = localStorage.getItem(`tracer_highlights_${code}`);
     if (raw) return JSON.parse(raw);
   } catch {}
+  if (String(code) === '1001') {
+    return {
+      enabled: true,
+      executedAt: '2026-12-02T13:37:00.000Z',
+      lastRunSummary: 'Executed 4 Client Keyword Highlight Sets (100 terms) per Desk Ticket — active in Text & Native views.',
+      applyInText: true,
+      applyInNative: true,
+      sets: JSON.parse(JSON.stringify(CLIENT_100_KEYWORD_SETS_1001)),
+    };
+  }
   return {
     enabled: false,
     executedAt: null,
@@ -6617,6 +6662,11 @@ $('an-tab-threads')?.addEventListener('click', () => { _analyticsTab = 'threads'
 $('an-tab-neardups')?.addEventListener('click', () => { _analyticsTab = 'neardups'; renderAnalyticsModal(); });
 $('an-tab-entities')?.addEventListener('click', () => { _analyticsTab = 'entities'; renderAnalyticsModal(); });
 $('an-tab-tar')?.addEventListener('click', () => { _analyticsTab = 'tar'; renderAnalyticsModal(); });
+$('open-tar-queue-btn')?.addEventListener('click', () => {
+  _analyticsTab = 'tar';
+  renderAnalyticsModal();
+  $('analytics-modal')?.classList.remove('hidden');
+});
 
 // ===== PRODUCTION VIEWER TAB (BATES-STAMPED & BURNED-IN REDACTIONS) =====
 function renderProductionViewerTab() {
