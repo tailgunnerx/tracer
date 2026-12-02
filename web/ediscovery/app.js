@@ -5673,7 +5673,10 @@ $('redact-draw-toggle')?.addEventListener('click', () => {
     btn.style.color = _redactDrawMode ? '#ffffff' : '';
   }
   const viewer = $('doc-viewer');
-  if (viewer) viewer.style.cursor = _redactDrawMode ? 'crosshair' : '';
+  if (viewer) {
+    viewer.style.cursor = _redactDrawMode ? 'crosshair' : '';
+    viewer.style.userSelect = _redactDrawMode ? 'none' : '';
+  }
 });
 $('redact-opacity-toggle')?.addEventListener('click', () => {
   _redactViewMode = _redactViewMode === 'solid' ? 'transparent' : _redactViewMode === 'transparent' ? 'hidden' : 'solid';
@@ -5691,6 +5694,8 @@ $('redact-clear-doc')?.addEventListener('click', () => {
 let _redactDrag = null;
 $('doc-viewer')?.addEventListener('mousedown', (e) => {
   if (!_redactDrawMode || !state.selectedDoc) return;
+  e.preventDefault();
+  window.getSelection?.()?.removeAllRanges?.();
   const viewer = $('doc-viewer');
   const rect = viewer.getBoundingClientRect();
   const x = e.clientX - rect.left + viewer.scrollLeft;
