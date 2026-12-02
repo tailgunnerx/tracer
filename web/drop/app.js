@@ -277,9 +277,25 @@ function renderExplorerPane() {
     )
     .join('');
 
+function showDropToast(message, isError = false) {
+  let toast = document.getElementById('drop-app-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'drop-app-toast';
+    toast.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:9999;max-width:420px;padding:12px 16px;border-radius:10px;font-size:13px;font-weight:500;box-shadow:0 10px 28px rgba(15,23,42,0.2);transition:opacity 0.2s;';
+    document.body.appendChild(toast);
+  }
+  toast.style.background = isError ? '#fef2f2' : '#ecfdf5';
+  toast.style.color = isError ? '#991b1b' : '#065f46';
+  toast.style.border = isError ? '1px solid #fca5a5' : '1px solid #6ee7b7';
+  toast.textContent = message;
+  toast.style.opacity = '1';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { toast.style.opacity = '0'; }, 4000);
+}
+
   document.querySelectorAll('.btn-convert-drop').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      if (!confirm(`Convert ${btn.dataset.drop} into an actionable Media Intake Ticket in tracer Desk?`)) return;
       btn.disabled = true;
       btn.textContent = 'Creating Desk Ticket...';
       try {
@@ -293,9 +309,10 @@ function renderExplorerPane() {
         });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+        showDropToast(`Converted ${btn.dataset.drop} into Desk Media Ticket ${data.ticket_id || ''}.`);
         await loadDrops();
       } catch (err) {
-        alert(`Error converting drop: ${err.message}`);
+        showDropToast(`Error converting drop: ${err.message}`, true);
         btn.disabled = false;
         btn.textContent = 'Convert to Desk Media Ticket →';
       }
