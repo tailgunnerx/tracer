@@ -208,16 +208,12 @@ mod tests {
     #[test]
     fn scope_isolation_enforced() {
         let secret = "test-secret";
-        let pm = demo_users()
-            .into_iter()
-            .find(|u| u.email == "pm@ops.local")
-            .unwrap();
         let token = sign_jwt(
             secret,
-            &pm.email,
-            &pm.display_name,
-            &pm.role,
-            pm.scopes,
+            "desk-user@example.com",
+            "Desk User",
+            "Operations",
+            vec![Scope::TicketsRead, Scope::TicketsWrite],
             GatewayKind::Desk,
             2,
         )
@@ -226,16 +222,12 @@ mod tests {
         assert!(claims.has_desk_access());
         assert!(!claims.has_discovery_access());
 
-        let rev = demo_users()
-            .into_iter()
-            .find(|u| u.email == "reviewer@vault.local")
-            .unwrap();
         let rev_token = sign_jwt(
             secret,
-            &rev.email,
-            &rev.display_name,
-            &rev.role,
-            rev.scopes,
+            "reviewer@example.com",
+            "Reviewer",
+            "Reviewer",
+            vec![Scope::DataRead, Scope::DataWrite, Scope::DataOverlay],
             GatewayKind::Discovery,
             2,
         )
