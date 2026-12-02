@@ -204,6 +204,26 @@
           <div id="matters-grid" class="matters-left-rail"></div>
           <div id="matter-detail-pane" class="matters-right-detail"></div>
         </div>
+
+        <!-- ADMIN & SUPER ADMIN: USER LOGIN & ACCESS AUDIT LOG -->
+        <section id="admin-login-audit-card" class="card hidden" style="margin-top:16px;padding:14px 16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;font-size:14.5px;color:#0f172a;">User Login &amp; Access Audit Log <span class="badge badge-open" style="font-size:10.5px;margin-left:6px;">Admin &amp; Super Admin</span></h3>
+              <p class="muted" style="margin:2px 0 0;font-size:12px;">Track sign-in dates, timestamps, IP addresses, browsers, OS, and login outcomes to troubleshoot client access.</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <input id="login-audit-filter" type="text" placeholder="Filter by email, IP, browser..." style="width:210px;padding:4px 8px;font-size:12px;" />
+              <select id="login-audit-status-filter" style="width:auto;padding:4px 8px;font-size:12px;">
+                <option value="all">All Outcomes</option>
+                <option value="Success">Success Only</option>
+                <option value="Failed">Failed Only</option>
+              </select>
+              <button type="button" id="login-audit-export-csv" class="btn-secondary btn-sm">Export CSV</button>
+            </div>
+          </div>
+          <div id="admin-login-audit-table" style="max-height:240px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;"></div>
+        </section>
       </div>
     </div>
   </div>
@@ -2010,6 +2030,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bh"></script>
+  <script src="/app.js?v=20261201bi"></script>
 </body>
 </html>

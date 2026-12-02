@@ -8002,3 +8002,134 @@ $('ing-auto-folder-custodian-btn')?.addEventListener('click', () => {
     } catch {}
   });
 })();
+
+// ===== ADMIN & SUPER ADMIN: USER LOGIN & ACCESS AUDIT LOG =====
+function parseBrowserAndOS(ua) {
+  const s = ua || navigator.userAgent || '';
+  let browser = 'Unknown Browser';
+  if (/Edg\/(\d+)/.test(s)) browser = `Edge ${RegExp.$1}`;
+  else if (/Chrome\/(\d+)/.test(s)) browser = `Chrome ${RegExp.$1}`;
+  else if (/Firefox\/(\d+)/.test(s)) browser = `Firefox ${RegExp.$1}`;
+  else if (/Version\/(\d+).*Safari/.test(s)) browser = `Safari ${RegExp.$1}`;
+  let os = 'Unknown OS';
+  if (/Windows NT 10\.0/.test(s)) os = 'Windows 10/11';
+  else if (/Mac OS X/.test(s)) os = 'macOS';
+  else if (/Linux/.test(s)) os = 'Linux';
+  else if (/Android/.test(s)) os = 'Android';
+  else if (/iPhone|iPad/.test(s)) os = 'iOS';
+  return { browser, os };
+}
+
+function getLoginAuditLog() {
+  try {
+    const raw = localStorage.getItem('tracer_login_audit_log');
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return [];
+}
+
+async function recordLoginAuditEvent({ email, name, role, outcome, reason }) {
+  const { browser, os } = parseBrowserAndOS(navigator.userAgent);
+  let ip = window.location.hostname === 'localhost' ? '127.0.0.1' : 'Detecting...';
+  try {
+    const res = await fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(2500) });
+    if (res.ok) {
+      const j = await res.json();
+      if (j.ip) ip = j.ip;
+    }
+  } catch {
+    ip = window.location.hostname || 'Internal LAN';
+  }
+  const now = new Date();
+  const entry = {
+    ts: now.toISOString(),
+    date: now.toLocaleDateString(),
+    time: now.toLocaleTimeString(),
+    email: email || state.user?.email || 'unknown',
+    name: name || state.user?.name || '—',
+    role: role || state.user?.role || 'User',
+    ip,
+    browser,
+    os,
+    outcome: outcome || 'Success',
+    reason: reason || 'Authenticated session',
+  };
+  const log = getLoginAuditLog();
+  log.unshift(entry);
+  try {
+    localStorage.setItem('tracer_login_audit_log', JSON.stringify(log.slice(0, 250)));
+  } catch {}
+  renderAdminLoginAuditLog();
+}
+
+function isAdminOrSuperAdminRole(role) {
+  const r = String(role || state.user?.role || '').toLowerCase();
+  return r.includes('admin') || r.includes('super');
+}
+
+function renderAdminLoginAuditLog() {
+  const card = $('admin-login-audit-card');
+  const wrap = $('admin-login-audit-table');
+  if (!card || !wrap) return;
+  if (!isAdminOrSuperAdminRole()) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  const q = ($('login-audit-filter')?.value || '').trim().toLowerCase();
+  const stFilter = ($('login-audit-status-filter')?.value || 'all');
+  let log = getLoginAuditLog();
+  if (!log.length && state.user?.email) {
+    recordLoginAuditEvent({ email: state.user.email, name: state.user.name, role: state.user.role, outcome: 'Success', reason: 'Active session verified' });
+    return;
+  }
+  const filtered = log.filter((e) => {
+    if (stFilter !== 'all' && e.outcome !== stFilter) return false;
+    if (!q) return true;
+    return `${e.email} ${e.name} ${e.role} ${e.ip} ${e.browser} ${e.os} ${e.date} ${e.reason}`.toLowerCase().includes(q);
+  });
+  wrap.innerHTML = `
+    <table class="data-table compact-table" style="font-size:12px;">
+      <thead>
+        <tr>
+          <th>Date &amp; Time</th>
+          <th>User</th>
+          <th>Role</th>
+          <th>IP Address</th>
+          <th>Browser / OS</th>
+          <th>Status</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${filtered.length ? filtered.map((e) => `
+          <tr>
+            <td style="white-space:nowrap;"><strong>${e.date}</strong> <span class="muted">${e.time}</span></td>
+            <td><strong>${(e.email || '').replace(/</g, '&lt;')}</strong><div class="muted" style="font-size:11px;">${(e.name || '').replace(/</g, '&lt;')}</div></td>
+            <td><span class="badge badge-open" style="font-size:10.5px;">${(e.role || '').replace(/</g, '&lt;')}</span></td>
+            <td><code>${(e.ip || '—').replace(/</g, '&lt;')}</code></td>
+            <td>${(e.browser || '—').replace(/</g, '&lt;')} <span class="muted">/ ${(e.os || '—').replace(/</g, '&lt;')}</span></td>
+            <td><span class="badge ${e.outcome === 'Success' ? 'badge-ok' : 'badge-warn'}">${e.outcome}</span></td>
+            <td class="muted" style="font-size:11.5px;">${(e.reason || '—').replace(/</g, '&lt;')}</td>
+          </tr>
+        `).join('') : '<tr><td colspan="7" class="muted" style="text-align:center;padding:12px;">No matching login events.</td></tr>'}
+      </tbody>
+    </table>
+  `;
+}
+
+$('login-audit-filter')?.addEventListener('input', renderAdminLoginAuditLog);
+$('login-audit-status-filter')?.addEventListener('change', renderAdminLoginAuditLog);
+$('login-audit-export-csv')?.addEventListener('click', () => {
+  const log = getLoginAuditLog();
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Date', 'Time', 'Email', 'Name', 'Role', 'IP Address', 'Browser', 'OS', 'Outcome', 'Details'].map(esc).join(',')];
+  log.forEach((e) => lines.push([e.date, e.time, e.email, e.name, e.role, e.ip, e.browser, e.os, e.outcome, e.reason].map(esc).join(',')));
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tracer_login_audit_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+});
+// Auto-render when Matters Directory is visible
+setTimeout(() => { if (state.user) renderAdminLoginAuditLog(); }, 800);
