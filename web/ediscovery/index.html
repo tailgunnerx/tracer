@@ -714,6 +714,14 @@
 
         <div class="card">
           <form id="ingest-form" class="ingest-grid">
+            <label style="grid-column:1/-1;">
+              <span>Ingestion Format / Package Type</span>
+              <select id="ing-format-mode">
+                <option value="esi">Native ESI Processing (.zip, .pst, .eml, .msg, .pdf, Office, Images)</option>
+                <option value="loadfile_csv">Production Load File (.CSV / Concordance .DAT + .OPT + Natives)</option>
+                <option value="image_vol">Processed Image Volume (300 DPI TIFF / PDF + Opticon .OPT)</option>
+              </select>
+            </label>
             <label>
               <span>Open Desk Task ID</span>
               <input id="ing-ticket" type="text" value="TKT-1001" required />
