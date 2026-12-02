@@ -5282,10 +5282,23 @@ $('export-priv-log-csv-btn')?.addEventListener('click', () => {
   a.click();
 });
 
-// Grid Actions 3-bar menu toggle & auto-close
+// Grid Actions 3-bar menu toggle & auto-close (fixed positioning so never clipped by center-top)
 $('btn-grid-actions-menu')?.addEventListener('click', (e) => {
   e.stopPropagation();
-  $('grid-actions-popover')?.classList.toggle('hidden');
+  const pop = $('grid-actions-popover');
+  const btn = $('btn-grid-actions-menu');
+  if (!pop || !btn) return;
+  const opening = pop.classList.contains('hidden');
+  pop.classList.toggle('hidden');
+  if (opening) {
+    const r = btn.getBoundingClientRect();
+    pop.style.position = 'fixed';
+    pop.style.top = `${Math.round(r.bottom + 6)}px`;
+    pop.style.right = `${Math.max(12, Math.round(window.innerWidth - r.right))}px`;
+    pop.style.zIndex = '9999';
+    pop.style.maxHeight = '72vh';
+    pop.style.overflowY = 'auto';
+  }
 });
 $('grid-actions-popover')?.addEventListener('click', (e) => {
   if (e.target.closest('button')) $('grid-actions-popover')?.classList.add('hidden');
