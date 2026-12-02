@@ -7102,3 +7102,20 @@ if (_sfEl && typeof MutationObserver !== 'undefined') {
     });
   }).observe(_sfEl, { childList: true, subtree: true });
 }
+
+
+// Keep History and Production viewer tabs sticky when clicking across different documents
+if (typeof renderDocumentPreview === 'function') {
+  const _origRenderDocPrev = renderDocumentPreview;
+  renderDocumentPreview = function () {
+    if (state.viewerTab === 'history') {
+      renderDocAuditHistoryTab();
+      return;
+    }
+    if (state.viewerTab === 'production') {
+      renderProductionViewerTab();
+      return;
+    }
+    _origRenderDocPrev();
+  };
+}
