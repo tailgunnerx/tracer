@@ -7354,3 +7354,79 @@ if (_ingestBatchesEl && typeof MutationObserver !== 'undefined') {
     });
   }).observe(_ingestBatchesEl, { childList: true, subtree: true });
 }
+
+
+// ===== LIVE CSV / .DAT LOAD FILE PREVIEW, HEADER MAPPER & DATE+TIME MERGER =====
+let _csvHeaders = [];
+let _csvRows = [];
+const EDRM_TARGET_FIELDS = [
+  'control_number', 'custodian', 'subject', 'filename', 'email_from', 'email_to',
+  'sent_datetime', 'sent_date', 'sent_time', 'md5', 'native_path', 'confidentiality', 'skip',
+];
+
+$('ing-format-mode')?.addEventListener('change', (e) => {
+  $('csv-mapper-panel')?.classList.toggle('hidden', e.target.value !== 'loadfile_csv');
+});
+
+function parseLoadFileText(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) return { headers: [], rows: [] };
+  const isDat = lines[0].includes('\u0014') || lines[0].includes('\u00FE');
+  const splitLine = (line) => {
+    if (isDat) return line.split('\u0014').map((c) => c.replace(/^\u00FE|\u00FE$/g, '').trim());
+    return line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map((c) => c.replace(/^"|"$/g, '').replace(/""/g, '"').trim());
+  };
+  return { headers: splitLine(lines[0]), rows: lines.slice(1, 25).map(splitLine) };
+}
+
+function renderCsvMapperPreview() {
+  const host = $('csv-mapper-preview');
+  const mergeBar = $('csv-merge-bar');
+  if (!host || !_csvHeaders.length) return;
+  mergeBar?.classList.remove('hidden');
+  const opts = _csvHeaders.map((h, i) => `<option value="${i}">${h.replace(/</g, '&lt;')}</option>`).join('');
+  if ($('csv-merge-date-col')) $('csv-merge-date-col').innerHTML = opts;
+  if ($('csv-merge-time-col')) $('csv-merge-time-col').innerHTML = opts;
+
+  host.innerHTML = `
+    <table class="data-table compact-table" style="font-size:11.5px;">
+      <thead>
+        <tr>
+          ${_csvHeaders.map((h, idx) => `
+            <th style="min-width:130px;vertical-align:top;">
+              <div style="font-weight:700;margin-bottom:4px;">${h.replace(/</g, '&lt;')}</div>
+              <select data-csv-map="${idx}" style="width:100%;padding:2px 4px;font-size:10.5px;font-weight:500;">
+                ${EDRM_TARGET_FIELDS.map((f) => `<option value="${f}" ${h.toLowerCase().includes(f.replace('_', '')) ? 'selected' : ''}>→ ${f}</option>`).join('')}
+              </select>
+            </th>`).join('')}
+        </tr>
+      </thead>
+      <tbody>
+        ${_csvRows.slice(0, 10).map((r) => `<tr>${_csvHeaders.map((_, i) => `<td>${(r[i] || '').slice(0, 60).replace(/</g, '&lt;')}</td>`).join('')}</tr>`).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+$('csv-mapper-file')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const parsed = parseLoadFileText(String(reader.result || ''));
+    _csvHeaders = parsed.headers;
+    _csvRows = parsed.rows;
+    renderCsvMapperPreview();
+  };
+  reader.readAsText(file);
+});
+
+$('csv-merge-dt-btn')?.addEventListener('click', () => {
+  const dIdx = Number($('csv-merge-date-col')?.value);
+  const tIdx = Number($('csv-merge-time-col')?.value);
+  if (Number.isNaN(dIdx) || Number.isNaN(tIdx) || dIdx === tIdx) return;
+  _csvHeaders.push('SentDateTime_Merged');
+  _csvRows = _csvRows.map((r) => [...r, `${(r[dIdx] || '').trim()} ${(r[tIdx] || '').trim()}`.trim()]);
+  if ($('csv-merge-msg')) $('csv-merge-msg').textContent = `Merged "${_csvHeaders[dIdx]}" + "${_csvHeaders[tIdx]}" into SentDateTime_Merged.`;
+  renderCsvMapperPreview();
+});
