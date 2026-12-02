@@ -274,21 +274,22 @@
                 <div class="ftp-address-bar">
                   <span class="muted" style="font-size:12px;font-weight:600;">Remote Path:</span>
                   <code id="ftp-breadcrumb" style="flex:1;font-size:12.5px;padding:5px 8px;">/tracer-ftp/</code>
+                  <button type="button" id="refresh-files-bar-btn" class="btn-secondary" style="padding:5px 10px;font-size:12px;" onclick="if(typeof loadDrops==='function'){loadDrops();}">&#8635; Refresh</button>
                   <div id="ftp-folder-actions" style="display:flex;gap:8px;"></div>
                 </div>
               </div>
 
-              <div class="card table-card" style="margin-bottom:14px;padding:0;overflow:hidden;">
-                <table class="ftp-table">
+              <div class="card table-card" style="margin-bottom:14px;padding:0;overflow-x:auto;">
+                <table class="ftp-table" style="min-width:860px;width:100%;">
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>Firm / Segment</th>
-                      <th>Direction</th>
-                      <th>Folder State</th>
-                      <th>Size</th>
-                      <th>SHA-256 (Prefix)</th>
-                      <th>Status / Ticket</th>
+                      <th style="min-width:160px;">Name</th>
+                      <th style="min-width:120px;">Firm / Segment</th>
+                      <th style="min-width:90px;">Direction</th>
+                      <th style="min-width:155px;white-space:nowrap;">Folder State</th>
+                      <th style="min-width:75px;">Size</th>
+                      <th style="min-width:120px;">SHA-256 (Prefix)</th>
+                      <th style="min-width:165px;white-space:nowrap;">Status / Ticket</th>
                     </tr>
                   </thead>
                   <tbody id="ftp-files-tbody"></tbody>
@@ -303,6 +304,6 @@
     </section>
   </main>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261201a"></script>
 </body>
 </html>
