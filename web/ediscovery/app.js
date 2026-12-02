@@ -5953,8 +5953,17 @@ function renderRedactionOverlay() {
     const box = document.createElement('div');
     box.className = 'tracer-redact-box';
     const isInverse = r.style === 'inverse';
-    const isWhite = r.style === 'white';
-    const label = r.style === 'text-priv' ? 'PRIVILEGED' : r.style === 'text-pii' ? 'PII REDACTED' : r.style === 'text-conf' ? 'CONFIDENTIAL' : '';
+    const isCross = r.style === 'cross-redacted' || r.style === 'cross-priv';
+    const isWhite = r.style === 'white' || isCross;
+    const label = r.style === 'text-priv' || r.style === 'cross-priv'
+      ? 'PRIVILEGED'
+      : r.style === 'text-pii'
+      ? 'PII REDACTED'
+      : r.style === 'cross-redacted'
+      ? 'REDACTED'
+      : r.style === 'text-conf'
+      ? 'CONFIDENTIAL'
+      : '';
     if (isInverse) {
       box.style.cssText = `
         position:absolute;left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;
@@ -5963,6 +5972,22 @@ function renderRedactionOverlay() {
         z-index:25;user-select:none;
       `;
       box.title = `${set} · Inverse Redaction (keeps only this region visible) · double-click border to remove`;
+    } else if (isCross) {
+      box.style.cssText = `
+        position:absolute;left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;
+        background:#ffffff;color:#0f172a;border:2px solid #0f172a;
+        opacity:${_redactViewMode === 'transparent' ? '0.55' : '1'};
+        display:flex;align-items:center;justify-content:center;
+        overflow:hidden;z-index:25;user-select:none;
+      `;
+      box.title = `${set} · Cross-Box (${label}) · by ${r.author || 'Reviewer'} (double-click to remove)`;
+      box.innerHTML = `
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;">
+          <line x1="0" y1="0" x2="100" y2="100" stroke="#0f172a" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+          <line x1="100" y1="0" x2="0" y2="100" stroke="#0f172a" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+        </svg>
+        <span style="position:relative;z-index:2;background:#ffffff;padding:1px 6px;font-size:10.5px;font-weight:700;letter-spacing:0.06em;border:1px solid #cbd5e1;border-radius:3px;">${label}</span>
+      `;
     } else {
       box.style.cssText = `
         position:absolute;left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;

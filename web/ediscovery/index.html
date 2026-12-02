@@ -564,6 +564,8 @@
             <select id="redact-style-select" style="width:auto;padding:3px 6px;font-size:11.5px;">
               <option value="black">Black Box</option>
               <option value="white">White Box</option>
+              <option value="cross-redacted">Cross-Box (White + X: REDACTED)</option>
+              <option value="cross-priv">Cross-Box (White + X: PRIVILEGED)</option>
               <option value="text-priv">Text: Privileged</option>
               <option value="text-pii">Text: PII / Redacted</option>
               <option value="text-conf">Text: Confidential</option>
@@ -1994,6 +1996,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bf"></script>
+  <script src="/app.js?v=20261201bg"></script>
 </body>
 </html>
