@@ -5520,8 +5520,11 @@ function renderSearchHistoryChips() {
   if (!hist.length) { host.classList.add('hidden'); return; }
   host.classList.remove('hidden');
   host.innerHTML = hist
-    .map((q) => `<button type="button" class="btn-secondary btn-sm sh-chip" data-sh-q="${q.replace(/"/g, '&quot;')}" style="padding:1px 6px;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Re-run search: ${q.replace(/"/g, '&quot;')}">${q.replace(/</g, '&lt;')}</button>`)
-    .join('');
+    .map((q, idx) => `<span style="display:inline-flex;align-items:center;gap:2px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:4px;padding:1px 4px;font-size:10.5px;">
+      <button type="button" class="sh-chip" data-sh-q="${q.replace(/"/g, '&quot;')}" style="background:none;border:none;padding:0 2px;cursor:pointer;font-size:10.5px;color:#334155;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Re-run search: ${q.replace(/"/g, '&quot;')}">${q.replace(/</g, '&lt;')}</button>
+      <button type="button" class="sh-del" data-sh-del="${idx}" style="background:none;border:none;padding:0 2px;cursor:pointer;font-size:11px;color:#64748b;line-height:1;" title="Remove">&times;</button>
+    </span>`)
+    .join('') + `<button type="button" id="sh-clear-all" style="background:none;border:none;padding:0 4px;cursor:pointer;font-size:10px;color:#64748b;text-decoration:underline;">Clear</button>`;
   host.querySelectorAll('.sh-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
       const inp = $('left-search-q');
@@ -5530,6 +5533,18 @@ function renderSearchHistoryChips() {
         $('left-search-form')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
       }
     });
+  });
+  host.querySelectorAll('.sh-del').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cur = getSearchHistory();
+      cur.splice(Number(btn.dataset.shDel), 1);
+      try { localStorage.setItem('tracer_search_history', JSON.stringify(cur)); } catch {}
+      renderSearchHistoryChips();
+    });
+  });
+  $('sh-clear-all')?.addEventListener('click', () => {
+    try { localStorage.removeItem('tracer_search_history'); } catch {}
+    renderSearchHistoryChips();
   });
 }
 $('left-search-form')?.addEventListener('submit', () => {
