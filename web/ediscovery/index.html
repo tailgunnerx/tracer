@@ -1863,8 +1863,30 @@
       </div>
     </div>
 
+    <!-- UPDATE BATCH CUSTODIAN MODAL -->
+    <div id="update-custodian-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:460px;width:92vw;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:16px;">Update Batch Custodian</h2>
+            <p id="uc-batch-sub" class="muted" style="font-size:12px;margin:2px 0 0;"></p>
+          </div>
+          <button type="button" id="close-uc-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <label style="display:block;margin:10px 0;">
+          <span>New Custodian Name *</span>
+          <input id="uc-new-custodian" type="text" placeholder="e.g., David Chen, Esq." style="width:100%;" />
+        </label>
+        <div id="uc-status" class="status-banner hidden" style="margin-bottom:10px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
+          <button type="button" id="cancel-uc-btn" class="btn-secondary">Cancel</button>
+          <button type="button" id="apply-uc-btn" class="btn-discovery">Apply to Batch</button>
+        </div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201ay"></script>
+  <script src="/app.js?v=20261201az"></script>
 </body>
 </html>

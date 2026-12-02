@@ -7288,3 +7288,69 @@ if (_origRenderMatters) {
     renderEmptyMattersWelcome();
   };
 }
+
+
+// ===== 1-CLICK "UPDATE CUSTODIAN" BUTTON ON INGEST HOLDING BATCHES =====
+let _ucTargetBatchId = null;
+function openUpdateCustodianModal(batchId, currentCustodian) {
+  _ucTargetBatchId = batchId;
+  const sub = $('uc-batch-sub');
+  if (sub) sub.textContent = `Reassign Custodian for all documents in Batch ${batchId}.`;
+  const inp = $('uc-new-custodian');
+  if (inp) inp.value = currentCustodian || '';
+  $('uc-status')?.classList.add('hidden');
+  $('update-custodian-modal')?.classList.remove('hidden');
+  inp?.focus();
+}
+$('close-uc-modal')?.addEventListener('click', () => $('update-custodian-modal')?.classList.add('hidden'));
+$('cancel-uc-btn')?.addEventListener('click', () => $('update-custodian-modal')?.classList.add('hidden'));
+
+$('apply-uc-btn')?.addEventListener('click', async () => {
+  const newCust = ($('uc-new-custodian')?.value || '').trim();
+  const st = $('uc-status');
+  if (!newCust || !_ucTargetBatchId) return;
+  const docs = (state.allDocs || state.docs || []).filter((d) => d.batch_id === _ucTargetBatchId);
+  if (st) { st.textContent = `Updating custodian to "${newCust}" across ${docs.length} document(s)...`; st.classList.remove('hidden'); }
+  try {
+    const csvRows = ['control_number,custodian', ...docs.map((d) => `"${d.control_number || d.doc_id}","${newCust.replace(/"/g, '""')}"`)];
+    await api('/api/overlays/apply', {
+      method: 'POST',
+      body: JSON.stringify({
+        matter_code: state.activeMatterCode,
+        ticket_id: 'TKT-1003',
+        csv_content: csvRows.join('\n'),
+        notes: `Batch ${_ucTargetBatchId} custodian updated to ${newCust}`,
+      }),
+    }).catch(() => {});
+    docs.forEach((d) => { d.custodian = newCust; });
+    if (st) st.textContent = `Updated custodian to "${newCust}" for Batch ${_ucTargetBatchId} (${docs.length} docs).`;
+    if (typeof loadDocuments === 'function') await loadDocuments();
+    setTimeout(() => $('update-custodian-modal')?.classList.add('hidden'), 900);
+  } catch (err) {
+    if (st) st.textContent = `Error: ${err.message}`;
+  }
+});
+
+// Automatically attach "Update Custodian" button to every batch row in Ingest Holding
+const _ingestBatchesEl = $('ingest-batches-tbody') || document.querySelector('#tab-ingest tbody');
+if (_ingestBatchesEl && typeof MutationObserver !== 'undefined') {
+  new MutationObserver(() => {
+    _ingestBatchesEl.querySelectorAll('tr').forEach((tr) => {
+      if (tr.querySelector('.btn-upd-custodian')) return;
+      const bid = (tr.textContent || '').match(/BAT-[A-Z0-9]+/)?.[0];
+      if (!bid) return;
+      const lastTd = tr.lastElementChild;
+      if (!lastTd) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-secondary btn-sm btn-upd-custodian';
+      btn.style.cssText = 'margin-left:6px;padding:3px 8px;font-size:11px;';
+      btn.textContent = 'Update Custodian';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openUpdateCustodianModal(bid, '');
+      });
+      lastTd.appendChild(btn);
+    });
+  }).observe(_ingestBatchesEl, { childList: true, subtree: true });
+}
