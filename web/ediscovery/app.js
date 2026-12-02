@@ -4791,7 +4791,7 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
           <button type="button" id="hl-jump-next" class="btn-secondary btn-sm" style="padding:2px 7px;font-size:11px;" title="Next Highlight Hit">&#8595; Hit</button>
         </div>
       </div>
-      <div style="display:flex;flex-direction:column;gap:6px;max-height:210px;overflow-y:auto;">
+      <div style="display:flex;flex-direction:column;gap:6px;max-height:140px;overflow-y:auto;">
         ${(cfg.sets || [])
           .map(
             (s, idx) => `<label style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin:0;cursor:pointer;">
@@ -4805,7 +4805,30 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
           )
           .join('')}
       </div>
+      <div id="hl-hit-nav-list" style="margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;max-height:130px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;"></div>
     `;
+    const navList = $('hl-hit-nav-list');
+    const marks = Array.from($('doc-viewer')?.querySelectorAll('mark.tracer-phl') || []);
+    if (navList) {
+      if (!marks.length) {
+        navList.innerHTML = `<div class="muted" style="font-size:11px;">No highlight hits on this document.</div>`;
+      } else {
+        navList.innerHTML = marks.slice(0, 20).map((m, i) => {
+          const ctx = (m.parentElement?.textContent || m.textContent || '').trim().slice(0, 68).replace(/</g, '&lt;');
+          return `<button type="button" class="btn-secondary btn-sm hl-snip-btn" data-snip-idx="${i}" style="text-align:left;padding:3px 6px;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">#${i + 1}: ${ctx}</button>`;
+        }).join('');
+        navList.querySelectorAll('.hl-snip-btn').forEach((b) => {
+          b.addEventListener('click', () => {
+            const target = marks[Number(b.dataset.snipIdx)];
+            if (target) {
+              marks.forEach((x) => { x.style.outline = ''; });
+              target.style.outline = '2px solid #2563eb';
+              target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          });
+        });
+      }
+    }
     $('hl-pop-text')?.addEventListener('change', (e) => {
       const c = getMatterHighlightConfig();
       c.applyInText = e.target.checked;
@@ -5633,19 +5656,30 @@ function renderRedactionOverlay() {
   list.forEach((r, idx) => {
     const box = document.createElement('div');
     box.className = 'tracer-redact-box';
+    const isInverse = r.style === 'inverse';
     const isWhite = r.style === 'white';
     const label = r.style === 'text-priv' ? 'PRIVILEGED' : r.style === 'text-pii' ? 'PII REDACTED' : r.style === 'text-conf' ? 'CONFIDENTIAL' : '';
-    box.style.cssText = `
-      position:absolute;left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;
-      background:${isWhite ? '#ffffff' : '#0f172a'};
-      color:${isWhite ? '#0f172a' : '#ffffff'};
-      border:${isWhite ? '2px solid #0f172a' : '1px solid #000'};
-      opacity:${_redactViewMode === 'transparent' ? '0.45' : '1'};
-      display:flex;align-items:center;justify-content:center;
-      font-size:11px;font-weight:700;letter-spacing:0.06em;z-index:25;user-select:none;
-    `;
-    box.title = `${set} · ${label || r.style} · by ${r.author || 'Reviewer'} (double-click to remove)`;
-    box.textContent = label;
+    if (isInverse) {
+      box.style.cssText = `
+        position:absolute;left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;
+        background:transparent;border:2px solid #2563eb;
+        box-shadow:0 0 0 9999px ${_redactViewMode === 'transparent' ? 'rgba(15,23,42,0.45)' : 'rgba(15,23,42,0.98)'};
+        z-index:25;user-select:none;
+      `;
+      box.title = `${set} · Inverse Redaction (keeps only this region visible) · double-click border to remove`;
+    } else {
+      box.style.cssText = `
+        position:absolute;left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;
+        background:${isWhite ? '#ffffff' : '#0f172a'};
+        color:${isWhite ? '#0f172a' : '#ffffff'};
+        border:${isWhite ? '2px solid #0f172a' : '1px solid #000'};
+        opacity:${_redactViewMode === 'transparent' ? '0.45' : '1'};
+        display:flex;align-items:center;justify-content:center;
+        font-size:11px;font-weight:700;letter-spacing:0.06em;z-index:25;user-select:none;
+      `;
+      box.title = `${set} · ${label || r.style} · by ${r.author || 'Reviewer'} (double-click to remove)`;
+      box.textContent = label;
+    }
     box.addEventListener('dblclick', (e) => {
       e.stopPropagation();
       const cur = loadDocRedactions(d.doc_id, set);
