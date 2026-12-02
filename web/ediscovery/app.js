@@ -6062,6 +6062,58 @@ function renderAnalyticsModal() {
   $('an-tab-threads')?.classList.toggle('btn-secondary', _analyticsTab !== 'threads');
   $('an-tab-neardups')?.classList.toggle('btn-discovery', _analyticsTab === 'neardups');
   $('an-tab-neardups')?.classList.toggle('btn-secondary', _analyticsTab !== 'neardups');
+  $('an-tab-entities')?.classList.toggle('btn-discovery', _analyticsTab === 'entities');
+  $('an-tab-entities')?.classList.toggle('btn-secondary', _analyticsTab !== 'entities');
+
+  if (_analyticsTab === 'entities') {
+    const patterns = [
+      { kind: 'Email Address', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
+      { kind: 'Monetary Amount', re: /\$\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?(?:\s?(?:M|B|K|million|billion))?\b/gi },
+      { kind: 'Phone Number', re: /(?:\(\d{3}\)\s*\d{3}-\d{4}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b)/g },
+      { kind: 'SSN (PII)', re: /\b\d{3}-\d{2}-\d{4}\b/g },
+    ];
+    const entityMap = new Map();
+    let foreignDocs = 0;
+    for (const d of docs) {
+      const hay = `${d.subject || ''} ${d.extracted_text || d.text_preview || ''}`;
+      if (/[\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\u0600-\u06FF]/.test(hay)) foreignDocs++;
+      for (const p of patterns) {
+        const m = hay.match(p.re);
+        if (m) {
+          for (const val of m) {
+            const k = `${p.kind}::${val.trim()}`;
+            entityMap.set(k, (entityMap.get(k) || 0) + 1);
+          }
+        }
+      }
+    }
+    const rows = Array.from(entityMap.entries()).map(([k, cnt]) => {
+      const [kind, val] = k.split('::');
+      return { kind, val, cnt };
+    }).sort((a, b) => b.cnt - a.cnt);
+    if (sum) sum.textContent = `Extracted ${rows.length} unique entity/PII values across ${docs.length} docs · Non-English / Foreign-Script Docs detected: ${foreignDocs}.`;
+    body.innerHTML = rows.length
+      ? `<table class="data-table compact-table"><thead><tr><th>Entity Type</th><th>Detected Value</th><th style="width:90px;text-align:right;">Hits</th><th style="width:80px;text-align:right;">Action</th></tr></thead><tbody>
+          ${rows.slice(0, 60).map((r) => `<tr>
+            <td><span class="badge ${r.kind.includes('PII') ? 'badge-warn' : 'badge-open'}">${r.kind}</span></td>
+            <td><code>${r.val.replace(/</g, '&lt;')}</code></td>
+            <td style="text-align:right;font-weight:600;">${r.cnt}</td>
+            <td style="text-align:right;"><button type="button" class="btn-secondary btn-sm ent-flt-btn" data-ent-val="${r.val.replace(/"/g, '&quot;')}" style="padding:2px 8px;font-size:11px;">Filter</button></td>
+          </tr>`).join('')}
+        </tbody></table>`
+      : `<div class="empty-box" style="margin:12px;">No structured entities or PII patterns detected in the current document set.</div>`;
+    body.querySelectorAll('.ent-flt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = $('left-search-q');
+        if (inp) {
+          inp.value = btn.dataset.entVal;
+          $('left-search-form')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+        }
+        $('analytics-modal')?.classList.add('hidden');
+      });
+    });
+    return;
+  }
 
   if (_analyticsTab === 'threads') {
     const groups = new Map();
@@ -6138,6 +6190,7 @@ $('open-analytics-modal')?.addEventListener('click', () => { renderAnalyticsModa
 $('close-analytics-modal')?.addEventListener('click', () => $('analytics-modal')?.classList.add('hidden'));
 $('an-tab-threads')?.addEventListener('click', () => { _analyticsTab = 'threads'; renderAnalyticsModal(); });
 $('an-tab-neardups')?.addEventListener('click', () => { _analyticsTab = 'neardups'; renderAnalyticsModal(); });
+$('an-tab-entities')?.addEventListener('click', () => { _analyticsTab = 'entities'; renderAnalyticsModal(); });
 
 // ===== PRODUCTION VIEWER TAB (BATES-STAMPED & BURNED-IN REDACTIONS) =====
 function renderProductionViewerTab() {
