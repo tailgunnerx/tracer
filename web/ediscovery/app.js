@@ -8133,3 +8133,76 @@ $('login-audit-export-csv')?.addEventListener('click', () => {
 });
 // Auto-render when Matters Directory is visible
 setTimeout(() => { if (state.user) renderAdminLoginAuditLog(); }, 800);
+
+// ===== PRODUCTION IMAGE QC (RAPID VISUAL INSPECTION) =====
+let _iqcRows = [];
+let _iqcIdx = 0;
+const _iqcStatus = {}; // bates -> { state: 'approved'|'flagged', fix: '' }
+
+function renderImageQcModal() {
+  const stage = $('iqc-stage');
+  const pos = $('iqc-pos-label');
+  const prog = $('iqc-progress-label');
+  if (!stage || !_iqcRows.length) return;
+  _iqcIdx = Math.max(0, Math.min(_iqcRows.length - 1, _iqcIdx));
+  const r = _iqcRows[_iqcIdx];
+  const st = _iqcStatus[r.bates] || { state: 'pending', fix: '' };
+  const approvedCnt = _iqcRows.filter((x) => _iqcStatus[x.bates]?.state === 'approved').length;
+  const flaggedCnt = _iqcRows.filter((x) => _iqcStatus[x.bates]?.state === 'flagged').length;
+  if (pos) pos.textContent = `${_iqcIdx + 1} / ${_iqcRows.length}`;
+  if (prog) {
+    prog.textContent = `QC Progress: ${approvedCnt} Approved · ${flaggedCnt} Flagged for Re-Image · ${_iqcRows.length - approvedCnt - flaggedCnt} Pending (Keys: ←/→ navigate, A approve, F flag)`;
+  }
+  const showGuide = Boolean($('iqc-margin-guide')?.checked);
+  const isLandscape = st.fix === 'landscape';
+  const bodyText = (r.d.extracted_text || r.d.body_preview || r.d.subject || 'Rendered production image preview').slice(0, 2600).replace(/</g, '&lt;');
+  stage.innerHTML = `
+    <div style="position:relative;width:${isLandscape ? '840px' : '640px'};min-height:460px;background:#ffffff;box-shadow:0 10px 28px rgba(15,23,42,0.18);padding:28px 32px 44px;border:1px solid #cbd5e1;transition:width 0.15s ease;">
+      ${showGuide ? '<div style="position:absolute;inset:14px;border:1.5px dashed rgba(239,68,68,0.55);pointer-events:none;" title="Printable Safe-Zone Margin Guide"></div>' : ''}
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;font-size:11.5px;">
+        <div><strong>${(r.d.file_name || r.d.subject || 'Document').replace(/</g, '&lt;')}</strong> <span class="muted">(${(r.d.custodian || 'Unassigned').replace(/</g, '&lt;')})</span></div>
+        <span class="badge ${st.state === 'approved' ? 'badge-ok' : st.state === 'flagged' ? 'badge-warn' : 'badge-open'}">
+          ${st.state === 'approved' ? 'QC Approved' : st.state === 'flagged' ? `Flagged (${st.fix || 'Re-Image'})` : 'Pending QC'}
+        </span>
+      </div>
+      <pre style="white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.45;color:#1e293b;margin:0;max-height:360px;overflow:auto;">${bodyText}</pre>
+      <div style="position:absolute;left:24px;right:24px;bottom:12px;display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#0f172a;letter-spacing:0.04em;">
+        <span>${r.stamp || ''}</span>
+        <code>${r.bates}</code>
+      </div>
+    </div>
+  `;
+}
+
+$('ps-open-image-qc-btn')?.addEventListener('click', () => {
+  _iqcRows = buildProductionPreviewRows();
+  _iqcIdx = 0;
+  if (!_iqcRows.length) return;
+  renderImageQcModal();
+  $('prod-image-qc-modal')?.classList.remove('hidden');
+});
+$('close-prod-image-qc-modal')?.addEventListener('click', () => $('prod-image-qc-modal')?.classList.add('hidden'));
+$('iqc-margin-guide')?.addEventListener('change', renderImageQcModal);
+$('iqc-prev-btn')?.addEventListener('click', () => { if (_iqcIdx > 0) { _iqcIdx--; renderImageQcModal(); } });
+$('iqc-next-btn')?.addEventListener('click', () => { if (_iqcIdx < _iqcRows.length - 1) { _iqcIdx++; renderImageQcModal(); } });
+$('iqc-approve-btn')?.addEventListener('click', () => {
+  const r = _iqcRows[_iqcIdx];
+  if (!r) return;
+  _iqcStatus[r.bates] = { state: 'approved', fix: '' };
+  if (_iqcIdx < _iqcRows.length - 1) _iqcIdx++;
+  renderImageQcModal();
+});
+$('iqc-flag-btn')?.addEventListener('click', () => {
+  const r = _iqcRows[_iqcIdx];
+  if (!r) return;
+  _iqcStatus[r.bates] = { state: 'flagged', fix: $('iqc-reimage-mode')?.value || 'landscape' };
+  renderImageQcModal();
+});
+window.addEventListener('keydown', (e) => {
+  const modal = $('prod-image-qc-modal');
+  if (!modal || modal.classList.contains('hidden')) return;
+  if (e.key === 'ArrowRight') { $('iqc-next-btn')?.click(); }
+  else if (e.key === 'ArrowLeft') { $('iqc-prev-btn')?.click(); }
+  else if (e.key.toLowerCase() === 'a') { $('iqc-approve-btn')?.click(); }
+  else if (e.key.toLowerCase() === 'f') { $('iqc-flag-btn')?.click(); }
+});

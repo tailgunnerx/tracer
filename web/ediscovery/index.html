@@ -1872,9 +1872,46 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid #e2e8f0;">
           <span id="ps-range-label" class="muted" style="font-size:12px;"></span>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="ps-open-image-qc-btn" class="btn-secondary btn-sm" title="Rapidly scan rendered production images for Word/table cut-offs before final export">Image QC Check</button>
             <button type="button" id="ps-export-csv-btn" class="btn-secondary btn-sm">Export .CSV</button>
             <button type="button" id="ps-export-opt-btn" class="btn-secondary btn-sm">Export .OPT (Opticon)</button>
             <button type="button" id="ps-export-dat-btn" class="btn-discovery btn-sm">Export .DAT (Concordance)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PRODUCTION IMAGE QC (RAPID VISUAL INSPECTION MODAL) -->
+    <div id="prod-image-qc-modal" class="cols-modal-backdrop hidden" style="z-index:130;">
+      <div class="cols-modal-card" style="max-width:960px;width:96vw;max-height:90vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Production Image QC — Rapid Visual Inspection</h2>
+            <p id="iqc-progress-label" class="muted" style="font-size:12px;margin:2px 0 0;">Use ← / → to flip pages, A to Approve, F to Flag Cut-Off for Re-Imaging.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;margin:0;cursor:pointer;">
+              <input id="iqc-margin-guide" type="checkbox" checked style="width:auto;" />
+              <span>Show Margin / Cut-Off Guide</span>
+            </label>
+            <button type="button" id="close-prod-image-qc-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+          </div>
+        </div>
+        <div id="iqc-stage" style="flex:1;overflow:auto;background:#e2e8f0;border:1px solid #cbd5e1;border-radius:8px;padding:16px;display:flex;justify-content:center;align-items:flex-start;min-height:360px;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:10px;margin-top:10px;border-top:1px solid #e2e8f0;">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" id="iqc-prev-btn" class="btn-secondary btn-sm">← Prev</button>
+            <span id="iqc-pos-label" style="font-size:12px;font-weight:600;min-width:90px;text-align:center;">1 / 1</span>
+            <button type="button" id="iqc-next-btn" class="btn-secondary btn-sm">Next →</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="iqc-reimage-mode" style="width:auto;padding:4px 8px;font-size:12px;">
+              <option value="landscape">Fix: Fit Wide Tables (Landscape)</option>
+              <option value="shrink">Fix: Shrink-to-Fit Margins</option>
+              <option value="native">Fix: Re-Render Native PDF/TIFF</option>
+            </select>
+            <button type="button" id="iqc-flag-btn" class="btn-secondary btn-sm" style="color:#b91c1c;border-color:#fca5a5;">Flag Cut-Off (F)</button>
+            <button type="button" id="iqc-approve-btn" class="btn-discovery btn-sm">Approve Image (A)</button>
           </div>
         </div>
       </div>
@@ -2030,6 +2067,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bi"></script>
+  <script src="/app.js?v=20261201bj"></script>
 </body>
 </html>
