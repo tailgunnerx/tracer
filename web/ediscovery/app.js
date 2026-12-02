@@ -6087,6 +6087,58 @@ function renderAnalyticsModal() {
   $('an-tab-neardups')?.classList.toggle('btn-secondary', _analyticsTab !== 'neardups');
   $('an-tab-entities')?.classList.toggle('btn-discovery', _analyticsTab === 'entities');
   $('an-tab-entities')?.classList.toggle('btn-secondary', _analyticsTab !== 'entities');
+  $('an-tab-tar')?.classList.toggle('btn-discovery', _analyticsTab === 'tar');
+  $('an-tab-tar')?.classList.toggle('btn-secondary', _analyticsTab !== 'tar');
+
+  if (_analyticsTab === 'tar') {
+    const tokenize = (d) => `${d.subject || ''} ${d.filename || d.file_name || ''} ${d.extracted_text || d.text_preview || ''}`
+      .toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 3);
+    const posDocs = docs.filter((d) => ['Responsive', 'Hot Doc'].includes(d.responsiveness));
+    const negDocs = docs.filter((d) => d.responsiveness === 'Non-Responsive');
+    const unrev = docs.filter((d) => !['Responsive', 'Hot Doc', 'Non-Responsive'].includes(d.responsiveness));
+    const posFreq = new Map();
+    const negFreq = new Map();
+    posDocs.forEach((d) => tokenize(d).forEach((w) => posFreq.set(w, (posFreq.get(w) || 0) + 1)));
+    negDocs.forEach((d) => tokenize(d).forEach((w) => negFreq.set(w, (negFreq.get(w) || 0) + 1)));
+
+    const ranked = unrev.map((d) => {
+      const toks = tokenize(d);
+      if (!posDocs.length && !negDocs.length) {
+        return { d, score: Math.min(85, 35 + Math.min(50, Math.round(toks.length / 4))) };
+      }
+      let scoreSum = 0;
+      toks.forEach((w) => {
+        const p = (posFreq.get(w) || 0) + 1;
+        const n = (negFreq.get(w) || 0) + 1;
+        scoreSum += Math.log(p / n);
+      });
+      const prob = 1 / (1 + Math.exp(-scoreSum / Math.max(1, Math.sqrt(toks.length))));
+      return { d, score: Math.max(1, Math.min(99, Math.round(prob * 100))) };
+    }).sort((a, b) => b.score - a.score);
+
+    if (sum) {
+      sum.textContent = `TAR 2.0 Continuous Active Learning — Training Set: ${posDocs.length} Responsive / ${negDocs.length} Non-Responsive · ${unrev.length} Unreviewed doc(s) prioritized by likelihood.`;
+    }
+    body.innerHTML = ranked.length
+      ? `<table class="data-table compact-table"><thead><tr><th style="width:110px;">TAR Rank</th><th>Control #</th><th>Subject / File</th><th>Custodian</th><th style="width:90px;">Action</th></tr></thead><tbody>
+          ${ranked.slice(0, 50).map((r) => `<tr>
+            <td><span class="badge ${r.score >= 70 ? 'badge-ok' : r.score >= 45 ? 'badge-open' : 'badge-warn'}">${r.score}% Likely</span></td>
+            <td><code>${r.d.control_number || r.d.doc_id}</code></td>
+            <td>${(r.d.subject || r.d.filename || '—').replace(/</g, '&lt;')}</td>
+            <td>${r.d.custodian || '—'}</td>
+            <td><button type="button" class="btn-secondary btn-sm tar-open-btn" data-tar-doc="${r.d.doc_id}" style="padding:2px 8px;font-size:11px;">Review</button></td>
+          </tr>`).join('')}
+        </tbody></table>`
+      : `<div class="empty-box" style="margin:12px;">All documents in this view have already been coded!</div>`;
+    body.querySelectorAll('.tar-open-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = docs.find((x) => x.doc_id === btn.dataset.tarDoc);
+        if (target && typeof selectDocument === 'function') selectDocument(target);
+        $('analytics-modal')?.classList.add('hidden');
+      });
+    });
+    return;
+  }
 
   if (_analyticsTab === 'entities') {
     const patterns = [
@@ -6214,6 +6266,7 @@ $('close-analytics-modal')?.addEventListener('click', () => $('analytics-modal')
 $('an-tab-threads')?.addEventListener('click', () => { _analyticsTab = 'threads'; renderAnalyticsModal(); });
 $('an-tab-neardups')?.addEventListener('click', () => { _analyticsTab = 'neardups'; renderAnalyticsModal(); });
 $('an-tab-entities')?.addEventListener('click', () => { _analyticsTab = 'entities'; renderAnalyticsModal(); });
+$('an-tab-tar')?.addEventListener('click', () => { _analyticsTab = 'tar'; renderAnalyticsModal(); });
 
 // ===== PRODUCTION VIEWER TAB (BATES-STAMPED & BURNED-IN REDACTIONS) =====
 function renderProductionViewerTab() {
