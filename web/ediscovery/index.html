@@ -1562,6 +1562,18 @@
             <input id="save-search-name-input" type="text" placeholder="e.g., Enron Gas Trading — Privileged" autocomplete="off" required />
           </div>
           <div>
+            <label for="save-search-path-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Folder Path (use <code>/</code> for nested folders)</label>
+            <input id="save-search-path-input" type="text" list="save-search-path-presets" value="Shared / Team" placeholder="e.g., Shared / Team / Privilege QC" autocomplete="off" />
+            <datalist id="save-search-path-presets">
+              <option value="Shared / Team"></option>
+              <option value="Shared / Team / Privilege QC"></option>
+              <option value="Shared / Team / Production Sets"></option>
+              <option value="Private (Only Me)"></option>
+              <option value="Privilege & QC"></option>
+              <option value="Production Sets"></option>
+            </datalist>
+          </div>
+          <div>
             <label for="save-search-desc-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Notes / Description (optional)</label>
             <input id="save-search-desc-input" type="text" placeholder="Optional scope or review note" autocomplete="off" />
           </div>
@@ -1980,6 +1992,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bc"></script>
+  <script src="/app.js?v=20261201bd"></script>
 </body>
 </html>

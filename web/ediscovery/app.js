@@ -291,23 +291,69 @@ function renderSavedSearches() {
     el.innerHTML = `<div class="muted" style="font-size:12px;">No saved searches yet.</div>`;
     return;
   }
-  el.innerHTML = state.savedSearches
-    .map((s, idx) => {
-      const parts = [
-        s.q ? `"${s.q}"` : '',
-        s.custodian ? `Custodian: ${s.custodian}` : '',
-        s.ext ? `.${s.ext}` : '',
-        s.status ? s.status : '',
-        s.priv ? s.priv : '',
-      ].filter(Boolean);
-      return `
-        <div class="saved-item" data-saved-idx="${idx}">
-          <div class="saved-item-name">${s.name}</div>
-          ${s.desc ? `<div class="saved-item-meta" style="color:#475569;">${s.desc}</div>` : ''}
-          <div class="saved-item-meta">${parts.join(' · ') || 'All documents'}</div>
-        </div>`;
-    })
-    .join('');
+  const folderFilter = ($('saved-folder-filter')?.value || 'all').trim();
+  const entries = state.savedSearches
+    .map((s, idx) => ({ s, idx, path: (s.folderPath || 'Shared / Team').trim() }))
+    .filter(({ path }) => folderFilter === 'all' || path.toLowerCase().startsWith(folderFilter.toLowerCase()));
+
+  if (!entries.length) {
+    el.innerHTML = `<div class="muted" style="font-size:12px;">No saved searches in "${folderFilter.replace(/</g, '&lt;')}".</div>`;
+    return;
+  }
+
+  // Group into hierarchical folder tree by slash-separated path
+  const root = { children: {}, items: [] };
+  entries.forEach((entry) => {
+    const segs = entry.path.split('/').map((x) => x.trim()).filter(Boolean);
+    let node = root;
+    let accum = [];
+    segs.forEach((seg) => {
+      accum.push(seg);
+      if (!node.children[seg]) node.children[seg] = { name: seg, fullPath: accum.join(' / '), children: {}, items: [] };
+      node = node.children[seg];
+    });
+    node.items.push(entry);
+  });
+
+  function renderTreeNode(node, depth = 0) {
+    const childHtml = Object.values(node.children)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((child) => `
+        <details open style="margin-left:${depth * 8}px;margin-bottom:4px;">
+          <summary style="cursor:pointer;font-size:11.5px;font-weight:600;color:#334155;padding:3px 4px;border-radius:4px;background:#f1f5f9;user-select:none;">
+            <span>${child.name.replace(/</g, '&lt;')}</span>
+            <span class="muted" style="font-weight:400;font-size:10.5px;margin-left:4px;">/${child.fullPath.replace(/</g, '&lt;')}</span>
+          </summary>
+          <div style="margin-top:4px;padding-left:6px;border-left:1px solid #e2e8f0;">
+            ${renderTreeNode(child, depth + 1)}
+          </div>
+        </details>
+      `)
+      .join('');
+
+    const itemsHtml = node.items
+      .map(({ s, idx, path }) => {
+        const parts = [
+          s.q ? `"${s.q}"` : '',
+          s.custodian ? `Custodian: ${s.custodian}` : '',
+          s.ext ? `.${s.ext}` : '',
+          s.status ? s.status : '',
+          s.priv ? s.priv : '',
+        ].filter(Boolean);
+        return `
+          <div class="saved-item" data-saved-idx="${idx}" style="margin-bottom:4px;">
+            <div class="saved-item-name">${s.name.replace(/</g, '&lt;')}</div>
+            <div style="font-size:10.5px;font-family:ui-monospace,Consolas,monospace;color:#64748b;margin-top:1px;">/${path.replace(/</g, '&lt;')}</div>
+            ${s.desc ? `<div class="saved-item-meta" style="color:#475569;">${s.desc.replace(/</g, '&lt;')}</div>` : ''}
+            <div class="saved-item-meta">${parts.join(' · ') || 'All documents'}</div>
+          </div>`;
+      })
+      .join('');
+
+    return childHtml + itemsHtml;
+  }
+
+  el.innerHTML = renderTreeNode(root, 0);
 
   el.querySelectorAll('.saved-item').forEach((item) => {
     item.addEventListener('click', () => {
@@ -3747,15 +3793,20 @@ $('save-search-form')?.addEventListener('submit', (e) => {
   const name = ($('save-search-name-input')?.value || '').trim();
   if (!name || !pendingSaveSearchPayload) return;
   const desc = ($('save-search-desc-input')?.value || '').trim();
+  const rawPath = ($('save-search-path-input')?.value || 'Shared / Team').trim();
+  const folderPath = rawPath.split('/').map((x) => x.trim()).filter(Boolean).join(' / ') || 'Shared / Team';
   state.savedSearches.unshift({
     name,
     desc,
+    folderPath,
+    navPath: `${state.activeMatterCode || 'Matter'} / Review / ${folderPath}`,
     ...pendingSaveSearchPayload,
   });
   localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
   renderSavedSearches();
   closeSaveSearchModal();
 });
+$('saved-folder-filter')?.addEventListener('change', renderSavedSearches);
 
 $('open-adv-search-modal')?.addEventListener('click', () => {
   renderAdvFieldPalette();
