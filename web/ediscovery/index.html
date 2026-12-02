@@ -774,6 +774,16 @@
               </select>
             </label>
             <label>
+              <span style="display:inline-flex;align-items:center;gap:5px;">
+                <span>Worker Threading &amp; Ordering</span>
+                <span title="Use Single-Threaded (1 Worker) for loads that must be ingested in strict sequential filename order — such as front-and-back scanned checks (e.g., Bank of America check PNGs) or sequential paper/bank statements where independent files must stay in exact order." style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:700;cursor:help;">i</span>
+              </span>
+              <select id="ing-threading-mode">
+                <option value="parallel">Multi-Threaded (Parallel — Fastest Throughput)</option>
+                <option value="sequential_1">Single-Threaded (1 Worker — Strict Sequential Order)</option>
+              </select>
+            </label>
+            <label>
               <span>Evidence Files (.zip, .tar, .eml, .txt, .csv, .png, .jpg)</span>
               <input id="ing-files" type="file" multiple required />
             </label>
