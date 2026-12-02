@@ -6369,3 +6369,100 @@ if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
     if (_hlViewerEl.querySelector('.xl-toolbar')) decorateExcelViewerWithRedactions();
   }).observe(_hlViewerEl, { childList: true, subtree: true });
 }
+
+// ===== REVIEWER STICKY NOTES / CALLOUTS (NON-PRODUCTION ANNOTATIONS) =====
+function getDocNotes(docId) {
+  try { return JSON.parse(localStorage.getItem(`tracer_doc_notes_${docId}`) || '[]'); } catch { return []; }
+}
+function saveDocNotes(docId, notes) {
+  try { localStorage.setItem(`tracer_doc_notes_${docId}`, JSON.stringify(notes)); } catch {}
+}
+function renderStickyNotes() {
+  const viewer = $('doc-viewer');
+  const d = state.selectedDoc;
+  if (!viewer) return;
+  viewer.querySelectorAll('.tracer-sticky-note').forEach((n) => n.remove());
+  if (!d) return;
+  const notes = getDocNotes(d.doc_id);
+  notes.forEach((n, idx) => {
+    const el = document.createElement('div');
+    el.className = 'tracer-sticky-note';
+    el.style.cssText = `position:absolute;top:${16 + idx * 84}px;right:18px;width:220px;background:#fef9c3;border:1px solid #eab308;border-radius:8px;padding:8px 10px;box-shadow:0 4px 12px rgba(15,23,42,0.12);z-index:26;font-size:11.5px;color:#713f12;`;
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-weight:700;">
+        <span>Note · ${(n.author || 'Reviewer').split('@')[0]}</span>
+        <button type="button" data-del-note="${idx}" style="background:none;border:none;color:#92400e;cursor:pointer;font-size:14px;line-height:1;">&times;</button>
+      </div>
+      <div style="white-space:pre-wrap;">${(n.text || '').replace(/</g, '&lt;')}</div>
+    `;
+    el.querySelector('[data-del-note]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cur = getDocNotes(d.doc_id);
+      cur.splice(idx, 1);
+      saveDocNotes(d.doc_id, cur);
+      renderStickyNotes();
+    });
+    viewer.appendChild(el);
+  });
+}
+
+$('redact-add-note')?.addEventListener('click', () => {
+  const d = state.selectedDoc;
+  if (!d) return;
+  const txt = prompt('Enter reviewer sticky note / callout (not burned into productions):');
+  if (!txt || !txt.trim()) return;
+  const cur = getDocNotes(d.doc_id);
+  cur.push({ text: txt.trim(), author: state.user?.email || 'Reviewer', created_at: new Date().toISOString() });
+  saveDocNotes(d.doc_id, cur);
+  renderStickyNotes();
+});
+
+// ===== FIND SIMILAR DOCUMENTS (CONCEPTUAL SIMILARITY) =====
+document.querySelector('[data-ctx="similar"]')?.addEventListener('click', () => {
+  setTimeout(() => {
+    const d = state.selectedDoc;
+    if (!d) return;
+    const tokenize = (doc) => new Set(
+      `${doc.subject || ''} ${doc.filename || doc.file_name || ''} ${doc.extracted_text || doc.text_preview || ''}`
+        .toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 3)
+    );
+    const baseSet = tokenize(d);
+    const scored = (state.docs || [])
+      .filter((x) => x.doc_id !== d.doc_id)
+      .map((x) => {
+        const s = tokenize(x);
+        let inter = 0;
+        baseSet.forEach((w) => { if (s.has(w)) inter++; });
+        const union = baseSet.size + s.size - inter;
+        return { doc: x, pct: union ? Math.round((inter / union) * 100) : 0 };
+      })
+      .filter((r) => r.pct >= 10)
+      .sort((a, b) => b.pct - a.pct)
+      .slice(0, 25);
+
+    const sum = $('related-items-summary');
+    const body = $('related-items-body');
+    if (sum) sum.textContent = `Conceptually similar documents to ${d.control_number || d.doc_id} (${scored.length} matches).`;
+    if (body) {
+      body.innerHTML = scored.length
+        ? `<table class="data-table compact-table"><thead><tr><th>Similarity</th><th>Control #</th><th>Subject / File</th><th>Custodian</th><th>Action</th></tr></thead><tbody>
+            ${scored.map((r) => `<tr>
+              <td><span class="badge badge-ok">${r.pct}%</span></td>
+              <td><code>${r.doc.control_number || r.doc.doc_id}</code></td>
+              <td>${(r.doc.subject || r.doc.filename || '—').replace(/</g, '&lt;')}</td>
+              <td>${r.doc.custodian || '—'}</td>
+              <td><button type="button" class="btn-secondary btn-sm sim-open-btn" data-sim-doc="${r.doc.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
+            </tr>`).join('')}
+          </tbody></table>`
+        : `<div class="empty-box" style="margin:12px;">No conceptually similar documents found for this item.</div>`;
+      body.querySelectorAll('.sim-open-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = (state.docs || []).find((x) => x.doc_id === btn.dataset.simDoc);
+          if (target && typeof selectDocument === 'function') selectDocument(target);
+          $('related-items-modal')?.classList.add('hidden');
+        });
+      });
+    }
+    $('related-items-modal')?.classList.remove('hidden');
+  }, 50);
+});
