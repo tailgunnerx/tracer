@@ -7244,3 +7244,31 @@ $('open-super-admin-btn')?.addEventListener('click', () => {
   $('super-admin-modal')?.classList.remove('hidden');
 });
 $('close-super-admin-modal')?.addEventListener('click', () => $('super-admin-modal')?.classList.add('hidden'));
+
+
+// Friendly introductory empty-state card when Matters Directory has 0 matters
+function renderEmptyMattersWelcome() {
+  const detail = $('matters-detail-pane') || document.querySelector('.matters-right-detail');
+  if (!detail) return;
+  const lc = getMatterLifecycleMap();
+  const active = (state.matters || []).filter((m) => lc[m.matter_code]?.state !== 'Deleted');
+  if (active.length === 0) {
+    detail.innerHTML = `
+      <div style="max-width:540px;margin:48px auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:32px 28px;text-align:center;">
+        <h2 style="margin:0 0 8px;font-size:20px;color:#0f172a;">Thank you for using tracer Discovery</h2>
+        <p class="muted" style="font-size:13.5px;margin:0 0 20px;line-height:1.6;">
+          Your first matter starts here. Configure a dedicated Evidence Vault to begin ingesting, searching, reviewing, and producing case documents.
+        </p>
+        <button type="button" id="empty-setup-first-matter-btn" class="btn-discovery" style="padding:10px 20px;font-size:13.5px;">Set up your first matter here &rarr;</button>
+      </div>
+    `;
+    $('empty-setup-first-matter-btn')?.addEventListener('click', () => $('open-new-matter')?.click());
+  }
+}
+const _origRenderMatters = typeof renderMatters === 'function' ? renderMatters : null;
+if (_origRenderMatters) {
+  renderMatters = function () {
+    _origRenderMatters();
+    renderEmptyMattersWelcome();
+  };
+}
