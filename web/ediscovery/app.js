@@ -3443,7 +3443,11 @@ function renderAdvGroupHtml(g, depth = 0) {
       return `
         <div class="adv-cond-row" draggable="true" data-cid="${it.id}" data-gid="${g.id}">
           <span class="adv-drag-grip" title="Drag to reorder or move between groups">⋮⋮</span>
-          <span class="adv-conn-pill ${idx === 0 ? '' : g.logic === 'OR' ? 'or' : 'and'}">${idx === 0 ? 'WHERE' : g.logic}</span>
+          ${
+            idx === 0
+              ? `<span class="adv-conn-pill">WHERE</span>`
+              : `<select class="adv-conn-pill adv-inline-logic ${g.logic === 'OR' ? 'or' : 'and'}" data-gid="${g.id}" title="Switch group operator between AND / OR" style="cursor:pointer;border:none;font-weight:700;padding:2px 6px;width:auto;"><option value="AND" ${g.logic === 'AND' ? 'selected' : ''}>AND</option><option value="OR" ${g.logic === 'OR' ? 'selected' : ''}>OR</option></select>`
+          }
           <select class="adv-field-sel" data-cid="${it.id}">
             ${ADV_FIELD_CATALOG.map((opt) => `<option value="${opt.key}" ${opt.key === it.field ? 'selected' : ''}>${opt.label}</option>`).join('')}
           </select>
@@ -6724,3 +6728,16 @@ const _ssListEl = $('saved-searches-list');
 if (_ssListEl && typeof MutationObserver !== 'undefined') {
   new MutationObserver(() => decorateSavedSearchFolders()).observe(_ssListEl, { childList: true });
 }
+
+
+// Sync inline AND/OR connector dropdown with its parent group's Match ALL/ANY selector
+document.addEventListener('change', (e) => {
+  const sel = e.target.closest('.adv-inline-logic');
+  if (!sel) return;
+  const gid = sel.dataset.gid;
+  const groupSel = document.querySelector(`.adv-bool-group[data-gid="${gid}"] > .adv-group-head select`);
+  if (groupSel) {
+    groupSel.value = sel.value;
+    groupSel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+});
