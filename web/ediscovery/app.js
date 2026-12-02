@@ -6494,13 +6494,22 @@ function renderStickyNotes() {
 }
 
 $('redact-add-note')?.addEventListener('click', () => {
+  if (!state.selectedDoc) return;
+  const ta = $('sticky-note-textarea');
+  if (ta) ta.value = '';
+  $('sticky-note-modal')?.classList.remove('hidden');
+  ta?.focus();
+});
+$('close-sticky-note-modal')?.addEventListener('click', () => $('sticky-note-modal')?.classList.add('hidden'));
+$('cancel-sticky-note-btn')?.addEventListener('click', () => $('sticky-note-modal')?.classList.add('hidden'));
+$('save-sticky-note-btn')?.addEventListener('click', () => {
   const d = state.selectedDoc;
-  if (!d) return;
-  const txt = prompt('Enter reviewer sticky note / callout (not burned into productions):');
-  if (!txt || !txt.trim()) return;
+  const txt = ($('sticky-note-textarea')?.value || '').trim();
+  if (!d || !txt) return;
   const cur = getDocNotes(d.doc_id);
-  cur.push({ text: txt.trim(), author: state.user?.email || 'Reviewer', created_at: new Date().toISOString() });
+  cur.push({ text: txt, author: state.user?.email || 'Reviewer', created_at: new Date().toISOString() });
   saveDocNotes(d.doc_id, cur);
+  $('sticky-note-modal')?.classList.add('hidden');
   renderStickyNotes();
 });
 

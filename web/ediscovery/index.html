@@ -1782,7 +1782,23 @@
       </div>
     </div>
 
+    <!-- IN-APP STICKY NOTE / CALLOUT MODAL -->
+    <div id="sticky-note-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:440px;width:92vw;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h2 style="margin:0;font-size:16px;">Add Reviewer Sticky Note</h2>
+          <button type="button" id="close-sticky-note-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:0 0 10px;">Reviewer annotations stay internal to the review workspace and are never burned into productions.</p>
+        <textarea id="sticky-note-textarea" rows="4" placeholder="Enter your review note or callout..." style="width:100%;margin-bottom:12px;"></textarea>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" id="cancel-sticky-note-btn" class="btn-secondary">Cancel</button>
+          <button type="button" id="save-sticky-note-btn" class="btn-discovery">Save Sticky Note</button>
+        </div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201ak"></script>
+  <script src="/app.js?v=20261201al"></script>
 </body>
 </html>
