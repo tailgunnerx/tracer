@@ -1910,6 +1910,10 @@
               <option value="shrink">Fix: Shrink-to-Fit Margins</option>
               <option value="native">Fix: Re-Render Native PDF/TIFF</option>
             </select>
+            <label class="btn-secondary btn-sm" style="margin:0;cursor:pointer;padding:4px 10px;font-size:12px;" title="Upload an externally rendered image (PNG, JPG, TIFF, PDF) to replace this page before finalizing production">
+              Replace Image
+              <input id="iqc-replace-file" type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.pdf" style="display:none;" />
+            </label>
             <button type="button" id="iqc-flag-btn" class="btn-secondary btn-sm" style="color:#b91c1c;border-color:#fca5a5;">Flag Cut-Off (F)</button>
             <button type="button" id="iqc-approve-btn" class="btn-discovery btn-sm">Approve Image (A)</button>
           </div>
@@ -2067,6 +2071,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bj"></script>
+  <script src="/app.js?v=20261201bk"></script>
 </body>
 </html>

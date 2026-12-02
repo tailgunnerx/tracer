@@ -8155,17 +8155,21 @@ function renderImageQcModal() {
   }
   const showGuide = Boolean($('iqc-margin-guide')?.checked);
   const isLandscape = st.fix === 'landscape';
+  const customImg = st.customImageUrl;
   const bodyText = (r.d.extracted_text || r.d.body_preview || r.d.subject || 'Rendered production image preview').slice(0, 2600).replace(/</g, '&lt;');
+  const contentHtml = customImg
+    ? `<div style="text-align:center;"><div class="badge badge-ok" style="margin-bottom:8px;font-size:11px;">Custom Replacement Image: ${(st.customImageName || 'Uploaded').replace(/</g, '&lt;')}</div><img src="${customImg}" alt="Replacement Production Image" style="max-width:100%;max-height:360px;object-fit:contain;border:1px solid #e2e8f0;border-radius:4px;" /></div>`
+    : `<pre style="white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.45;color:#1e293b;margin:0;max-height:360px;overflow:auto;">${bodyText}</pre>`;
   stage.innerHTML = `
     <div style="position:relative;width:${isLandscape ? '840px' : '640px'};min-height:460px;background:#ffffff;box-shadow:0 10px 28px rgba(15,23,42,0.18);padding:28px 32px 44px;border:1px solid #cbd5e1;transition:width 0.15s ease;">
       ${showGuide ? '<div style="position:absolute;inset:14px;border:1.5px dashed rgba(239,68,68,0.55);pointer-events:none;" title="Printable Safe-Zone Margin Guide"></div>' : ''}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;font-size:11.5px;">
         <div><strong>${(r.d.file_name || r.d.subject || 'Document').replace(/</g, '&lt;')}</strong> <span class="muted">(${(r.d.custodian || 'Unassigned').replace(/</g, '&lt;')})</span></div>
         <span class="badge ${st.state === 'approved' ? 'badge-ok' : st.state === 'flagged' ? 'badge-warn' : 'badge-open'}">
-          ${st.state === 'approved' ? 'QC Approved' : st.state === 'flagged' ? `Flagged (${st.fix || 'Re-Image'})` : 'Pending QC'}
+          ${st.state === 'approved' ? (customImg ? 'QC Approved (Replaced)' : 'QC Approved') : st.state === 'flagged' ? `Flagged (${st.fix || 'Re-Image'})` : (customImg ? 'Image Replaced (Pending QC)' : 'Pending QC')}
         </span>
       </div>
-      <pre style="white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.45;color:#1e293b;margin:0;max-height:360px;overflow:auto;">${bodyText}</pre>
+      ${contentHtml}
       <div style="position:absolute;left:24px;right:24px;bottom:12px;display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#0f172a;letter-spacing:0.04em;">
         <span>${r.stamp || ''}</span>
         <code>${r.bates}</code>
@@ -8195,7 +8199,18 @@ $('iqc-approve-btn')?.addEventListener('click', () => {
 $('iqc-flag-btn')?.addEventListener('click', () => {
   const r = _iqcRows[_iqcIdx];
   if (!r) return;
-  _iqcStatus[r.bates] = { state: 'flagged', fix: $('iqc-reimage-mode')?.value || 'landscape' };
+  const prev = _iqcStatus[r.bates] || {};
+  _iqcStatus[r.bates] = { ...prev, state: 'flagged', fix: $('iqc-reimage-mode')?.value || 'landscape' };
+  renderImageQcModal();
+});
+$('iqc-replace-file')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  const r = _iqcRows[_iqcIdx];
+  if (!file || !r) return;
+  const url = URL.createObjectURL(file);
+  const prev = _iqcStatus[r.bates] || {};
+  _iqcStatus[r.bates] = { ...prev, state: 'pending', customImageUrl: url, customImageName: file.name };
+  e.target.value = '';
   renderImageQcModal();
 });
 window.addEventListener('keydown', (e) => {
