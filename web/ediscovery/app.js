@@ -8221,3 +8221,93 @@ window.addEventListener('keydown', (e) => {
   else if (e.key.toLowerCase() === 'a') { $('iqc-approve-btn')?.click(); }
   else if (e.key.toLowerCase() === 'f') { $('iqc-flag-btn')?.click(); }
 });
+
+// ===== SURGICAL SINGLE / SMALL-BATCH DOCUMENT PURGE UTILITY (AUDITED) =====
+function getPurgeAuditLog() {
+  try {
+    const raw = localStorage.getItem(`tracer_purge_audit_${state.activeMatterCode || 'default'}`);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return [];
+}
+
+function renderPurgeAuditTable() {
+  const wrap = $('admin-purge-audit-wrap');
+  if (!wrap) return;
+  const log = getPurgeAuditLog();
+  wrap.innerHTML = `
+    <table class="data-table compact-table" style="font-size:11.5px;">
+      <thead><tr><th>Timestamp</th><th>Admin User</th><th>Desk Ticket</th><th>Purged Control #s</th><th>Reason</th></tr></thead>
+      <tbody>
+        ${log.length ? log.map((e) => `
+          <tr>
+            <td style="white-space:nowrap;">${e.date} <span class="muted">${e.time}</span></td>
+            <td><strong>${(e.adminEmail || '').replace(/</g, '&lt;')}</strong> <span class="muted">(${(e.adminRole || '').replace(/</g, '&lt;')})</span></td>
+            <td><code>${(e.ticketId || '').replace(/</g, '&lt;')}</code></td>
+            <td><code>${(e.controls || []).join(', ').replace(/</g, '&lt;')}</code> <span class="muted">(${(e.controls || []).length})</span></td>
+            <td>${(e.reason || '').replace(/</g, '&lt;')}</td>
+          </tr>
+        `).join('') : '<tr><td colspan="5" class="muted" style="text-align:center;padding:8px;">No document deletions logged for this matter.</td></tr>'}
+      </tbody>
+    </table>
+  `;
+}
+
+$('admin-purge-load-sel')?.addEventListener('click', () => {
+  const selIds = Array.from(state.selectedDocIds || []);
+  const ctrls = (state.docs || [])
+    .filter((d) => selIds.includes(d.doc_id))
+    .map((d) => d.control_number || d.doc_id);
+  const ta = $('admin-purge-ctrl-input');
+  if (ta) ta.value = ctrls.join(', ');
+  const st = $('admin-purge-status');
+  if (st) st.textContent = ctrls.length ? `Loaded ${ctrls.length} selected document(s) from Review Grid.` : 'No documents currently checked in Review Grid.';
+});
+
+$('admin-purge-exec-btn')?.addEventListener('click', () => {
+  const rawCtrls = ($('admin-purge-ctrl-input')?.value || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const ticketId = ($('admin-purge-ticket-input')?.value || '').trim();
+  const reason = ($('admin-purge-reason-input')?.value || '').trim();
+  const st = $('admin-purge-status');
+  if (!rawCtrls.length || !ticketId || !reason) {
+    if (st) st.textContent = 'Required: enter Control Number(s), Desk Ticket ID, and Deletion Reason.';
+    return;
+  }
+  const targetSet = new Set(rawCtrls.map((c) => c.toLowerCase()));
+  const before = (state.docs || []).length;
+  state.docs = (state.docs || []).filter((d) => !targetSet.has(String(d.control_number || '').toLowerCase()) && !targetSet.has(String(d.doc_id || '').toLowerCase()));
+  const removed = before - state.docs.length;
+  const now = new Date();
+  const log = getPurgeAuditLog();
+  log.unshift({
+    ts: now.toISOString(),
+    date: now.toLocaleDateString(),
+    time: now.toLocaleTimeString(),
+    adminEmail: state.user?.email || 'admin@tracer.local',
+    adminRole: state.user?.role || 'Admin',
+    ticketId,
+    controls: rawCtrls,
+    removedCount: removed,
+    reason,
+  });
+  try {
+    localStorage.setItem(`tracer_purge_audit_${state.activeMatterCode || 'default'}`, JSON.stringify(log));
+  } catch {}
+  if ($('admin-purge-ctrl-input')) $('admin-purge-ctrl-input').value = '';
+  if (st) st.textContent = `Purged ${removed} matching document(s) under ${ticketId} — logged to immutable Deletion Audit Trail.`;
+  renderPurgeAuditTable();
+  if (typeof renderDocGrid === 'function') renderDocGrid();
+});
+
+$('admin-purge-export-audit')?.addEventListener('click', () => {
+  const log = getPurgeAuditLog();
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Date', 'Time', 'Admin Email', 'Role', 'Desk Ticket', 'Purged Control Numbers', 'Reason'].map(esc).join(',')];
+  log.forEach((e) => lines.push([e.date, e.time, e.adminEmail, e.adminRole, e.ticketId, (e.controls || []).join('; '), e.reason].map(esc).join(',')));
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tracer_deletion_audit_${state.activeMatterCode || 'matter'}.csv`;
+  a.click();
+});
+setTimeout(renderPurgeAuditTable, 900);

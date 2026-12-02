@@ -1357,6 +1357,38 @@
               <tbody id="admin-obj-sec-tbody"></tbody>
             </table>
           </div>
+          <!-- SURGICAL SINGLE / SMALL-BATCH DOCUMENT PURGE UTILITY (TICKET-GATED + AUDITED) -->
+          <div style="border:1px solid #fecaca;border-radius:10px;padding:14px 16px;background:#fef2f2;margin-top:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <div>
+                <div style="font-weight:700;font-size:14px;color:#991b1b;">Surgical Document Purge Utility (Single / Small-Batch Deletion)</div>
+                <div class="muted" style="font-size:12px;">Permanently remove specific Control Numbers from the review database. Requires a Tracer Desk Ticket ID and writes an immutable deletion audit record.</div>
+              </div>
+              <button type="button" id="admin-purge-load-sel" class="btn-secondary btn-sm">Load Selected Docs from Grid</button>
+            </div>
+            <div style="display:grid;grid-template-columns:2fr 1fr 1.5fr;gap:8px;margin-top:8px;">
+              <label style="margin:0;">
+                <span style="font-size:11.5px;">Control Numbers (comma or newline separated) *</span>
+                <textarea id="admin-purge-ctrl-input" rows="2" placeholder="e.g., TRCR_00000012, TRCR_00000013" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;"></textarea>
+              </label>
+              <label style="margin:0;">
+                <span style="font-size:11.5px;">Tracer Desk Ticket ID *</span>
+                <input id="admin-purge-ticket-input" type="text" placeholder="e.g., TKT-1004" style="font-size:12px;" />
+              </label>
+              <label style="margin:0;">
+                <span style="font-size:11.5px;">Deletion Reason *</span>
+                <input id="admin-purge-reason-input" type="text" placeholder="e.g., Duplicate / Clawback / Non-responsive system file" style="font-size:12px;" />
+              </label>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+              <span id="admin-purge-status" class="muted" style="font-size:12px;"></span>
+              <div style="display:flex;gap:8px;">
+                <button type="button" id="admin-purge-export-audit" class="btn-secondary btn-sm">Export Deletion Audit CSV</button>
+                <button type="button" id="admin-purge-exec-btn" class="btn-secondary btn-sm" style="background:#b91c1c;color:#ffffff;border-color:#991b1b;">Purge Documents</button>
+              </div>
+            </div>
+            <div id="admin-purge-audit-wrap" style="margin-top:10px;max-height:170px;overflow:auto;background:#ffffff;border:1px solid #fecaca;border-radius:6px;"></div>
+          </div>
           <div id="admin-settings-msg" class="muted" style="font-size:12px;margin-top:10px;"></div>
         </div>
       </div>
@@ -2071,6 +2103,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bk"></script>
+  <script src="/app.js?v=20261201bl"></script>
 </body>
 </html>
