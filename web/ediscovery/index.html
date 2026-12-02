@@ -325,6 +325,20 @@
                 <option>Litigation Hold (Prevent Deletion)</option>
               </select>
             </label>
+            <label style="grid-column:1/-1;">
+              <span>Admin Storage Vault Root Directory (Physical Per-Matter Isolation)</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <input id="nm-vault-root" type="text" list="nm-vault-root-presets" value="/data/ediscovery/matters" placeholder="/data/ediscovery/matters" style="flex:1;min-width:240px;font-family:ui-monospace,Consolas,monospace;font-size:12px;" />
+                <datalist id="nm-vault-root-presets">
+                  <option value="/data/ediscovery/matters"></option>
+                  <option value="/mnt/nvme-fast/tracer/matters"></option>
+                  <option value="/mnt/san-archive/tracer/matters"></option>
+                  <option value="\\tracer-nas01\ediscovery\matters"></option>
+                </datalist>
+                <span class="badge badge-ok" style="font-size:11px;">Dedicated SQLite DB + Tantivy Index + Natives Vault</span>
+              </div>
+              <span class="muted" style="font-size:11.5px;margin-top:3px;display:block;">Each matter is provisioned in its own isolated directory (<code>&lt;root&gt;/&lt;matter_code&gt;/evidence.db</code>, <code>/index/</code>, <code>/natives/</code>) so a corrupt or archived matter can never affect other matters.</span>
+            </label>
           </div>
         </section>
 
@@ -1996,6 +2010,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bg"></script>
+  <script src="/app.js?v=20261201bh"></script>
 </body>
 </html>
