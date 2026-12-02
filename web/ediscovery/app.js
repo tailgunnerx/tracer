@@ -284,7 +284,74 @@ function renderSmartFilters() {
     : `<span class="muted" style="font-size:11.5px;">No active filters</span>`;
 }
 
+function renderVirtualFoldersTree() {
+  const el = $('virtual-folders-tree');
+  if (!el) return;
+  const docs = state.docs || [];
+  const custMap = new Map();
+  const prefixMap = new Map();
+  docs.forEach((d) => {
+    const c = (d.custodian || 'Unassigned').trim();
+    custMap.set(c, (custMap.get(c) || 0) + 1);
+    const ctrl = String(d.control_number || d.doc_id || '');
+    const m = ctrl.match(/^([A-Za-z0-9]+[-_])/);
+    const pref = m ? m[1].replace(/[-_]$/, '') : 'General';
+    prefixMap.set(pref, (prefixMap.get(pref) || 0) + 1);
+  });
+  const custEntries = Array.from(custMap.entries()).sort((a, b) => b[1] - a[1]);
+  const prefEntries = Array.from(prefixMap.entries()).sort((a, b) => b[1] - a[1]);
+
+  el.innerHTML = `
+    <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;">
+      <span>Virtual Folders</span>
+      <button type="button" id="vf-reset-btn" class="btn-link" style="font-size:10.5px;padding:0;">All (${docs.length})</button>
+    </div>
+    <details open style="margin-bottom:4px;">
+      <summary style="cursor:pointer;font-size:11.5px;font-weight:600;color:#334155;padding:2px 4px;border-radius:4px;background:#f1f5f9;">By Custodian (${custEntries.length})</summary>
+      <div style="padding-left:8px;margin-top:3px;display:flex;flex-direction:column;gap:2px;">
+        ${custEntries.map(([c, cnt]) => `
+          <button type="button" class="vf-cust-btn" data-cust="${c.replace(/"/g, '&quot;')}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;background:${state.activeCustodian === c ? '#dbeafe' : 'transparent'};border:none;border-radius:4px;padding:2px 6px;font-size:11.5px;cursor:pointer;color:#0f172a;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.replace(/</g, '&lt;')}</span>
+            <span class="muted" style="font-size:10.5px;margin-left:6px;">${cnt}</span>
+          </button>
+        `).join('')}
+      </div>
+    </details>
+    <details style="margin-bottom:2px;">
+      <summary style="cursor:pointer;font-size:11.5px;font-weight:600;color:#334155;padding:2px 4px;border-radius:4px;background:#f1f5f9;">By Bates / Prefix (${prefEntries.length})</summary>
+      <div style="padding-left:8px;margin-top:3px;display:flex;flex-direction:column;gap:2px;">
+        ${prefEntries.map(([p, cnt]) => `
+          <button type="button" class="vf-pref-btn" data-pref="${p.replace(/"/g, '&quot;')}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;background:transparent;border:none;border-radius:4px;padding:2px 6px;font-size:11.5px;cursor:pointer;color:#0f172a;">
+            <span><code>${p.replace(/</g, '&lt;')}</code></span>
+            <span class="muted" style="font-size:10.5px;margin-left:6px;">${cnt}</span>
+          </button>
+        `).join('')}
+      </div>
+    </details>
+  `;
+
+  $('vf-reset-btn')?.addEventListener('click', () => {
+    state.activeCustodian = '';
+    if ($('left-search-q')) $('left-search-q').value = '';
+    loadDocuments();
+  });
+  el.querySelectorAll('.vf-cust-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activeCustodian = btn.dataset.cust || '';
+      loadDocuments();
+      renderVirtualFoldersTree();
+    });
+  });
+  el.querySelectorAll('.vf-pref-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if ($('left-search-q')) $('left-search-q').value = btn.dataset.pref || '';
+      loadDocuments();
+    });
+  });
+}
+
 function renderSavedSearches() {
+  renderVirtualFoldersTree();
   const el = $('saved-searches-list');
   if (!el) return;
   if (!state.savedSearches.length) {
@@ -341,8 +408,11 @@ function renderSavedSearches() {
           s.priv ? s.priv : '',
         ].filter(Boolean);
         return `
-          <div class="saved-item" data-saved-idx="${idx}" style="margin-bottom:4px;">
-            <div class="saved-item-name">${s.name.replace(/</g, '&lt;')}</div>
+          <div class="saved-item" data-saved-idx="${idx}" style="margin-bottom:4px;" title="Click to run · Right-click for Dynamic Folder &amp; options">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+              <div class="saved-item-name">${s.name.replace(/</g, '&lt;')}</div>
+              ${s.dynamicFolder ? '<span class="badge badge-ok" style="font-size:9.5px;padding:1px 5px;">Dynamic</span>' : ''}
+            </div>
             <div style="font-size:10.5px;font-family:ui-monospace,Consolas,monospace;color:#64748b;margin-top:1px;">/${path.replace(/</g, '&lt;')}</div>
             ${s.desc ? `<div class="saved-item-meta" style="color:#475569;">${s.desc.replace(/</g, '&lt;')}</div>` : ''}
             <div class="saved-item-meta">${parts.join(' · ') || 'All documents'}</div>
@@ -372,6 +442,68 @@ function renderSavedSearches() {
       state.activePrivilege = s.priv || '';
       state.activeReviewStatus = s.status || '';
       loadDocuments();
+    });
+
+    item.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const idx = Number(item.dataset.savedIdx);
+      const s = state.savedSearches[idx];
+      if (!s) return;
+      document.getElementById('saved-search-ctx-menu')?.remove();
+      const menu = document.createElement('div');
+      menu.id = 'saved-search-ctx-menu';
+      menu.style.cssText = `position:fixed;left:${Math.min(e.clientX, window.innerWidth - 220)}px;top:${Math.min(e.clientY, window.innerHeight - 170)}px;width:210px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,0.18);padding:5px;z-index:9999;display:flex;flex-direction:column;gap:2px;font-size:12px;`;
+      menu.innerHTML = `
+        <button type="button" class="ctx-item" data-act="run" style="width:100%;text-align:left;">Run Search</button>
+        <button type="button" class="ctx-item" data-act="dynamic" style="width:100%;text-align:left;">${s.dynamicFolder ? 'Disable Dynamic Folder' : 'Enable Dynamic Folder (Auto-Update)'}</button>
+        <button type="button" class="ctx-item" data-act="share" style="width:100%;text-align:left;">Copy Internal Share Link</button>
+        <button type="button" class="ctx-item" data-act="move" style="width:100%;text-align:left;">Change Folder Path...</button>
+        <div class="ctx-sep"></div>
+        <button type="button" class="ctx-item" data-act="delete" style="width:100%;text-align:left;color:#b91c1c;">Delete Saved Search</button>
+      `;
+      document.body.appendChild(menu);
+      const closeMenu = () => menu.remove();
+      setTimeout(() => window.addEventListener('click', closeMenu, { once: true }), 0);
+      menu.querySelectorAll('button[data-act]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.act;
+          closeMenu();
+          if (act === 'run') {
+            item.click();
+          } else if (act === 'dynamic') {
+            s.dynamicFolder = !s.dynamicFolder;
+            localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+            renderSavedSearches();
+          } else if (act === 'share') {
+            const params = new URLSearchParams();
+            if (state.activeMatterCode) params.set('matter', state.activeMatterCode);
+            if (s.q) params.set('q', s.q);
+            if (s.custodian) params.set('custodian', s.custodian);
+            if (s.name) params.set('saved', s.name);
+            const shareUrl = `${window.location.origin}/?${params.toString()}`;
+            if (navigator.clipboard?.writeText) {
+              navigator.clipboard.writeText(shareUrl).catch(() => {});
+            }
+            const toast = document.createElement('div');
+            toast.textContent = `Internal share link copied: ${s.name}`;
+            toast.style.cssText = 'position:fixed;bottom:18px;right:18px;background:#0f172a;color:#f8fafc;padding:8px 14px;border-radius:8px;font-size:12px;z-index:99999;box-shadow:0 8px 20px rgba(0,0,0,0.22);';
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 2600);
+          } else if (act === 'move') {
+            const next = window.prompt('Enter folder path (use / for nested folders):', s.folderPath || 'Shared / Team');
+            if (next !== null) {
+              s.folderPath = next.split('/').map((x) => x.trim()).filter(Boolean).join(' / ') || 'Shared / Team';
+              localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+              renderSavedSearches();
+            }
+          } else if (act === 'delete') {
+            state.savedSearches.splice(idx, 1);
+            localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+            renderSavedSearches();
+          }
+        });
+      });
     });
   });
 }
@@ -7754,3 +7886,44 @@ $('ing-auto-folder-custodian-btn')?.addEventListener('click', () => {
   });
   renderPreIngestExplorer();
 });
+
+// ===== RESIZABLE LEFT PANEL (#vrail-left) =====
+(function initLeftPaneResizer() {
+  const rail = $('vrail-left');
+  const leftPane = document.querySelector('.wb-left');
+  if (!rail || !leftPane) return;
+  try {
+    const savedW = Number(localStorage.getItem('tracer_left_pane_w'));
+    if (savedW >= 200 && savedW <= 520) {
+      leftPane.style.width = `${savedW}px`;
+      leftPane.style.flex = `0 0 ${savedW}px`;
+    }
+  } catch {}
+  let dragging = false;
+  let startX = 0;
+  let startW = 0;
+  rail.addEventListener('mousedown', (e) => {
+    if (e.target.closest('#toggle-left-pane-btn')) return;
+    dragging = true;
+    startX = e.clientX;
+    startW = leftPane.getBoundingClientRect().width;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const nextW = Math.max(200, Math.min(520, Math.round(startW + (e.clientX - startX))));
+    leftPane.style.width = `${nextW}px`;
+    leftPane.style.flex = `0 0 ${nextW}px`;
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    try {
+      localStorage.setItem('tracer_left_pane_w', String(Math.round(leftPane.getBoundingClientRect().width)));
+    } catch {}
+  });
+})();

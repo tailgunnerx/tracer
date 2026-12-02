@@ -420,12 +420,13 @@
             </div>
             <button type="button" id="save-current-from-saved" class="btn-discovery btn-sm full-width">+ Save Current Search</button>
           </div>
+          <div id="virtual-folders-tree" style="padding:6px 10px 8px;border-bottom:1px solid #e2e8f0;max-height:210px;overflow:auto;"></div>
           <div id="saved-searches-list" class="saved-scroll"></div>
         </div>
       </aside>
 
-      <!-- Left Vertical Splitter Rail with Centered Collapse Button -->
-      <div class="wb-vrail" id="vrail-left">
+      <!-- Left Vertical Splitter Rail with Centered Collapse Button (Draggable to Resize) -->
+      <div class="wb-vrail" id="vrail-left" style="cursor:col-resize;" title="Drag to resize left panel">
         <button type="button" id="toggle-left-pane-btn" class="wb-vrail-btn" title="Collapse / Expand Left Search &amp; Metadata Panel" aria-label="Toggle Left Panel">◀</button>
       </div>
 
@@ -1992,6 +1993,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bd"></script>
+  <script src="/app.js?v=20261201be"></script>
 </body>
 </html>
