@@ -6826,3 +6826,103 @@ document.addEventListener('change', (e) => {
     groupSel.dispatchEvent(new Event('change', { bubbles: true }));
   }
 });
+
+
+// ===== BATCH ASSIGNMENT & CHECK-IN/OUT DASHBOARD =====
+function getBatchCheckoutMap() {
+  try { return JSON.parse(localStorage.getItem(`tracer_batch_checkouts_${state.activeMatterCode || 'default'}`) || '{}'); } catch { return {}; }
+}
+function saveBatchCheckoutMap(m) {
+  try { localStorage.setItem(`tracer_batch_checkouts_${state.activeMatterCode || 'default'}`, JSON.stringify(m)); } catch {}
+}
+
+function renderBatchDashboardModal() {
+  const docs = state.docs || [];
+  const byBatch = new Map();
+  for (const d of docs) {
+    const bid = d.batch_id || 'UNBATCHED';
+    if (!byBatch.has(bid)) byBatch.set(bid, { total: 0, reviewed: 0 });
+    const rec = byBatch.get(bid);
+    rec.total++;
+    if (d.review_status && d.review_status !== 'Unreviewed') rec.reviewed++;
+  }
+  const checkouts = getBatchCheckoutMap();
+  const sum = $('batch-dash-summary');
+  const body = $('batch-dash-body');
+  if (sum) sum.textContent = `${byBatch.size} active batch(es) across ${docs.length} documents in Matter #${state.activeMatterCode || '—'}.`;
+  if (!body) return;
+  body.innerHTML = `
+    <table class="data-table compact-table">
+      <thead><tr><th>Batch ID</th><th>Progress</th><th style="width:180px;">Checked Out By</th><th style="width:120px;">Action</th></tr></thead>
+      <tbody>
+        ${Array.from(byBatch.entries())
+          .map(([bid, r]) => {
+            const pct = Math.round((r.reviewed / Math.max(1, r.total)) * 100);
+            const owner = checkouts[bid] || '';
+            return `<tr>
+              <td><strong><code>${bid}</code></strong></td>
+              <td>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div style="flex:1;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;"><div style="height:100%;width:${pct}%;background:#10b981;"></div></div>
+                  <span style="font-size:11.5px;min-width:85px;">${r.reviewed}/${r.total} (${pct}%)</span>
+                </div>
+              </td>
+              <td>${owner ? `<span class="badge badge-open">${owner}</span>` : '<span class="muted">Available</span>'}</td>
+              <td><button type="button" class="btn-secondary btn-sm batch-co-btn" data-bid="${bid}" style="padding:2px 8px;font-size:11px;">${owner ? 'Check In' : 'Check Out'}</button></td>
+            </tr>`;
+          })
+          .join('')}
+      </tbody>
+    </table>
+  `;
+  body.querySelectorAll('.batch-co-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = getBatchCheckoutMap();
+      const bid = btn.dataset.bid;
+      if (m[bid]) delete m[bid];
+      else m[bid] = state.user?.email || 'reviewer@tracerlegal.com';
+      saveBatchCheckoutMap(m);
+      renderBatchDashboardModal();
+    });
+  });
+}
+$('open-batch-dash-modal')?.addEventListener('click', () => { renderBatchDashboardModal(); $('batch-dash-modal')?.classList.remove('hidden'); });
+$('close-batch-dash-modal')?.addEventListener('click', () => $('batch-dash-modal')?.classList.add('hidden'));
+
+// ===== GRANULAR OBJECT-LEVEL SECURITY MATRIX (MATTER ADMIN) =====
+const DEFAULT_OBJ_SEC = [
+  { id: 'saved_folders', name: 'Saved Search Folders (Shared)', admin: true, assoc: true, reviewer: true },
+  { id: 'markup_primary', name: 'Markup Set: Primary Redactions', admin: true, assoc: true, reviewer: true },
+  { id: 'markup_aeo', name: 'Markup Set: Attorney-Eyes-Only (AEO)', admin: true, assoc: true, reviewer: false },
+  { id: 'prod_sets', name: 'Production Sets & Load File Export', admin: true, assoc: true, reviewer: false },
+  { id: 'phs_config', name: 'Persistent Highlight Set Configuration', admin: true, assoc: false, reviewer: false },
+];
+
+function renderObjectSecurityMatrix() {
+  const tbody = $('admin-obj-sec-tbody');
+  if (!tbody) return;
+  const key = `tracer_obj_sec_${state.activeMatterCode || 'default'}`;
+  let rows = DEFAULT_OBJ_SEC;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (Array.isArray(saved) && saved.length) rows = saved;
+  } catch {}
+  tbody.innerHTML = rows
+    .map(
+      (r, idx) => `<tr>
+        <td><strong>${r.name}</strong></td>
+        <td><input type="checkbox" data-os-idx="${idx}" data-os-role="admin" ${r.admin ? 'checked' : ''} disabled style="width:auto;" /></td>
+        <td><input type="checkbox" data-os-idx="${idx}" data-os-role="assoc" ${r.assoc ? 'checked' : ''} style="width:auto;cursor:pointer;" /></td>
+        <td><input type="checkbox" data-os-idx="${idx}" data-os-role="reviewer" ${r.reviewer ? 'checked' : ''} style="width:auto;cursor:pointer;" /></td>
+      </tr>`
+    )
+    .join('');
+  tbody.querySelectorAll('input[data-os-idx]:not(:disabled)').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      rows[Number(cb.dataset.osIdx)][cb.dataset.osRole] = cb.checked;
+      try { localStorage.setItem(key, JSON.stringify(rows)); } catch {}
+    });
+  });
+}
+renderObjectSecurityMatrix();
+document.querySelector('[data-asub="settings"]')?.addEventListener('click', renderObjectSecurityMatrix);
