@@ -1547,7 +1547,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(login_resp.status(), StatusCode::FORBIDDEN);
+        assert_eq!(login_resp.status(), StatusCode::UNAUTHORIZED);
 
         let desk_jwt = sign_jwt(
             "secret",
