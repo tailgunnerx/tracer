@@ -6286,3 +6286,81 @@ $('doc-viewer')?.addEventListener('click', (e) => {
   const target = (state.docs || []).find((x) => x.doc_id === chip.dataset.attDoc);
   if (target && typeof selectDocument === 'function') selectDocument(target);
 });
+
+// ===== NATIVE EXCEL CELL REDACTIONS (NO TIFF CONVERSION REQUIRED) =====
+function getExcelRedactions(docId) {
+  try { return JSON.parse(localStorage.getItem(`tracer_xl_redactions_${docId}`) || '{}'); } catch { return {}; }
+}
+function saveExcelRedactions(docId, map) {
+  try { localStorage.setItem(`tracer_xl_redactions_${docId}`, JSON.stringify(map)); } catch {}
+}
+
+function decorateExcelViewerWithRedactions() {
+  const viewer = $('doc-viewer');
+  const d = state.selectedDoc;
+  if (!viewer || !d) return;
+  const toolbar = viewer.querySelector('.xl-toolbar');
+  if (!toolbar) return;
+
+  if (!toolbar.querySelector('#xl-redact-cell-btn')) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'xl-redact-cell-btn';
+    btn.className = 'btn-secondary btn-sm';
+    btn.style.cssText = 'padding:3px 8px;font-size:11.5px;color:#991b1b;border-color:#fca5a5;background:#fef2f2;';
+    btn.textContent = 'Redact Selected Cell';
+    btn.addEventListener('click', () => {
+      const sel = viewer.querySelector('.xlsx-table td.xl-selected');
+      if (!sel) return;
+      const cellRef = viewer.querySelector('.xl-cell-ref')?.textContent?.trim() || `${sel.parentElement.rowIndex}:${sel.cellIndex}`;
+      const activeSheet = viewer.querySelector('.xlsx-sheet-tab.active')?.textContent?.trim() || 'Sheet1';
+      const key = `${activeSheet}!${cellRef}`;
+      const map = getExcelRedactions(d.doc_id);
+      if (map[key]) {
+        delete map[key];
+      } else {
+        map[key] = { orig: sel.dataset.xlOrig || sel.textContent || '', author: state.user?.email || 'Reviewer' };
+      }
+      saveExcelRedactions(d.doc_id, map);
+      applyExcelCellMasks();
+    });
+    toolbar.appendChild(btn);
+  }
+  applyExcelCellMasks();
+}
+
+function applyExcelCellMasks() {
+  const viewer = $('doc-viewer');
+  const d = state.selectedDoc;
+  if (!viewer || !d) return;
+  const activeSheet = viewer.querySelector('.xlsx-sheet-tab.active')?.textContent?.trim() || 'Sheet1';
+  const map = getExcelRedactions(d.doc_id);
+  const cols = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  viewer.querySelectorAll('.xlsx-table tbody tr').forEach((tr, rIdx) => {
+    Array.from(tr.children).forEach((td, cIdx) => {
+      if (cIdx === 0 || td.classList.contains('xlsx-row-num')) return;
+      const colLetter = cols[cIdx - 1] || `C${cIdx}`;
+      const key = `${activeSheet}!${colLetter}${rIdx + 1}`;
+      if (!td.dataset.xlOrig) td.dataset.xlOrig = td.textContent || '';
+      if (map[key]) {
+        td.textContent = '[REDACTED]';
+        td.style.background = '#0f172a';
+        td.style.color = '#ffffff';
+        td.style.fontWeight = '700';
+        td.title = `Native Excel Redaction (${key}) — select and click Redact Selected Cell to unredact`;
+      } else if (td.textContent === '[REDACTED]') {
+        td.textContent = td.dataset.xlOrig;
+        td.style.background = '';
+        td.style.color = '';
+        td.style.fontWeight = '';
+        td.title = '';
+      }
+    });
+  });
+}
+
+if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
+  new MutationObserver(() => {
+    if (_hlViewerEl.querySelector('.xl-toolbar')) decorateExcelViewerWithRedactions();
+  }).observe(_hlViewerEl, { childList: true, subtree: true });
+}
