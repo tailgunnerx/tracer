@@ -1493,7 +1493,7 @@ async fn main() -> Result<()> {
     );
 
     let engine = Arc::new(VaultEngine::open(&data_dir)?);
-    engine.seed_demo_if_empty()?;
+    // Clean-slate startup: do not auto-seed demo matters or sample documents.
 
     let state = DiscoveryState {
         engine,
