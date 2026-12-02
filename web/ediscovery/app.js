@@ -8237,17 +8237,18 @@ function renderPurgeAuditTable() {
   const log = getPurgeAuditLog();
   wrap.innerHTML = `
     <table class="data-table compact-table" style="font-size:11.5px;">
-      <thead><tr><th>Timestamp</th><th>Admin User</th><th>Desk Ticket</th><th>Purged Control #s</th><th>Reason</th></tr></thead>
+      <thead><tr><th>Timestamp</th><th>Admin User</th><th>Desk Ticket</th><th>Scope</th><th>Purged Control #s</th><th>Reason</th></tr></thead>
       <tbody>
         ${log.length ? log.map((e) => `
           <tr>
             <td style="white-space:nowrap;">${e.date} <span class="muted">${e.time}</span></td>
             <td><strong>${(e.adminEmail || '').replace(/</g, '&lt;')}</strong> <span class="muted">(${(e.adminRole || '').replace(/</g, '&lt;')})</span></td>
             <td><code>${(e.ticketId || '').replace(/</g, '&lt;')}</code></td>
+            <td><span class="badge badge-warn" style="font-size:10px;">${(e.scopeLabel || 'Entire Document').replace(/</g, '&lt;')}</span></td>
             <td><code>${(e.controls || []).join(', ').replace(/</g, '&lt;')}</code> <span class="muted">(${(e.controls || []).length})</span></td>
             <td>${(e.reason || '').replace(/</g, '&lt;')}</td>
           </tr>
-        `).join('') : '<tr><td colspan="5" class="muted" style="text-align:center;padding:8px;">No document deletions logged for this matter.</td></tr>'}
+        `).join('') : '<tr><td colspan="6" class="muted" style="text-align:center;padding:8px;">No document deletions logged for this matter.</td></tr>'}
       </tbody>
     </table>
   `;
@@ -8266,6 +8267,16 @@ $('admin-purge-load-sel')?.addEventListener('click', () => {
 
 $('admin-purge-exec-btn')?.addEventListener('click', () => {
   const rawCtrls = ($('admin-purge-ctrl-input')?.value || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const scope = $('admin-purge-scope')?.value || 'all';
+  const scopeLabels = {
+    all: 'Entire Document',
+    text: 'Rendered Text / OCR Only',
+    image: 'Rendered Image Only',
+    'text+image': 'Rendered Text & Image Only',
+    native: 'Native File Only',
+    metadata: 'Metadata Overlay Only',
+  };
+  const scopeLabel = scopeLabels[scope] || 'Entire Document';
   const ticketId = ($('admin-purge-ticket-input')?.value || '').trim();
   const reason = ($('admin-purge-reason-input')?.value || '').trim();
   const st = $('admin-purge-status');
@@ -8274,9 +8285,37 @@ $('admin-purge-exec-btn')?.addEventListener('click', () => {
     return;
   }
   const targetSet = new Set(rawCtrls.map((c) => c.toLowerCase()));
-  const before = (state.docs || []).length;
-  state.docs = (state.docs || []).filter((d) => !targetSet.has(String(d.control_number || '').toLowerCase()) && !targetSet.has(String(d.doc_id || '').toLowerCase()));
-  const removed = before - state.docs.length;
+  let affected = 0;
+  if (scope === 'all') {
+    const before = (state.docs || []).length;
+    state.docs = (state.docs || []).filter((d) => !targetSet.has(String(d.control_number || '').toLowerCase()) && !targetSet.has(String(d.doc_id || '').toLowerCase()));
+    affected = before - state.docs.length;
+  } else {
+    (state.docs || []).forEach((d) => {
+      if (targetSet.has(String(d.control_number || '').toLowerCase()) || targetSet.has(String(d.doc_id || '').toLowerCase())) {
+        affected++;
+        if (scope === 'text' || scope === 'text+image') {
+          d.extracted_text = '';
+          d.body_preview = '';
+        }
+        if (scope === 'image' || scope === 'text+image') {
+          d.rendered_image_purged = true;
+          Object.keys(_iqcStatus).forEach((k) => {
+            if (_iqcStatus[k]?.customImageUrl) delete _iqcStatus[k].customImageUrl;
+          });
+        }
+        if (scope === 'native') {
+          d.native_purged = true;
+          d.file_path = '';
+        }
+        if (scope === 'metadata') {
+          d.custodian = '';
+          d.subject = '';
+          d.metadata_overlay_purged = true;
+        }
+      }
+    });
+  }
   const now = new Date();
   const log = getPurgeAuditLog();
   log.unshift({
@@ -8286,15 +8325,17 @@ $('admin-purge-exec-btn')?.addEventListener('click', () => {
     adminEmail: state.user?.email || 'admin@tracer.local',
     adminRole: state.user?.role || 'Admin',
     ticketId,
+    scope,
+    scopeLabel,
     controls: rawCtrls,
-    removedCount: removed,
+    removedCount: affected,
     reason,
   });
   try {
     localStorage.setItem(`tracer_purge_audit_${state.activeMatterCode || 'default'}`, JSON.stringify(log));
   } catch {}
   if ($('admin-purge-ctrl-input')) $('admin-purge-ctrl-input').value = '';
-  if (st) st.textContent = `Purged ${removed} matching document(s) under ${ticketId} — logged to immutable Deletion Audit Trail.`;
+  if (st) st.textContent = `Purged [${scopeLabel}] on ${affected} matching document(s) under ${ticketId} — logged to immutable Deletion Audit Trail.`;
   renderPurgeAuditTable();
   if (typeof renderDocGrid === 'function') renderDocGrid();
 });
