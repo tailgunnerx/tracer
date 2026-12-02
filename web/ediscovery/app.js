@@ -1056,6 +1056,38 @@ function renderDocumentPreview() {
     const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes(ext);
     const isAudio = ['mp3', 'wav', 'm4a', 'ogg', 'flac'].includes(ext);
     const isVideo = ['mp4', 'webm', 'mov'].includes(ext);
+    const isDocx = ext === 'docx';
+    const isShortMsg = ext === 'rsmf' || /slack|teams|sms|imessage|whatsapp/i.test(d.filename || d.subject || '');
+    if (isDocx && typeof mammoth !== 'undefined') {
+      const nativeUrl = `/api/documents/${encodeURIComponent(d.doc_id)}/native`;
+      $('doc-viewer').innerHTML = `<div class="empty-box" style="padding:20px;">Rendering rich native Word document (.docx)...</div>`;
+      fetch(nativeUrl, { headers: { Authorization: `Bearer ${state.token}` } })
+        .then((r) => r.arrayBuffer())
+        .then((buf) => mammoth.convertToHtml({ arrayBuffer: buf }))
+        .then((res) => {
+          $('doc-viewer').innerHTML = `<div style="max-width:820px;margin:12px auto;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:28px 34px;box-shadow:0 4px 14px rgba(15,23,42,0.05);line-height:1.65;color:#1e293b;">${res.value || '<p class="muted">(Empty Word document)</p>'}</div>`;
+        })
+        .catch(() => {
+          $('doc-viewer').innerHTML = `<pre style="white-space:pre-wrap;padding:16px;">${safeText}</pre>`;
+        });
+      return;
+    }
+    if (isShortMsg) {
+      const lines = (state.selectedDocText || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const bubbles = lines.map((line, i) => {
+        const m = line.match(/^\[?([^\]]{2,28})\]?\s+([^:]{2,32}):\s*(.+)$/);
+        const ts = m ? m[1] : `Msg #${i + 1}`;
+        const sender = m ? m[2] : (d.custodian || 'Participant');
+        const msg = m ? m[3] : line;
+        const isRight = i % 2 === 1;
+        return `<div style="display:flex;flex-direction:column;align-items:${isRight ? 'flex-end' : 'flex-start'};margin-bottom:10px;">
+          <div style="font-size:10.5px;color:#64748b;margin-bottom:2px;"><strong>${sender.replace(/</g, '&lt;')}</strong> · ${ts.replace(/</g, '&lt;')}</div>
+          <div style="max-width:74%;padding:8px 12px;border-radius:12px;background:${isRight ? '#eff6ff' : '#f1f5f9'};border:1px solid ${isRight ? '#bfdbfe' : '#e2e8f0'};color:#0f172a;font-size:12.5px;">${msg.replace(/</g, '&lt;')}</div>
+        </div>`;
+      }).join('');
+      $('doc-viewer').innerHTML = `<div style="max-width:760px;margin:12px auto;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px 20px;"><div style="font-size:12px;font-weight:600;color:#1e40af;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">Short Message Timeline (RSMF / Chat) — ${(d.filename || d.control_number).replace(/</g, '&lt;')}</div>${bubbles || '<div class="muted">No messages found.</div>'}</div>`;
+      return;
+    }
     if (isAudio || isVideo) {
       const mediaUrl = `/api/documents/${encodeURIComponent(d.doc_id)}/native?token=${encodeURIComponent(state.token || '')}`;
       $('doc-viewer').innerHTML = `
