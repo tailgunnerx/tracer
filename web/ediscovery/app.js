@@ -7430,3 +7430,33 @@ $('csv-merge-dt-btn')?.addEventListener('click', () => {
   if ($('csv-merge-msg')) $('csv-merge-msg').textContent = `Merged "${_csvHeaders[dIdx]}" + "${_csvHeaders[tIdx]}" into SentDateTime_Merged.`;
   renderCsvMapperPreview();
 });
+
+
+// ===== PASSWORD BANK (.TXT PASSWORD LIST UPLOAD & PER-MATTER STORAGE) =====
+function syncPasswordBankCount() {
+  const ta = $('ing-pw-bank');
+  const badge = $('ing-pw-count');
+  if (!ta || !badge) return;
+  const lines = ta.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  badge.textContent = `${lines.length} password${lines.length === 1 ? '' : 's'}`;
+  try {
+    localStorage.setItem(`tracer_pw_bank_${state.activeMatterCode || 'default'}`, ta.value);
+  } catch {}
+}
+
+$('ing-pw-bank')?.addEventListener('input', syncPasswordBankCount);
+$('ing-pw-file')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const ta = $('ing-pw-bank');
+    if (ta) {
+      const existing = ta.value.trim();
+      const incoming = String(reader.result || '').trim();
+      ta.value = existing ? `${existing}\n${incoming}` : incoming;
+      syncPasswordBankCount();
+    }
+  };
+  reader.readAsText(file);
+});

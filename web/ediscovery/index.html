@@ -779,10 +779,24 @@
                 <span title="Use Single-Threaded (1 Worker) for loads that must be ingested in strict sequential filename order — such as front-and-back scanned checks (e.g., Bank of America check PNGs) or sequential paper/bank statements where independent files must stay in exact order." style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:700;cursor:help;">i</span>
               </span>
               <select id="ing-threading-mode">
-                <option value="parallel">Multi-Threaded (Parallel — Fastest Throughput)</option>
+                <option value="parallel" selected>Multi-Threaded (Parallel — Fastest Throughput)</option>
                 <option value="sequential_1">Single-Threaded (1 Worker — Strict Sequential Order)</option>
               </select>
             </label>
+            <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#0f172a;">
+                  <span>Password Bank (Auto-Unlock Encrypted Files)</span>
+                  <span title="Upload a .txt file (one password per line) or paste passwords below. During ingestion, encrypted ZIP, PDF, Office, and PST files are automatically tested against this Password Bank before being quarantined." style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:700;cursor:help;">i</span>
+                  <span id="ing-pw-count" class="badge badge-open" style="font-size:10.5px;">0 passwords</span>
+                </span>
+                <label class="btn-secondary btn-sm" style="margin:0;cursor:pointer;padding:3px 10px;font-size:11.5px;">
+                  Upload .txt Password List
+                  <input id="ing-pw-file" type="file" accept=".txt,.csv" style="display:none;" />
+                </label>
+              </div>
+              <textarea id="ing-pw-bank" rows="2" placeholder="Optional: paste passwords (one per line) or upload a .txt password list..." style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;"></textarea>
+            </div>
             <label>
               <span>Evidence Files (.zip, .tar, .eml, .txt, .csv, .png, .jpg)</span>
               <input id="ing-files" type="file" multiple required />
@@ -1925,6 +1939,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201ba"></script>
+  <script src="/app.js?v=20261201bb"></script>
 </body>
 </html>
