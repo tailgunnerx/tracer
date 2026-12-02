@@ -7160,7 +7160,7 @@ function renderSuperAdminModal() {
               <td>${(m.client || '—').replace(/</g, '&lt;')}</td>
               <td><span class="badge ${badgeCls}">${st}</span></td>
               <td style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="btn-secondary btn-sm sa-pause-btn" data-sa-code="${m.matter_code}" ${isArchived ? 'disabled' : ''}>${isPaused ? 'Resume Matter' : 'Pause (Kick Users)'}</button>
+                <button type="button" class="btn-secondary btn-sm sa-pause-btn" data-sa-code="${m.matter_code}" ${isArchived ? 'disabled' : ''}>${isPaused ? 'Resume' : 'Pause'}</button>
                 <button type="button" class="btn-secondary btn-sm sa-archive-btn" data-sa-code="${m.matter_code}">${isArchived ? 'Export Archive' : 'Archive & Export'}</button>
                 ${isArchived ? `<button type="button" class="btn-secondary btn-sm sa-unarchive-btn" data-sa-code="${m.matter_code}" style="color:#047857;border-color:#6ee7b7;background:#ecfdf5;">Unarchive</button>` : ''}
                 <button type="button" class="btn-secondary btn-sm sa-delete-btn" data-sa-code="${m.matter_code}" ${!isArchived ? 'disabled title="Matter must be Archived before it can be deleted"' : ''} style="${isArchived ? 'color:#b91c1c;border-color:#fca5a5;background:#fef2f2;' : 'opacity:0.45;cursor:not-allowed;'}">Delete</button>
