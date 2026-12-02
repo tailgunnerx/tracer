@@ -403,6 +403,15 @@
 
         <div id="left-pane-saved" class="left-pane hidden">
           <div class="left-search-wrap">
+            <div style="display:flex;gap:4px;margin-bottom:6px;">
+              <select id="saved-folder-filter" style="flex:1;padding:3px 6px;font-size:11.5px;">
+                <option value="all">All Folders</option>
+                <option value="Shared / Team">Shared / Team</option>
+                <option value="Private (Only Me)">Private (Only Me)</option>
+                <option value="Privilege & QC">Privilege &amp; QC</option>
+                <option value="Production Sets">Production Sets</option>
+              </select>
+            </div>
             <button type="button" id="save-current-from-saved" class="btn-discovery btn-sm full-width">+ Save Current Search</button>
           </div>
           <div id="saved-searches-list" class="saved-scroll"></div>
@@ -1774,6 +1783,6 @@
     </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201aj"></script>
+  <script src="/app.js?v=20261201ak"></script>
 </body>
 </html>

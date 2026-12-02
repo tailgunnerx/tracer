@@ -6655,3 +6655,44 @@ $('vs-run-btn')?.addEventListener('click', () => {
   if (cnt) cnt.textContent = `${matched} / ${docs.length} docs (Visual Search)`;
   $('visual-search-modal')?.classList.add('hidden');
 });
+
+
+// ===== SAVED SEARCH FOLDERS & PERMISSIONS (PRIVATE VS SHARED) =====
+function getSavedSearchFoldersMeta() {
+  try { return JSON.parse(localStorage.getItem('tracer_saved_search_folders') || '{}'); } catch { return {}; }
+}
+function setSavedSearchFolderMeta(name, folder, scope) {
+  const m = getSavedSearchFoldersMeta();
+  m[name] = { folder, scope, owner: state.user?.email || 'me' };
+  try { localStorage.setItem('tracer_saved_search_folders', JSON.stringify(m)); } catch {}
+}
+
+function decorateSavedSearchFolders() {
+  const list = $('saved-searches-list');
+  if (!list) return;
+  const activeFolder = $('saved-folder-filter')?.value || 'all';
+  const meta = getSavedSearchFoldersMeta();
+  list.querySelectorAll('.saved-item, button, div[data-saved-id]').forEach((item) => {
+    const label = (item.textContent || '').trim().slice(0, 60);
+    if (!label) return;
+    const info = meta[label] || {
+      folder: /priv|qc/i.test(label) ? 'Privilege & QC' : /prod/i.test(label) ? 'Production Sets' : 'Shared / Team',
+      scope: 'Shared',
+    };
+    if (!item.querySelector('.ss-folder-pill')) {
+      const pill = document.createElement('span');
+      pill.className = 'ss-folder-pill';
+      pill.style.cssText = 'display:inline-block;margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;';
+      pill.textContent = `${info.folder} · ${info.scope}`;
+      item.appendChild(pill);
+    }
+    const visible = activeFolder === 'all' || info.folder === activeFolder;
+    item.style.display = visible ? '' : 'none';
+  });
+}
+
+$('saved-folder-filter')?.addEventListener('change', decorateSavedSearchFolders);
+const _ssListEl = $('saved-searches-list');
+if (_ssListEl && typeof MutationObserver !== 'undefined') {
+  new MutationObserver(() => decorateSavedSearchFolders()).observe(_ssListEl, { childList: true });
+}
