@@ -6553,3 +6553,105 @@ document.querySelector('[data-ctx="similar"]')?.addEventListener('click', () => 
     $('related-items-modal')?.classList.remove('hidden');
   }, 50);
 });
+
+
+// ===== VISUAL SEARCH BUILDER & DTSEARCH PROXIMITY / WILDCARD / BOOLEAN ENGINE =====
+function evalDtSearchText(haystack, query) {
+  const hay = (haystack || '').toLowerCase();
+  const q = (query || '').trim();
+  if (!q) return true;
+  const proxMatch = q.match(/^(\S+)\s+w\/(\d+)\s+(\S+)$/i);
+  if (proxMatch) {
+    const [, t1, nStr, t2] = proxMatch;
+    const n = Number(nStr) || 5;
+    const w1 = t1.toLowerCase().replace(/\*/g, '[a-z0-9]*');
+    const w2 = t2.toLowerCase().replace(/\*/g, '[a-z0-9]*');
+    const r1 = new RegExp(`\\b${w1}\\b(?:\\W+\\w+){0,${n}}\\W+\\b${w2}\\b`, 'i');
+    const r2 = new RegExp(`\\b${w2}\\b(?:\\W+\\w+){0,${n}}\\W+\\b${w1}\\b`, 'i');
+    return r1.test(hay) || r2.test(hay);
+  }
+  if (q.includes('*')) {
+    const re = new RegExp(q.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '\\w*'), 'i');
+    return re.test(hay);
+  }
+  if (q.startsWith('"') && q.endsWith('"') && q.length > 2) {
+    return hay.includes(q.slice(1, -1).toLowerCase());
+  }
+  return hay.includes(q.toLowerCase());
+}
+
+let _vsConditions = [
+  { field: 'full_text', op: 'contains', val: '' },
+  { field: 'custodian', op: 'contains', val: '' },
+];
+
+function renderVisualSearchConditions() {
+  const host = $('vs-conditions-list');
+  if (!host) return;
+  host.innerHTML = _vsConditions
+    .map(
+      (c, idx) => `<div style="display:flex;gap:6px;align-items:center;">
+        <select data-vs-field="${idx}" style="width:165px;padding:5px 8px;font-size:12px;">
+          <option value="full_text" ${c.field === 'full_text' ? 'selected' : ''}>Full Text / dtSearch</option>
+          <option value="subject" ${c.field === 'subject' ? 'selected' : ''}>Email Subject</option>
+          <option value="filename" ${c.field === 'filename' ? 'selected' : ''}>File Name</option>
+          <option value="custodian" ${c.field === 'custodian' ? 'selected' : ''}>Custodian</option>
+          <option value="magic_file_type" ${c.field === 'magic_file_type' ? 'selected' : ''}>File Type</option>
+          <option value="review_status" ${c.field === 'review_status' ? 'selected' : ''}>Review Status</option>
+          <option value="privilege_tag" ${c.field === 'privilege_tag' ? 'selected' : ''}>Privilege Tag</option>
+        </select>
+        <select data-vs-op="${idx}" style="width:130px;padding:5px 8px;font-size:12px;">
+          <option value="contains" ${c.op === 'contains' ? 'selected' : ''}>Contains / dtSearch</option>
+          <option value="equals" ${c.op === 'equals' ? 'selected' : ''}>Equals</option>
+          <option value="not_contains" ${c.op === 'not_contains' ? 'selected' : ''}>Does Not Contain</option>
+        </select>
+        <input type="text" data-vs-val="${idx}" value="${(c.val || '').replace(/"/g, '&quot;')}" placeholder="e.g., SpaceX w/5 valuation OR stem*" style="flex:1;padding:5px 8px;font-size:12px;" />
+        <button type="button" class="btn-secondary btn-sm" data-vs-rm="${idx}" style="color:#b91c1c;">&times;</button>
+      </div>`
+    )
+    .join('');
+
+  host.querySelectorAll('[data-vs-field]').forEach((el) => el.addEventListener('change', () => { _vsConditions[Number(el.dataset.vsField)].field = el.value; }));
+  host.querySelectorAll('[data-vs-op]').forEach((el) => el.addEventListener('change', () => { _vsConditions[Number(el.dataset.vsOp)].op = el.value; }));
+  host.querySelectorAll('[data-vs-val]').forEach((el) => el.addEventListener('input', () => { _vsConditions[Number(el.dataset.vsVal)].val = el.value; }));
+  host.querySelectorAll('[data-vs-rm]').forEach((el) => el.addEventListener('click', () => {
+    _vsConditions.splice(Number(el.dataset.vsRm), 1);
+    renderVisualSearchConditions();
+  }));
+}
+
+$('open-visual-search-modal')?.addEventListener('click', () => { renderVisualSearchConditions(); $('visual-search-modal')?.classList.remove('hidden'); });
+$('close-visual-search-modal')?.addEventListener('click', () => $('visual-search-modal')?.classList.add('hidden'));
+$('vs-add-cond-btn')?.addEventListener('click', () => { _vsConditions.push({ field: 'full_text', op: 'contains', val: '' }); renderVisualSearchConditions(); });
+$('vs-reset-btn')?.addEventListener('click', () => {
+  _vsConditions = [{ field: 'full_text', op: 'contains', val: '' }];
+  renderVisualSearchConditions();
+  applyGridPagination();
+  $('visual-search-modal')?.classList.add('hidden');
+});
+$('vs-run-btn')?.addEventListener('click', () => {
+  const logic = $('vs-logic')?.value || 'AND';
+  const active = _vsConditions.filter((c) => (c.val || '').trim());
+  const docs = state.docs || [];
+  const rows = Array.from(document.querySelectorAll('#docs-tbody tr'));
+  if (!active.length) { applyGridPagination(); $('visual-search-modal')?.classList.add('hidden'); return; }
+  let matched = 0;
+  rows.forEach((tr, idx) => {
+    const d = docs[idx];
+    if (!d) return;
+    const evalCond = (c) => {
+      const target = c.field === 'full_text'
+        ? `${d.subject || ''} ${d.filename || d.file_name || ''} ${d.extracted_text || d.text_preview || ''} ${d.custodian || ''}`
+        : String(d[c.field] || '');
+      if (c.op === 'equals') return target.trim().toLowerCase() === c.val.trim().toLowerCase();
+      if (c.op === 'not_contains') return !evalDtSearchText(target, c.val);
+      return evalDtSearchText(target, c.val);
+    };
+    const ok = logic === 'AND' ? active.every(evalCond) : active.some(evalCond);
+    tr.style.display = ok ? '' : 'none';
+    if (ok) matched++;
+  });
+  const cnt = $('review-hit-count');
+  if (cnt) cnt.textContent = `${matched} / ${docs.length} docs (Visual Search)`;
+  $('visual-search-modal')?.classList.add('hidden');
+});

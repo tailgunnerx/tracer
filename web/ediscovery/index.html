@@ -435,6 +435,7 @@
                   <div style="font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;padding:4px 8px;">Document Grid Tools</div>
                   <button type="button" id="toggle-inline-col-filters" class="ctx-item" style="width:100%;text-align:left;">Toggle Column Filters</button>
                   <button type="button" id="toggle-pivot-dashboard" class="ctx-item" style="width:100%;text-align:left;">Pivot Dashboard</button>
+                  <button type="button" id="open-visual-search-modal" class="ctx-item" style="width:100%;text-align:left;">Visual Search Builder (dtSearch)</button>
                   <button type="button" id="open-mass-edit-modal" class="ctx-item" style="width:100%;text-align:left;">Mass Edit &amp; Tagging</button>
                   <button type="button" id="open-tally-modal" class="ctx-item" style="width:100%;text-align:left;">Column Tally</button>
                   <button type="button" id="open-str-modal" class="ctx-item" style="width:100%;text-align:left;">Search Term Report (STR)</button>
@@ -1745,7 +1746,34 @@
       </div>
     </div>
 
+    <!-- VISUAL SEARCH BUILDER & DTSEARCH PROXIMITY MODAL -->
+    <div id="visual-search-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:780px;width:94vw;max-height:86vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Visual Search Builder &amp; dtSearch Query Engine</h2>
+            <p class="muted" style="font-size:12px;margin:2px 0 0;">Combine metadata conditions with <code>AND</code>/<code>OR</code> logic, or use <code>w/N</code> proximity, <code>"exact phrases"</code>, and <code>stem*</code> wildcards.</p>
+          </div>
+          <button type="button" id="close-visual-search-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;margin:8px 0;font-size:12px;">
+          <span>Match:</span>
+          <select id="vs-logic" style="width:auto;padding:4px 8px;font-size:12px;">
+            <option value="AND">ALL conditions (AND)</option>
+            <option value="OR">ANY condition (OR)</option>
+          </select>
+          <button type="button" id="vs-add-cond-btn" class="btn-secondary btn-sm" style="margin-left:auto;">+ Add Condition</button>
+        </div>
+        <div id="vs-conditions-list" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:42vh;margin-bottom:10px;"></div>
+        <div id="vs-summary" class="muted" style="font-size:12px;margin-bottom:10px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
+          <button type="button" id="vs-reset-btn" class="btn-secondary">Reset Filter</button>
+          <button type="button" id="vs-run-btn" class="btn-discovery">Run Visual Search</button>
+        </div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="/app.js?v=20261201ai"></script>
+  <script src="/app.js?v=20261201aj"></script>
 </body>
 </html>
