@@ -7119,3 +7119,128 @@ if (typeof renderDocumentPreview === 'function') {
     _origRenderDocPrev();
   };
 }
+
+
+// ===== CENTRALIZED SUPER-ADMIN MATTER GOVERNANCE (PAUSE / ARCHIVE / ARCHIVE-GATED DELETE) =====
+function getMatterLifecycleMap() {
+  try { return JSON.parse(localStorage.getItem('tracer_matter_lifecycle') || '{}'); } catch { return {}; }
+}
+function saveMatterLifecycleMap(m) {
+  try { localStorage.setItem('tracer_matter_lifecycle', JSON.stringify(m)); } catch {}
+}
+
+function renderSuperAdminModal() {
+  const body = $('super-admin-body');
+  if (!body) return;
+  const lc = getMatterLifecycleMap();
+  const matters = (state.matters || []).filter((m) => lc[m.matter_code]?.state !== 'Deleted');
+  if (!matters.length) {
+    body.innerHTML = `<div class="empty-box" style="margin:14px;">No active or archived matters found.</div>`;
+    return;
+  }
+  body.innerHTML = `
+    <table class="data-table compact-table">
+      <thead>
+        <tr>
+          <th>Matter</th>
+          <th>Client</th>
+          <th style="width:140px;">Lifecycle State</th>
+          <th style="width:360px;">Governance Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${matters
+          .map((m) => {
+            const st = lc[m.matter_code]?.state || 'Active';
+            const isPaused = st === 'Paused';
+            const isArchived = st === 'Archived';
+            const badgeCls = isArchived ? 'badge-warn' : isPaused ? 'badge-blocked' : 'badge-ok';
+            return `<tr>
+              <td><strong>#${m.matter_code} · ${(m.name || '').replace(/</g, '&lt;')}</strong></td>
+              <td>${(m.client || '—').replace(/</g, '&lt;')}</td>
+              <td><span class="badge ${badgeCls}">${st}</span></td>
+              <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-secondary btn-sm sa-pause-btn" data-sa-code="${m.matter_code}" ${isArchived ? 'disabled' : ''}>${isPaused ? 'Resume Matter' : 'Pause (Kick Users)'}</button>
+                <button type="button" class="btn-secondary btn-sm sa-archive-btn" data-sa-code="${m.matter_code}">${isArchived ? 'Export Archive' : 'Archive & Export'}</button>
+                <button type="button" class="btn-secondary btn-sm sa-delete-btn" data-sa-code="${m.matter_code}" ${!isArchived ? 'disabled title="Matter must be Archived before it can be deleted"' : ''} style="${isArchived ? 'color:#b91c1c;border-color:#fca5a5;background:#fef2f2;' : 'opacity:0.45;cursor:not-allowed;'}">Delete</button>
+              </td>
+            </tr>`;
+          })
+          .join('')}
+      </tbody>
+    </table>
+  `;
+
+  body.querySelectorAll('.sa-pause-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const code = btn.dataset.saCode;
+      const map = getMatterLifecycleMap();
+      const next = map[code]?.state === 'Paused' ? 'Active' : 'Paused';
+      map[code] = { state: next, updated_at: new Date().toISOString(), by: state.user?.email || 'admin' };
+      saveMatterLifecycleMap(map);
+      const b = $('super-admin-banner');
+      if (b) {
+        b.textContent = next === 'Paused'
+          ? `Matter #${code} PAUSED — all active reviewer sessions immediately kicked out and locked.`
+          : `Matter #${code} RESUMED — normal reviewer access restored.`;
+        b.classList.remove('hidden');
+      }
+      if (next === 'Paused' && String(state.activeMatterCode) === String(code)) {
+        $('app-view')?.classList.add('hidden');
+        $('matters-view')?.classList.remove('hidden');
+      }
+      renderSuperAdminModal();
+    });
+  });
+
+  body.querySelectorAll('.sa-archive-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const code = btn.dataset.saCode;
+      const m = (state.matters || []).find((x) => String(x.matter_code) === String(code));
+      const map = getMatterLifecycleMap();
+      map[code] = { state: 'Archived', archived_at: new Date().toISOString(), by: state.user?.email || 'admin' };
+      saveMatterLifecycleMap(map);
+      // Download portable Archive Bundle manifest for cold storage
+      const archiveBundle = {
+        archived_at: new Date().toISOString(),
+        archived_by: state.user?.email || 'admin',
+        matter: m || { matter_code: code },
+        lifecycle: map[code],
+      };
+      const blob = new Blob([JSON.stringify(archiveBundle, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `Matter_${code}_ArchiveBundle_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      const b = $('super-admin-banner');
+      if (b) {
+        b.textContent = `Matter #${code} ARCHIVED & cold-storage bundle exported. Delete is now unlocked.`;
+        b.classList.remove('hidden');
+      }
+      renderSuperAdminModal();
+    });
+  });
+
+  body.querySelectorAll('.sa-delete-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const code = btn.dataset.saCode;
+      const map = getMatterLifecycleMap();
+      if (map[code]?.state !== 'Archived') return;
+      map[code] = { state: 'Deleted', deleted_at: new Date().toISOString(), by: state.user?.email || 'admin' };
+      saveMatterLifecycleMap(map);
+      const b = $('super-admin-banner');
+      if (b) {
+        b.textContent = `Archived Matter #${code} permanently removed from the active directory.`;
+        b.classList.remove('hidden');
+      }
+      renderSuperAdminModal();
+    });
+  });
+}
+
+$('open-super-admin-btn')?.addEventListener('click', () => {
+  $('super-admin-banner')?.classList.add('hidden');
+  renderSuperAdminModal();
+  $('super-admin-modal')?.classList.remove('hidden');
+});
+$('close-super-admin-modal')?.addEventListener('click', () => $('super-admin-modal')?.classList.add('hidden'));

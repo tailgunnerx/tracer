@@ -169,10 +169,13 @@
     </header>
 
     <div class="matters-container">
-      <div class="page-header">
+      <div class="page-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
         <div>
           <h1>Evidence Vault Matters</h1>
           <p class="muted">Select a matter to open Tantivy full-text search, Smart Filters, native ingestion, and metadata lineage — or configure a new matter vault.</p>
+        </div>
+        <button type="button" id="open-super-admin-btn" class="btn-secondary" style="font-weight:600;">Super Admin Panel</button>
+      </div>
         </div>
         <div style="display:flex;gap:10px;align-items:center;">
           <button type="button" id="open-new-matter" class="btn-discovery">+ New Matter Setup</button>
@@ -1839,8 +1842,23 @@
       </div>
     </div>
 
+    <!-- CENTRALIZED SUPER-ADMIN MATTER GOVERNANCE & LIFECYCLE PANEL -->
+    <div id="super-admin-modal" class="cols-modal-backdrop hidden">
+      <div class="cols-modal-card" style="max-width:980px;width:95vw;max-height:88vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:18px;">Super Admin — Centralized Matter Governance</h2>
+            <p class="muted" style="font-size:12px;margin:2px 0 0;">Pause matters (immediately kicks out active reviewers), archive matters to cold storage with exportable archive bundles, or permanently delete archived matters.</p>
+          </div>
+          <button type="button" id="close-super-admin-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div id="super-admin-banner" class="status-banner hidden" style="margin:8px 0;"></div>
+        <div id="super-admin-body" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px;"></div>
+      </div>
+    </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201au"></script>
+  <script src="/app.js?v=20261201av"></script>
 </body>
 </html>
