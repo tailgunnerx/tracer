@@ -6043,66 +6043,188 @@ function buildProductionPreviewRows() {
   });
 }
 
+// Production Export Field & Header Mapping Configuration
+const PS_FIELD_DEFS = [
+  { key: 'begbates', header: 'BEGBATES', sensitive: false, presets: ['bare', 'standard', 'full'] },
+  { key: 'endbates', header: 'ENDBATES', sensitive: false, presets: ['bare', 'standard', 'full'] },
+  { key: 'control_no', header: 'CONTROL_NO', sensitive: false, presets: ['standard', 'full'] },
+  { key: 'custodian', header: 'CUSTODIAN', sensitive: false, presets: ['bare', 'standard', 'full'] },
+  { key: 'date_created', header: 'DATE_CREATED', sensitive: false, presets: ['bare', 'standard', 'full'] },
+  { key: 'redacted', header: 'REDACTED', sensitive: false, presets: ['bare', 'standard', 'full'] },
+  { key: 'subject', header: 'SUBJECT', sensitive: true, presets: ['standard', 'full'] },
+  { key: 'filename', header: 'FILENAME', sensitive: true, presets: ['standard', 'full'] },
+  { key: 'md5', header: 'MD5HASH', sensitive: true, presets: ['full'] },
+  { key: 'confidentiality', header: 'CONFIDENTIALITY', sensitive: false, presets: ['standard', 'full'] },
+  { key: 'output_mode', header: 'OUTPUT_MODE', sensitive: false, presets: ['full'] },
+  { key: 'native_link', header: 'NATIVE_LINK', sensitive: true, presets: ['standard', 'full'] },
+];
+
+let _psFieldState = PS_FIELD_DEFS.map((f) => ({
+  ...f,
+  enabled: f.presets.includes('standard'),
+  customHeader: f.header,
+}));
+
+function applyProdFieldPreset(preset) {
+  _psFieldState.forEach((f) => {
+    f.enabled = f.presets.includes(preset);
+  });
+  renderProdHeaderMappingGrid();
+  renderProductionSetModal();
+}
+
+function renderProdHeaderMappingGrid() {
+  const grid = $('ps-header-mapping-grid');
+  if (!grid) return;
+  grid.innerHTML = _psFieldState.map((f, idx) => `
+    <div style="display:flex;align-items:center;gap:4px;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;padding:3px 6px;">
+      <input type="checkbox" class="ps-field-chk" data-idx="${idx}" ${f.enabled ? 'checked' : ''} style="width:auto;margin:0;cursor:pointer;" />
+      <input type="text" class="ps-field-hdr" data-idx="${idx}" value="${f.customHeader.replace(/"/g, '&quot;')}" style="flex:1;min-width:0;padding:2px 4px;font-size:11px;font-family:ui-monospace,Consolas,monospace;border:1px solid #e2e8f0;border-radius:4px;" title="Output column header name for ${f.header}" />
+    </div>
+  `).join('');
+  grid.querySelectorAll('.ps-field-chk').forEach((chk) => {
+    chk.addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.idx);
+      if (_psFieldState[i]) _psFieldState[i].enabled = e.target.checked;
+      renderProductionSetModal();
+    });
+  });
+  grid.querySelectorAll('.ps-field-hdr').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const i = Number(e.target.dataset.idx);
+      if (_psFieldState[i]) _psFieldState[i].customHeader = e.target.value.trim() || _psFieldState[i].header;
+    });
+  });
+}
+
+function isDocRedacted(d) {
+  try {
+    if (typeof getDocRedactions === 'function') {
+      const reds = getDocRedactions(d.doc_id);
+      if (Array.isArray(reds) && reds.length > 0) return true;
+    }
+  } catch {}
+  return Boolean(d.has_redactions || d.redacted || (Array.isArray(d.tags) && d.tags.some((t) => /redact/i.test(String(t)))));
+}
+
+function getProdRowFieldValue(r, key, withholdRedacted) {
+  const redacted = isDocRedacted(r.d);
+  const def = PS_FIELD_DEFS.find((f) => f.key === key);
+  if (withholdRedacted && redacted && def?.sensitive) return '';
+  const nativePath = (r.isPriv && $('ps-slipsheet-priv')?.checked) || (withholdRedacted && redacted)
+    ? ''
+    : `NATIVES\\${r.bates}_${r.d.file_name || 'doc'}`;
+  switch (key) {
+    case 'begbates': return r.bates;
+    case 'endbates': return r.bates;
+    case 'control_no': return r.d.control_number || r.d.doc_id || '';
+    case 'custodian': return r.d.custodian || '';
+    case 'date_created': return r.d.date_created || r.d.created_at || '';
+    case 'redacted': return redacted ? 'Yes' : 'No';
+    case 'subject': return r.d.subject || '';
+    case 'filename': return r.d.file_name || '';
+    case 'md5': return r.d.md5 || '';
+    case 'confidentiality': return r.stamp || '';
+    case 'output_mode': return redacted && withholdRedacted ? 'Redacted (Metadata Withheld)' : r.action;
+    case 'native_link': return nativePath;
+    default: return '';
+  }
+}
+
 function renderProductionSetModal() {
   const rows = buildProductionPreviewRows();
   const privCount = rows.filter((r) => r.isPriv).length;
+  const redactCount = rows.filter((r) => isDocRedacted(r.d)).length;
+  const withholdRedacted = Boolean($('ps-withhold-redacted-meta')?.checked);
+  const activeFields = _psFieldState.filter((f) => f.enabled);
   const banner = $('ps-conflict-banner');
   if (banner) {
+    const parts = [];
     if (privCount > 0) {
-      banner.textContent = `Privilege Conflict Check: ${privCount} document(s) in this set carry a Privilege Tag — ${$('ps-slipsheet-priv')?.checked ? 'will be replaced with placeholder Slipsheets.' : 'WARNING: Slipsheets disabled!'}`;
-      banner.classList.remove('hidden');
+      parts.push(`Privilege Check: ${privCount} privileged doc(s) — ${$('ps-slipsheet-priv')?.checked ? 'replaced with Slipsheets' : 'WARNING: Slipsheets disabled!'}`);
     } else {
-      banner.textContent = `Privilege Conflict Check Passed: 0 privileged documents in this production set.`;
-      banner.classList.remove('hidden');
+      parts.push('Privilege Check Passed (0 privileged)');
     }
+    if (redactCount > 0) {
+      parts.push(`Redactions: ${redactCount} redacted doc(s) — ${withholdRedacted ? 'sensitive metadata withheld' : 'full metadata included'}`);
+    }
+    banner.textContent = parts.join(' | ');
+    banner.classList.remove('hidden');
   }
   const rangeEl = $('ps-range-label');
   if (rangeEl) {
     rangeEl.textContent = rows.length
-      ? `Bates Range: ${rows[0].bates} – ${rows[rows.length - 1].bates} (${rows.length} docs)`
+      ? `Bates Range: ${rows[0].bates} – ${rows[rows.length - 1].bates} (${rows.length} docs, ${activeFields.length} columns)`
       : 'No documents in production set.';
   }
   const wrap = $('ps-preview-wrap');
   if (!wrap) return;
   wrap.innerHTML = `
     <table class="data-table compact-table">
-      <thead><tr><th>BegBates</th><th>Control #</th><th>Custodian</th><th>Subject / File</th><th>Endorsement</th><th>Output Mode</th></tr></thead>
+      <thead><tr><th>BegBates</th><th>Control #</th><th>Custodian</th><th>Subject / File</th><th>Redacted</th><th>Output Mode</th></tr></thead>
       <tbody>
-        ${rows.slice(0, 60).map((r) => `<tr>
-          <td><strong><code>${r.bates}</code></strong></td>
-          <td><code>${r.d.control_number || r.d.doc_id}</code></td>
-          <td>${r.d.custodian || '—'}</td>
-          <td>${(r.d.subject || r.d.file_name || '—').replace(/</g, '&lt;')}</td>
-          <td>${r.stamp || '—'}</td>
-          <td><span class="badge ${r.isPriv ? 'badge-warn' : 'badge-ok'}">${r.action}</span></td>
-        </tr>`).join('')}
+        ${rows.slice(0, 60).map((r) => {
+          const red = isDocRedacted(r.d);
+          const subj = red && withholdRedacted ? '<span class="muted">[Metadata Withheld]</span>' : (r.d.subject || r.d.file_name || '—').replace(/</g, '&lt;');
+          const modeLabel = red && withholdRedacted ? 'Redacted (Meta Withheld)' : r.action;
+          return `<tr>
+            <td><strong><code>${r.bates}</code></strong></td>
+            <td><code>${r.d.control_number || r.d.doc_id}</code></td>
+            <td>${r.d.custodian || '—'}</td>
+            <td>${subj}</td>
+            <td>${red ? '<span class="badge badge-warn">Yes</span>' : '<span class="muted">No</span>'}</td>
+            <td><span class="badge ${r.isPriv || red ? 'badge-warn' : 'badge-ok'}">${modeLabel}</span></td>
+          </tr>`;
+        }).join('')}
       </tbody>
     </table>
   `;
 }
 
-['ps-prefix', 'ps-start', 'ps-stamp', 'ps-slipsheet-priv'].forEach((id) => {
+['ps-prefix', 'ps-start', 'ps-stamp', 'ps-slipsheet-priv', 'ps-withhold-redacted-meta'].forEach((id) => {
   $(id)?.addEventListener(id === 'ps-prefix' || id === 'ps-start' ? 'input' : 'change', renderProductionSetModal);
 });
-$('open-prod-set-modal')?.addEventListener('click', () => { renderProductionSetModal(); $('prod-set-modal')?.classList.remove('hidden'); });
+$('ps-field-preset')?.addEventListener('change', (e) => applyProdFieldPreset(e.target.value));
+$('open-prod-set-modal')?.addEventListener('click', () => { renderProdHeaderMappingGrid(); renderProductionSetModal(); $('prod-set-modal')?.classList.remove('hidden'); });
 $('close-prod-set-modal')?.addEventListener('click', () => $('prod-set-modal')?.classList.add('hidden'));
 
 $('ps-export-dat-btn')?.addEventListener('click', () => {
   const rows = buildProductionPreviewRows();
   if (!rows.length) return;
+  const activeFields = _psFieldState.filter((f) => f.enabled);
+  if (!activeFields.length) return;
+  const withholdRedacted = Boolean($('ps-withhold-redacted-meta')?.checked);
   const prodName = ($('ps-name')?.value || 'PROD-001').trim();
   const Q = '\u00FE'; // Concordance thorn quote
   const D = '\u0014'; // Concordance DC4 delimiter
   const rowLine = (vals) => vals.map((v) => `${Q}${String(v ?? '').replace(/[\r\n]+/g, ' ')}${Q}`).join(D);
-  const lines = [rowLine(['BEGBATES', 'ENDBATES', 'CONTROL_NO', 'CUSTODIAN', 'SUBJECT', 'FILENAME', 'MD5HASH', 'CONFIDENTIALITY', 'OUTPUT_MODE', 'NATIVE_LINK'])];
+  const lines = [rowLine(activeFields.map((f) => f.customHeader || f.header))];
   rows.forEach((r) => {
-    const nativePath = r.isPriv && $('ps-slipsheet-priv')?.checked ? '' : `NATIVES\\${r.bates}_${r.d.file_name || 'doc'}`;
-    lines.push(rowLine([r.bates, r.bates, r.d.control_number || r.d.doc_id, r.d.custodian || '', r.d.subject || '', r.d.file_name || '', r.d.md5 || '', r.stamp, r.action, nativePath]));
+    lines.push(rowLine(activeFields.map((f) => getProdRowFieldValue(r, f.key, withholdRedacted))));
   });
   const blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `${prodName}_Concordance.dat`;
+  a.click();
+});
+
+$('ps-export-csv-btn')?.addEventListener('click', () => {
+  const rows = buildProductionPreviewRows();
+  if (!rows.length) return;
+  const activeFields = _psFieldState.filter((f) => f.enabled);
+  if (!activeFields.length) return;
+  const withholdRedacted = Boolean($('ps-withhold-redacted-meta')?.checked);
+  const prodName = ($('ps-name')?.value || 'PROD-001').trim();
+  const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`;
+  const lines = [activeFields.map((f) => csvEsc(f.customHeader || f.header)).join(',')];
+  rows.forEach((r) => {
+    lines.push(activeFields.map((f) => csvEsc(getProdRowFieldValue(r, f.key, withholdRedacted))).join(','));
+  });
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${prodName}_LoadFile.csv`;
   a.click();
 });
 
@@ -7459,4 +7581,125 @@ $('ing-pw-file')?.addEventListener('change', (e) => {
     }
   };
   reader.readAsText(file);
+});
+
+// ===== PRE-INGESTION FILE EXPLORER & MULTI-CUSTODIAN MAPPING STUDIO =====
+let _stagedIngestRows = [];
+
+function formatIngestBytes(bytes) {
+  if (!bytes) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function populatePreIngestExplorer(fileList) {
+  const files = Array.from(fileList || []);
+  const box = $('ing-file-explorer');
+  if (!box) return;
+  if (!files.length) {
+    _stagedIngestRows = [];
+    box.classList.add('hidden');
+    return;
+  }
+  const defaultCust = ($('ing-custodian')?.value || '').trim();
+  _stagedIngestRows = files.map((f, idx) => {
+    const rel = f.webkitRelativePath || f.name;
+    const parts = rel.split('/');
+    const folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
+    const ext = (f.name.includes('.') ? f.name.split('.').pop() : '—').toUpperCase();
+    return { idx, name: f.name, folder, ext, size: f.size, custodian: defaultCust, selected: false };
+  });
+  box.classList.remove('hidden');
+  renderPreIngestExplorer();
+}
+
+function renderPreIngestExplorer() {
+  const wrap = $('ing-explorer-table-wrap');
+  const badge = $('ing-explorer-count');
+  if (!wrap) return;
+  const folders = new Set(_stagedIngestRows.map((r) => r.folder));
+  if (badge) {
+    badge.textContent = `${_stagedIngestRows.length} file${_stagedIngestRows.length === 1 ? '' : 's'} · ${folders.size} folder${folders.size === 1 ? '' : 's'}`;
+  }
+  wrap.innerHTML = `
+    <table class="data-table compact-table" style="font-size:11.5px;">
+      <thead>
+        <tr>
+          <th style="width:28px;"><input type="checkbox" id="ing-exp-sel-all" style="width:auto;margin:0;" /></th>
+          <th>Folder (click to select folder)</th>
+          <th>Filename</th>
+          <th>Ext</th>
+          <th>Size</th>
+          <th style="width:190px;">Assigned Custodian</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${_stagedIngestRows.map((r, i) => `
+          <tr>
+            <td><input type="checkbox" class="ing-exp-chk" data-idx="${i}" ${r.selected ? 'checked' : ''} style="width:auto;margin:0;" /></td>
+            <td><button type="button" class="btn-link ing-exp-folder-btn" data-folder="${r.folder.replace(/"/g, '&quot;')}" style="font-size:11px;padding:0;text-align:left;" title="Select all files in this folder">${r.folder.replace(/</g, '&lt;')}</button></td>
+            <td><strong>${r.name.replace(/</g, '&lt;')}</strong></td>
+            <td><code>${r.ext}</code></td>
+            <td>${formatIngestBytes(r.size)}</td>
+            <td><input type="text" class="ing-exp-cust" data-idx="${i}" value="${(r.custodian || '').replace(/"/g, '&quot;')}" placeholder="Default custodian" style="width:100%;padding:2px 6px;font-size:11.5px;" /></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+  $('ing-exp-sel-all')?.addEventListener('change', (e) => {
+    _stagedIngestRows.forEach((r) => { r.selected = e.target.checked; });
+    renderPreIngestExplorer();
+  });
+  wrap.querySelectorAll('.ing-exp-chk').forEach((chk) => {
+    chk.addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.idx);
+      if (_stagedIngestRows[i]) _stagedIngestRows[i].selected = e.target.checked;
+    });
+  });
+  wrap.querySelectorAll('.ing-exp-folder-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const folder = btn.dataset.folder;
+      _stagedIngestRows.forEach((r) => { if (r.folder === folder) r.selected = true; });
+      renderPreIngestExplorer();
+    });
+  });
+  wrap.querySelectorAll('.ing-exp-cust').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const i = Number(e.target.dataset.idx);
+      if (_stagedIngestRows[i]) _stagedIngestRows[i].custodian = e.target.value;
+    });
+  });
+}
+
+$('ing-files')?.addEventListener('change', (e) => populatePreIngestExplorer(e.target.files));
+$('ing-folder')?.addEventListener('change', (e) => {
+  if (e.target.files?.length) {
+    // Also remove required from ing-files if folder was picked
+    const fInput = $('ing-files');
+    if (fInput) fInput.required = false;
+    populatePreIngestExplorer(e.target.files);
+  }
+});
+$('ing-bulk-custodian-btn')?.addEventListener('click', () => {
+  const val = ($('ing-bulk-custodian-input')?.value || '').trim();
+  if (!val) return;
+  let updated = 0;
+  _stagedIngestRows.forEach((r) => {
+    if (r.selected) {
+      r.custodian = val;
+      updated++;
+    }
+  });
+  if (updated > 0) renderPreIngestExplorer();
+});
+$('ing-auto-folder-custodian-btn')?.addEventListener('click', () => {
+  _stagedIngestRows.forEach((r) => {
+    if (r.folder && r.folder !== '/') {
+      const leaf = r.folder.split('/').filter(Boolean).pop();
+      if (leaf) r.custodian = leaf;
+    }
+  });
+  renderPreIngestExplorer();
 });
