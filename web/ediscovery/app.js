@@ -6278,7 +6278,7 @@ function renderAnalyticsModal() {
             <td><span class="badge badge-warn">${p.pct}%</span></td>
             <td><code>${p.a.control_number || p.a.doc_id}</code> · ${(p.a.subject || p.a.file_name || '').slice(0, 42).replace(/</g, '&lt;')}</td>
             <td><code>${p.b.control_number || p.b.doc_id}</code> · ${(p.b.subject || p.b.file_name || '').slice(0, 42).replace(/</g, '&lt;')}</td>
-            <td><button type="button" class="btn-secondary btn-sm an-open-btn" data-an-doc="${p.a.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
+            <td><button type="button" class="btn-secondary btn-sm an-open-btn" data-an-doc="${p.a.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button> <button type="button" class="btn-secondary btn-sm an-diff-btn" data-diff-a="${p.a.doc_id}" data-diff-b="${p.b.doc_id}" style="padding:2px 8px;font-size:11px;">Compare</button></td>
           </tr>`).join('')}
         </tbody></table>`
       : `<div class="empty-box" style="margin:12px;">No near-duplicate pairs (≥75% similarity) detected in the current document set.</div>`;
@@ -6926,3 +6926,166 @@ function renderObjectSecurityMatrix() {
 }
 renderObjectSecurityMatrix();
 document.querySelector('[data-asub="settings"]')?.addEventListener('click', renderObjectSecurityMatrix);
+
+
+// ===== RECOMMIND AXCELERATE SIGNATURE SUITE (PHRASE CLOUD, COMM MAP, TIMELINE, REDLINE DIFF, EXCLUDE FACETS) =====
+function openRedlineDiffModal(docA, docB) {
+  if (!docA || !docB) return;
+  $('redline-diff-sub').textContent = `Comparing ${docA.control_number || docA.doc_id} (Base) vs. ${docB.control_number || docB.doc_id} (Modified) — Deletions in red, Insertions in green.`;
+  const aWords = (docA.extracted_text || docA.text_preview || docA.subject || '').split(/\s+/);
+  const bWords = (docB.extracted_text || docB.text_preview || docB.subject || '').split(/\s+/);
+  const bSet = new Set(bWords.map((w) => w.toLowerCase()));
+  const aSet = new Set(aWords.map((w) => w.toLowerCase()));
+  const html = [
+    ...aWords.slice(0, 400).map((w) =>
+      bSet.has(w.toLowerCase())
+        ? w.replace(/</g, '&lt;')
+        : `<del style="background:#fee2e2;color:#991b1b;padding:0 2px;border-radius:2px;">${w.replace(/</g, '&lt;')}</del>`
+    ),
+    '<hr style="margin:14px 0;border:none;border-top:1px dashed #cbd5e1;" />',
+    '<div style="font-size:11px;font-weight:700;color:#065f46;margin-bottom:6px;">ADDED / UNIQUE TERMS IN SECOND DOCUMENT:</div>',
+    ...bWords.slice(0, 400).filter((w) => !aSet.has(w.toLowerCase())).map((w) =>
+      `<ins style="background:#dcfce7;color:#166534;padding:0 3px;border-radius:2px;text-decoration:none;">${w.replace(/</g, '&lt;')}</ins>`
+    ),
+  ].join(' ');
+  $('redline-diff-body').innerHTML = html;
+  $('redline-diff-modal')?.classList.remove('hidden');
+}
+$('close-redline-diff-modal')?.addEventListener('click', () => $('redline-diff-modal')?.classList.add('hidden'));
+$('analytics-body')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.an-diff-btn');
+  if (!btn) return;
+  const docs = state.docs || [];
+  openRedlineDiffModal(docs.find((x) => x.doc_id === btn.dataset.diffA), docs.find((x) => x.doc_id === btn.dataset.diffB));
+});
+
+const _origRenderAnalyticsModal = renderAnalyticsModal;
+renderAnalyticsModal = function () {
+  ['threads', 'neardups', 'entities', 'tar', 'cloud', 'comm', 'timeline'].forEach((t) => {
+    const el = $(`an-tab-${t}`);
+    if (el) {
+      el.classList.toggle('btn-discovery', _analyticsTab === t);
+      el.classList.toggle('btn-secondary', _analyticsTab !== t);
+    }
+  });
+  const docs = state.docs || [];
+  const body = $('analytics-body');
+  const sum = $('analytics-summary');
+
+  if (_analyticsTab === 'cloud') {
+    const stop = new Set(['this', 'that', 'with', 'from', 'have', 'were', 'been', 'will', 'your', 'about', 'they', 'their', 'would', 'there', 'which', 'could', 'should', 'other', 'into', 'more', 'some', 'such', 'only', 'also', 'than', 'then', 'them', 'these', 'those', 'subject', 'email', 'message', 'original', 'forwarded']);
+    const freq = new Map();
+    docs.forEach((d) => {
+      const words = `${d.subject || ''} ${d.extracted_text || d.text_preview || ''}`.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 4 && !stop.has(w));
+      words.forEach((w) => freq.set(w, (freq.get(w) || 0) + 1));
+    });
+    const top = Array.from(freq.entries()).sort((a, b) => b[1] - a[1]).slice(0, 36);
+    const max = Math.max(1, top[0]?.[1] || 1);
+    if (sum) sum.textContent = `Visual Phrase / Concept Cloud — Top ${top.length} key concepts across ${docs.length} documents. Click any concept to filter the grid.`;
+    body.innerHTML = `<div style="padding:18px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;">
+      ${top.map(([w, c]) => {
+        const sz = Math.round(12 + (c / max) * 16);
+        return `<button type="button" class="btn-secondary cloud-word-btn" data-cw="${w}" style="font-size:${sz}px;padding:4px 10px;border-radius:999px;font-weight:${sz > 20 ? 600 : 500};" title="${c} occurrences">${w} <span class="muted" style="font-size:10px;">(${c})</span></button>`;
+      }).join('')}
+    </div>`;
+    body.querySelectorAll('.cloud-word-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        const inp = $('left-search-q');
+        if (inp) { inp.value = b.dataset.cw; $('left-search-form')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true })); }
+        $('analytics-modal')?.classList.add('hidden');
+      });
+    });
+    return;
+  }
+
+  if (_analyticsTab === 'comm') {
+    const pairs = new Map();
+    docs.forEach((d) => {
+      const from = (d.email_from || d.author || d.custodian || 'Unknown').trim();
+      const to = (d.email_to || d.custodian || 'Internal Group').trim();
+      const key = `${from} → ${to}`;
+      pairs.set(key, (pairs.get(key) || 0) + 1);
+    });
+    const top = Array.from(pairs.entries()).sort((a, b) => b[1] - a[1]).slice(0, 30);
+    const max = Math.max(1, top[0]?.[1] || 1);
+    if (sum) sum.textContent = `Communication Network Map (Who-Talked-To-Whom) — Top ${top.length} sender/custodian links across ${docs.length} documents.`;
+    body.innerHTML = `<table class="data-table compact-table"><thead><tr><th>Sender / Custodian → Recipient</th><th style="width:160px;">Volume</th><th style="width:70px;text-align:right;">Docs</th></tr></thead><tbody>
+      ${top.map(([k, c]) => `<tr><td><strong>${k.replace(/</g, '&lt;')}</strong></td><td><div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;"><div style="height:100%;width:${Math.round((c / max) * 100)}%;background:#2563eb;"></div></div></td><td style="text-align:right;font-weight:600;">${c}</td></tr>`).join('')}
+    </tbody></table>`;
+    return;
+  }
+
+  if (_analyticsTab === 'timeline') {
+    const buckets = new Map();
+    docs.forEach((d) => {
+      const dt = (d.sent_date || d.ingested_at || '').slice(0, 7) || 'Undated';
+      buckets.set(dt, (buckets.get(dt) || 0) + 1);
+    });
+    const sorted = Array.from(buckets.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    const max = Math.max(1, ...sorted.map((x) => x[1]));
+    if (sum) sum.textContent = `Date Timeline Histogram — ${sorted.length} time bucket(s). Click any bar to filter documents from that period.`;
+    body.innerHTML = `<div style="padding:18px;display:flex;align-items:flex-end;gap:10px;height:240px;overflow-x:auto;">
+      ${sorted.map(([m, c]) => {
+        const h = Math.max(18, Math.round((c / max) * 165));
+        return `<div class="tl-bar-col" data-tl-m="${m}" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;min-width:56px;" title="Filter to ${m} (${c} docs)">
+          <span style="font-size:11px;font-weight:600;color:#0f172a;margin-bottom:4px;">${c}</span>
+          <div style="width:36px;height:${h}px;background:#3b82f6;border-radius:6px 6px 0 0;"></div>
+          <span class="muted" style="font-size:10.5px;margin-top:6px;">${m}</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+    body.querySelectorAll('.tl-bar-col').forEach((col) => {
+      col.addEventListener('click', () => {
+        const m = col.dataset.tlM;
+        const rows = Array.from(document.querySelectorAll('#docs-tbody tr'));
+        let shown = 0;
+        rows.forEach((tr, idx) => {
+          const d = docs[idx];
+          const dt = (d?.sent_date || d?.ingested_at || '').slice(0, 7) || 'Undated';
+          const ok = dt === m;
+          tr.style.display = ok ? '' : 'none';
+          if (ok) shown++;
+        });
+        const cnt = $('review-hit-count');
+        if (cnt) cnt.textContent = `${shown} / ${docs.length} docs (${m})`;
+        $('analytics-modal')?.classList.add('hidden');
+      });
+    });
+    return;
+  }
+
+  _origRenderAnalyticsModal();
+};
+
+$('an-tab-cloud')?.addEventListener('click', () => { _analyticsTab = 'cloud'; renderAnalyticsModal(); });
+$('an-tab-comm')?.addEventListener('click', () => { _analyticsTab = 'comm'; renderAnalyticsModal(); });
+$('an-tab-timeline')?.addEventListener('click', () => { _analyticsTab = 'timeline'; renderAnalyticsModal(); });
+
+// Exclude (-) Smart Filter button on every Metadata Facet item
+const _sfEl = $('smart-filters');
+if (_sfEl && typeof MutationObserver !== 'undefined') {
+  new MutationObserver(() => {
+    _sfEl.querySelectorAll('.facet-item, button.facet-row').forEach((row) => {
+      if (row.querySelector('.facet-excl-btn')) return;
+      const ex = document.createElement('span');
+      ex.className = 'facet-excl-btn';
+      ex.textContent = '−';
+      ex.title = 'Exclude this value from grid';
+      ex.style.cssText = 'margin-left:6px;padding:0 5px;border-radius:4px;background:#fee2e2;color:#b91c1c;font-weight:700;font-size:11px;cursor:pointer;';
+      ex.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const label = (row.textContent || '').replace(/\(\d+\)|−/g, '').trim().toLowerCase();
+        if (!label) return;
+        let shown = 0;
+        document.querySelectorAll('#docs-tbody tr').forEach((tr) => {
+          const has = (tr.textContent || '').toLowerCase().includes(label);
+          tr.style.display = has ? 'none' : '';
+          if (!has) shown++;
+        });
+        const cnt = $('review-hit-count');
+        if (cnt) cnt.textContent = `${shown} docs (Excluded: ${label})`;
+      });
+      row.appendChild(ex);
+    });
+  }).observe(_sfEl, { childList: true, subtree: true });
+}
