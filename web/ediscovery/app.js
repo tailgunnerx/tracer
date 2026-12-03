@@ -8070,14 +8070,11 @@ function isAdminOrSuperAdminRole(role) {
 }
 
 function renderAdminLoginAuditLog() {
-  const card = $('admin-login-audit-card');
+  const openBtn = $('open-login-audit-btn');
   const wrap = $('admin-login-audit-table');
-  if (!card || !wrap) return;
-  if (!isAdminOrSuperAdminRole()) {
-    card.classList.add('hidden');
-    return;
-  }
-  card.classList.remove('hidden');
+  const allowed = isAdminOrSuperAdminRole();
+  if (openBtn) openBtn.classList.toggle('hidden', !allowed);
+  if (!wrap || !allowed) return;
   const q = ($('login-audit-filter')?.value || '').trim().toLowerCase();
   const stFilter = ($('login-audit-status-filter')?.value || 'all');
   let log = getLoginAuditLog();
@@ -8120,6 +8117,11 @@ function renderAdminLoginAuditLog() {
   `;
 }
 
+$('open-login-audit-btn')?.addEventListener('click', () => {
+  renderAdminLoginAuditLog();
+  $('admin-login-audit-modal')?.classList.remove('hidden');
+});
+$('close-login-audit-modal')?.addEventListener('click', () => $('admin-login-audit-modal')?.classList.add('hidden'));
 $('login-audit-filter')?.addEventListener('input', renderAdminLoginAuditLog);
 $('login-audit-status-filter')?.addEventListener('change', renderAdminLoginAuditLog);
 $('login-audit-export-csv')?.addEventListener('click', () => {
