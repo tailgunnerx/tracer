@@ -8945,11 +8945,30 @@ async function runTracerAiPrompt(promptText) {
   const out = $('tai-output');
   const sendBtn = $('tai-send-btn');
   if (!out || !promptText) return;
-  const d = state.selectedDoc;
-  const ctx = d
-    ? `Control #: ${d.control_number || d.doc_id}\nFile: ${d.file_name || ''}\nCustodian: ${d.custodian || ''}\nSubject: ${d.subject || ''}\n\n${d.extracted_text || d.body_preview || ''}`
-    : '';
-  out.textContent = 'Running on-premise local AI inference... (zero data leaves your server)';
+  const scope = $('tai-scope-select')?.value || 'doc';
+  let ctx = '';
+  if (scope === 'matter') {
+    const terms = promptText.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+    const ranked = (state.docs || [])
+      .map((doc) => {
+        const hay = `${doc.subject || ''} ${doc.file_name || ''} ${doc.custodian || ''} ${doc.extracted_text || ''} ${doc.body_preview || ''}`.toLowerCase();
+        const score = terms.reduce((acc, t) => acc + (hay.includes(t) ? 1 : 0), 0);
+        return { doc, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 12);
+    ctx = ranked
+      .map(({ doc }) => `[${doc.control_number || doc.doc_id}] Custodian: ${doc.custodian || '—'} | Subject: ${doc.subject || doc.file_name || '—'}\n${(doc.extracted_text || doc.body_preview || '').slice(0, 420)}`)
+      .join('\n\n');
+  } else {
+    const d = state.selectedDoc;
+    ctx = d
+      ? `Control #: ${d.control_number || d.doc_id}\nFile: ${d.file_name || ''}\nCustodian: ${d.custodian || ''}\nSubject: ${d.subject || ''}\n\n${d.extracted_text || d.body_preview || ''}`
+      : '';
+  }
+  out.textContent = scope === 'matter'
+    ? 'Searching across matter documents and running on-premise AI synthesis...'
+    : 'Running on-premise local AI inference... (zero data leaves your server)';
   if (sendBtn) sendBtn.disabled = true;
   try {
     const res = await fetch('/api/ai/ask', {
@@ -8962,6 +8981,10 @@ async function runTracerAiPrompt(promptText) {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (data.model) {
+      if ($('tai-model-pill')) $('tai-model-pill').textContent = `${data.model} · Local`;
+      if ($('admin-ai-model-badge')) $('admin-ai-model-badge').textContent = `Model: ${data.model}`;
+    }
     out.textContent = data.answer || '(No response returned)';
   } catch (err) {
     out.textContent = `Local AI status: ${err.message}. (Note: model may still be finishing download on the server.)`;
