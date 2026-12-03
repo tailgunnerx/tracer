@@ -8850,6 +8850,16 @@ $('mobile-toggle-matter-detail')?.addEventListener('click', () => {
     `;
   }
 
+  document.querySelectorAll('.cc-toggle-cfg').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.provider;
+      const form = $(`cc-form-${p}`);
+      if (!form) return;
+      const hidden = form.classList.toggle('hidden');
+      btn.textContent = hidden ? 'Configure Credentials' : 'Hide Credentials';
+    });
+  });
+
   document.querySelectorAll('.cc-connect-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const p = btn.dataset.provider;
