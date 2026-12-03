@@ -1228,6 +1228,46 @@ impl VaultEngine {
             )?;
             return Ok(());
         }
+        if ext == "msg" || magic_type == "Outlook MSG" {
+            self.unpack_msg(
+                job_id,
+                batch_id,
+                opts,
+                filename,
+                bytes,
+                depth,
+                counters,
+            )?;
+            return Ok(());
+        }
+        if ext == "mbox" {
+            self.unpack_mbox(
+                job_id,
+                batch_id,
+                opts,
+                filename,
+                bytes,
+                depth,
+                counters,
+            )?;
+            return Ok(());
+        }
+        let is_generic_archive = matches!(
+            ext.as_str(),
+            "7z" | "rar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "txz" | "cab" | "iso" | "zst"
+        ) || matches!(magic_type, "GZIP Archive" | "7-Zip Archive" | "RAR Archive");
+        if is_generic_archive {
+            self.unpack_7z(
+                job_id,
+                batch_id,
+                opts,
+                filename,
+                bytes,
+                depth,
+                counters,
+            )?;
+            return Ok(());
+        }
 
         // Check if image-only file (queue for OCR instead of rejecting!)
         let is_image = matches!(
@@ -1776,6 +1816,164 @@ impl VaultEngine {
         }
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_7z(
+        &self,
+        job_id: &str,
+        batch_id: &str,
+        opts: &IngestionOptions,
+        archive_name: &str,
+        bytes: &[u8],
+        depth: usize,
+        counters: &mut BatchCounters,
+    ) -> Result<()> {
+        let tmp_dir = std::env::temp_dir().join(format!("tracer_7z_{}", Uuid::new_v4()));
+        let out_dir = tmp_dir.join("out");
+        let _ = std::fs::create_dir_all(&out_dir);
+        let safe_name = std::path::Path::new(archive_name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("archive.bin");
+        let in_path = tmp_dir.join(safe_name);
+        if let Err(e) = std::fs::write(&in_path, bytes) {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            counters.quarantined += 1;
+            self.record_exception(batch_id, &opts.ticket_id, &opts.matter_code, archive_name, "CORRUPT_ARCHIVE", &format!("Failed to stage archive: {e}"), "StageError")?;
+            return Ok(());
+        }
+        self.emit_log(job_id, batch_id, "STAGE_4_UNPACK", "INFO", Some(archive_name), "Unpacking container via 7z universal extractor...");
+        let cmd_res = std::process::Command::new("7z")
+            .arg("x")
+            .arg("-y")
+            .arg("-p")
+            .arg(format!("-o{}", out_dir.display()))
+            .arg(&in_path)
+            .output();
+        match cmd_res {
+            Ok(o) if o.status.success() => {
+                fn walk(dir: &std::path::Path, acc: &mut Vec<std::path::PathBuf>) {
+                    if let Ok(rd) = std::fs::read_dir(dir) {
+                        let mut entries: Vec<_> = rd.flatten().collect();
+                        entries.sort_by_key(|e| e.file_name());
+                        for e in entries {
+                            let p = e.path();
+                            if p.is_dir() { walk(&p, acc); } else if p.is_file() { acc.push(p); }
+                        }
+                    }
+                }
+                let mut extracted = Vec::new();
+                walk(&out_dir, &mut extracted);
+                for fp in extracted {
+                    let rel = fp.strip_prefix(&out_dir).unwrap_or(&fp).to_string_lossy().replace('\\', "/");
+                    let entry_name = format!("{archive_name}::{rel}");
+                    if let Ok(buf) = std::fs::read(&fp) {
+                        if !buf.is_empty() {
+                            counters.total_items += 1;
+                            self.process_item_recursive(job_id, batch_id, opts, None, None, &entry_name, &buf, depth + 1, counters)?;
+                        }
+                    }
+                }
+            }
+            Ok(o) => {
+                let stderr = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                counters.quarantined += 1;
+                self.record_exception(batch_id, &opts.ticket_id, &opts.matter_code, archive_name, "CORRUPT_ARCHIVE", &format!("7z extraction failed: {stderr}"), "SevenZipError")?;
+            }
+            Err(e) => {
+                counters.quarantined += 1;
+                self.record_exception(batch_id, &opts.ticket_id, &opts.matter_code, archive_name, "UNSUPPORTED_FORMAT", &format!("7z binary unavailable: {e}"), "SevenZipMissing")?;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_msg(
+        &self,
+        job_id: &str,
+        batch_id: &str,
+        opts: &IngestionOptions,
+        archive_name: &str,
+        bytes: &[u8],
+        depth: usize,
+        counters: &mut BatchCounters,
+    ) -> Result<()> {
+        let tmp_dir = std::env::temp_dir().join(format!("tracer_msg_{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let in_path = tmp_dir.join("input.msg");
+        let out_path = tmp_dir.join("output.eml");
+        if std::fs::write(&in_path, bytes).is_err() {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            return Ok(());
+        }
+        let cmd_res = std::process::Command::new("msgconvert")
+            .arg("--outfile")
+            .arg(&out_path)
+            .arg(&in_path)
+            .output();
+        match cmd_res {
+            Ok(o) if o.status.success() => {
+                if let Ok(eml_bytes) = std::fs::read(&out_path) {
+                    if !eml_bytes.is_empty() {
+                        let eml_name = format!("{archive_name}.eml");
+                        self.process_item_recursive(job_id, batch_id, opts, None, None, &eml_name, &eml_bytes, depth + 1, counters)?;
+                    }
+                }
+            }
+            Ok(o) => {
+                let stderr = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                counters.quarantined += 1;
+                self.record_exception(batch_id, &opts.ticket_id, &opts.matter_code, archive_name, "CORRUPT_ARCHIVE", &format!("msgconvert failed: {stderr}"), "MsgConvertError")?;
+            }
+            Err(e) => {
+                counters.quarantined += 1;
+                self.record_exception(batch_id, &opts.ticket_id, &opts.matter_code, archive_name, "UNSUPPORTED_FORMAT", &format!("msgconvert unavailable: {e}"), "MsgConvertMissing")?;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_mbox(
+        &self,
+        job_id: &str,
+        batch_id: &str,
+        opts: &IngestionOptions,
+        archive_name: &str,
+        bytes: &[u8],
+        depth: usize,
+        counters: &mut BatchCounters,
+    ) -> Result<()> {
+        let text = String::from_utf8_lossy(bytes);
+        let mut msg_idx = 0usize;
+        for chunk in text.split("\nFrom ") {
+            let trimmed = chunk.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            // Strip the mbox envelope line so RFC822 headers start cleanly
+            let body = if let Some(pos) = trimmed.find('\n') {
+                if trimmed.starts_with("From ") || msg_idx > 0 {
+                    &trimmed[pos + 1..]
+                } else {
+                    trimmed
+                }
+            } else {
+                trimmed
+            };
+            if body.trim().is_empty() {
+                continue;
+            }
+            msg_idx += 1;
+            counters.total_items += 1;
+            let entry_name = format!("{archive_name}::message_{msg_idx:05}.eml");
+            self.process_item_recursive(job_id, batch_id, opts, None, None, &entry_name, body.as_bytes(), depth + 1, counters)?;
+        }
         Ok(())
     }
 
