@@ -105,12 +105,30 @@
   </style>
 </head>
 <body>
+  <!-- EXPLICIT SIGN-IN GATE FOR TRACER HOLD -->
+  <div id="hold-login-gate" style="position:fixed;inset:0;background:#0b1120;display:flex;align-items:center;justify-content:center;z-index:200;padding:16px;">
+    <div style="background:#ffffff;border-radius:14px;width:100%;max-width:400px;padding:28px;box-shadow:0 24px 48px rgba(0,0,0,0.4);">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#059669"/><path d="M18 7L9 11v7c0 5.6 3.8 10.8 9 12 5.2-1.2 9-6.4 9-12v-7l-9-4z" stroke="#fff" stroke-width="2.2" fill="rgba(255,255,255,0.14)"/><path d="M14.5 18.2l2.3 2.3 4.8-5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div>
+          <div style="font-size:17px;font-weight:700;color:#0f172a;">tracer <span style="color:#059669;">Hold</span></div>
+          <div style="font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Authorized Legal Preservation Access</div>
+        </div>
+      </div>
+      <form id="hold-login-form" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="field"><label>Work Email</label><input id="hl-email" type="email" placeholder="admin@tracer.local" required autocomplete="username" /></div>
+        <div class="field"><label>Password</label><input id="hl-pass" type="password" placeholder="Enter password" required autocomplete="current-password" /></div>
+        <div id="hl-err" style="color:#dc2626;font-size:12px;display:none;"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Sign In to tracer Hold</button>
+      </form>
+    </div>
+  </div>
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">T</div>
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-label="tracer Hold Logo"><rect width="36" height="36" rx="9" fill="#059669"/><path d="M18 7L9 11v7c0 5.6 3.8 10.8 9 12 5.2-1.2 9-6.4 9-12v-7l-9-4z" stroke="#fff" stroke-width="2.2" fill="rgba(255,255,255,0.14)"/><path d="M14.5 18.2l2.3 2.3 4.8-5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div>
-          <div class="brand-title">tracer Hold</div>
+          <div class="brand-title">tracer <span style="color:#34d399;">Hold</span></div>
           <div class="brand-sub">Legal Preservation</div>
         </div>
       </div>
@@ -131,6 +149,11 @@
     </aside>
 
     <main class="main">
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--border);font-size:12.5px;">
+        <span id="hold-top-user" style="font-weight:600;color:#0f172a;"></span>
+        <span id="hold-top-role" class="badge badge-ok" style="font-size:11px;"></span>
+        <button type="button" id="hold-signout-btn" class="btn btn-sm">Sign out</button>
+      </div>
       <div class="topbar">
         <div>
           <h1>Legal Hold Command Center</h1>
@@ -514,6 +537,49 @@
       a.click();
     });
 
+    function checkHoldAuth() {
+      try {
+        const raw = sessionStorage.getItem('tracer_hold_user');
+        if (raw) {
+          const u = JSON.parse(raw);
+          $('hold-login-gate').style.display = 'none';
+          $('hold-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
+          $('hold-top-role').textContent = u.role || 'Authorized';
+          return true;
+        }
+      } catch {}
+      $('hold-login-gate').style.display = 'flex';
+      return false;
+    }
+    $('hold-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('hl-err');
+      err.style.display = 'none';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: $('hl-email').value.trim(), password: $('hl-pass').value }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Invalid credentials');
+        sessionStorage.setItem('tracer_hold_user', JSON.stringify({
+          email: data.user?.email || $('hl-email').value.trim(),
+          name: data.user?.display_name || '',
+          role: data.user?.role || 'Admin',
+          token: data.token,
+        }));
+        checkHoldAuth();
+      } catch (ex) {
+        err.textContent = ex.message || 'Sign-in failed';
+        err.style.display = 'block';
+      }
+    });
+    $('hold-signout-btn').addEventListener('click', () => {
+      sessionStorage.removeItem('tracer_hold_user');
+      checkHoldAuth();
+    });
+    checkHoldAuth();
     render();
   </script>
 </body>

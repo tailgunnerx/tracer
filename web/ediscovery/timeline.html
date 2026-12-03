@@ -105,12 +105,30 @@
   </style>
 </head>
 <body>
+  <!-- EXPLICIT SIGN-IN GATE FOR TRACER TIMELINE -->
+  <div id="tl-login-gate" style="position:fixed;inset:0;background:#0b1120;display:flex;align-items:center;justify-content:center;z-index:200;padding:16px;">
+    <div style="background:#ffffff;border-radius:14px;width:100%;max-width:400px;padding:28px;box-shadow:0 24px 48px rgba(0,0,0,0.4);">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#4f46e5"/><line x1="11" y1="8" x2="11" y2="28" stroke="#c7d2fe" stroke-width="2.2" stroke-linecap="round"/><circle cx="11" cy="11" r="3" fill="#fff"/><circle cx="11" cy="18" r="3" fill="#fff"/><circle cx="11" cy="25" r="3" fill="#fff"/><line x1="17" y1="11" x2="26" y2="11" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><line x1="17" y1="18" x2="24" y2="18" stroke="#c7d2fe" stroke-width="2.2" stroke-linecap="round"/><line x1="17" y1="25" x2="26" y2="25" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <div>
+          <div style="font-size:17px;font-weight:700;color:#0f172a;">tracer <span style="color:#4f46e5;">Timeline</span></div>
+          <div style="font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Authorized Case Chronology Access</div>
+        </div>
+      </div>
+      <form id="tl-login-form" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="field"><label>Work Email</label><input id="tl-email" type="email" placeholder="admin@tracer.local" required autocomplete="username" /></div>
+        <div class="field"><label>Password</label><input id="tl-pass" type="password" placeholder="Enter password" required autocomplete="current-password" /></div>
+        <div id="tl-err" style="color:#dc2626;font-size:12px;display:none;"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Sign In to tracer Timeline</button>
+      </form>
+    </div>
+  </div>
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">T</div>
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-label="tracer Timeline Logo"><rect width="36" height="36" rx="9" fill="#4f46e5"/><line x1="11" y1="8" x2="11" y2="28" stroke="#c7d2fe" stroke-width="2.2" stroke-linecap="round"/><circle cx="11" cy="11" r="3" fill="#fff"/><circle cx="11" cy="18" r="3" fill="#fff"/><circle cx="11" cy="25" r="3" fill="#fff"/><line x1="17" y1="11" x2="26" y2="11" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><line x1="17" y1="18" x2="24" y2="18" stroke="#c7d2fe" stroke-width="2.2" stroke-linecap="round"/><line x1="17" y1="25" x2="26" y2="25" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
         <div>
-          <div class="brand-title">tracer Timeline</div>
+          <div class="brand-title">tracer <span style="color:#a5b4fc;">Timeline</span></div>
           <div class="brand-sub">Case Storybuilder</div>
         </div>
       </div>
@@ -132,6 +150,11 @@
     </aside>
 
     <main class="main">
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--border);font-size:12.5px;">
+        <span id="tl-top-user" style="font-weight:600;color:#0f172a;"></span>
+        <span id="tl-top-role" class="badge badge-tag" style="font-size:11px;"></span>
+        <button type="button" id="tl-signout-btn" class="btn btn-sm">Sign out</button>
+      </div>
       <div class="topbar">
         <div>
           <h1>Master Case Chronology &amp; Storybuilder</h1>
@@ -409,6 +432,49 @@
       a.click();
     });
 
+    function checkTlAuth() {
+      try {
+        const raw = sessionStorage.getItem('tracer_timeline_user');
+        if (raw) {
+          const u = JSON.parse(raw);
+          $('tl-login-gate').style.display = 'none';
+          $('tl-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
+          $('tl-top-role').textContent = u.role || 'Authorized';
+          return true;
+        }
+      } catch {}
+      $('tl-login-gate').style.display = 'flex';
+      return false;
+    }
+    $('tl-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('tl-err');
+      err.style.display = 'none';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: $('tl-email').value.trim(), password: $('tl-pass').value }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Invalid credentials');
+        sessionStorage.setItem('tracer_timeline_user', JSON.stringify({
+          email: data.user?.email || $('tl-email').value.trim(),
+          name: data.user?.display_name || '',
+          role: data.user?.role || 'Admin',
+          token: data.token,
+        }));
+        checkTlAuth();
+      } catch (ex) {
+        err.textContent = ex.message || 'Sign-in failed';
+        err.style.display = 'block';
+      }
+    });
+    $('tl-signout-btn').addEventListener('click', () => {
+      sessionStorage.removeItem('tracer_timeline_user');
+      checkTlAuth();
+    });
+    checkTlAuth();
     render();
   </script>
 </body>
