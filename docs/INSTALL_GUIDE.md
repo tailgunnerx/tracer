@@ -1,6 +1,18 @@
-# Tracer eDiscovery Suite — Installation & Admin Guide
+<p align="center">
+  <img src="../web/ediscovery/assets/logo-tracer-discovery.png" alt="tracer Discovery" width="240" />
+</p>
 
-Welcome to **Tracer (`v1.0.0`)**, a unified legal-operations and eDiscovery platform consisting of three integrated web applications:
+<h1 align="center">Tracer eDiscovery Suite — Installation &amp; Admin Guide</h1>
+
+<p align="center">
+  <strong>Version:</strong> <code>v1.0.0</code> &nbsp;·&nbsp;
+  <strong>Platform:</strong> Ubuntu 24.04 LTS (x86_64) &nbsp;·&nbsp;
+  <strong>Language:</strong> English &nbsp;|&nbsp; <a href="./INSTALL_GUIDE_HI.md">हिन्दी (Hindi)</a>
+</p>
+
+---
+
+Welcome to **Tracer (`v1.0.0`)**, an enterprise legal-operations and eDiscovery platform consisting of three integrated web applications:
 
 - **tracer Desk** (`desk.<your-domain>`): Intake, legal ops ticketing, and SLA tracking
 - **tracer Discovery** (`discovery.<your-domain>`): 9-stage Rust ingestion, OCR, full-text search, review, redactions, and productions

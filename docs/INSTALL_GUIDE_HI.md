@@ -1,6 +1,18 @@
-# Tracer eDiscovery Suite — इंस्टॉलेशन और एडमिन गाइड (हिन्दी)
+<p align="center">
+  <img src="../web/ediscovery/assets/logo-tracer-discovery.png" alt="tracer Discovery" width="240" />
+</p>
 
-**Tracer (`v1.0.0`)** में आपका स्वागत है। यह एक एकीकृत Legal Operations और eDiscovery प्लेटफ़ॉर्म है, जिसमें तीन मुख्य वेब एप्लिकेशन शामिल हैं:
+<h1 align="center">Tracer eDiscovery Suite — इंस्टॉलेशन और एडमिन गाइड (हिन्दी)</h1>
+
+<p align="center">
+  <strong>संस्करण (Version):</strong> <code>v1.0.0</code> &nbsp;·&nbsp;
+  <strong>प्लेटफ़ॉर्म:</strong> Ubuntu 24.04 LTS (x86_64) &nbsp;·&nbsp;
+  <strong>भाषा:</strong> <a href="./INSTALL_GUIDE.md">English</a> &nbsp;|&nbsp; हिन्दी (Hindi)
+</p>
+
+---
+
+**Tracer (`v1.0.0`)** में आपका स्वागत है। यह एक एंटरप्राइज़ Legal Operations और eDiscovery प्लेटफ़ॉर्म है, जिसमें तीन मुख्य वेब एप्लिकेशन शामिल हैं:
 
 - **tracer Desk** (`desk.<your-domain>`): इनटेक, लीगल ऑपरेशंस टिकटिंग और SLA ट्रैकिंग
 - **tracer Discovery** (`discovery.<your-domain>`): 9-स्टेज Rust इंजेशन, OCR, फुल-टेक्स्ट सर्च, डॉक्यूमेंट रिव्यू, रिडैक्शन और प्रोडक्शन
