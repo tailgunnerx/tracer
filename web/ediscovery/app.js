@@ -7967,13 +7967,17 @@ $('ing-auto-folder-custodian-btn')?.addEventListener('click', () => {
 (function initLeftPaneResizer() {
   const rail = $('vrail-left');
   const leftPane = document.querySelector('.wb-left');
-  if (!rail || !leftPane) return;
+  const wbGrid = document.querySelector('.wb-4panel');
+  if (!rail || !leftPane || !wbGrid) return;
+  function applyLeftWidth(w) {
+    const clamped = Math.max(200, Math.min(520, Math.round(w)));
+    leftPane.style.width = '';
+    leftPane.style.flex = '';
+    wbGrid.style.gridTemplateColumns = `${clamped}px 10px minmax(0, 1fr) 10px 300px`;
+  }
   try {
     const savedW = Number(localStorage.getItem('tracer_left_pane_w'));
-    if (savedW >= 200 && savedW <= 520) {
-      leftPane.style.width = `${savedW}px`;
-      leftPane.style.flex = `0 0 ${savedW}px`;
-    }
+    if (savedW >= 200 && savedW <= 520) applyLeftWidth(savedW);
   } catch {}
   let dragging = false;
   let startX = 0;
@@ -7989,9 +7993,7 @@ $('ing-auto-folder-custodian-btn')?.addEventListener('click', () => {
   });
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    const nextW = Math.max(200, Math.min(520, Math.round(startW + (e.clientX - startX))));
-    leftPane.style.width = `${nextW}px`;
-    leftPane.style.flex = `0 0 ${nextW}px`;
+    applyLeftWidth(startW + (e.clientX - startX));
   });
   window.addEventListener('mouseup', () => {
     if (!dragging) return;
