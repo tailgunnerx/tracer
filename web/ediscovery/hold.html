@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tracer Hold — Legal Hold &amp; Preservation Command Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --sidebar: #0b1120;
+      --sidebar-hover: #1e293b;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #059669;
+      --accent-soft: #ecfdf5;
+      --indigo: #4f46e5;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar { background: var(--sidebar); color: #e2e8f0; padding: 20px 14px; display: flex; flex-direction: column; gap: 22px; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
+    .brand-mark { width: 32px; height: 32px; border-radius: 9px; background: linear-gradient(135deg, #10b981, #059669); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 15px; box-shadow: 0 4px 12px rgba(16,185,129,0.35); }
+    .brand-title { font-size: 15px; font-weight: 700; color: #ffffff; letter-spacing: -0.01em; }
+    .brand-sub { font-size: 10.5px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.08em; }
+    .nav { display: flex; flex-direction: column; gap: 4px; }
+    .nav-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; border: none; background: transparent; color: #cbd5e1; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; transition: all 0.15s ease; }
+    .nav-btn:hover { background: var(--sidebar-hover); color: #ffffff; }
+    .nav-btn.active { background: rgba(16, 185, 129, 0.16); color: #34d399; font-weight: 600; }
+    .nav-pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #cbd5e1; }
+    .sidebar-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; gap: 8px; }
+    .back-link { color: #94a3b8; text-decoration: none; font-size: 12px; padding: 6px 10px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; }
+    .back-link:hover { background: var(--sidebar-hover); color: #fff; }
+
+    .main { padding: 26px 32px 48px; max-width: 1280px; width: 100%; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+    .topbar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .topbar p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 9px 14px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { border-color: #cbd5e1; background: #f8fafc; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #ffffff; box-shadow: 0 2px 8px rgba(5, 150, 105, 0.25); }
+    .btn-primary:hover { background: #047857; border-color: #047857; }
+    .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 6px; }
+    .btn-danger { color: var(--danger); border-color: #fecaca; background: #fff; }
+    .btn-danger:hover { background: var(--danger-soft); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+    .kpi-label { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-size: 28px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .prog-track { height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .prog-fill { height: 100%; background: linear-gradient(90deg, #10b981, #059669); border-radius: 999px; transition: width 0.3s ease; }
+
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 18px; }
+    .card-hdr { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .card-hdr h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: #f8fafc; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+    td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #f8fafc; }
+
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+    .badge-ok { background: var(--accent-soft); color: #047857; }
+    .badge-warn { background: var(--warn-soft); color: #b45309; }
+    .badge-err { background: var(--danger-soft); color: #b91c1c; }
+    .badge-muted { background: #f1f5f9; color: #475569; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    .backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+    .backdrop.hidden { display: none; }
+    .modal { background: #fff; border-radius: 14px; width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 48px rgba(15, 23, 42, 0.25); padding: 22px 24px; }
+    .modal-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .modal-hdr h3 { margin: 0; font-size: 17px; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 12px; font-weight: 600; color: #334155; }
+    .field input, .field select, .field textarea { width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 13px; }
+    .field input:focus, .field select:focus, .field textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12); }
+
+    @media (hover: none) and (pointer: coarse) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { padding: 12px; gap: 10px; }
+      .nav { flex-direction: row; flex-wrap: wrap; }
+      .nav-btn { width: auto; }
+      .main { padding: 16px 12px 32px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .form-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">T</div>
+        <div>
+          <div class="brand-title">tracer Hold</div>
+          <div class="brand-sub">Legal Preservation</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <button type="button" class="nav-btn active" data-view="holds"><span>Command Center</span><span id="nav-holds-cnt" class="nav-pill">0</span></button>
+        <button type="button" class="nav-btn" data-view="custodians"><span>Custodian Directory</span><span id="nav-cust-cnt" class="nav-pill">0</span></button>
+      </nav>
+      <div class="sidebar-footer">
+        <a href="/" class="back-link">← Return to tracer Discovery</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h1>Legal Hold Command Center</h1>
+          <p>Issue defensible preservation notices, track custodian acknowledgments, automate reminders, and export court-ready audit logs.</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="btn-export-hold-csv" class="btn">Export Compliance CSV</button>
+          <button type="button" id="btn-new-hold" class="btn btn-primary">+ Issue Legal Hold</button>
+        </div>
+      </div>
+
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Active Legal Holds</div>
+          <div id="kpi-active" class="kpi-val">0</div>
+          <div class="kpi-sub">Defensible preservation active</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Custodians on Hold</div>
+          <div id="kpi-custodians" class="kpi-val">0</div>
+          <div class="kpi-sub">Across all active notices</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Acknowledgment Rate</div>
+          <div id="kpi-rate" class="kpi-val">0%</div>
+          <div class="prog-track"><div id="kpi-bar" class="prog-fill" style="width:0%;"></div></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Pending / Escalated</div>
+          <div id="kpi-pending" class="kpi-val" style="color:var(--warn);">0</div>
+          <div class="kpi-sub">Awaiting custodian confirmation</div>
+        </div>
+      </section>
+
+      <div id="view-holds">
+        <section class="card">
+          <div class="card-hdr">
+            <h2>Active &amp; Released Legal Holds</h2>
+            <span class="muted" style="font-size:12px;">Click any hold to inspect custodian acknowledgments &amp; send reminders</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hold Name &amp; Matter</th>
+                  <th>Status</th>
+                  <th>Acknowledgment Progress</th>
+                  <th>Reminder Cadence</th>
+                  <th>Issued</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="holds-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="selected-hold-card" class="card" style="display:none;">
+          <div class="card-hdr">
+            <div>
+              <h2 id="sel-hold-title">Hold Details</h2>
+              <div id="sel-hold-sub" class="muted" style="font-size:12px;margin-top:2px;"></div>
+            </div>
+            <div class="actions">
+              <button type="button" id="btn-remind-all" class="btn btn-sm">Remind Pending</button>
+              <button type="button" id="btn-release-hold" class="btn btn-sm btn-danger">Release Hold</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Custodian</th>
+                  <th>Department</th>
+                  <th>Status</th>
+                  <th>Acknowledged At / IP</th>
+                  <th>Reminders</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="sel-custodians-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div id="view-custodians" style="display:none;">
+        <section class="card">
+          <div class="card-hdr">
+            <h2>360° Custodian Preservation Directory</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Custodian</th><th>Email</th><th>Department</th><th>Active Hold</th><th>Status</th><th>Last Action</th></tr>
+              </thead>
+              <tbody id="all-custodians-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ISSUE NEW LEGAL HOLD MODAL -->
+  <div id="new-hold-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3>Issue New Legal Hold Notice</h3>
+        <button type="button" id="close-new-hold" class="btn btn-sm">&times;</button>
+      </div>
+      <form id="new-hold-form" class="form-grid">
+        <div class="field full">
+          <label>Hold Title *</label>
+          <input id="nh-title" type="text" placeholder="e.g., Enron Energy Trading Preservation Hold" required />
+        </div>
+        <div class="field">
+          <label>Linked Matter #</label>
+          <input id="nh-matter" type="text" value="1001" placeholder="e.g., 1001" />
+        </div>
+        <div class="field">
+          <label>Auto-Reminder Cadence</label>
+          <select id="nh-cadence">
+            <option value="Every 7 Days">Every 7 Days (Recommended)</option>
+            <option value="Every 3 Days">Every 3 Days (Urgent)</option>
+            <option value="Every 14 Days">Every 14 Days</option>
+            <option value="Manual Only">Manual Only</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label>Custodians (one per line: Name, Email, Department) *</label>
+          <textarea id="nh-custodians" rows="3" placeholder="Jeff Skilling, j.skilling@enron.com, Executive&#10;Ken Lay, k.lay@enron.com, Board" required></textarea>
+        </div>
+        <div class="field full">
+          <label>Preservation Notice Body</label>
+          <textarea id="nh-body" rows="4">CONFIDENTIAL LEGAL HOLD NOTICE: You are required to immediately preserve all electronic and physical records, emails, Slack/Teams messages, spreadsheets, and documents related to this matter. Suspend all auto-deletion or routine purging until notified of formal release.</textarea>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;margin-top:6px;">
+          <button type="button" id="cancel-new-hold" class="btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Issue Hold &amp; Generate Ack Links</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const KEY = 'tracer_legal_holds_v1';
+    const $ = (id) => document.getElementById(id);
+    let selectedHoldId = null;
+
+    function loadHolds() {
+      try {
+        const raw = localStorage.getItem(KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return [{
+        id: 'HOLD-1001',
+        title: 'Matter #1001 — File Type & Ingestion QA Preservation',
+        matter: '1001',
+        status: 'Active',
+        cadence: 'Every 7 Days',
+        issuedAt: new Date().toLocaleDateString(),
+        custodians: [
+          { name: 'Jeff Skilling', email: 'j.skilling@enron.com', dept: 'Executive', status: 'Acknowledged', ackAt: new Date().toLocaleString(), ip: '10.24.8.14', reminders: 0 },
+          { name: 'Ken Lay', email: 'k.lay@enron.com', dept: 'Board', status: 'Pending', ackAt: '', ip: '', reminders: 1 },
+          { name: 'Andy Fastow', email: 'a.fastow@enron.com', dept: 'Finance', status: 'Escalated', ackAt: '', ip: '', reminders: 2 },
+        ],
+      }];
+    }
+    function saveHolds(h) { try { localStorage.setItem(KEY, JSON.stringify(h)); } catch {} }
+
+    function render() {
+      const holds = loadHolds();
+      const activeHolds = holds.filter((h) => h.status === 'Active');
+      const allCust = holds.flatMap((h) => h.custodians.map((c) => ({ ...c, holdTitle: h.title, holdId: h.id, holdStatus: h.status })));
+      const ackCnt = allCust.filter((c) => c.status === 'Acknowledged').length;
+      const pendCnt = allCust.filter((c) => c.status !== 'Acknowledged' && c.holdStatus === 'Active').length;
+      const pct = allCust.length ? Math.round((ackCnt / allCust.length) * 100) : 0;
+
+      $('kpi-active').textContent = activeHolds.length;
+      $('kpi-custodians').textContent = allCust.length;
+      $('kpi-rate').textContent = `${pct}%`;
+      $('kpi-bar').style.width = `${pct}%`;
+      $('kpi-pending').textContent = pendCnt;
+      $('nav-holds-cnt').textContent = holds.length;
+      $('nav-cust-cnt').textContent = allCust.length;
+
+      if (!selectedHoldId && holds.length) selectedHoldId = holds[0].id;
+
+      $('holds-tbody').innerHTML = holds.map((h) => {
+        const a = h.custodians.filter((c) => c.status === 'Acknowledged').length;
+        const t = h.custodians.length || 1;
+        const p = Math.round((a / t) * 100);
+        return `
+          <tr style="cursor:pointer;${h.id === selectedHoldId ? 'background:#f0fdf4;' : ''}" data-select-hold="${h.id}">
+            <td><strong>${h.title}</strong><div class="muted" style="font-size:11.5px;">${h.id} · Matter #${h.matter || '—'}</div></td>
+            <td><span class="badge ${h.status === 'Active' ? 'badge-ok' : 'badge-muted'}"><span class="dot"></span>${h.status}</span></td>
+            <td style="min-width:160px;">
+              <div style="font-size:12px;font-weight:600;">${a} / ${h.custodians.length} (${p}%)</div>
+              <div class="prog-track"><div class="prog-fill" style="width:${p}%;"></div></div>
+            </td>
+            <td>${h.cadence}</td>
+            <td>${h.issuedAt}</td>
+            <td><button type="button" class="btn btn-sm" data-select-hold="${h.id}">Inspect</button></td>
+          </tr>
+        `;
+      }).join('');
+
+      document.querySelectorAll('[data-select-hold]').forEach((el) => {
+        el.addEventListener('click', () => { selectedHoldId = el.dataset.selectHold; render(); });
+      });
+
+      const sel = holds.find((h) => h.id === selectedHoldId);
+      const selCard = $('selected-hold-card');
+      if (sel && selCard) {
+        selCard.style.display = 'block';
+        $('sel-hold-title').textContent = `${sel.id} — ${sel.title}`;
+        $('sel-hold-sub').textContent = `Matter #${sel.matter || '—'} · Status: ${sel.status} · Reminder Cadence: ${sel.cadence}`;
+        $('sel-custodians-tbody').innerHTML = sel.custodians.map((c, idx) => `
+          <tr>
+            <td><strong>${c.name}</strong><div class="muted" style="font-size:11.5px;">${c.email}</div></td>
+            <td>${c.dept || '—'}</td>
+            <td><span class="badge ${c.status === 'Acknowledged' ? 'badge-ok' : c.status === 'Escalated' ? 'badge-err' : 'badge-warn'}"><span class="dot"></span>${c.status}</span></td>
+            <td style="font-size:12px;">${c.ackAt ? `${c.ackAt}<div class="muted" style="font-size:11px;">IP: ${c.ip}</div>` : '<span class="muted">Awaiting signature</span>'}</td>
+            <td>${c.reminders || 0} sent</td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${c.status !== 'Acknowledged' ? `<button type="button" class="btn btn-sm btn-ack-sim" data-idx="${idx}">Mark Ack</button>` : ''}
+              <button type="button" class="btn btn-sm btn-copy-ack" data-idx="${idx}">Copy Ack Link</button>
+              ${c.status !== 'Acknowledged' ? `<button type="button" class="btn btn-sm btn-rem-one" data-idx="${idx}">Remind</button>` : ''}
+            </td>
+          </tr>
+        `).join('');
+
+        $('sel-custodians-tbody').querySelectorAll('.btn-ack-sim').forEach((b) => {
+          b.addEventListener('click', () => {
+            const c = sel.custodians[Number(b.dataset.idx)];
+            c.status = 'Acknowledged';
+            c.ackAt = new Date().toLocaleString();
+            c.ip = window.location.hostname || '127.0.0.1';
+            saveHolds(holds); render();
+          });
+        });
+        $('sel-custodians-tbody').querySelectorAll('.btn-rem-one').forEach((b) => {
+          b.addEventListener('click', () => {
+            const c = sel.custodians[Number(b.dataset.idx)];
+            c.reminders = (c.reminders || 0) + 1;
+            if (c.reminders >= 2 && c.status !== 'Acknowledged') c.status = 'Escalated';
+            saveHolds(holds); render();
+          });
+        });
+        $('sel-custodians-tbody').querySelectorAll('.btn-copy-ack').forEach((b) => {
+          b.addEventListener('click', () => {
+            const c = sel.custodians[Number(b.dataset.idx)];
+            const url = `${window.location.origin}/hold.html?ack=${encodeURIComponent(sel.id)}&email=${encodeURIComponent(c.email)}`;
+            navigator.clipboard?.writeText(url).catch(() => {});
+            b.textContent = 'Copied!';
+            setTimeout(() => { b.textContent = 'Copy Ack Link'; }, 1500);
+          });
+        });
+      }
+
+      $('all-custodians-tbody').innerHTML = allCust.map((c) => `
+        <tr>
+          <td><strong>${c.name}</strong></td>
+          <td>${c.email}</td>
+          <td>${c.dept || '—'}</td>
+          <td>${c.holdTitle}</td>
+          <td><span class="badge ${c.status === 'Acknowledged' ? 'badge-ok' : c.status === 'Escalated' ? 'badge-err' : 'badge-warn'}">${c.status}</span></td>
+          <td class="muted" style="font-size:12px;">${c.ackAt || `${c.reminders || 0} reminder(s) sent`}</td>
+        </tr>
+      `).join('');
+    }
+
+    document.querySelectorAll('.nav-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        $('view-holds').style.display = b.dataset.view === 'holds' ? 'block' : 'none';
+        $('view-custodians').style.display = b.dataset.view === 'custodians' ? 'block' : 'none';
+      });
+    });
+
+    $('btn-new-hold').addEventListener('click', () => $('new-hold-modal').classList.remove('hidden'));
+    $('close-new-hold').addEventListener('click', () => $('new-hold-modal').classList.add('hidden'));
+    $('cancel-new-hold').addEventListener('click', () => $('new-hold-modal').classList.add('hidden'));
+
+    $('new-hold-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const holds = loadHolds();
+      const custs = $('nh-custodians').value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+        const [name, email, dept] = l.split(',').map((x) => (x || '').trim());
+        return { name: name || email, email: email || 'custodian@company.com', dept: dept || 'General', status: 'Pending', ackAt: '', ip: '', reminders: 0 };
+      });
+      const id = `HOLD-${1001 + holds.length}`;
+      holds.unshift({
+        id,
+        title: $('nh-title').value.trim(),
+        matter: $('nh-matter').value.trim() || '1001',
+        status: 'Active',
+        cadence: $('nh-cadence').value,
+        issuedAt: new Date().toLocaleDateString(),
+        custodians: custs,
+      });
+      selectedHoldId = id;
+      saveHolds(holds);
+      $('new-hold-modal').classList.add('hidden');
+      $('new-hold-form').reset();
+      render();
+    });
+
+    $('btn-remind-all').addEventListener('click', () => {
+      const holds = loadHolds();
+      const sel = holds.find((h) => h.id === selectedHoldId);
+      if (!sel) return;
+      sel.custodians.forEach((c) => {
+        if (c.status !== 'Acknowledged') {
+          c.reminders = (c.reminders || 0) + 1;
+          if (c.reminders >= 2) c.status = 'Escalated';
+        }
+      });
+      saveHolds(holds); render();
+    });
+
+    $('btn-release-hold').addEventListener('click', () => {
+      const holds = loadHolds();
+      const sel = holds.find((h) => h.id === selectedHoldId);
+      if (!sel) return;
+      sel.status = 'Released';
+      saveHolds(holds); render();
+    });
+
+    $('btn-export-hold-csv').addEventListener('click', () => {
+      const holds = loadHolds();
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [['Hold ID', 'Title', 'Matter', 'Hold Status', 'Custodian', 'Email', 'Department', 'Ack Status', 'Ack Timestamp', 'IP', 'Reminders'].map(esc).join(',')];
+      holds.forEach((h) => h.custodians.forEach((c) => lines.push([h.id, h.title, h.matter, h.status, c.name, c.email, c.dept, c.status, c.ackAt, c.ip, c.reminders].map(esc).join(','))));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }));
+      a.download = `tracer_legal_hold_compliance_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    });
+
+    render();
+  </script>
+</body>
+</html>
