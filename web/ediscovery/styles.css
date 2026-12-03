@@ -2827,6 +2827,17 @@ kbd {
     height: auto !important;
     flex: none !important;
   }
+  body:not(.force-desktop-view) .matter-row-card,
+  body:not(.force-desktop-view) .matter-card {
+    padding: 8px 10px !important;
+    gap: 4px !important;
+  }
+  body:not(.force-desktop-view) .mobile-only-btn {
+    display: flex !important;
+  }
+  body:not(.force-desktop-view) #matter-detail-pane:not(.mobile-expanded) {
+    display: none !important;
+  }
   body:not(.force-desktop-view) .wb-4panel {
     display: flex !important;
     flex-direction: column !important;

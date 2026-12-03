@@ -8737,3 +8737,12 @@ document.addEventListener('click', (e) => {
 
   renderIngestTabs();
 })();
+
+// ===== MOBILE-ONLY EXPANDABLE CASE DETAILS TOGGLE =====
+$('mobile-toggle-matter-detail')?.addEventListener('click', () => {
+  const pane = $('matter-detail-pane');
+  const btn = $('mobile-toggle-matter-detail');
+  if (!pane || !btn) return;
+  const open = pane.classList.toggle('mobile-expanded');
+  btn.textContent = open ? 'Hide Case Details ▴' : 'Show Case Details ▾';
+});
