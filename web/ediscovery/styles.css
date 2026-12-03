@@ -2827,16 +2827,30 @@ kbd {
     height: auto !important;
     flex: none !important;
   }
-  body:not(.force-desktop-view) .matter-row-card,
-  body:not(.force-desktop-view) .matter-card {
+  body:not(.force-desktop-view) .matter-rail-item {
     padding: 8px 10px !important;
-    gap: 4px !important;
   }
   body:not(.force-desktop-view) .mobile-only-btn {
-    display: flex !important;
+    display: inline-flex !important;
+    align-items: center;
   }
   body:not(.force-desktop-view) #matter-detail-pane:not(.mobile-expanded) {
     display: none !important;
+  }
+  body:not(.force-desktop-view) #matter-detail-pane {
+    overflow-x: hidden !important;
+    padding: 12px !important;
+  }
+  body:not(.force-desktop-view) #matter-detail-pane * {
+    max-width: 100% !important;
+    overflow-wrap: anywhere !important;
+  }
+  body:not(.force-desktop-view) #matter-detail-pane .detail-stats-grid,
+  body:not(.force-desktop-view) #matter-detail-pane .kpi-grid,
+  body:not(.force-desktop-view) #matter-detail-pane .matter-metrics {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
   }
   body:not(.force-desktop-view) .wb-4panel {
     display: flex !important;

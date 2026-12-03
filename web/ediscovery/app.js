@@ -1872,18 +1872,35 @@ function renderMattersDirectory() {
             }
           </div>
           <div style="font-weight:700;font-size:13.5px;color:#0f172a;margin-top:4px;line-height:1.3;">${m.name}</div>
-          <div class="muted" style="font-size:11.5px;margin-top:4px;display:flex;justify-content:space-between;">
+          <div class="muted" style="font-size:11.5px;margin-top:4px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <span>${m.client || '—'}</span>
             <span><strong>${totalDocs.toLocaleString()}</strong> docs</span>
+            <button type="button" class="btn-secondary btn-sm mobile-only-btn btn-mobile-matter-details" data-detail-matter="${m.matter_code}" style="display:none;padding:3px 10px;font-size:11.5px;min-height:30px;">Details</button>
           </div>
         </div>`;
     })
     .join('');
 
   list.querySelectorAll('.matter-rail-item').forEach((item) => {
-    item.addEventListener('click', () => {
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-mobile-matter-details')) return;
       state.selectedMatterCode = item.dataset.selectMatter;
       renderMattersDirectory();
+    });
+  });
+
+  list.querySelectorAll('.btn-mobile-matter-details').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const code = btn.dataset.detailMatter;
+      const pane = $('matter-detail-pane');
+      const wasSameOpen = state.selectedMatterCode === code && pane?.classList.contains('mobile-expanded');
+      state.selectedMatterCode = code;
+      renderMattersDirectory();
+      if (pane) {
+        pane.classList.toggle('mobile-expanded', !wasSameOpen);
+        if (!wasSameOpen) pane.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
     });
   });
 
