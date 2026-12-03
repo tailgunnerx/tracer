@@ -106,14 +106,14 @@
 </head>
 <body>
   <!-- EXPLICIT SIGN-IN GATE FOR TRACER TIMELINE -->
-  <div id="tl-login-gate" style="position:fixed;inset:0;background:#0b1120;display:flex;align-items:center;justify-content:center;z-index:200;padding:16px;">
-    <div style="background:#ffffff;border-radius:14px;width:100%;max-width:400px;padding:28px;box-shadow:0 24px 48px rgba(0,0,0,0.4);">
+  <div id="tl-login-gate" style="position:fixed;inset:0;background:#f1f5f9;display:flex;align-items:center;justify-content:center;z-index:200;padding:16px;">
+    <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;width:100%;max-width:410px;padding:28px;box-shadow:0 16px 36px rgba(15,23,42,0.10);">
       <div style="display:flex;align-items:center;justify-content:center;margin-bottom:14px;">
-        <img src="/assets/logo-tracer-timeline.jpg?v=3" alt="tracer Timeline" style="width:260px;max-width:100%;height:auto;mix-blend-mode:multiply;object-fit:contain;" />
+        <img src="/assets/logo-tracer-timeline.jpg?v=4" alt="tracer Timeline" style="height:40px;max-width:240px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
       </div>
-      <form id="tl-login-form" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="field"><label>Work Email</label><input id="tl-email" type="email" placeholder="admin@tracer.local" required autocomplete="username" /></div>
-        <div class="field"><label>Password</label><input id="tl-pass" type="password" placeholder="Enter password" required autocomplete="current-password" /></div>
+      <form id="tl-login-form" autocomplete="off" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="field"><label>Work Email</label><input id="tl-email" type="email" placeholder="admin@tracer.local" required autocomplete="off" /></div>
+        <div class="field"><label>Password</label><input id="tl-pass" type="password" placeholder="Enter password" required autocomplete="new-password" /></div>
         <div id="tl-err" style="color:#dc2626;font-size:12px;display:none;"></div>
         <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Sign In to tracer Timeline</button>
       </form>
@@ -121,8 +121,8 @@
   </div>
   <div class="shell">
     <aside class="sidebar">
-      <div class="brand" style="background:#ffffff;border-radius:9px;padding:6px 8px;justify-content:center;">
-        <img src="/assets/logo-tracer-timeline.jpg?v=3" alt="tracer Timeline" style="width:200px;max-width:100%;height:auto;mix-blend-mode:multiply;object-fit:contain;" />
+      <div class="brand" style="background:#ffffff;border-radius:9px;padding:8px 10px;justify-content:center;">
+        <img src="/assets/logo-tracer-timeline.jpg?v=4" alt="tracer Timeline" style="height:28px;max-width:190px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
       </div>
       <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;">
         <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
@@ -266,15 +266,26 @@
       render();
     });
     $('btn-add-matter')?.addEventListener('click', () => {
-      const name = window.prompt('Enter new Matter Name (e.g., Acme Corp v. Globex):');
-      if (!name || !name.trim()) return;
-      const matters = loadMatters();
-      const nextCode = String(1001 + matters.length);
-      matters.push({ code: nextCode, name: name.trim() });
-      saveMatters(matters);
-      activeMatterCode = nextCode;
-      renderMatterSelect();
-      render();
+      const wrap = document.createElement('div');
+      wrap.className = 'backdrop';
+      wrap.innerHTML = `<div class="modal" style="max-width:420px;"><div class="modal-hdr"><h3>Create New Matter</h3><button type="button" class="btn btn-sm" id="cm-x">&times;</button></div><form id="cm-form" style="display:flex;flex-direction:column;gap:12px;"><div class="field"><label>Matter Name *</label><input id="cm-inp" type="text" placeholder="e.g., Acme Corp v. Globex" required /></div><div style="display:flex;justify-content:flex-end;gap:8px;"><button type="button" class="btn" id="cm-c">Cancel</button><button type="submit" class="btn btn-primary">Create Matter</button></div></form></div>`;
+      document.body.appendChild(wrap);
+      const close = () => wrap.remove();
+      wrap.querySelector('#cm-x').addEventListener('click', close);
+      wrap.querySelector('#cm-c').addEventListener('click', close);
+      wrap.querySelector('#cm-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = wrap.querySelector('#cm-inp').value.trim();
+        if (!name) return;
+        const matters = loadMatters();
+        const nextCode = String(1001 + matters.length);
+        matters.push({ code: nextCode, name });
+        saveMatters(matters);
+        activeMatterCode = nextCode;
+        close();
+        renderMatterSelect();
+        render();
+      });
     });
 
     function loadEvents() {

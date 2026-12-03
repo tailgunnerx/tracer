@@ -491,12 +491,13 @@ function renderSavedSearches() {
             document.body.appendChild(toast);
             setTimeout(() => toast.remove(), 2600);
           } else if (act === 'move') {
-            const next = window.prompt('Enter folder path (use / for nested folders):', s.folderPath || 'Shared / Team');
-            if (next !== null) {
-              s.folderPath = next.split('/').map((x) => x.trim()).filter(Boolean).join(' / ') || 'Shared / Team';
-              localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
-              renderSavedSearches();
-            }
+            tracerInAppPrompt('Enter folder path (use / for nested folders):', s.folderPath || 'Shared / Team').then((next) => {
+              if (next !== null) {
+                s.folderPath = next.split('/').map((x) => x.trim()).filter(Boolean).join(' / ') || 'Shared / Team';
+                localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+                renderSavedSearches();
+              }
+            });
           } else if (act === 'delete') {
             state.savedSearches.splice(idx, 1);
             localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
@@ -1552,7 +1553,7 @@ function renderOverlays() {
 
   el.querySelectorAll('button[data-rollback]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const remTicket = prompt('Enter open Remediation Ticket ID from Tracer Desk:', 'TKT-1003');
+      const remTicket = await tracerInAppPrompt('Enter open Remediation Ticket ID from Tracer Desk:', 'TKT-1003');
       if (!remTicket) return;
       const banner = $('overlay-status');
       banner.classList.remove('hidden', 'err');
@@ -1611,7 +1612,7 @@ function renderExceptions() {
 
   tbody.querySelectorAll('.btn-retry-exc').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const pw = prompt('Enter archive password (leave blank to retry without password):', '');
+      const pw = await tracerInAppPrompt('Enter archive password (leave blank to retry without password):', '');
       if (pw === null) return;
       await api(`/api/exceptions/${btn.dataset.exc}/retry`, {
         method: 'POST',
@@ -2219,7 +2220,7 @@ $('cols-apply-btn')?.addEventListener('click', () => {
 $('cols-save-view-btn')?.addEventListener('click', async () => {
   const name = $('view-save-name').value.trim();
   if (!name || !state.draftColumns.length) {
-    alert('Enter a view name and select at least one metadata column.');
+    tracerInAppAlert('Enter a view name and select at least one metadata column.');
     return;
   }
   const saved = await api('/api/views', {
@@ -2627,7 +2628,7 @@ $('save-new-tpl-btn')?.addEventListener('click', () => {
   const desc = ($('new-tpl-desc')?.value || '').trim();
   const fields = Array.from(document.querySelectorAll('#new-tpl-fields-box input[type="checkbox"]:checked')).map((cb) => cb.value);
   if (!name || !fields.length) {
-    alert('Enter a template name and select at least one metadata field.');
+    tracerInAppAlert('Enter a template name and select at least one metadata field.');
     return;
   }
   const templates = getMatterProdTemplates();
@@ -3030,14 +3031,14 @@ $('member-form')?.addEventListener('submit', async (e) => {
 
 $('btn-export-pdf')?.addEventListener('click', async () => {
   if (!state.selectedDoc) {
-    alert('Select a document first to download its Bates-stamped PDF.');
+    tracerInAppAlert('Select a document first to download its Bates-stamped PDF.');
     return;
   }
   const res = await fetch(`/api/documents/${encodeURIComponent(state.selectedDoc.doc_id)}/pdf`, {
     headers: { Authorization: `Bearer ${state.token}` },
   });
   if (!res.ok) {
-    alert(`PDF export failed: HTTP ${res.status}`);
+    tracerInAppAlert(`PDF export failed: HTTP ${res.status}`);
     return;
   }
   const blob = await res.blob();
@@ -4502,7 +4503,7 @@ async function loadReviewBatches(queueId, queueName) {
         switchMatterApp('search');
         if (b.doc_ids && b.doc_ids.length) await openDocument(b.doc_ids[0]);
       } catch (err) {
-        alert(err.message);
+        tracerInAppAlert(err.message);
       }
     });
   });
@@ -9025,3 +9026,47 @@ $('tai-form')?.addEventListener('submit', (e) => {
   if (p) runTracerAiPrompt(p);
 });
 setTimeout(syncMatterAiToggleUI, 600);
+
+// ===== IN-APP MODAL PROMPT & TOAST ALERT (ZERO NATIVE BROWSER DIALOGS) =====
+function tracerInAppAlert(message) {
+  const toast = document.createElement('div');
+  toast.textContent = String(message || '');
+  toast.style.cssText = 'position:fixed;bottom:20px;right:20px;max-width:380px;background:#0f172a;color:#f8fafc;padding:10px 16px;border-radius:10px;font-size:12.5px;font-weight:500;box-shadow:0 12px 28px rgba(15,23,42,0.28);z-index:99999;';
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 3400);
+}
+
+function tracerInAppPrompt(title, defaultVal = '') {
+  return new Promise((resolve) => {
+    document.getElementById('tracer-inapp-prompt-modal')?.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'tracer-inapp-prompt-modal';
+    wrap.className = 'cols-modal-backdrop';
+    wrap.style.zIndex = '99998';
+    wrap.innerHTML = `
+      <div class="cols-modal-card" style="max-width:440px;width:92vw;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 style="margin:0;font-size:15px;color:#0f172a;">${String(title).replace(/</g, '&lt;')}</h3>
+          <button type="button" id="tip-close" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <form id="tip-form" style="display:flex;flex-direction:column;gap:12px;">
+          <input id="tip-input" type="text" value="${String(defaultVal ?? '').replace(/"/g, '&quot;')}" style="font-size:13px;" />
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" id="tip-cancel" class="btn-secondary btn-sm">Cancel</button>
+            <button type="submit" class="btn-discovery btn-sm">Confirm</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    const inp = wrap.querySelector('#tip-input');
+    setTimeout(() => { inp?.focus(); inp?.select(); }, 20);
+    const finish = (val) => { wrap.remove(); resolve(val); };
+    wrap.querySelector('#tip-close')?.addEventListener('click', () => finish(null));
+    wrap.querySelector('#tip-cancel')?.addEventListener('click', () => finish(null));
+    wrap.querySelector('#tip-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      finish(inp ? inp.value : '');
+    });
+  });
+}
