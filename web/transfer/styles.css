@@ -1,0 +1,25 @@
+
+
+/* ===== TOUCHSCREEN-ONLY RESPONSIVE LAYER (PHONES & TABLETS) =====
+   Strictly scoped to (hover: none) and (pointer: coarse) so desktop computers
+   with mouse/trackpad are 100% unaffected regardless of browser window width. */
+@media (hover: none) and (pointer: coarse) {
+  body:not(.force-desktop-view) input,
+  body:not(.force-desktop-view) select,
+  body:not(.force-desktop-view) textarea {
+    font-size: 16px !important;
+    min-height: 40px;
+  }
+  body:not(.force-desktop-view) button {
+    min-height: 38px;
+  }
+  body:not(.force-desktop-view) .drop-layout,
+  body:not(.force-desktop-view) .form-grid {
+    grid-template-columns: 1fr !important;
+  }
+  body:not(.force-desktop-view) .table-wrap,
+  body:not(.force-desktop-view) .card {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
