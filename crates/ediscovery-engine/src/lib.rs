@@ -1252,6 +1252,18 @@ impl VaultEngine {
             )?;
             return Ok(());
         }
+        if matches!(ext.as_str(), "e01" | "ex01" | "l01" | "lx01") {
+            self.unpack_encase(
+                job_id,
+                batch_id,
+                opts,
+                filename,
+                bytes,
+                depth,
+                counters,
+            )?;
+            return Ok(());
+        }
         let is_generic_archive = matches!(
             ext.as_str(),
             "7z" | "rar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "txz" | "cab" | "iso" | "zst"
@@ -1815,6 +1827,77 @@ impl VaultEngine {
             }
         }
 
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_encase(
+        &self,
+        job_id: &str,
+        batch_id: &str,
+        opts: &IngestionOptions,
+        archive_name: &str,
+        bytes: &[u8],
+        depth: usize,
+        counters: &mut BatchCounters,
+    ) -> Result<()> {
+        let tmp_dir = std::env::temp_dir().join(format!("tracer_encase_{}", Uuid::new_v4()));
+        let out_dir = tmp_dir.join("out");
+        let _ = std::fs::create_dir_all(&out_dir);
+        let safe_name = std::path::Path::new(archive_name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("image.E01");
+        let in_path = tmp_dir.join(safe_name);
+        if let Err(e) = std::fs::write(&in_path, bytes) {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            counters.quarantined += 1;
+            self.record_exception(batch_id, &opts.ticket_id, &opts.matter_code, archive_name, "CORRUPT_ARCHIVE", &format!("Failed to stage EnCase image: {e}"), "StageError")?;
+            return Ok(());
+        }
+        self.emit_log(job_id, batch_id, "STAGE_4_UNPACK", "INFO", Some(archive_name), "Extracting EnCase forensic image via Sleuth Kit (tsk_recover)...");
+        let cmd_res = std::process::Command::new("tsk_recover")
+            .arg("-e")
+            .arg(&in_path)
+            .arg(&out_dir)
+            .output();
+        match cmd_res {
+            Ok(o) if o.status.success() => {
+                fn walk(dir: &std::path::Path, acc: &mut Vec<std::path::PathBuf>) {
+                    if let Ok(rd) = std::fs::read_dir(dir) {
+                        let mut entries: Vec<_> = rd.flatten().collect();
+                        entries.sort_by_key(|e| e.file_name());
+                        for e in entries {
+                            let p = e.path();
+                            if p.is_dir() { walk(&p, acc); } else if p.is_file() { acc.push(p); }
+                        }
+                    }
+                }
+                let mut extracted = Vec::new();
+                walk(&out_dir, &mut extracted);
+                self.emit_log(job_id, batch_id, "STAGE_4_UNPACK", "INFO", Some(archive_name), format!("Extracted {} file(s) from EnCase forensic image.", extracted.len()));
+                for fp in extracted {
+                    let rel = fp.strip_prefix(&out_dir).unwrap_or(&fp).to_string_lossy().replace('\\', "/");
+                    let entry_name = format!("{archive_name}::{rel}");
+                    if let Ok(buf) = std::fs::read(&fp) {
+                        if !buf.is_empty() {
+                            counters.total_items += 1;
+                            self.process_item_recursive(job_id, batch_id, opts, None, None, &entry_name, &buf, depth + 1, counters)?;
+                        }
+                    }
+                }
+            }
+            Ok(o) => {
+                let stderr = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                counters.quarantined += 1;
+                self.record_exception(batch_id, &opts.ticket_id, &opts.matter_code, archive_name, "CORRUPT_ARCHIVE", &format!("EnCase extraction failed: {stderr}"), "EnCaseError")?;
+            }
+            Err(e) => {
+                counters.quarantined += 1;
+                self.record_exception(batch_id, &opts.ticket_id, &opts.matter_code, archive_name, "UNSUPPORTED_FORMAT", &format!("tsk_recover binary unavailable: {e}"), "EnCaseMissing")?;
+            }
+        }
         let _ = std::fs::remove_dir_all(&tmp_dir);
         Ok(())
     }
