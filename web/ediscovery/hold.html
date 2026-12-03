@@ -293,7 +293,7 @@
         </div>
         <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;margin-top:6px;">
           <button type="button" id="cancel-new-hold" class="btn">Cancel</button>
-          <button type="submit" class="btn btn-primary">Issue Hold &amp; Generate Ack Links</button>
+          <button type="submit" class="btn btn-primary">Issue Legal Hold Notice</button>
         </div>
       </form>
     </div>
@@ -421,8 +421,8 @@
             <td style="font-size:12px;">${c.ackAt ? `${c.ackAt}<div class="muted" style="font-size:11px;">IP: ${c.ip}</div>` : '<span class="muted">Awaiting signature</span>'}</td>
             <td>${c.reminders || 0} sent</td>
             <td style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${c.status !== 'Acknowledged' ? `<button type="button" class="btn btn-sm btn-ack-sim" data-idx="${idx}">Mark Ack</button>` : ''}
-              <button type="button" class="btn btn-sm btn-copy-ack" data-idx="${idx}">Copy Ack Link</button>
+              ${c.status !== 'Acknowledged' ? `<button type="button" class="btn btn-sm btn-ack-sim" data-idx="${idx}">Record Confirmation</button>` : ''}
+              <button type="button" class="btn btn-sm btn-copy-ack" data-idx="${idx}">Copy Notice Link</button>
               ${c.status !== 'Acknowledged' ? `<button type="button" class="btn btn-sm btn-rem-one" data-idx="${idx}">Remind</button>` : ''}
             </td>
           </tr>
@@ -451,7 +451,7 @@
             const url = `${window.location.origin}/hold.html?ack=${encodeURIComponent(sel.id)}&email=${encodeURIComponent(c.email)}`;
             navigator.clipboard?.writeText(url).catch(() => {});
             b.textContent = 'Copied!';
-            setTimeout(() => { b.textContent = 'Copy Ack Link'; }, 1500);
+            setTimeout(() => { b.textContent = 'Copy Notice Link'; }, 1500);
           });
         });
       }
