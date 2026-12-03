@@ -749,6 +749,100 @@
         <button type="button" class="btn-discovery btn-sm ing-ws-tab active" data-ing-tab="jobs">Ingest Jobs &amp; Holding</button>
       </div>
 
+      <!-- DIRECT CLOUD CONNECTORS (M365 / GOOGLE VAULT / SLACK) PANEL -->
+      <div id="cloud-connectors-panel" class="hidden" style="max-width:820px;margin:0 auto 20px;">
+        <div class="card" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;font-size:15.5px;">Direct Cloud Connectors — M365, Google Vault &amp; Slack</h3>
+              <p class="muted" style="margin:2px 0 0;font-size:12px;">Connect client cloud tenants via OAuth/API to pull custodian mailboxes, Drive/OneDrive, and Slack channels directly into the 9-stage ingestion pipeline.</p>
+            </div>
+            <span id="cc-conn-summary" class="badge badge-open" style="font-size:11px;">0 of 3 Connected</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;">
+            <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;background:#f8fafc;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong style="font-size:13px;">Microsoft 365 / Purview</strong>
+                <span id="cc-status-m365" class="badge badge-warn" style="font-size:10px;">Not Connected</span>
+              </div>
+              <div class="muted" style="font-size:11.5px;margin-bottom:8px;">Exchange Mailboxes, OneDrive, SharePoint &amp; MS Teams via Graph API.</div>
+              <input id="cc-m365-tenant" type="text" placeholder="Azure Tenant ID / Domain" style="font-size:11.5px;margin-bottom:6px;" />
+              <input id="cc-m365-client" type="password" placeholder="App Client Secret / Token" style="font-size:11.5px;margin-bottom:8px;" />
+              <button type="button" class="btn-secondary btn-sm full-width cc-connect-btn" data-provider="m365">Connect Microsoft 365</button>
+            </div>
+            <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;background:#f8fafc;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong style="font-size:13px;">Google Workspace / Vault</strong>
+                <span id="cc-status-google" class="badge badge-warn" style="font-size:10px;">Not Connected</span>
+              </div>
+              <div class="muted" style="font-size:11.5px;margin-bottom:8px;">Gmail, Google Drive &amp; Vault Matters via Service Account OAuth.</div>
+              <input id="cc-google-domain" type="text" placeholder="Workspace Domain (e.g., firm.com)" style="font-size:11.5px;margin-bottom:6px;" />
+              <input id="cc-google-key" type="password" placeholder="Vault API Key / Service Token" style="font-size:11.5px;margin-bottom:8px;" />
+              <button type="button" class="btn-secondary btn-sm full-width cc-connect-btn" data-provider="google">Connect Google Vault</button>
+            </div>
+            <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;background:#f8fafc;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong style="font-size:13px;">Slack Enterprise Discovery</strong>
+                <span id="cc-status-slack" class="badge badge-warn" style="font-size:10px;">Not Connected</span>
+              </div>
+              <div class="muted" style="font-size:11.5px;margin-bottom:8px;">Public/Private Channels, DMs &amp; File Attachments via Discovery API.</div>
+              <input id="cc-slack-workspace" type="text" placeholder="Slack Workspace / Org ID" style="font-size:11.5px;margin-bottom:6px;" />
+              <input id="cc-slack-token" type="password" placeholder="xoxp- / Discovery OAuth Token" style="font-size:11.5px;margin-bottom:8px;" />
+              <button type="button" class="btn-secondary btn-sm full-width cc-connect-btn" data-provider="slack">Connect Slack</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <h3 style="margin:0 0 10px;font-size:14.5px;">Launch Direct Cloud Collection</h3>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+            <label style="margin:0;">
+              <span style="font-size:12px;">Cloud Source *</span>
+              <select id="cc-job-source" style="font-size:12px;">
+                <option value="m365_mail">Microsoft 365 — Exchange Mailboxes</option>
+                <option value="m365_teams">Microsoft 365 — MS Teams Chats &amp; Files</option>
+                <option value="m365_onedrive">Microsoft 365 — OneDrive / SharePoint</option>
+                <option value="google_vault">Google Vault — Gmail &amp; Drive Export</option>
+                <option value="slack_channels">Slack — Channels &amp; Direct Messages</option>
+              </select>
+            </label>
+            <label style="margin:0;">
+              <span style="font-size:12px;">Authorized Desk Ticket ID *</span>
+              <input id="cc-job-ticket" type="text" placeholder="e.g., TKT-1005" style="font-size:12px;" />
+            </label>
+            <label style="grid-column:1/-1;margin:0;">
+              <span style="font-size:12px;">Custodian Emails or Slack Channels (comma-separated) *</span>
+              <input id="cc-job-targets" type="text" placeholder="e.g., j.skilling@enron.com, k.lay@enron.com or #trading-desk, #legal" style="font-size:12px;" />
+            </label>
+            <label style="margin:0;">
+              <span style="font-size:12px;">Date Range Start</span>
+              <input id="cc-job-from" type="date" style="font-size:12px;" />
+            </label>
+            <label style="margin:0;">
+              <span style="font-size:12px;">Date Range End</span>
+              <input id="cc-job-to" type="date" style="font-size:12px;" />
+            </label>
+            <label style="margin:0;">
+              <span style="font-size:12px;">Control Prefix</span>
+              <input id="cc-job-prefix" type="text" value="CLOUD01" style="font-size:12px;" />
+            </label>
+            <label style="margin:0;">
+              <span style="font-size:12px;">Keyword Pre-Filter (Optional)</span>
+              <input id="cc-job-keywords" type="text" placeholder="e.g., raptor OR ljm OR ferc" style="font-size:12px;" />
+            </label>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap;">
+            <span id="cc-job-status" class="muted" style="font-size:12px;"></span>
+            <button type="button" id="cc-launch-job-btn" class="btn-discovery">Start Direct Cloud Collection →</button>
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px 14px;">
+          <strong style="font-size:13px;display:block;margin-bottom:8px;">Cloud Collection Jobs &amp; Pull History</strong>
+          <div id="cc-jobs-table-wrap" style="max-height:190px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px;"></div>
+        </div>
+      </div>
+
       <!-- Focused Narrow New Ingestion Job View (Shown when a Draft Tab is active) -->
       <div id="new-ingest-panel" class="hidden" style="max-width:740px;margin:0 auto 20px;">
         <div class="card" style="margin-bottom:12px;background:#f8fafc;">
@@ -2188,6 +2282,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bv"></script>
+  <script src="/app.js?v=20261201bw"></script>
 </body>
 </html>

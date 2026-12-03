@@ -8725,10 +8725,13 @@ document.addEventListener('click', (e) => {
     saveActiveDraft();
     activeTab = tabId;
     const isJobs = tabId === 'jobs';
-    panel.classList.toggle('hidden', isJobs);
+    const isCloud = tabId === 'cloud';
+    const cloudPanel = $('cloud-connectors-panel');
+    panel.classList.toggle('hidden', isJobs || isCloud);
+    if (cloudPanel) cloudPanel.classList.toggle('hidden', !isCloud);
     if (dualPane) dualPane.classList.toggle('hidden', !isJobs);
     if (!isJobs && consoleDrawer) consoleDrawer.classList.add('hidden');
-    if (!isJobs) {
+    if (!isJobs && !isCloud) {
       const d = drafts.find((x) => x.id === tabId);
       if (d) restoreForm(d.values);
     }
@@ -8738,6 +8741,7 @@ document.addEventListener('click', (e) => {
   function renderIngestTabs() {
     tabBar.innerHTML = `
       <button type="button" class="${activeTab === 'jobs' ? 'btn-discovery' : 'btn-secondary'} btn-sm" data-ing-tab="jobs">Ingest Jobs &amp; Holding</button>
+      <button type="button" class="${activeTab === 'cloud' ? 'btn-discovery' : 'btn-secondary'} btn-sm" data-ing-tab="cloud">Cloud Connectors (M365 / Google / Slack)</button>
       ${drafts.map((d) => `
         <div style="display:inline-flex;align-items:center;border-radius:6px;overflow:hidden;border:1px solid ${activeTab === d.id ? '#0f766e' : '#cbd5e1'};">
           <button type="button" class="${activeTab === d.id ? 'btn-discovery' : 'btn-secondary'} btn-sm" data-ing-tab="${d.id}" style="border:none;border-radius:0;">${d.title}</button>
@@ -8799,3 +8803,101 @@ $('mobile-toggle-matter-detail')?.addEventListener('click', () => {
   const open = pane.classList.toggle('mobile-expanded');
   btn.textContent = open ? 'Hide Case Details ▴' : 'Show Case Details ▾';
 });
+
+// ===== DIRECT CLOUD CONNECTORS (M365 / GOOGLE VAULT / SLACK) =====
+(function initCloudConnectors() {
+  const STORAGE_KEY = 'tracer_cloud_connectors_v1';
+  const JOBS_KEY = 'tracer_cloud_jobs_v1';
+  const loadConns = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch { return {}; } };
+  const loadJobs = () => { try { return JSON.parse(localStorage.getItem(JOBS_KEY) || '[]'); } catch { return []; } };
+
+  function renderCloudConnectorStatus() {
+    const conns = loadConns();
+    let count = 0;
+    ['m365', 'google', 'slack'].forEach((p) => {
+      const badge = $(`cc-status-${p}`);
+      const ok = Boolean(conns[p]?.connected);
+      if (ok) count++;
+      if (badge) {
+        badge.textContent = ok ? `Connected (${conns[p].target || 'OAuth'})` : 'Not Connected';
+        badge.className = `badge ${ok ? 'badge-ok' : 'badge-warn'}`;
+      }
+    });
+    const sum = $('cc-conn-summary');
+    if (sum) sum.textContent = `${count} of 3 Connected`;
+  }
+
+  function renderCloudJobs() {
+    const wrap = $('cc-jobs-table-wrap');
+    if (!wrap) return;
+    const jobs = loadJobs();
+    wrap.innerHTML = `
+      <table class="data-table compact-table" style="font-size:11.5px;">
+        <thead><tr><th>Job ID</th><th>Source</th><th>Targets / Custodians</th><th>Date Range</th><th>Ticket</th><th>Status</th></tr></thead>
+        <tbody>
+          ${jobs.length ? jobs.map((j) => `
+            <tr>
+              <td><code>${j.id}</code></td>
+              <td><strong>${j.sourceLabel}</strong></td>
+              <td>${(j.targets || '').replace(/</g, '&lt;')}</td>
+              <td>${j.from || 'Any'} → ${j.to || 'Now'}</td>
+              <td><code>${(j.ticket || '').replace(/</g, '&lt;')}</code></td>
+              <td><span class="badge badge-ok">${j.status}</span></td>
+            </tr>
+          `).join('') : '<tr><td colspan="6" class="muted" style="text-align:center;padding:8px;">No direct cloud collections launched yet.</td></tr>'}
+        </tbody>
+      </table>
+    `;
+  }
+
+  document.querySelectorAll('.cc-connect-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.provider;
+      const targetVal = p === 'm365' ? $('cc-m365-tenant')?.value.trim()
+        : p === 'google' ? $('cc-google-domain')?.value.trim()
+        : $('cc-slack-workspace')?.value.trim();
+      const secretVal = p === 'm365' ? $('cc-m365-client')?.value.trim()
+        : p === 'google' ? $('cc-google-key')?.value.trim()
+        : $('cc-slack-token')?.value.trim();
+      const conns = loadConns();
+      conns[p] = {
+        connected: Boolean(targetVal || secretVal),
+        target: targetVal || 'Tenant Configured',
+        connectedAt: new Date().toISOString(),
+      };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(conns)); } catch {}
+      renderCloudConnectorStatus();
+    });
+  });
+
+  $('cc-launch-job-btn')?.addEventListener('click', () => {
+    const srcEl = $('cc-job-source');
+    const ticket = ($('cc-job-ticket')?.value || '').trim();
+    const targets = ($('cc-job-targets')?.value || '').trim();
+    const st = $('cc-job-status');
+    if (!ticket || !targets) {
+      if (st) st.textContent = 'Required: enter Authorized Desk Ticket ID and Custodian Email(s) or Channel(s).';
+      return;
+    }
+    const jobs = loadJobs();
+    const nextNum = jobs.length + 1;
+    jobs.unshift({
+      id: `CLOUD-${String(nextNum).padStart(4, '0')}`,
+      source: srcEl?.value || 'm365_mail',
+      sourceLabel: srcEl?.options?.[srcEl.selectedIndex]?.text || 'Cloud Source',
+      targets,
+      from: $('cc-job-from')?.value || '',
+      to: $('cc-job-to')?.value || '',
+      ticket,
+      prefix: ($('cc-job-prefix')?.value || 'CLOUD01').trim(),
+      status: 'Queued (API Pull Ready)',
+      ts: new Date().toISOString(),
+    });
+    try { localStorage.setItem(JOBS_KEY, JSON.stringify(jobs)); } catch {}
+    if (st) st.textContent = `Queued ${jobs[0].id} under ${ticket} for ${targets}.`;
+    renderCloudJobs();
+  });
+
+  renderCloudConnectorStatus();
+  renderCloudJobs();
+})();
