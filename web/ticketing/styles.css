@@ -1222,3 +1222,56 @@ input:focus, select:focus, textarea:focus {
     max-height: 92vh !important;
   }
 }
+
+
+/* ===== REFINED MOBILE VERTICAL SPACING & STACKING (TRACER DESK) ===== */
+@media (hover: none) and (pointer: coarse) {
+  html, body {
+    height: auto !important;
+    overflow-y: auto !important;
+  }
+  body:not(.force-desktop-view) .app-shell,
+  body:not(.force-desktop-view) .desk-shell,
+  body:not(.force-desktop-view) .layout {
+    display: flex !important;
+    flex-direction: column !important;
+    height: auto !important;
+    min-height: 100vh !important;
+    overflow: visible !important;
+  }
+  body:not(.force-desktop-view) .sidebar,
+  body:not(.force-desktop-view) aside {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    border-right: none !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    padding: 10px 12px !important;
+  }
+  body:not(.force-desktop-view) .sidebar nav,
+  body:not(.force-desktop-view) .nav-list {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+  body:not(.force-desktop-view) main,
+  body:not(.force-desktop-view) .main-content {
+    width: 100% !important;
+    padding: 12px !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body:not(.force-desktop-view) .page-header,
+  body:not(.force-desktop-view) .toolbar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+  body:not(.force-desktop-view) .stats-grid,
+  body:not(.force-desktop-view) .kpi-grid,
+  body:not(.force-desktop-view) .detail-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+}

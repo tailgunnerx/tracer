@@ -398,3 +398,56 @@ input, select, textarea {
   color: #475569;
   line-height: 1.45;
 }
+
+
+/* ===== TOUCHSCREEN-ONLY RESPONSIVE LAYER (PHONES & TABLETS) =====
+   Strictly scoped to (hover: none) and (pointer: coarse) so desktop computers
+   with mouse/trackpad are 100% unaffected regardless of browser window width. */
+@media (hover: none) and (pointer: coarse) {
+  html, body {
+    height: auto !important;
+    overflow-y: auto !important;
+  }
+  body:not(.force-desktop-view) input,
+  body:not(.force-desktop-view) select,
+  body:not(.force-desktop-view) textarea {
+    font-size: 16px !important;
+    min-height: 40px;
+  }
+  body:not(.force-desktop-view) button {
+    min-height: 38px;
+  }
+  body:not(.force-desktop-view) header,
+  body:not(.force-desktop-view) .topbar,
+  body:not(.force-desktop-view) .header-bar {
+    flex-wrap: wrap !important;
+    height: auto !important;
+    padding: 10px 12px !important;
+    gap: 8px !important;
+  }
+  body:not(.force-desktop-view) main,
+  body:not(.force-desktop-view) .container,
+  body:not(.force-desktop-view) .drop-shell,
+  body:not(.force-desktop-view) .drop-layout,
+  body:not(.force-desktop-view) .dual-pane,
+  body:not(.force-desktop-view) .split-pane {
+    display: flex !important;
+    flex-direction: column !important;
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+    height: auto !important;
+    padding: 12px !important;
+  }
+  body:not(.force-desktop-view) .card,
+  body:not(.force-desktop-view) .table-card,
+  body:not(.force-desktop-view) .table-wrap {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  body:not(.force-desktop-view) .form-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+}
