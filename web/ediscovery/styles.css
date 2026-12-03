@@ -2843,13 +2843,18 @@ kbd {
   }
   body:not(.force-desktop-view) #matter-detail-pane * {
     max-width: 100% !important;
-    overflow-wrap: anywhere !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    overflow-wrap: break-word !important;
+    word-break: break-word !important;
   }
+  body:not(.force-desktop-view) #matter-detail-pane div[style*="grid"],
   body:not(.force-desktop-view) #matter-detail-pane .detail-stats-grid,
   body:not(.force-desktop-view) #matter-detail-pane .kpi-grid,
   body:not(.force-desktop-view) #matter-detail-pane .matter-metrics {
     display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-template-columns: 1fr !important;
     gap: 8px !important;
   }
   body:not(.force-desktop-view) .wb-4panel {
