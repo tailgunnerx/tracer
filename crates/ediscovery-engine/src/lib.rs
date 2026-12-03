@@ -3728,6 +3728,72 @@ impl VaultEngine {
         Ok((format!("{}_DELIVERABLE.zip", prod_id), cursor.into_inner()))
     }
 
+    pub fn record_login_event(
+        &self,
+        email: &str,
+        display_name: &str,
+        role: &str,
+        client_ip: &str,
+        user_agent: &str,
+        outcome: &str,
+        reason: &str,
+    ) -> Result<()> {
+        let conn = self.db.lock().unwrap();
+        conn.execute(
+            r#"CREATE TABLE IF NOT EXISTS login_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts TEXT NOT NULL,
+                email TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                role TEXT NOT NULL,
+                client_ip TEXT NOT NULL,
+                user_agent TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                reason TEXT NOT NULL
+            )"#,
+            [],
+        )?;
+        conn.execute(
+            "INSERT INTO login_audit_log (ts, email, display_name, role, client_ip, user_agent, outcome, reason) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![Utc::now().to_rfc3339(), email, display_name, role, client_ip, user_agent, outcome, reason],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_login_events(&self, limit: i64) -> Result<Vec<serde_json::Value>> {
+        let conn = self.db.lock().unwrap();
+        conn.execute(
+            r#"CREATE TABLE IF NOT EXISTS login_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts TEXT NOT NULL,
+                email TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                role TEXT NOT NULL,
+                client_ip TEXT NOT NULL,
+                user_agent TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                reason TEXT NOT NULL
+            )"#,
+            [],
+        )?;
+        let mut stmt = conn.prepare(
+            "SELECT ts, email, display_name, role, client_ip, user_agent, outcome, reason FROM login_audit_log ORDER BY id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit], |r| {
+            Ok(serde_json::json!({
+                "ts": r.get::<_, String>(0)?,
+                "email": r.get::<_, String>(1)?,
+                "name": r.get::<_, String>(2)?,
+                "role": r.get::<_, String>(3)?,
+                "ip": r.get::<_, String>(4)?,
+                "user_agent": r.get::<_, String>(5)?,
+                "outcome": r.get::<_, String>(6)?,
+                "reason": r.get::<_, String>(7)?,
+            }))
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
     pub fn list_grid_views(&self, user_email: &str) -> Result<Vec<GridView>> {
         let conn = self.db.lock().unwrap();
         let mut stmt = conn.prepare(

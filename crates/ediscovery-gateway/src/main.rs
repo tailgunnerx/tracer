@@ -118,6 +118,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/health", get(health))
         .route("/ws/logs", get(ws_logs_handler))
         .route("/api/auth/login", post(login))
+        .route("/api/admin/login-history", get(list_login_history))
         .route("/api/auth/me", get(me))
         .route("/api/matters", get(list_matters).post(create_matter))
         .route("/api/matters/next-id", get(next_matter_id))
@@ -336,7 +337,35 @@ async fn handle_log_socket(mut socket: WebSocket, engine: Arc<VaultEngine>) {
     }
 }
 
-async fn login(State(state): State<DiscoveryState>, Json(req): Json<LoginRequest>) -> Response {
+async fn list_login_history(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_auth(&state, &headers) {
+        return resp;
+    }
+    match state.engine.list_login_events(250) {
+        Ok(items) => Json(items).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Audit query failed: {e}")),
+    }
+}
+
+async fn login(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(req): Json<LoginRequest>,
+) -> Response {
+    let client_ip = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| "direct".to_string());
+    let user_agent = headers
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("Unknown")
+        .to_string();
     let mut matched = demo_users()
         .into_iter()
         .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
@@ -363,15 +392,43 @@ async fn login(State(state): State<DiscoveryState>, Json(req): Json<LoginRequest
     }
 
     let Some(user) = matched else {
+        let _ = state.engine.record_login_event(
+            req.email.trim(),
+            "—",
+            "Unknown",
+            &client_ip,
+            &user_agent,
+            "Failed",
+            "Invalid work email or password",
+        );
         return json_error(StatusCode::UNAUTHORIZED, "Invalid work email or password");
     };
 
     if !user.scopes.iter().any(|s| s.is_data_scope()) {
+        let _ = state.engine.record_login_event(
+            &user.email,
+            &user.display_name,
+            &format!("{:?}", user.role),
+            &client_ip,
+            &user_agent,
+            "Failed",
+            "Desk-only account blocked from Discovery",
+        );
         return json_error(
             StatusCode::FORBIDDEN,
             "Account is Desk-only (lacks data:* scope) and blocked from tracer Discovery (403 Forbidden).",
         );
     }
+
+    let _ = state.engine.record_login_event(
+        &user.email,
+        &user.display_name,
+        &format!("{:?}", user.role),
+        &client_ip,
+        &user_agent,
+        "Success",
+        "Authenticated JWT session",
+    );
 
     match sign_jwt(
         &state.jwt_secret,
