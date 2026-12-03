@@ -361,7 +361,7 @@ async fn ai_ask_local(
     };
     let ollama_url = std::env::var("TRACER_OLLAMA_URL")
         .unwrap_or_else(|_| "http://127.0.0.1:11434/api/generate".to_string());
-    let model = std::env::var("TRACER_AI_MODEL").unwrap_or_else(|_| "phi3.5".to_string());
+    let model = std::env::var("TRACER_AI_MODEL").unwrap_or_else(|_| "qwen2.5:0.5b".to_string());
     let payload = serde_json::json!({
         "model": model,
         "prompt": full_prompt,
