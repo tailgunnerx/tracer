@@ -1428,6 +1428,7 @@ function renderBatches() {
     .map((b) => {
       const isSelected = b.batch_id === state.selectedBatchId;
       const taskNum = String(b.ticket_id || '').replace(/^TKT-/i, '');
+      const runBy = b.submitted_by || b.created_by || b.published_by || state.user?.email || 'staff';
       return `
         <div class="ingest-job-card ${isSelected ? 'active' : ''}" data-select-batch="${b.batch_id}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
@@ -1435,6 +1436,7 @@ function renderBatches() {
             <span class="badge ${b.published_to_review ? 'badge-ok' : 'badge-warn'}" style="font-size:10.5px;">${b.published_to_review ? 'Published' : 'Holding'}</span>
           </div>
           <div class="muted" style="font-size:11.5px;margin-top:4px;">Task #${taskNum} · Prefix <code>${b.control_prefix || 'CUST01'}</code></div>
+          <div class="muted" style="font-size:11px;margin-top:2px;">Run by: <strong>${String(runBy).replace(/</g, '&lt;')}</strong></div>
           <div style="display:flex;gap:8px;margin-top:6px;font-size:11.5px;color:#334155;flex-wrap:wrap;">
             <span><strong>${b.documents_processed}</strong> proc</span>
             <span><strong>${b.documents_deduplicated}</strong> dup</span>
@@ -1463,7 +1465,7 @@ function renderBatches() {
             <span class="badge ${sel.published_to_review ? 'badge-ok' : 'badge-warn'}">${sel.published_to_review ? 'Published to Review' : 'In Holding'}</span>
           </div>
           <div class="muted" style="font-size:12px;margin-top:4px;">
-            Task #${taskNum} · Prefix <code>${sel.control_prefix || 'CUST01'}</code> · ${sel.dedupe_scope || 'GLOBAL'} Dedupe · ${sel.denist_enabled ? 'De-NIST ON' : 'De-NIST OFF'} · <strong>${(sel.files_per_sec || 0).toFixed(1)} files/s</strong>
+            Run by: <strong>${String(sel.submitted_by || sel.created_by || sel.published_by || state.user?.email || 'staff').replace(/</g, '&lt;')}</strong> · Task #${taskNum} · Prefix <code>${sel.control_prefix || 'CUST01'}</code> · ${sel.dedupe_scope || 'GLOBAL'} Dedupe · ${sel.denist_enabled ? 'De-NIST ON' : 'De-NIST OFF'} · <strong>${(sel.files_per_sec || 0).toFixed(1)} files/s</strong>
           </div>
         </div>
         <div>
@@ -1594,7 +1596,7 @@ function renderExceptions() {
       (x) => `
       <tr>
         <td><strong>${x.exception_id}</strong></td>
-        <td><span class="badge badge-err">${x.error_code}</span></td>
+        <td><button type="button" class="badge badge-err btn-err-info" data-code="${String(x.error_code || '').replace(/"/g, '&quot;')}" data-file="${String(x.source_name || '').replace(/"/g, '&quot;')}" data-detail="${String(x.detail || '').replace(/"/g, '&quot;')}" style="border:none;cursor:pointer;text-decoration:underline;" title="Click for error code explanation &amp; remediation">${x.error_code}</button></td>
         <td>${x.source_name}</td>
         <td>
           <div>${x.detail}</div>
@@ -8563,3 +8565,65 @@ $('iam-reset-mfa-btn')?.addEventListener('click', () => {
   logIamEmail({ type: 'MFA Reset', email });
 });
 setTimeout(renderIamEmailLog, 950);
+
+// ===== CLICKABLE ERROR CODE DIAGNOSTIC POPUP =====
+const ERROR_CODE_DOCS = {
+  UNSUPPORTED_FORMAT: {
+    title: 'Unsupported or Unrecognized File Format',
+    meaning: 'The file magic bytes or extension did not match a standard text, Office, PDF, image, or supported container format.',
+    remediation: 'Verify the file extension matches its true type. For proprietary formats (e.g., Lotus Notes .NSF), convert to .PST or .EML before re-ingesting.',
+  },
+  CORRUPT_ARCHIVE: {
+    title: 'Corrupt or Truncated Container / Archive',
+    meaning: 'The archive (.zip, .pst, .7z, .tar, .e01) could not be opened or had a damaged internal entry.',
+    remediation: 'Re-acquire a clean copy of the source container or run repair (e.g., scanpst.exe for Outlook PST) and re-ingest.',
+  },
+  PASSWORD_PROTECTED: {
+    title: 'Encrypted / Password-Protected File',
+    meaning: 'The document or archive is encrypted and could not be unlocked with the current Password Bank.',
+    remediation: 'Add candidate passwords to the Password Bank (.txt) or click "Retry w/ Password" on this exception row.',
+  },
+  ZERO_BYTE_FILE: {
+    title: 'Zero-Byte (Empty) File',
+    meaning: 'The file contains 0 bytes of payload data and was quarantined per matter governance policy.',
+    remediation: 'No action required unless this file was expected to contain evidence—check the source collection.',
+  },
+};
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.btn-err-info');
+  if (!btn) return;
+  const code = btn.dataset.code || 'UNKNOWN_ERROR';
+  const file = btn.dataset.file || '—';
+  const detail = btn.dataset.detail || 'No additional detail recorded.';
+  const info = ERROR_CODE_DOCS[code] || {
+    title: code,
+    meaning: 'An ingestion exception occurred while processing this item.',
+    remediation: 'Inspect the detail message below and contact Litigation Support if the issue persists.',
+  };
+  document.getElementById('err-code-info-modal')?.remove();
+  const modal = document.createElement('div');
+  modal.id = 'err-code-info-modal';
+  modal.className = 'cols-modal-backdrop';
+  modal.style.zIndex = '160';
+  modal.innerHTML = `
+    <div class="cols-modal-card" style="max-width:520px;width:92vw;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="badge badge-err">${code.replace(/</g, '&lt;')}</span>
+          <h3 style="margin:0;font-size:15px;">${info.title}</h3>
+        </div>
+        <button type="button" id="close-err-code-info-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+      </div>
+      <div style="font-size:12.5px;line-height:1.5;display:flex;flex-direction:column;gap:8px;">
+        <div><strong>Affected File:</strong> <code>${file.replace(/</g, '&lt;')}</code></div>
+        <div><strong>What This Means:</strong> ${info.meaning}</div>
+        <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:8px 10px;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:#991b1b;">${detail.replace(/</g, '&lt;')}</div>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:8px 10px;color:#14532d;"><strong>Recommended Action:</strong> ${info.remediation}</div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  modal.querySelector('#close-err-code-info-modal')?.addEventListener('click', () => modal.remove());
+  modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.remove(); });
+});

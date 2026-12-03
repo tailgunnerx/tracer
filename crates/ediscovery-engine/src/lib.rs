@@ -948,7 +948,12 @@ impl VaultEngine {
     ) -> Result<IngestionOutcome> {
         let started_at = Utc::now();
         let timer = Instant::now();
-        let batch_id = format!("BAT-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
+        let next_seq: i64 = {
+            let conn = self.db.lock().unwrap();
+            conn.query_row("SELECT COUNT(*) + 1 FROM ingestion_batches", [], |r| r.get(0))
+                .unwrap_or(1)
+        };
+        let batch_id = format!("JOB-{next_seq:04}");
 
         self.emit_log(
             job_id,
