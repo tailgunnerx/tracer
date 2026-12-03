@@ -8946,6 +8946,14 @@ async function runTracerAiPrompt(promptText) {
   const sendBtn = $('tai-send-btn');
   if (!out || !promptText) return;
   const scope = $('tai-scope-select')?.value || 'doc';
+  if (scope === 'doc' && !state.selectedDoc) {
+    out.textContent = 'No document is currently selected. Click a document in the Review list first, or switch Scope to "Whole Matter".';
+    return;
+  }
+  if (scope === 'matter' && !(state.docs || []).length) {
+    out.textContent = 'There are no published documents in this matter yet. Ingest and publish documents first to run tracer AI.';
+    return;
+  }
   let ctx = '';
   if (scope === 'matter') {
     const terms = promptText.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
