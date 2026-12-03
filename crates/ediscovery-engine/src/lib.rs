@@ -1216,6 +1216,18 @@ impl VaultEngine {
             )?;
             return Ok(());
         }
+        if magic_type == "Outlook PST/OST" || ext == "pst" || ext == "ost" {
+            self.unpack_pst(
+                job_id,
+                batch_id,
+                opts,
+                filename,
+                bytes,
+                depth,
+                counters,
+            )?;
+            return Ok(());
+        }
 
         // Check if image-only file (queue for OCR instead of rejecting!)
         let is_image = matches!(
@@ -1615,6 +1627,155 @@ impl VaultEngine {
                 )?;
             }
         }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_pst(
+        &self,
+        job_id: &str,
+        batch_id: &str,
+        opts: &IngestionOptions,
+        archive_name: &str,
+        bytes: &[u8],
+        depth: usize,
+        counters: &mut BatchCounters,
+    ) -> Result<()> {
+        let tmp_dir = std::env::temp_dir().join(format!("tracer_pst_{}", Uuid::new_v4()));
+        let out_dir = tmp_dir.join("out");
+        if let Err(e) = std::fs::create_dir_all(&out_dir) {
+            counters.quarantined += 1;
+            self.record_exception(
+                batch_id,
+                &opts.ticket_id,
+                &opts.matter_code,
+                archive_name,
+                "CORRUPT_ARCHIVE",
+                &format!("Failed to create PST staging directory: {e}"),
+                &format!("{e:?}"),
+            )?;
+            return Ok(());
+        }
+        let pst_path = tmp_dir.join("input.pst");
+        if let Err(e) = std::fs::write(&pst_path, bytes) {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            counters.quarantined += 1;
+            self.record_exception(
+                batch_id,
+                &opts.ticket_id,
+                &opts.matter_code,
+                archive_name,
+                "CORRUPT_ARCHIVE",
+                &format!("Failed to stage PST file for readpst: {e}"),
+                &format!("{e:?}"),
+            )?;
+            return Ok(());
+        }
+
+        self.emit_log(
+            job_id,
+            batch_id,
+            "STAGE_4_UNPACK",
+            "INFO",
+            Some(archive_name),
+            "Unpacking Outlook PST/OST container via readpst (RFC822 EML + MIME attachments + Deleted Items)...",
+        );
+
+        let cmd_res = std::process::Command::new("readpst")
+            .arg("-e")
+            .arg("-D")
+            .arg("-o")
+            .arg(&out_dir)
+            .arg(&pst_path)
+            .output();
+
+        let output = match cmd_res {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&tmp_dir);
+                counters.quarantined += 1;
+                self.record_exception(
+                    batch_id,
+                    &opts.ticket_id,
+                    &opts.matter_code,
+                    archive_name,
+                    "UNSUPPORTED_FORMAT",
+                    &format!("readpst binary unavailable for Outlook PST/OST: {e}"),
+                    &format!("{e:?}"),
+                )?;
+                return Ok(());
+            }
+        };
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            counters.quarantined += 1;
+            self.record_exception(
+                batch_id,
+                &opts.ticket_id,
+                &opts.matter_code,
+                archive_name,
+                "CORRUPT_ARCHIVE",
+                &format!("readpst failed on '{archive_name}': {stderr}"),
+                "ReadPstExitError",
+            )?;
+            return Ok(());
+        }
+
+        fn walk_dir_files(dir: &std::path::Path, acc: &mut Vec<std::path::PathBuf>) {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                let mut entries: Vec<_> = rd.flatten().collect();
+                entries.sort_by_key(|e| e.file_name());
+                for entry in entries {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        walk_dir_files(&p, acc);
+                    } else if p.is_file() {
+                        acc.push(p);
+                    }
+                }
+            }
+        }
+
+        let mut extracted = Vec::new();
+        walk_dir_files(&out_dir, &mut extracted);
+        self.emit_log(
+            job_id,
+            batch_id,
+            "STAGE_4_UNPACK",
+            "INFO",
+            Some(archive_name),
+            format!("Extracted {} message/item file(s) from PST container.", extracted.len()),
+        );
+
+        for file_path in extracted {
+            let rel = file_path
+                .strip_prefix(&out_dir)
+                .unwrap_or(&file_path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let entry_name = format!("{archive_name}::{rel}");
+            if let Ok(buf) = std::fs::read(&file_path) {
+                if buf.is_empty() {
+                    continue;
+                }
+                counters.total_items += 1;
+                self.process_item_recursive(
+                    job_id,
+                    batch_id,
+                    opts,
+                    None,
+                    None,
+                    &entry_name,
+                    &buf,
+                    depth + 1,
+                    counters,
+                )?;
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
         Ok(())
     }
 
