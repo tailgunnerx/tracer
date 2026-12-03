@@ -1796,6 +1796,7 @@ async function toggleArchiveMatter(matterId, currentlyArchived) {
 }
 
 function renderMattersDirectory() {
+  if (typeof renderAdminLoginAuditLog === 'function') renderAdminLoginAuditLog();
   const filterText = ($('matters-filter')?.value || '').trim().toLowerCase();
   const allMatters = buildMattersList();
   const activeList = allMatters.filter((m) => !m.archived);
@@ -8064,7 +8065,8 @@ async function recordLoginAuditEvent({ email, name, role, outcome, reason }) {
 
 function isAdminOrSuperAdminRole(role) {
   const r = String(role || state.user?.role || '').toLowerCase();
-  return r.includes('admin') || r.includes('super');
+  const em = String(state.user?.email || '').toLowerCase();
+  return r.includes('admin') || r.includes('super') || r.includes('manager') || em.startsWith('admin@');
 }
 
 function renderAdminLoginAuditLog() {
