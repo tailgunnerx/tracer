@@ -2723,6 +2723,31 @@ kbd {
    Strictly scoped to (hover: none) and (pointer: coarse) so desktop computers
    with mouse/trackpad are 100% unaffected regardless of browser window width. */
 @media (hover: none) and (pointer: coarse) {
+  html, body {
+    height: auto !important;
+    overflow-y: auto !important;
+  }
+  body:not(.force-desktop-view) .home-shell,
+  body:not(.force-desktop-view) .workbench-shell,
+  body:not(.force-desktop-view) .tab-panel {
+    height: auto !important;
+    min-height: 100vh !important;
+    overflow: visible !important;
+  }
+  body:not(.force-desktop-view) .home-container {
+    padding: 14px 12px 28px !important;
+  }
+  body:not(.force-desktop-view) .page-header,
+  body:not(.force-desktop-view) .matters-toolbar,
+  body:not(.force-desktop-view) .matters-toolbar-right {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+  body:not(.force-desktop-view) .page-header > div {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
   body:not(.force-desktop-view) input,
   body:not(.force-desktop-view) select,
   body:not(.force-desktop-view) textarea {
@@ -2735,21 +2760,38 @@ kbd {
   body:not(.force-desktop-view) .wb-topbar,
   body:not(.force-desktop-view) .home-topbar {
     flex-wrap: wrap;
-    height: auto;
-    padding: 8px 10px;
-    gap: 8px;
+    height: auto !important;
+    padding: 10px 12px !important;
+    gap: 10px !important;
+    position: sticky;
+    top: 0;
+    z-index: 40;
   }
   body:not(.force-desktop-view) .matters-split-layout,
   body:not(.force-desktop-view) .ingest-dual-pane {
     grid-template-columns: 1fr !important;
     display: flex !important;
     flex-direction: column !important;
+    gap: 16px !important;
+    height: auto !important;
+  }
+  body:not(.force-desktop-view) .matters-left-rail,
+  body:not(.force-desktop-view) .matters-right-detail,
+  body:not(.force-desktop-view) .ingest-jobs-rail,
+  body:not(.force-desktop-view) .ingest-detail-pane {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    flex: none !important;
   }
   body:not(.force-desktop-view) .wb-4panel {
     display: flex !important;
     flex-direction: column !important;
+    gap: 16px !important;
+    padding: 12px !important;
     height: auto !important;
-    overflow-y: auto !important;
+    overflow: visible !important;
   }
   body:not(.force-desktop-view) .wb-vrail,
   body:not(.force-desktop-view) .wb-hrail {
@@ -2760,12 +2802,22 @@ kbd {
   body:not(.force-desktop-view) .wb-right {
     width: 100% !important;
     max-width: 100% !important;
-    min-height: 360px;
-    border-right: none;
-    border-bottom: 1px solid #e2e8f0;
+    height: auto !important;
+    min-height: 320px;
+    flex: none !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 10px !important;
+    overflow: visible !important;
+  }
+  body:not(.force-desktop-view) .wb-center-top,
+  body:not(.force-desktop-view) .wb-center-bottom {
+    height: auto !important;
+    min-height: 280px;
+    flex: none !important;
   }
   body:not(.force-desktop-view) .ingest-grid {
     grid-template-columns: 1fr !important;
+    gap: 12px !important;
   }
   body:not(.force-desktop-view) .table-card,
   body:not(.force-desktop-view) .doc-grid-scroll {
@@ -2777,5 +2829,6 @@ kbd {
     width: 96vw !important;
     max-width: 96vw !important;
     max-height: 92vh !important;
+    padding: 14px !important;
   }
 }
