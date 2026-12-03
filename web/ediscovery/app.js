@@ -8352,3 +8352,208 @@ $('admin-purge-export-audit')?.addEventListener('click', () => {
   a.click();
 });
 setTimeout(renderPurgeAuditTable, 900);
+
+// ===== DYNAMIC USER PROVISIONING, ROLE PRESETS & EMAIL ONBOARDING STUDIO =====
+const IAM_ROLE_PRESETS = {
+  'Super Admin': { view: true, code: true, redact: true, pdf: true, admin: true, hint: 'Full platform & all-matter administrative control' },
+  'Lead Counsel (Matter Admin)': { view: true, code: true, redact: true, pdf: true, admin: true, hint: 'Matter Admin: full review, redactions, productions & settings' },
+  'Project Manager': { view: true, code: true, redact: true, pdf: true, admin: true, hint: 'Manages ingestion, batches, QC & productions' },
+  'Litigation Support': { view: true, code: true, redact: true, pdf: true, admin: true, hint: 'Full ingestion, overlays, imaging & export permissions' },
+  'Senior Associate': { view: true, code: true, redact: true, pdf: true, admin: false, hint: 'Full review, coding, redactions & PDF export' },
+  'Contract Reviewer': { view: true, code: true, redact: false, pdf: false, admin: false, hint: 'First-pass review & coding only (no redactions/exports)' },
+  'Paralegal': { view: true, code: true, redact: false, pdf: true, admin: false, hint: 'Review, coding & PDF export' },
+  'External Counsel (Read-Only)': { view: true, code: false, redact: false, pdf: true, admin: false, hint: 'Read-only document access & PDF export' },
+};
+
+function generateStrongPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
+  let out = '';
+  for (let i = 0; i < 16; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+$('mem-role')?.addEventListener('change', (e) => {
+  const preset = IAM_ROLE_PRESETS[e.target.value];
+  if (!preset) return;
+  if ($('mem-view')) $('mem-view').checked = preset.view;
+  if ($('mem-code')) $('mem-code').checked = preset.code;
+  if ($('mem-redact')) $('mem-redact').checked = preset.redact;
+  if ($('mem-pdf')) $('mem-pdf').checked = preset.pdf;
+  if ($('mem-admin')) $('mem-admin').checked = preset.admin;
+  if ($('mem-role-hint')) $('mem-role-hint').textContent = preset.hint;
+});
+
+$('mem-onboard-mode')?.addEventListener('change', (e) => {
+  const wrap = $('mem-temp-pw-wrap');
+  if (!wrap) return;
+  const isTemp = e.target.value === 'temp';
+  wrap.classList.toggle('hidden', !isTemp);
+  if (isTemp && $('mem-temp-pw') && !$('mem-temp-pw').value) {
+    $('mem-temp-pw').value = generateStrongPassword();
+  }
+});
+
+$('mem-gen-pw-btn')?.addEventListener('click', () => {
+  if ($('mem-temp-pw')) $('mem-temp-pw').value = generateStrongPassword();
+});
+
+function buildOnboardingEmailHtml({ type, email, name, role, org, mode, tempPw, requireMfa, forceReset }) {
+  const origin = window.location.origin;
+  const matter = state.activeMatterCode ? `Matter #${state.activeMatterCode}` : 'tracer Discovery';
+  const token = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+  if (type === 'Password Reset') {
+    return {
+      subject: `[tracer Discovery] Password Reset Request for ${email}`,
+      html: `
+        <div style="font-size:12.5px;">
+          <div><strong>To:</strong> ${email}</div>
+          <div><strong>Subject:</strong> [tracer Discovery] Password Reset Request</div>
+          <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
+          <p>Hello,</p>
+          <p>An administrator initiated a password reset for your <strong>tracer Discovery</strong> account (<code>${email}</code>).</p>
+          <p><strong>Reset Link (expires in 24 hours):</strong><br/><code>${origin}/?reset_token=${token}&amp;email=${encodeURIComponent(email)}</code></p>
+          <p class="muted" style="font-size:11.5px;">If you did not request this reset, contact your Matter Administrator immediately.</p>
+        </div>`,
+    };
+  }
+  if (type === 'MFA Reset') {
+    return {
+      subject: `[tracer Discovery] MFA / 2FA Re-Enrollment Required`,
+      html: `
+        <div style="font-size:12.5px;">
+          <div><strong>To:</strong> ${email}</div>
+          <div><strong>Subject:</strong> [tracer Discovery] MFA / 2FA Re-Enrollment Required</div>
+          <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
+          <p>Your Multi-Factor Authentication (MFA) device binding has been reset by an administrator. You will be prompted to enroll a new Authenticator app on your next sign-in at <code>${origin}</code>.</p>
+        </div>`,
+    };
+  }
+  const credBlock = mode === 'temp'
+    ? `<p><strong>Temporary Password:</strong> <code>${tempPw || generateStrongPassword()}</code>${forceReset ? ' <em>(you will be required to change this on first sign-in)</em>' : ''}</p>`
+    : `<p><strong>Activate &amp; Set Password Link (expires in 72 hours):</strong><br/><code>${origin}/?invite_token=${token}&amp;email=${encodeURIComponent(email)}</code></p>`;
+  return {
+    subject: `Your tracer Discovery Account Has Been Created — ${matter}`,
+    html: `
+      <div style="font-size:12.5px;">
+        <div><strong>To:</strong> ${name || email} &lt;${email}&gt;</div>
+        <div><strong>Subject:</strong> Your tracer Discovery Account Has Been Created — ${matter}</div>
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
+        <p>Welcome to <strong>tracer Discovery</strong>, ${name || 'Team Member'}!</p>
+        <p>Your account has been provisioned${org ? ` for <strong>${org}</strong>` : ''} with the role <strong>${role || 'Reviewer'}</strong> on <strong>${matter}</strong>.</p>
+        <p><strong>Portal URL:</strong> <code>${origin}</code></p>
+        ${credBlock}
+        ${requireMfa ? '<p><strong>Security Policy:</strong> Multi-Factor Authentication (MFA) enrollment is required on first login.</p>' : ''}
+      </div>`,
+  };
+}
+
+function getIamEmailLog() {
+  try {
+    const raw = localStorage.getItem('tracer_iam_email_log');
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return [];
+}
+
+function logIamEmail({ type, email, name, role, org, mode, tempPw, requireMfa, forceReset }) {
+  const built = buildOnboardingEmailHtml({ type, email, name, role, org, mode, tempPw, requireMfa, forceReset });
+  const now = new Date();
+  const log = getIamEmailLog();
+  log.unshift({
+    id: `eml-${Date.now()}`,
+    date: now.toLocaleDateString(),
+    time: now.toLocaleTimeString(),
+    type,
+    email,
+    subject: built.subject,
+    html: built.html,
+    status: 'Queued / Sent',
+    by: state.user?.email || 'admin@tracer.local',
+  });
+  try {
+    localStorage.setItem('tracer_iam_email_log', JSON.stringify(log.slice(0, 100)));
+  } catch {}
+  renderIamEmailLog();
+}
+
+function renderIamEmailLog() {
+  const wrap = $('iam-email-log-wrap');
+  if (!wrap) return;
+  const log = getIamEmailLog();
+  wrap.innerHTML = `
+    <table class="data-table compact-table" style="font-size:11.5px;">
+      <thead><tr><th>Date &amp; Time</th><th>Recipient</th><th>Type</th><th>Subject</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        ${log.length ? log.map((e, i) => `
+          <tr>
+            <td style="white-space:nowrap;">${e.date} <span class="muted">${e.time}</span></td>
+            <td><strong>${(e.email || '').replace(/</g, '&lt;')}</strong></td>
+            <td><span class="badge badge-open" style="font-size:10px;">${(e.type || '').replace(/</g, '&lt;')}</span></td>
+            <td>${(e.subject || '').replace(/</g, '&lt;')}</td>
+            <td><span class="badge badge-ok" style="font-size:10px;">${e.status}</span></td>
+            <td><button type="button" class="btn-link iam-preview-log-btn" data-idx="${i}" style="font-size:11px;padding:0;">Preview</button></td>
+          </tr>
+        `).join('') : '<tr><td colspan="6" class="muted" style="text-align:center;padding:8px;">No account onboarding or password reset emails dispatched yet.</td></tr>'}
+      </tbody>
+    </table>
+  `;
+  wrap.querySelectorAll('.iam-preview-log-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const entry = getIamEmailLog()[Number(btn.dataset.idx)];
+      if (!entry) return;
+      if ($('mem-email-preview-body')) $('mem-email-preview-body').innerHTML = entry.html;
+      $('mem-email-preview-box')?.classList.remove('hidden');
+    });
+  });
+}
+
+$('mem-preview-email-btn')?.addEventListener('click', () => {
+  const built = buildOnboardingEmailHtml({
+    type: 'Welcome / Account Created',
+    email: ($('mem-email')?.value || 'new.user@lawfirm.example').trim(),
+    name: ($('mem-name')?.value || 'New User').trim(),
+    role: $('mem-role')?.value || 'Senior Associate',
+    org: ($('mem-org')?.value || '').trim(),
+    mode: $('mem-onboard-mode')?.value || 'invite',
+    tempPw: $('mem-temp-pw')?.value || '',
+    requireMfa: Boolean($('mem-require-mfa')?.checked),
+    forceReset: Boolean($('mem-force-reset')?.checked),
+  });
+  if ($('mem-email-preview-body')) $('mem-email-preview-body').innerHTML = built.html;
+  $('mem-email-preview-box')?.classList.remove('hidden');
+});
+$('mem-close-preview-btn')?.addEventListener('click', () => $('mem-email-preview-box')?.classList.add('hidden'));
+
+$('member-form')?.addEventListener('submit', () => {
+  if (!$('mem-send-welcome')?.checked) return;
+  const email = ($('mem-email')?.value || '').trim();
+  if (!email) return;
+  logIamEmail({
+    type: 'Welcome / Account Created',
+    email,
+    name: ($('mem-name')?.value || '').trim(),
+    role: $('mem-role')?.value || 'Senior Associate',
+    org: ($('mem-org')?.value || '').trim(),
+    mode: $('mem-onboard-mode')?.value || 'invite',
+    tempPw: $('mem-temp-pw')?.value || '',
+    requireMfa: Boolean($('mem-require-mfa')?.checked),
+    forceReset: Boolean($('mem-force-reset')?.checked),
+  });
+});
+
+$('iam-send-reset-btn')?.addEventListener('click', () => {
+  const email = ($('iam-reset-email-input')?.value || '').trim();
+  if (!email) return;
+  logIamEmail({ type: 'Password Reset', email });
+});
+$('iam-resend-welcome-btn')?.addEventListener('click', () => {
+  const email = ($('iam-reset-email-input')?.value || '').trim();
+  if (!email) return;
+  logIamEmail({ type: 'Welcome / Account Created', email, mode: 'invite', requireMfa: true, forceReset: true });
+});
+$('iam-reset-mfa-btn')?.addEventListener('click', () => {
+  const email = ($('iam-reset-email-input')?.value || '').trim();
+  if (!email) return;
+  logIamEmail({ type: 'MFA Reset', email });
+});
+setTimeout(renderIamEmailLog, 950);

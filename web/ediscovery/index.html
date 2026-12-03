@@ -1204,7 +1204,13 @@
       <!-- SUBTAB 1: Users & Permissions -->
       <div id="asub-users" class="admin-spane">
         <div class="card" style="margin-bottom:18px;">
-          <h3 style="margin:0 0 12px;font-size:15px;">Add or Update Matter User Permissions</h3>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;font-size:15px;">Create / Provision User, Role &amp; Onboarding</h3>
+              <p class="muted" style="margin:2px 0 0;font-size:12px;">Provision users into roles, configure password/MFA onboarding policies, and dispatch automated welcome &amp; password-reset emails.</p>
+            </div>
+            <button type="button" id="mem-preview-email-btn" class="btn-secondary btn-sm">Preview Welcome Email</button>
+          </div>
           <form id="member-form" class="ingest-grid">
             <label>
               <span>User Work Email *</span>
@@ -1219,33 +1225,73 @@
               <input id="mem-org" type="text" value="" placeholder="e.g., Client Law Firm" />
             </label>
             <label>
-              <span>Role Label</span>
+              <span>Role &amp; Permission Tier</span>
               <select id="mem-role">
-                <option>Senior Associate</option>
-                <option>Contract Reviewer</option>
-                <option>Paralegal</option>
-                <option>Lead Counsel (Matter Admin)</option>
+                <option value="Senior Associate">Senior Associate</option>
+                <option value="Contract Reviewer">Contract Reviewer</option>
+                <option value="Paralegal">Paralegal</option>
+                <option value="Lead Counsel (Matter Admin)">Lead Counsel (Matter Admin)</option>
+                <option value="Project Manager">Project Manager</option>
+                <option value="Litigation Support">Litigation Support</option>
+                <option value="External Counsel (Read-Only)">External Counsel (Read-Only)</option>
+                <option value="Super Admin">Super Admin</option>
+              </select>
+            </label>
+            <label>
+              <span>Onboarding &amp; Password Method</span>
+              <select id="mem-onboard-mode">
+                <option value="invite">Send Magic Invite &amp; Set-Password Link (Recommended)</option>
+                <option value="temp">Assign Temporary Password (Force Reset on First Login)</option>
               </select>
             </label>
             <label>
               <span>Desk Ticket Ref (Optional)</span>
               <input id="mem-ticket" type="text" placeholder="e.g., TKT-1009" />
             </label>
-            <div style="grid-column:1/-1;display:flex;gap:18px;flex-wrap:wrap;padding:6px 0;">
-              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-view" type="checkbox" checked style="width:auto;" /> <span>View Docs</span></label>
-              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-code" type="checkbox" checked style="width:auto;" /> <span>Apply Coding</span></label>
-              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-redact" type="checkbox" style="width:auto;" /> <span>Apply Redactions</span></label>
-              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-pdf" type="checkbox" checked style="width:auto;" /> <span>Export PDF</span></label>
-              <label style="display:inline-flex;align-items:center;gap:6px;"><input id="mem-admin" type="checkbox" style="width:auto;" /> <span>Matter Admin</span></label>
+            <div id="mem-temp-pw-wrap" class="hidden" style="grid-column:1/-1;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+              <label style="flex:1;min-width:220px;margin:0;">
+                <span style="font-size:11.5px;">Temporary Password</span>
+                <input id="mem-temp-pw" type="text" placeholder="Click Generate or type temporary password..." style="font-family:ui-monospace,Consolas,monospace;font-size:12px;" />
+              </label>
+              <button type="button" id="mem-gen-pw-btn" class="btn-secondary btn-sm">Generate Strong Password</button>
             </div>
-            <div>
-              <button type="submit" class="btn-discovery">Save User &amp; Permissions</button>
+            <label>
+              <span>Account Expiration (Optional)</span>
+              <input id="mem-expires" type="date" />
+            </label>
+            <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;">
+              <div style="font-size:11.5px;font-weight:700;color:#334155;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+                <span>Granular Matter Permissions</span>
+                <span id="mem-role-hint" class="muted" style="font-weight:400;">Auto-synced from selected role (customizable)</span>
+              </div>
+              <div style="display:flex;gap:16px;flex-wrap:wrap;">
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="mem-view" type="checkbox" checked style="width:auto;" /> <span>View Docs</span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="mem-code" type="checkbox" checked style="width:auto;" /> <span>Apply Coding</span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="mem-redact" type="checkbox" style="width:auto;" /> <span>Apply Redactions</span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="mem-pdf" type="checkbox" checked style="width:auto;" /> <span>Export PDF</span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="mem-admin" type="checkbox" style="width:auto;" /> <span>Matter Admin</span></label>
+              </div>
+              <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="mem-send-welcome" type="checkbox" checked style="width:auto;" /> <span><strong>Send "Account Created" Welcome Email</strong></span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="mem-force-reset" type="checkbox" checked style="width:auto;" /> <span>Require Password Change on First Login</span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input id="mem-require-mfa" type="checkbox" checked style="width:auto;" /> <span>Require MFA (2FA)</span></label>
+              </div>
+            </div>
+            <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;">
+              <button type="submit" class="btn-discovery">Create User &amp; Send Onboarding Email</button>
             </div>
           </form>
           <div id="member-status" class="status-banner hidden"></div>
+          <div id="mem-email-preview-box" class="hidden" style="margin-top:12px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;overflow:hidden;">
+            <div style="background:#0f172a;color:#f8fafc;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+              <strong>Email Preview — Automated Onboarding Notification</strong>
+              <button type="button" id="mem-close-preview-btn" class="btn-ghost-sm" style="color:#cbd5e1;border-color:#475569;">Close</button>
+            </div>
+            <div id="mem-email-preview-body" style="padding:12px 14px;font-size:12.5px;line-height:1.5;color:#1e293b;"></div>
+          </div>
         </div>
 
-        <div class="card table-card">
+        <div class="card table-card" style="margin-bottom:16px;">
           <table class="data-table">
             <thead>
               <tr>
@@ -1259,6 +1305,23 @@
             </thead>
             <tbody id="members-tbody"></tbody>
           </table>
+        </div>
+
+        <!-- PASSWORD RESET & OUTBOUND ACCOUNT EMAIL DISPATCH CENTER -->
+        <div class="card" style="padding:14px 16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;font-size:14.5px;">Password Resets &amp; Account Email Dispatch Log</h3>
+              <p class="muted" style="margin:2px 0 0;font-size:12px;">Send 1-click password reset links, resend welcome invitations, or reset MFA for any user.</p>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <input id="iam-reset-email-input" type="email" placeholder="user@lawfirm.example" style="width:210px;padding:4px 8px;font-size:12px;" />
+              <button type="button" id="iam-send-reset-btn" class="btn-secondary btn-sm">Send Password Reset</button>
+              <button type="button" id="iam-resend-welcome-btn" class="btn-secondary btn-sm">Resend Welcome</button>
+              <button type="button" id="iam-reset-mfa-btn" class="btn-secondary btn-sm">Reset MFA</button>
+            </div>
+          </div>
+          <div id="iam-email-log-wrap" style="max-height:200px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;"></div>
         </div>
       </div>
 
@@ -2114,6 +2177,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201bm"></script>
+  <script src="/app.js?v=20261201bn"></script>
 </body>
 </html>
