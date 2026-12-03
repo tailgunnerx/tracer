@@ -3760,6 +3760,33 @@ impl VaultEngine {
         Ok(())
     }
 
+    pub fn count_recent_failed_logins(&self, email: &str, client_ip: &str, window_secs: i64) -> Result<i64> {
+        let conn = self.db.lock().unwrap();
+        conn.execute(
+            r#"CREATE TABLE IF NOT EXISTS login_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts TEXT NOT NULL,
+                email TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                role TEXT NOT NULL,
+                client_ip TEXT NOT NULL,
+                user_agent TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                reason TEXT NOT NULL
+            )"#,
+            [],
+        )?;
+        let cutoff = (Utc::now() - chrono::Duration::seconds(window_secs)).to_rfc3339();
+        let cnt: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM login_audit_log WHERE (lower(email) = lower(?1) OR client_ip = ?2) AND outcome = 'Failed' AND ts >= ?3",
+                params![email, client_ip, cutoff],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        Ok(cnt)
+    }
+
     pub fn list_login_events(&self, limit: i64) -> Result<Vec<serde_json::Value>> {
         let conn = self.db.lock().unwrap();
         conn.execute(

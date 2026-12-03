@@ -8090,6 +8090,39 @@ function isAdminOrSuperAdminRole(role) {
   return r.includes('admin') || r.includes('super') || r.includes('manager') || em.startsWith('admin@');
 }
 
+let _serverLoginAuditCache = null;
+
+async function refreshServerLoginAuditLog() {
+  if (!state.token || !isAdminOrSuperAdminRole()) return;
+  try {
+    const res = await fetch('/api/admin/login-history', {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!res.ok) return;
+    const rows = await res.json();
+    if (Array.isArray(rows)) {
+      _serverLoginAuditCache = rows.map((r) => {
+        const dt = r.ts ? new Date(r.ts) : new Date();
+        const { browser, os } = parseBrowserAndOS(r.user_agent || '');
+        return {
+          ts: r.ts,
+          date: dt.toLocaleDateString(),
+          time: dt.toLocaleTimeString(),
+          email: r.email || '—',
+          name: r.name || '—',
+          role: r.role || 'User',
+          ip: r.ip || '—',
+          browser,
+          os,
+          outcome: r.outcome || 'Success',
+          reason: r.reason || '',
+        };
+      });
+      renderAdminLoginAuditLog();
+    }
+  } catch {}
+}
+
 function renderAdminLoginAuditLog() {
   const openBtn = $('open-login-audit-btn');
   const wrap = $('admin-login-audit-table');
@@ -8098,7 +8131,9 @@ function renderAdminLoginAuditLog() {
   if (!wrap || !allowed) return;
   const q = ($('login-audit-filter')?.value || '').trim().toLowerCase();
   const stFilter = ($('login-audit-status-filter')?.value || 'all');
-  let log = getLoginAuditLog();
+  let log = Array.isArray(_serverLoginAuditCache) && _serverLoginAuditCache.length
+    ? _serverLoginAuditCache
+    : getLoginAuditLog();
   if (!log.length && state.user?.email) {
     recordLoginAuditEvent({ email: state.user.email, name: state.user.name, role: state.user.role, outcome: 'Success', reason: 'Active session verified' });
     return;
@@ -8140,6 +8175,7 @@ function renderAdminLoginAuditLog() {
 
 $('open-login-audit-btn')?.addEventListener('click', () => {
   renderAdminLoginAuditLog();
+  refreshServerLoginAuditLog();
   $('admin-login-audit-modal')?.classList.remove('hidden');
 });
 $('close-login-audit-modal')?.addEventListener('click', () => $('admin-login-audit-modal')?.classList.add('hidden'));

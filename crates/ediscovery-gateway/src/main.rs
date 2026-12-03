@@ -366,6 +366,28 @@ async fn login(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Unknown")
         .to_string();
+
+    // Brute-force protection: lock out after 5 failed attempts within 15 minutes
+    if state
+        .engine
+        .count_recent_failed_logins(req.email.trim(), &client_ip, 900)
+        .unwrap_or(0)
+        >= 5
+    {
+        let _ = state.engine.record_login_event(
+            req.email.trim(),
+            "—",
+            "Unknown",
+            &client_ip,
+            &user_agent,
+            "Failed",
+            "Rate-limited (5+ failed attempts in 15 min)",
+        );
+        return json_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many failed sign-in attempts. Account/IP temporarily locked for 15 minutes.",
+        );
+    }
     let mut matched = demo_users()
         .into_iter()
         .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
