@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tracer Timeline — Case Chronology &amp; Deposition Storybuilder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --sidebar: #0b1120;
+      --sidebar-hover: #1e293b;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #4f46e5;
+      --accent-soft: #eef2ff;
+      --emerald: #059669;
+      --emerald-soft: #ecfdf5;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15,23,42,0.05), 0 8px 24px rgba(15,23,42,0.04);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar { background: var(--sidebar); color: #e2e8f0; padding: 20px 14px; display: flex; flex-direction: column; gap: 22px; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
+    .brand-mark { width: 32px; height: 32px; border-radius: 9px; background: linear-gradient(135deg, #6366f1, #4f46e5); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 15px; box-shadow: 0 4px 12px rgba(99,102,241,0.35); }
+    .brand-title { font-size: 15px; font-weight: 700; color: #fff; letter-spacing: -0.01em; }
+    .brand-sub { font-size: 10.5px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.08em; }
+    .nav { display: flex; flex-direction: column; gap: 4px; }
+    .nav-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; border: none; background: transparent; color: #cbd5e1; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; }
+    .nav-btn:hover { background: var(--sidebar-hover); color: #fff; }
+    .nav-btn.active { background: rgba(99,102,241,0.2); color: #a5b4fc; font-weight: 600; }
+    .nav-pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #cbd5e1; }
+    .sidebar-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; gap: 4px; }
+    .back-link { color: #94a3b8; text-decoration: none; font-size: 12px; padding: 6px 10px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; }
+    .back-link:hover { background: var(--sidebar-hover); color: #fff; }
+
+    .main { padding: 26px 32px 48px; max-width: 1200px; width: 100%; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+    .topbar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .topbar p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 9px 14px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { border-color: #cbd5e1; background: #f8fafc; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(79,70,229,0.28); }
+    .btn-primary:hover { background: #4338ca; }
+    .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 6px; }
+
+    .filter-bar { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 22px; box-shadow: var(--shadow); }
+    .filter-bar input, .filter-bar select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 12.5px; }
+    .filter-bar input { flex: 1; min-width: 200px; }
+
+    .timeline-rail { position: relative; padding-left: 28px; display: flex; flex-direction: column; gap: 16px; }
+    .timeline-rail::before { content: ''; position: absolute; left: 9px; top: 8px; bottom: 8px; width: 2px; background: #cbd5e1; }
+    .tl-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+    .tl-dot { position: absolute; left: -25px; top: 20px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--accent); }
+    .tl-dot.hot { background: var(--danger); box-shadow: 0 0 0 2px var(--danger); }
+    .tl-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+    .tl-date { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.02em; }
+    .tl-title { font-size: 15px; font-weight: 700; margin: 2px 0 0; }
+    .tl-body { font-size: 13px; line-height: 1.55; color: #334155; margin: 8px 0 10px; }
+    .tl-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 11.5px; }
+
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+    .badge-hot { background: var(--danger-soft); color: #b91c1c; }
+    .badge-tag { background: var(--accent-soft); color: #4338ca; }
+    .badge-bates { background: var(--emerald-soft); color: #047857; font-family: ui-monospace, Consolas, monospace; }
+    .badge-wit { background: #f1f5f9; color: #334155; }
+
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 16px; }
+    .card-hdr { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .card-hdr h2 { margin: 0; font-size: 15px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font-size: 11px; text-transform: uppercase; color: var(--muted); background: #f8fafc; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+    td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; }
+
+    .backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+    .backdrop.hidden { display: none; }
+    .modal { background: #fff; border-radius: 14px; width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 48px rgba(15,23,42,0.25); padding: 22px 24px; }
+    .modal-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .modal-hdr h3 { margin: 0; font-size: 17px; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 12px; font-weight: 600; color: #334155; }
+    .field input, .field select, .field textarea { width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 13px; }
+
+    @media (hover: none) and (pointer: coarse) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { padding: 12px; gap: 10px; }
+      .nav { flex-direction: row; flex-wrap: wrap; }
+      .nav-btn { width: auto; }
+      .main { padding: 16px 12px 32px; }
+      .form-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">T</div>
+        <div>
+          <div class="brand-title">tracer Timeline</div>
+          <div class="brand-sub">Case Storybuilder</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <button type="button" class="nav-btn active" data-view="chronology"><span>Master Chronology</span><span id="nav-tl-cnt" class="nav-pill">0</span></button>
+        <button type="button" class="nav-btn" data-view="witnesses"><span>Witness &amp; Exhibit Binders</span><span id="nav-wit-cnt" class="nav-pill">0</span></button>
+      </nav>
+      <div class="sidebar-footer">
+        <a href="/hold.html" class="back-link">→ Open tracer Hold</a>
+        <a href="/" class="back-link">← Return to tracer Discovery</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h1>Master Case Chronology &amp; Storybuilder</h1>
+          <p>Link Bates-numbered hot documents into a chronological case narrative, organize witness exhibit binders, and export trial-ready timelines.</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="btn-export-tl-csv" class="btn">Export Chronology CSV</button>
+          <button type="button" onclick="window.print()" class="btn">Print / Save PDF</button>
+          <button type="button" id="btn-add-event" class="btn btn-primary">+ Add Chronology Event</button>
+        </div>
+      </div>
+
+      <div id="view-chronology">
+        <div class="filter-bar">
+          <input id="tl-search" type="text" placeholder="Search events, Bates numbers, witnesses, or narrative..." />
+          <select id="tl-tag-filter">
+            <option value="all">All Issue Tags</option>
+            <option value="Key Admission">Key Admission</option>
+            <option value="Financial &amp; Accounting">Financial &amp; Accounting</option>
+            <option value="Regulatory / SEC">Regulatory / SEC</option>
+            <option value="Privilege &amp; Legal">Privilege &amp; Legal</option>
+            <option value="Witness Testimony">Witness Testimony</option>
+          </select>
+          <select id="tl-imp-filter">
+            <option value="all">All Importance Levels</option>
+            <option value="Critical / Hot">Critical / Hot Only</option>
+          </select>
+        </div>
+        <div id="timeline-rail" class="timeline-rail"></div>
+      </div>
+
+      <div id="view-witnesses" style="display:none;">
+        <div id="witness-binders-wrap"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ADD CHRONOLOGY EVENT MODAL -->
+  <div id="add-event-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3>Add Fact / Chronology Event</h3>
+        <button type="button" id="close-add-event" class="btn btn-sm">&times;</button>
+      </div>
+      <form id="add-event-form" class="form-grid">
+        <div class="field">
+          <label>Event Date *</label>
+          <input id="ev-date" type="date" required />
+        </div>
+        <div class="field">
+          <label>Importance</label>
+          <select id="ev-imp">
+            <option value="Critical / Hot">Critical / Hot</option>
+            <option value="Key Fact" selected>Key Fact</option>
+            <option value="Background">Background</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label>Event Headline *</label>
+          <input id="ev-title" type="text" placeholder="e.g., Raptor SPV Valuation Warning Email Sent to CFO" required />
+        </div>
+        <div class="field">
+          <label>Issue / Fact Tag</label>
+          <select id="ev-tag">
+            <option value="Key Admission">Key Admission</option>
+            <option value="Financial & Accounting">Financial &amp; Accounting</option>
+            <option value="Regulatory / SEC">Regulatory / SEC</option>
+            <option value="Privilege & Legal">Privilege &amp; Legal</option>
+            <option value="Witness Testimony">Witness Testimony</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Linked Bates / Control Number</label>
+          <input id="ev-bates" type="text" placeholder="e.g., ENRONPST_00000142" />
+        </div>
+        <div class="field full">
+          <label>Witness(es) / Custodians (comma-separated)</label>
+          <input id="ev-witnesses" type="text" placeholder="e.g., Jeff Skilling, Andy Fastow" />
+        </div>
+        <div class="field full">
+          <label>Narrative Summary &amp; Deposition Notes *</label>
+          <textarea id="ev-notes" rows="4" placeholder="Summarize the factual significance and key quotes..." required></textarea>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;margin-top:4px;">
+          <button type="button" id="cancel-add-event" class="btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add to Chronology</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const KEY = 'tracer_timeline_events_v1';
+    const $ = (id) => document.getElementById(id);
+
+    function loadEvents() {
+      try {
+        const raw = localStorage.getItem(KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return [
+        {
+          id: 'EV-1',
+          date: '2001-08-15',
+          title: 'Internal Accounting Whistleblower Memo Raised to Executive Office',
+          tag: 'Key Admission',
+          importance: 'Critical / Hot',
+          bates: 'ENRONPST_00000042',
+          witnesses: ['Ken Lay', 'Sherron Watkins'],
+          notes: 'Detailed warning flagging off-balance-sheet Raptor/Condor hedging structures and potential accounting restatement exposure.',
+        },
+        {
+          id: 'EV-2',
+          date: '2001-10-16',
+          title: 'Q3 Earnings Release & $1.01B Non-Recurring Charge Announcement',
+          tag: 'Financial & Accounting',
+          importance: 'Critical / Hot',
+          bates: 'CUST01_00000118',
+          witnesses: ['Jeff Skilling', 'Andy Fastow'],
+          notes: 'Public disclosure of third-quarter losses tied to LJM2 partnership unwinds; triggers immediate SEC informal inquiry.',
+        },
+      ];
+    }
+    function saveEvents(ev) { try { localStorage.setItem(KEY, JSON.stringify(ev)); } catch {} }
+
+    function render() {
+      const events = loadEvents().sort((a, b) => a.date.localeCompare(b.date));
+      const q = ($('tl-search').value || '').trim().toLowerCase();
+      const tagF = $('tl-tag-filter').value;
+      const impF = $('tl-imp-filter').value;
+
+      const filtered = events.filter((e) => {
+        if (tagF !== 'all' && e.tag !== tagF) return false;
+        if (impF !== 'all' && e.importance !== impF) return false;
+        if (!q) return true;
+        return `${e.date} ${e.title} ${e.tag} ${e.bates} ${(e.witnesses || []).join(' ')} ${e.notes}`.toLowerCase().includes(q);
+      });
+
+      $('nav-tl-cnt').textContent = events.length;
+      const witMap = new Map();
+      events.forEach((e) => (e.witnesses || []).forEach((w) => {
+        const k = w.trim();
+        if (!k) return;
+        if (!witMap.has(k)) witMap.set(k, []);
+        witMap.get(k).push(e);
+      }));
+      $('nav-wit-cnt').textContent = witMap.size;
+
+      $('timeline-rail').innerHTML = filtered.length ? filtered.map((e) => `
+        <article class="tl-card">
+          <div class="tl-dot ${e.importance === 'Critical / Hot' ? 'hot' : ''}"></div>
+          <div class="tl-head">
+            <div>
+              <div class="tl-date">${e.date}</div>
+              <div class="tl-title">${e.title.replace(/</g, '&lt;')}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${e.importance === 'Critical / Hot' ? '<span class="badge badge-hot">Critical / Hot</span>' : ''}
+              <span class="badge badge-tag">${e.tag}</span>
+            </div>
+          </div>
+          <div class="tl-body">${e.notes.replace(/</g, '&lt;')}</div>
+          <div class="tl-meta">
+            ${e.bates ? `<span class="badge badge-bates">Exhibit: ${e.bates.replace(/</g, '&lt;')}</span>` : ''}
+            ${(e.witnesses || []).map((w) => `<span class="badge badge-wit">${w.replace(/</g, '&lt;')}</span>`).join('')}
+          </div>
+        </article>
+      `).join('') : '<div class="card" style="padding:20px;color:#64748b;">No chronology events match the current filter.</div>';
+
+      $('witness-binders-wrap').innerHTML = Array.from(witMap.entries()).map(([wit, list]) => `
+        <section class="card">
+          <div class="card-hdr">
+            <h2>Witness Exhibit Binder — ${wit.replace(/</g, '&lt;')}</h2>
+            <span class="badge badge-tag">${list.length} Linked Exhibit(s)</span>
+          </div>
+          <table>
+            <thead><tr><th>Date</th><th>Bates / Exhibit</th><th>Event Headline</th><th>Issue Tag</th></tr></thead>
+            <tbody>
+              ${list.map((e) => `
+                <tr>
+                  <td style="white-space:nowrap;"><strong>${e.date}</strong></td>
+                  <td><span class="badge badge-bates">${e.bates || '—'}</span></td>
+                  <td>${e.title.replace(/</g, '&lt;')}</td>
+                  <td><span class="badge badge-tag">${e.tag}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </section>
+      `).join('') || '<div class="card" style="padding:20px;color:#64748b;">No witnesses linked yet.</div>';
+    }
+
+    document.querySelectorAll('.nav-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        $('view-chronology').style.display = b.dataset.view === 'chronology' ? 'block' : 'none';
+        $('view-witnesses').style.display = b.dataset.view === 'witnesses' ? 'block' : 'none';
+      });
+    });
+
+    $('tl-search').addEventListener('input', render);
+    $('tl-tag-filter').addEventListener('change', render);
+    $('tl-imp-filter').addEventListener('change', render);
+    $('btn-add-event').addEventListener('click', () => $('add-event-modal').classList.remove('hidden'));
+    $('close-add-event').addEventListener('click', () => $('add-event-modal').classList.add('hidden'));
+    $('cancel-add-event').addEventListener('click', () => $('add-event-modal').classList.add('hidden'));
+
+    $('add-event-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const events = loadEvents();
+      events.push({
+        id: `EV-${Date.now()}`,
+        date: $('ev-date').value,
+        importance: $('ev-imp').value,
+        title: $('ev-title').value.trim(),
+        tag: $('ev-tag').value,
+        bates: $('ev-bates').value.trim(),
+        witnesses: $('ev-witnesses').value.split(',').map((x) => x.trim()).filter(Boolean),
+        notes: $('ev-notes').value.trim(),
+      });
+      saveEvents(events);
+      $('add-event-modal').classList.add('hidden');
+      $('add-event-form').reset();
+      render();
+    });
+
+    $('btn-export-tl-csv').addEventListener('click', () => {
+      const events = loadEvents().sort((a, b) => a.date.localeCompare(b.date));
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [['Date', 'Importance', 'Title', 'Issue Tag', 'Bates / Exhibit', 'Witnesses', 'Narrative Notes'].map(esc).join(',')];
+      events.forEach((e) => lines.push([e.date, e.importance, e.title, e.tag, e.bates, (e.witnesses || []).join('; '), e.notes].map(esc).join(',')));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }));
+      a.download = `tracer_case_chronology_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    });
+
+    render();
+  </script>
+</body>
+</html>
