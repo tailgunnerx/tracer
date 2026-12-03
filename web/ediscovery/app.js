@@ -8911,3 +8911,86 @@ $('mobile-toggle-matter-detail')?.addEventListener('click', () => {
   renderCloudConnectorStatus();
   renderCloudJobs();
 })();
+
+// ===== ON-PREMISE TRACER AI ASSISTANT + PER-MATTER ADMIN TOGGLE =====
+function isMatterAiEnabled() {
+  const code = state.activeMatterCode || 'default';
+  try {
+    const val = localStorage.getItem(`tracer_ai_enabled_${code}`);
+    if (val === 'false') return false;
+  } catch {}
+  return true; // ON by default, toggleable OFF per matter in Matter Admin
+}
+
+function syncMatterAiToggleUI() {
+  const enabled = isMatterAiEnabled();
+  const btn = $('open-tracer-ai-btn');
+  const tog = $('admin-ai-toggle');
+  const badge = $('admin-ai-status-badge');
+  if (btn) btn.classList.toggle('hidden', !enabled);
+  if (tog) tog.checked = enabled;
+  if (badge) {
+    badge.textContent = enabled ? 'Enabled' : 'Disabled';
+    badge.className = `badge ${enabled ? 'badge-ok' : 'badge-warn'}`;
+  }
+}
+
+$('admin-ai-toggle')?.addEventListener('change', (e) => {
+  const code = state.activeMatterCode || 'default';
+  try { localStorage.setItem(`tracer_ai_enabled_${code}`, String(Boolean(e.target.checked))); } catch {}
+  syncMatterAiToggleUI();
+});
+
+async function runTracerAiPrompt(promptText) {
+  const out = $('tai-output');
+  const sendBtn = $('tai-send-btn');
+  if (!out || !promptText) return;
+  const d = state.selectedDoc;
+  const ctx = d
+    ? `Control #: ${d.control_number || d.doc_id}\nFile: ${d.file_name || ''}\nCustodian: ${d.custodian || ''}\nSubject: ${d.subject || ''}\n\n${d.extracted_text || d.body_preview || ''}`
+    : '';
+  out.textContent = 'Running on-premise local AI inference... (zero data leaves your server)';
+  if (sendBtn) sendBtn.disabled = true;
+  try {
+    const res = await fetch('/api/ai/ask', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
+      },
+      body: JSON.stringify({ prompt: promptText, context: ctx }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    out.textContent = data.answer || '(No response returned)';
+  } catch (err) {
+    out.textContent = `Local AI status: ${err.message}. (Note: model may still be finishing download on the server.)`;
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
+  }
+}
+
+$('open-tracer-ai-btn')?.addEventListener('click', () => {
+  const d = state.selectedDoc;
+  const ctxEl = $('tai-doc-ctx');
+  if (ctxEl) {
+    ctxEl.textContent = d
+      ? `Active Document: ${d.control_number || d.doc_id} — ${d.subject || d.file_name || 'Untitled'}`
+      : 'No document selected — select a document in the grid for document-scoped Q&A.';
+  }
+  $('tracer-ai-modal')?.classList.remove('hidden');
+});
+$('close-tracer-ai-modal')?.addEventListener('click', () => $('tracer-ai-modal')?.classList.add('hidden'));
+document.querySelectorAll('.tai-preset').forEach((b) => {
+  b.addEventListener('click', () => {
+    const p = b.dataset.prompt;
+    if ($('tai-prompt-input')) $('tai-prompt-input').value = p;
+    runTracerAiPrompt(p);
+  });
+});
+$('tai-form')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const p = ($('tai-prompt-input')?.value || '').trim();
+  if (p) runTracerAiPrompt(p);
+});
+setTimeout(syncMatterAiToggleUI, 600);
