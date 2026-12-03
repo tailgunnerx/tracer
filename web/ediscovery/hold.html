@@ -114,6 +114,13 @@
           <div class="brand-sub">Legal Preservation</div>
         </div>
       </div>
+      <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;">
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+          <span>Active Matter</span>
+          <button type="button" id="btn-add-matter" style="background:none;border:none;color:#34d399;font-size:11px;font-weight:600;cursor:pointer;padding:0;">+ New</button>
+        </div>
+        <select id="matter-select" style="width:100%;background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:7px;padding:7px 8px;font:inherit;font-size:12px;"></select>
+      </div>
       <nav class="nav">
         <button type="button" class="nav-btn active" data-view="holds"><span>Command Center</span><span id="nav-holds-cnt" class="nav-pill">0</span></button>
         <button type="button" class="nav-btn" data-view="custodians"><span>Custodian Directory</span><span id="nav-cust-cnt" class="nav-pill">0</span></button>
@@ -271,8 +278,47 @@
 
   <script>
     const KEY = 'tracer_legal_holds_v1';
+    const MATTERS_KEY = 'tracer_shared_matters_v1';
     const $ = (id) => document.getElementById(id);
     let selectedHoldId = null;
+    let activeMatterCode = '1001';
+
+    function loadMatters() {
+      try {
+        const raw = localStorage.getItem(MATTERS_KEY);
+        if (raw) { const arr = JSON.parse(raw); if (arr.length) return arr; }
+      } catch {}
+      return [{ code: '1001', name: 'File Type & Ingestion QA Lab' }];
+    }
+    function saveMatters(m) { try { localStorage.setItem(MATTERS_KEY, JSON.stringify(m)); } catch {} }
+
+    function renderMatterSelect() {
+      const sel = $('matter-select');
+      if (!sel) return;
+      const matters = loadMatters();
+      if (!matters.some((m) => m.code === activeMatterCode)) activeMatterCode = matters[0].code;
+      sel.innerHTML = matters.map((m) => `<option value="${m.code}" ${m.code === activeMatterCode ? 'selected' : ''}>#${m.code} — ${m.name}</option>`).join('');
+      if ($('nh-matter')) $('nh-matter').value = activeMatterCode;
+    }
+
+    $('matter-select')?.addEventListener('change', (e) => {
+      activeMatterCode = e.target.value;
+      selectedHoldId = null;
+      if ($('nh-matter')) $('nh-matter').value = activeMatterCode;
+      render();
+    });
+    $('btn-add-matter')?.addEventListener('click', () => {
+      const name = window.prompt('Enter new Matter Name (e.g., Acme Corp v. Globex):');
+      if (!name || !name.trim()) return;
+      const matters = loadMatters();
+      const nextCode = String(1001 + matters.length);
+      matters.push({ code: nextCode, name: name.trim() });
+      saveMatters(matters);
+      activeMatterCode = nextCode;
+      selectedHoldId = null;
+      renderMatterSelect();
+      render();
+    });
 
     function loadHolds() {
       try {
@@ -296,7 +342,9 @@
     function saveHolds(h) { try { localStorage.setItem(KEY, JSON.stringify(h)); } catch {} }
 
     function render() {
-      const holds = loadHolds();
+      renderMatterSelect();
+      const allHolds = loadHolds();
+      const holds = allHolds.filter((h) => String(h.matter || '1001') === String(activeMatterCode));
       const activeHolds = holds.filter((h) => h.status === 'Active');
       const allCust = holds.flatMap((h) => h.custodians.map((c) => ({ ...c, holdTitle: h.title, holdId: h.id, holdStatus: h.status })));
       const ackCnt = allCust.filter((c) => c.status === 'Acknowledged').length;
