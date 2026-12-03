@@ -349,7 +349,7 @@ async fn ai_ask_local(
     headers: HeaderMap,
     Json(req): Json<AiAskRequest>,
 ) -> Response {
-    if let Err(resp) = require_auth(&state, &headers) {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
     }
     let ctx = req.context.unwrap_or_default();
@@ -389,7 +389,7 @@ async fn list_login_history(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = require_auth(&state, &headers) {
+    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
         return resp;
     }
     match state.engine.list_login_events(250) {

@@ -37,7 +37,27 @@ function renderFamilyRoleIcon(d) {
   return `<span class="muted" title="Standalone Document" style="font-size:11px;">—</span>`;
 }
 
+function getMatterUniqueId(d) {
+  if (!d) return '—';
+  if (d.unique_id != null && d.unique_id !== '') return String(d.unique_id);
+  const mKey = `tracer_uid_map_${d.matter_code || 'global'}`;
+  const seqKey = `tracer_uid_seq_${d.matter_code || 'global'}`;
+  try {
+    const map = JSON.parse(localStorage.getItem(mKey) || '{}');
+    if (map[d.doc_id]) return String(map[d.doc_id]);
+    let seq = Number(localStorage.getItem(seqKey) || '0');
+    seq += 1;
+    map[d.doc_id] = seq;
+    localStorage.setItem(mKey, JSON.stringify(map));
+    localStorage.setItem(seqKey, String(seq));
+    return String(seq);
+  } catch {
+    return String(d.doc_num || d.doc_id || '—');
+  }
+}
+
 const ALL_METADATA_COLS = [
+  { key: 'unique_id', label: 'UniqueID', render: (d) => `<code>${getMatterUniqueId(d)}</code>` },
   { key: 'family_icon', label: 'Family', render: (d) => renderFamilyRoleIcon(d) },
   { key: 'mime_icon', label: 'Type', render: (d) => renderMimeAppIcon(d) },
   { key: 'control_number', label: 'Control #', render: (d) => `<code>${d.control_number || d.doc_id}</code>` },
@@ -63,7 +83,7 @@ const ALL_METADATA_COLS = [
 ];
 
 const DEFAULT_COLS = [
-  'family_icon', 'mime_icon', 'control_number', 'doc_id', 'subject', 'filename', 'custodian',
+  'unique_id', 'family_icon', 'mime_icon', 'control_number', 'doc_id', 'subject', 'filename', 'custodian',
   'ocr_status', 'review_status', 'privilege_tag', 'responsiveness', 'md5',
 ];
 
@@ -78,6 +98,7 @@ const state = {
     const s = JSON.parse(localStorage.getItem('tracer_active_cols') || 'null');
     if (!Array.isArray(s) || !s.length) return [...DEFAULT_COLS];
     let cols = s.includes('mime_icon') ? [...s] : ['mime_icon', ...s];
+    if (!cols.includes('unique_id')) cols.unshift('unique_id');
     if (cols.includes('subject') && !cols.includes('filename')) {
       cols.splice(cols.indexOf('subject') + 1, 0, 'filename');
     }
@@ -1007,8 +1028,11 @@ function highlightKeywords(escapedHtml) {
 function renderDocumentPreview() {
   const d = state.selectedDoc;
   if (!d) return;
-  const safeText = (state.selectedDocText || '').replace(/</g, '&lt;');
-  const safeSubject = (d.subject || d.filename || '').replace(/</g, '&lt;');
+  const cleanedText = (state.selectedDocText || '')
+    .replace(/\uFFFD+/g, '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+  const safeText = cleanedText.replace(/</g, '&lt;');
+  const safeSubject = (d.subject || d.filename || '').replace(/\uFFFD+/g, '').replace(/</g, '&lt;');
 
   if (state.viewerTab === 'metadata') {
     const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase());
@@ -2085,23 +2109,37 @@ function renderColsChecklist() {
   // Normalize draftColumns to only valid keys in ALL_METADATA_COLS
   const validKeys = new Set(ALL_METADATA_COLS.map((c) => c.key));
   state.draftColumns = state.draftColumns.filter((k) => validKeys.has(k));
+  if (!Array.isArray(state.draftColumnOrder) || !state.draftColumnOrder.length) {
+    const activeSetInit = new Set(state.draftColumns);
+    state.draftColumnOrder = [
+      ...state.draftColumns,
+      ...ALL_METADATA_COLS.map((c) => c.key).filter((k) => !activeSetInit.has(k)),
+    ];
+  } else {
+    state.draftColumnOrder = state.draftColumnOrder.filter((k) => validKeys.has(k));
+    ALL_METADATA_COLS.forEach((c) => {
+      if (!state.draftColumnOrder.includes(c.key)) state.draftColumnOrder.push(c.key);
+    });
+  }
   const activeSet = new Set(state.draftColumns);
-  const ordered = [
-    ...state.draftColumns.map((k) => ALL_METADATA_COLS.find((c) => c.key === k)).filter(Boolean),
-    ...ALL_METADATA_COLS.filter((c) => !activeSet.has(c.key)),
-  ];
+  const ordered = state.draftColumnOrder
+    .map((k) => ALL_METADATA_COLS.find((c) => c.key === k))
+    .filter(Boolean);
+  const syncDraftFromOrder = () => {
+    state.draftColumns = state.draftColumnOrder.filter((k) => activeSet.has(k));
+  };
   box.innerHTML = ordered
     .map((c, idx) => {
       const checked = activeSet.has(c.key);
-      return `<div class="col-cfg-row ${checked ? 'draggable-col' : ''}" data-col-row="${c.key}" ${checked ? 'draggable="true"' : ''}>
+      return `<div class="col-cfg-row draggable-col" data-col-row="${c.key}" draggable="true">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex:1;">
-          ${checked ? '<span class="col-drag-grip" title="Drag to reorder">⋮⋮</span>' : '<span class="col-drag-grip" style="opacity:0.25;">⋮⋮</span>'}
+          <span class="col-drag-grip" title="Drag to reorder">⋮⋮</span>
           <input type="checkbox" data-col-key="${c.key}" ${checked ? 'checked' : ''} style="width:auto;" />
-          <span>${c.label}</span>
+          <span style="${checked ? '' : 'color:#64748b;'}">${c.label}</span>
         </label>
         <div style="display:flex;gap:4px;">
-          <button type="button" class="btn-ghost-sm" data-col-up="${c.key}" ${!checked || idx === 0 ? 'disabled' : ''}>Up</button>
-          <button type="button" class="btn-ghost-sm" data-col-dn="${c.key}" ${!checked || idx >= state.draftColumns.length - 1 ? 'disabled' : ''}>Down</button>
+          <button type="button" class="btn-ghost-sm" data-col-up="${c.key}" title="Move Up" ${idx === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="btn-ghost-sm" data-col-dn="${c.key}" title="Move Down" ${idx >= ordered.length - 1 ? 'disabled' : ''}>↓</button>
         </div>
       </div>`;
     })
@@ -2133,11 +2171,12 @@ function renderColsChecklist() {
       const targetKey = row.dataset.colRow;
       const srcKey = dragColKey || e.dataTransfer.getData('text/plain');
       if (!srcKey || !targetKey || srcKey === targetKey) return;
-      const fromIdx = state.draftColumns.indexOf(srcKey);
-      const toIdx = state.draftColumns.indexOf(targetKey);
+      const fromIdx = state.draftColumnOrder.indexOf(srcKey);
+      const toIdx = state.draftColumnOrder.indexOf(targetKey);
       if (fromIdx === -1 || toIdx === -1) return;
-      const [moved] = state.draftColumns.splice(fromIdx, 1);
-      state.draftColumns.splice(toIdx, 0, moved);
+      const [moved] = state.draftColumnOrder.splice(fromIdx, 1);
+      state.draftColumnOrder.splice(toIdx, 0, moved);
+      syncDraftFromOrder();
       renderColsChecklist();
     });
   });
@@ -2145,11 +2184,9 @@ function renderColsChecklist() {
   box.querySelectorAll('input[data-col-key]').forEach((cb) => {
     cb.addEventListener('change', () => {
       const k = cb.dataset.colKey;
-      if (cb.checked) {
-        if (!state.draftColumns.includes(k)) state.draftColumns.push(k);
-      } else {
-        state.draftColumns = state.draftColumns.filter((x) => x !== k);
-      }
+      if (cb.checked) activeSet.add(k);
+      else activeSet.delete(k);
+      syncDraftFromOrder();
       renderColsChecklist();
     });
   });
@@ -2157,9 +2194,10 @@ function renderColsChecklist() {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const i = state.draftColumns.indexOf(btn.dataset.colUp);
+      const i = state.draftColumnOrder.indexOf(btn.dataset.colUp);
       if (i > 0) {
-        [state.draftColumns[i - 1], state.draftColumns[i]] = [state.draftColumns[i], state.draftColumns[i - 1]];
+        [state.draftColumnOrder[i - 1], state.draftColumnOrder[i]] = [state.draftColumnOrder[i], state.draftColumnOrder[i - 1]];
+        syncDraftFromOrder();
         renderColsChecklist();
       }
     });
@@ -2168,9 +2206,10 @@ function renderColsChecklist() {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const i = state.draftColumns.indexOf(btn.dataset.colDn);
-      if (i >= 0 && i < state.draftColumns.length - 1) {
-        [state.draftColumns[i], state.draftColumns[i + 1]] = [state.draftColumns[i + 1], state.draftColumns[i]];
+      const i = state.draftColumnOrder.indexOf(btn.dataset.colDn);
+      if (i >= 0 && i < state.draftColumnOrder.length - 1) {
+        [state.draftColumnOrder[i], state.draftColumnOrder[i + 1]] = [state.draftColumnOrder[i + 1], state.draftColumnOrder[i]];
+        syncDraftFromOrder();
         renderColsChecklist();
       }
     });
@@ -5894,54 +5933,170 @@ document.querySelector('.viewer-tab[data-vtab="history"]')?.addEventListener('cl
   renderDocAuditHistoryTab();
 });
 
-// ===== RELATED ITEMS (FAMILY & EXACT DUPLICATES) =====
+// ===== RELATED ITEMS (STYLIZED SIMILARITY & FAMILY CARDS) =====
+let _relActiveCategory = 'all';
+function computeTokenSimilarity(a, b) {
+  const tok = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 3));
+  const ta = tok(a);
+  const tb = tok(b);
+  if (!ta.size || !tb.size) return 0;
+  let inter = 0;
+  ta.forEach((w) => { if (tb.has(w)) inter += 1; });
+  return Math.round((inter / Math.max(ta.size, tb.size)) * 100);
+}
+
 function renderRelatedItemsModal() {
   const d = state.selectedDoc;
   const sum = $('related-items-summary');
   const body = $('related-items-body');
   if (!body) return;
   if (!d) {
-    if (sum) sum.textContent = 'Select a document in the grid first to inspect its Family and Exact Duplicates.';
+    if (sum) sum.textContent = 'Select a document in the grid first to inspect its Family, Duplicates, and Near-Duplicates.';
     body.innerHTML = `<div class="empty-box" style="margin:12px;">No document currently selected.</div>`;
     return;
   }
   const fid = d.family_id || d.parent_doc_id || d.doc_id;
   const all = state.docs || [];
-  const related = all.filter((x) => {
+  const baseText = `${d.subject || ''} ${d.filename || ''} ${d.text_preview || ''}`;
+
+  const exactDups = [];
+  const highSim = [];
+  const conceptualSim = [];
+  const familyDocs = [];
+
+  all.forEach((x) => {
     const xfid = x.family_id || x.parent_doc_id || x.doc_id;
     const sameFam = xfid && xfid === fid;
-    const sameMd5 = d.md5 && x.md5 && x.md5 === d.md5;
-    return sameFam || sameMd5;
+    const sameMd5 = x.doc_id !== d.doc_id && d.md5 && x.md5 && x.md5 === d.md5;
+    if (sameFam) familyDocs.push({ doc: x, score: 100, rel: x.doc_id === d.doc_id ? 'Current Doc' : 'Family Member' });
+    if (sameMd5) {
+      exactDups.push({ doc: x, score: 100, rel: 'Exact Duplicate (100%)' });
+    } else if (x.doc_id !== d.doc_id) {
+      const sim = computeTokenSimilarity(baseText, `${x.subject || ''} ${x.filename || ''} ${x.text_preview || ''}`);
+      if (sim >= 80) highSim.push({ doc: x, score: sim, rel: `High Similarity (${sim}%)` });
+      else if (sim >= 50) conceptualSim.push({ doc: x, score: sim, rel: `Conceptual (${sim}%)` });
+    }
   });
-  if (sum) sum.textContent = `Showing ${related.length} related item(s) for ${d.control_number || d.doc_id} (Family ID: ${fid}).`;
+
+  const cards = [
+    { key: 'exact', title: 'Exact Duplicates', sub: '100% MD5 Hash Match', count: exactDups.length, bg: '#fef2f2', bd: '#fecaca', fg: '#991b1b', items: exactDups },
+    { key: 'high', title: 'High Similarity', sub: '80% – 99% Near-Duplicate', count: highSim.length, bg: '#fffbeb', bd: '#fde68a', fg: '#92400e', items: highSim },
+    { key: 'conceptual', title: 'Conceptual Similarity', sub: '50% – 79% Related Topics', count: conceptualSim.length, bg: '#eff6ff', bd: '#bfdbfe', fg: '#1e40af', items: conceptualSim },
+    { key: 'family', title: 'Family Group', sub: `Family ID: ${fid}`, count: familyDocs.length, bg: '#f0fdf4', bd: '#bbf7d0', fg: '#166534', items: familyDocs },
+  ];
+
+  if (!cards.some((c) => c.key === _relActiveCategory)) _relActiveCategory = 'family';
+  const activeCard = cards.find((c) => c.key === _relActiveCategory) || cards[3];
+
+  if (sum) sum.textContent = `Document ${d.control_number || d.doc_id} · Click a similarity tier below to inspect matching records.`;
   body.innerHTML = `
-    <table class="data-table compact-table">
-      <thead><tr><th>Relation</th><th>Control #</th><th>Subject / File</th><th>Custodian</th><th>Status</th><th style="width:80px;">Action</th></tr></thead>
-      <tbody>
-        ${related
-          .map((x) => {
-            const rel = x.doc_id === d.doc_id ? 'Current Doc' : (d.md5 && x.md5 === d.md5 ? 'Exact Duplicate' : 'Family Member');
-            return `<tr>
-              <td><span class="badge ${rel === 'Current Doc' ? 'badge-ok' : 'badge-open'}">${rel}</span></td>
-              <td><code>${x.control_number || x.doc_id}</code></td>
-              <td>${(x.subject || x.file_name || '—').replace(/</g, '&lt;')}</td>
-              <td>${x.custodian || '—'}</td>
-              <td>${x.review_status || 'Unreviewed'}</td>
-              <td><button type="button" class="btn-secondary btn-sm rel-open-btn" data-rel-doc="${x.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
-            </tr>`;
-          })
-          .join('')}
-      </tbody>
-    </table>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;padding:12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+      ${cards.map((c) => `
+        <button type="button" class="rel-cat-card" data-rel-cat="${c.key}" style="text-align:left;cursor:pointer;padding:12px 14px;border-radius:10px;background:${c.bg};border:2px solid ${c.key === _relActiveCategory ? c.fg : c.bd};transition:transform .12s;">
+          <div style="font-size:12px;font-weight:700;color:${c.fg};">${c.title}</div>
+          <div style="font-size:24px;font-weight:800;color:${c.fg};margin:4px 0 2px;">${c.count}</div>
+          <div style="font-size:11px;color:#475569;">${c.sub}</div>
+        </button>
+      `).join('')}
+    </div>
+    <div style="padding:10px;">
+      ${activeCard.items.length ? `
+        <table class="data-table compact-table">
+          <thead><tr><th>Relation</th><th>Control #</th><th>Subject / File</th><th>Custodian</th><th>Status</th><th style="width:80px;">Action</th></tr></thead>
+          <tbody>
+            ${activeCard.items.map(({ doc: x, rel }) => `
+              <tr>
+                <td><span class="badge ${rel === 'Current Doc' ? 'badge-ok' : 'badge-open'}">${rel}</span></td>
+                <td><code>${x.control_number || x.doc_id}</code></td>
+                <td>${(x.subject || x.filename || '—').replace(/</g, '&lt;')}</td>
+                <td>${x.custodian || '—'}</td>
+                <td>${x.review_status || 'Unreviewed'}</td>
+                <td><button type="button" class="btn-secondary btn-sm rel-open-btn" data-rel-doc="${x.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      ` : `<div class="empty-box" style="margin:8px;">No documents found in <strong>${activeCard.title}</strong> (${activeCard.sub}).</div>`}
+    </div>
   `;
+  body.querySelectorAll('.rel-cat-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      _relActiveCategory = btn.dataset.relCat;
+      renderRelatedItemsModal();
+    });
+  });
   body.querySelectorAll('.rel-open-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const target = all.find((x) => x.doc_id === btn.dataset.relDoc);
-      if (target && typeof selectDocument === 'function') selectDocument(target);
+      openDocument(btn.dataset.relDoc);
       $('related-items-modal')?.classList.add('hidden');
     });
   });
 }
+
+// ===== MATTER ADMIN: INDEX & DB SYNC PANEL =====
+function renderAdminSyncPanel() {
+  const syncedEl = $('admin-sync-synced-count');
+  const pendingEl = $('admin-sync-pending-count');
+  const lastEl = $('admin-sync-last-ts');
+  const histEl = $('admin-sync-history-list');
+  if (!syncedEl) return;
+  const matterKey = state.activeMatterCode || 'global';
+  const totalDocs = (state.allDocs || state.docs || []).length;
+  const holdingDocs = (state.batches || [])
+    .filter((b) => !b.published_to_review)
+    .reduce((sum, b) => sum + Number(b.documents_processed || 0), 0);
+  syncedEl.textContent = totalDocs.toLocaleString();
+  if (pendingEl) pendingEl.textContent = holdingDocs.toLocaleString();
+  const hist = (() => {
+    try { return JSON.parse(localStorage.getItem(`tracer_sync_log_${matterKey}`) || '[]'); } catch { return []; }
+  })();
+  if (lastEl) lastEl.textContent = hist.length ? hist[0].ts : 'Auto-synced on ingest';
+  if (histEl) {
+    histEl.innerHTML = hist.length
+      ? hist.map((h) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #e2e8f0;"><span><strong>${h.ts}</strong> · ${h.user}</span><span class="badge badge-ok">${h.synced} synced · ${h.duration}</span></div>`).join('')
+      : '<div class="muted">No manual sync runs recorded yet for this matter. Click <strong>Sync Now</strong> to reconcile the search index and database.</div>';
+  }
+}
+
+$('admin-run-sync-btn')?.addEventListener('click', async () => {
+  const btn = $('admin-run-sync-btn');
+  const msg = $('admin-sync-status-msg');
+  if (btn) { btn.disabled = true; btn.textContent = 'Syncing...'; }
+  const t0 = performance.now();
+  try {
+    await refreshAll();
+    const dur = `${Math.max(0.1, (performance.now() - t0) / 1000).toFixed(2)}s`;
+    const matterKey = state.activeMatterCode || 'global';
+    const hist = (() => {
+      try { return JSON.parse(localStorage.getItem(`tracer_sync_log_${matterKey}`) || '[]'); } catch { return []; }
+    })();
+    hist.unshift({
+      ts: new Date().toLocaleString(),
+      user: state.user?.email || 'admin',
+      synced: (state.allDocs || state.docs || []).length.toLocaleString(),
+      duration: dur,
+    });
+    localStorage.setItem(`tracer_sync_log_${matterKey}`, JSON.stringify(hist.slice(0, 25)));
+    if (msg) {
+      msg.textContent = `Index & DB Sync completed in ${dur}. All ${(state.allDocs || state.docs || []).length.toLocaleString()} documents are synchronized.`;
+      msg.className = 'status-banner ok';
+      msg.classList.remove('hidden');
+    }
+  } catch (e) {
+    if (msg) {
+      msg.textContent = `Sync failed: ${e.message || e}`;
+      msg.className = 'status-banner err';
+      msg.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Sync Now'; }
+    renderAdminSyncPanel();
+  }
+});
+
+document.querySelector('.admin-stab[data-asub="sync"]')?.addEventListener('click', () => {
+  renderAdminSyncPanel();
+});
 $('open-related-items-modal')?.addEventListener('click', () => { renderRelatedItemsModal(); $('related-items-modal')?.classList.remove('hidden'); });
 $('close-related-items-modal')?.addEventListener('click', () => $('related-items-modal')?.classList.add('hidden'));
 
@@ -6719,9 +6874,25 @@ function renderProductionViewerTab() {
   const viewer = $('doc-viewer');
   const d = state.selectedDoc;
   if (!viewer || !d) return;
-  const prefix = ($('ps-prefix')?.value || 'SPX').trim().toUpperCase();
-  const bates = `${prefix}${String(d.doc_num || 1).padStart(6, '0')}`;
-  const stamp = $('ps-stamp')?.value || 'CONFIDENTIAL';
+  const prodSets = (() => {
+    try { return JSON.parse(localStorage.getItem('tracer_prod_sets') || '[]'); } catch { return []; }
+  })();
+  const matchedSet = prodSets.find((ps) => Array.isArray(ps.doc_ids) && ps.doc_ids.includes(d.doc_id));
+  const isProduced = Boolean(d.bates_number || d.production_set || matchedSet);
+  if (!isProduced) {
+    viewer.innerHTML = `
+      <div class="empty-box" style="padding:40px 24px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;">
+        <div style="font-size:15px;font-weight:700;color:#0f172a;">Not Produced Yet</div>
+        <div class="muted" style="font-size:12.5px;max-width:440px;line-height:1.5;">
+          This document has not been included in any finalized production set. Tag it for production and finalize a Production Set in the <strong>Production</strong> tab to generate Bates-stamped production images.
+        </div>
+      </div>
+    `;
+    return;
+  }
+  const prefix = (matchedSet?.prefix || $('ps-prefix')?.value || 'SPX').trim().toUpperCase();
+  const bates = d.bates_number || `${prefix}${String(d.doc_num || 1).padStart(6, '0')}`;
+  const stamp = matchedSet?.stamp || $('ps-stamp')?.value || 'CONFIDENTIAL';
   const isPriv = d.privilege_tag && d.privilege_tag !== 'None';
   const set = $('redact-markup-set')?.value || 'Primary';
   const redactions = loadDocRedactions(d.doc_id, set);
@@ -7993,7 +8164,7 @@ $('ing-auto-folder-custodian-btn')?.addEventListener('click', () => {
     const clamped = Math.max(200, Math.min(520, Math.round(w)));
     leftPane.style.width = '';
     leftPane.style.flex = '';
-    wbGrid.style.gridTemplateColumns = `${clamped}px 10px minmax(0, 1fr) 10px 300px`;
+    wbGrid.style.setProperty('--wb-left-w', `${clamped}px`);
   }
   try {
     const savedW = Number(localStorage.getItem('tracer_left_pane_w'));

@@ -2242,13 +2242,24 @@ kbd {
   margin: 0;
 }
 .adv-conn-pill {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   text-align: center;
-  padding: 3px 5px;
+  padding: 4px 20px 4px 10px;
+  min-width: 68px;
+  width: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
   border-radius: 5px;
   background: #e2e8f0;
   color: #334155;
+  box-sizing: border-box;
+}
+.doc-body {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  max-width: 100% !important;
 }
 .adv-conn-pill.or { background: #dbeafe; color: #1d4ed8; }
 .adv-conn-pill.and { background: #d1fae5; color: #047857; }
@@ -2349,13 +2360,14 @@ kbd {
 
 /* Collapsible Left & Right Workbench Side Panels — Vertical Border Splitter Rails */
 .wb-4panel {
-  grid-template-columns: 212px 10px minmax(0, 1fr) 10px 310px !important;
+  --wb-left-w: 212px;
+  grid-template-columns: var(--wb-left-w) 10px minmax(0, 1fr) 10px 310px !important;
 }
 .wb-4panel.left-collapsed {
   grid-template-columns: 0px 10px minmax(0, 1fr) 10px 310px !important;
 }
 .wb-4panel.right-collapsed {
-  grid-template-columns: 212px 10px minmax(0, 1fr) 10px 0px !important;
+  grid-template-columns: var(--wb-left-w) 10px minmax(0, 1fr) 10px 0px !important;
 }
 .wb-4panel.left-collapsed.right-collapsed {
   grid-template-columns: 0px 10px minmax(0, 1fr) 10px 0px !important;
