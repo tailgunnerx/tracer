@@ -744,8 +744,13 @@
         </div>
       </div>
 
-      <!-- Collapsible New Ingestion Job Panel -->
-      <div id="new-ingest-panel" class="hidden" style="margin-bottom:16px;">
+      <!-- TABBED INGESTION WORKSPACE BAR -->
+      <div id="ingest-workspace-tabs" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid #cbd5e1;padding-bottom:8px;margin-bottom:14px;">
+        <button type="button" class="btn-discovery btn-sm ing-ws-tab active" data-ing-tab="jobs">Ingest Jobs &amp; Holding</button>
+      </div>
+
+      <!-- Focused Narrow New Ingestion Job View (Shown when a Draft Tab is active) -->
+      <div id="new-ingest-panel" class="hidden" style="max-width:740px;margin:0 auto 20px;">
         <div class="card" style="margin-bottom:12px;background:#f8fafc;">
           <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
             <label style="flex:1;min-width:220px;margin:0;">
@@ -757,7 +762,7 @@
         </div>
 
         <div class="card">
-          <form id="ingest-form" class="ingest-grid">
+          <form id="ingest-form" class="ingest-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
             <label style="grid-column:1/-1;">
               <span>Ingestion Format / Package Type</span>
               <select id="ing-format-mode">
@@ -2183,6 +2188,6 @@
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script src="/app.js?v=20261201br"></script>
+  <script src="/app.js?v=20261201bs"></script>
 </body>
 </html>

@@ -8627,3 +8627,113 @@ document.addEventListener('click', (e) => {
   modal.querySelector('#close-err-code-info-modal')?.addEventListener('click', () => modal.remove());
   modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.remove(); });
 });
+
+// ===== TABBED INGESTION WORKSPACE (MULTIPLE CONCURRENT DRAFT TABS + NARROW FOCUSED LAYOUT) =====
+(function initTabbedIngestWorkspace() {
+  const tabBar = $('ingest-workspace-tabs');
+  const newBtn = $('toggle-new-ingest-btn');
+  const panel = $('new-ingest-panel');
+  const dualPane = document.querySelector('.ingest-dual-pane');
+  const consoleDrawer = $('live-console-drawer');
+  if (!tabBar || !newBtn || !panel) return;
+
+  const DRAFT_FIELDS = ['ing-format-mode', 'ing-ticket', 'ing-custodian', 'ing-prefix', 'ing-dedupe', 'ing-threads', 'ing-pw-bank', 'ing-drop-id'];
+  const drafts = []; // [{ id, title, values }]
+  let activeTab = 'jobs';
+  let draftSeq = 0;
+
+  function captureCurrentForm() {
+    const vals = {};
+    DRAFT_FIELDS.forEach((id) => {
+      const el = $(id);
+      if (el) vals[id] = el.value;
+    });
+    vals['ing-denist'] = Boolean($('ing-denist')?.checked);
+    return vals;
+  }
+
+  function restoreForm(vals) {
+    DRAFT_FIELDS.forEach((id) => {
+      const el = $(id);
+      if (el && vals[id] !== undefined) el.value = vals[id];
+    });
+    if ($('ing-denist') && vals['ing-denist'] !== undefined) $('ing-denist').checked = vals['ing-denist'];
+    $('ing-format-mode')?.dispatchEvent(new Event('change'));
+    if (typeof syncPasswordBankCount === 'function') syncPasswordBankCount();
+  }
+
+  function saveActiveDraft() {
+    if (activeTab === 'jobs') return;
+    const d = drafts.find((x) => x.id === activeTab);
+    if (d) d.values = captureCurrentForm();
+  }
+
+  function switchIngestTab(tabId) {
+    saveActiveDraft();
+    activeTab = tabId;
+    const isJobs = tabId === 'jobs';
+    panel.classList.toggle('hidden', isJobs);
+    if (dualPane) dualPane.classList.toggle('hidden', !isJobs);
+    if (!isJobs && consoleDrawer) consoleDrawer.classList.add('hidden');
+    if (!isJobs) {
+      const d = drafts.find((x) => x.id === tabId);
+      if (d) restoreForm(d.values);
+    }
+    renderIngestTabs();
+  }
+
+  function renderIngestTabs() {
+    tabBar.innerHTML = `
+      <button type="button" class="${activeTab === 'jobs' ? 'btn-discovery' : 'btn-secondary'} btn-sm" data-ing-tab="jobs">Ingest Jobs &amp; Holding</button>
+      ${drafts.map((d) => `
+        <div style="display:inline-flex;align-items:center;border-radius:6px;overflow:hidden;border:1px solid ${activeTab === d.id ? '#0f766e' : '#cbd5e1'};">
+          <button type="button" class="${activeTab === d.id ? 'btn-discovery' : 'btn-secondary'} btn-sm" data-ing-tab="${d.id}" style="border:none;border-radius:0;">${d.title}</button>
+          <button type="button" class="btn-secondary btn-sm ing-close-draft" data-close-draft="${d.id}" style="border:none;border-left:1px solid #cbd5e1;border-radius:0;padding:4px 7px;" title="Close draft tab">&times;</button>
+        </div>
+      `).join('')}
+    `;
+    tabBar.querySelectorAll('[data-ing-tab]').forEach((b) => {
+      b.addEventListener('click', () => switchIngestTab(b.dataset.ingTab));
+    });
+    tabBar.querySelectorAll('.ing-close-draft').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = b.dataset.closeDraft;
+        const idx = drafts.findIndex((x) => x.id === id);
+        if (idx >= 0) drafts.splice(idx, 1);
+        if (activeTab === id) {
+          switchIngestTab(drafts.length ? drafts[drafts.length - 1].id : 'jobs');
+        } else {
+          renderIngestTabs();
+        }
+      });
+    });
+  }
+
+  // Override old toggle button to spawn a dedicated Draft Job Tab
+  const cloned = newBtn.cloneNode(true);
+  newBtn.parentNode.replaceChild(cloned, newBtn);
+  cloned.addEventListener('click', () => {
+    saveActiveDraft();
+    draftSeq++;
+    const id = `draft-${draftSeq}`;
+    drafts.push({
+      id,
+      title: `New Job #${draftSeq}`,
+      values: {
+        'ing-format-mode': 'esi',
+        'ing-ticket': $('ing-ticket')?.value || '',
+        'ing-custodian': '',
+        'ing-prefix': `CUST${String(draftSeq).padStart(2, '0')}`,
+        'ing-dedupe': 'global',
+        'ing-threads': 'multi',
+        'ing-pw-bank': '',
+        'ing-drop-id': '',
+        'ing-denist': true,
+      },
+    });
+    switchIngestTab(id);
+  });
+
+  renderIngestTabs();
+})();
