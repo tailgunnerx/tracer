@@ -2261,6 +2261,19 @@ kbd {
   word-break: break-word !important;
   max-width: 100% !important;
 }
+@keyframes tai-spin {
+  to { transform: rotate(360deg); }
+}
+.tai-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2.5px solid #cbd5e1;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: tai-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
 .adv-conn-pill.or { background: #dbeafe; color: #1d4ed8; }
 .adv-conn-pill.and { background: #d1fae5; color: #047857; }
 .adv-canvas-footer {

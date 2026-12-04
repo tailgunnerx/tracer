@@ -9113,7 +9113,28 @@ $('admin-ai-toggle')?.addEventListener('change', (e) => {
   syncMatterAiToggleUI();
 });
 
-async function runTracerAiPrompt(promptText) {
+const _taiCache = (() => {
+  try { return JSON.parse(localStorage.getItem('tracer_ai_cache_v1') || '{}'); } catch { return {}; }
+})();
+function saveTaiCache() {
+  try { localStorage.setItem('tracer_ai_cache_v1', JSON.stringify(_taiCache)); } catch {}
+}
+function renderTaiAnswer(out, answer, model, promptText, isCached, elapsedSec) {
+  const safeAns = String(answer || '(No response returned)').replace(/</g, '&lt;');
+  const meta = isCached
+    ? `Saved result (${model || 'lfm2:350m'})`
+    : `Completed in ${elapsedSec}s (${model || 'lfm2:350m'})`;
+  out.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;font-size:11.5px;color:#475569;">
+      <span><strong>${meta}</strong></span>
+      <button type="button" id="tai-refresh-btn" class="btn-secondary btn-sm" style="padding:2px 10px;font-size:11px;">Refresh</button>
+    </div>
+    <div style="white-space:pre-wrap;line-height:1.55;">${safeAns}</div>
+  `;
+  $('tai-refresh-btn')?.addEventListener('click', () => runTracerAiPrompt(promptText, true));
+}
+
+async function runTracerAiPrompt(promptText, forceRefresh = false) {
   const out = $('tai-output');
   const sendBtn = $('tai-send-btn');
   if (!out || !promptText) return;
@@ -9124,6 +9145,12 @@ async function runTracerAiPrompt(promptText) {
   }
   if (scope === 'matter' && !(state.docs || []).length) {
     out.textContent = 'There are no published documents in this matter yet. Ingest and publish documents first to run tracer AI.';
+    return;
+  }
+  const cacheKey = `${scope === 'matter' ? (state.activeMatterCode || 'matter') : state.selectedDoc.doc_id}::${scope}::${promptText.trim()}`;
+  if (!forceRefresh && _taiCache[cacheKey]) {
+    const cached = _taiCache[cacheKey];
+    renderTaiAnswer(out, cached.answer, cached.model, promptText, true, cached.elapsed || '0.0');
     return;
   }
   let ctx = '';
@@ -9146,9 +9173,20 @@ async function runTracerAiPrompt(promptText) {
       ? `Control #: ${d.control_number || d.doc_id}\nFile: ${d.file_name || ''}\nCustodian: ${d.custodian || ''}\nSubject: ${d.subject || ''}\n\n${d.extracted_text || d.body_preview || ''}`
       : '';
   }
-  out.textContent = scope === 'matter'
+  const t0 = performance.now();
+  const statusText = scope === 'matter'
     ? 'Searching across matter documents and running on-premise AI synthesis...'
-    : 'Running on-premise local AI inference... (zero data leaves your server)';
+    : 'Running on-premise local AI inference (zero data leaves your server)...';
+  out.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 4px;color:#334155;font-size:12.5px;">
+      <span class="tai-spinner"></span>
+      <span>${statusText} <strong id="tai-timer">0.0s</strong></span>
+    </div>
+  `;
+  const timerId = setInterval(() => {
+    const el = $('tai-timer');
+    if (el) el.textContent = `${((performance.now() - t0) / 1000).toFixed(1)}s`;
+  }, 200);
   if (sendBtn) sendBtn.disabled = true;
   try {
     const res = await fetch('/api/ai/ask', {
@@ -9165,10 +9203,15 @@ async function runTracerAiPrompt(promptText) {
       if ($('tai-model-pill')) $('tai-model-pill').textContent = `${data.model} · Local`;
       if ($('admin-ai-model-badge')) $('admin-ai-model-badge').textContent = `Model: ${data.model}`;
     }
-    out.textContent = data.answer || '(No response returned)';
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+    const ans = data.answer || '(No response returned)';
+    _taiCache[cacheKey] = { answer: ans, model: data.model || 'lfm2:350m', elapsed };
+    saveTaiCache();
+    renderTaiAnswer(out, ans, data.model, promptText, false, elapsed);
   } catch (err) {
-    out.textContent = `Local AI status: ${err.message}. (Note: model may still be finishing download on the server.)`;
+    out.textContent = `Local AI status: ${err.message}.`;
   } finally {
+    clearInterval(timerId);
     if (sendBtn) sendBtn.disabled = false;
   }
 }
