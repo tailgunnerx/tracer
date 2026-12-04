@@ -3969,11 +3969,18 @@ pub fn detect_magic_file_type(bytes: &[u8], ext: &str) -> &'static str {
         return "OLE2 Compound (MSG/DOC/XLS)";
     }
     if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        let brand = &bytes[8..12];
+        if matches!(brand, b"heic" | b"heix" | b"hevc" | b"mif1" | b"msf1") || matches!(ext, "heic" | "heif") {
+            return "HEIC/HEIF Image";
+        }
         return match ext {
             "mov" => "QuickTime Video (MOV)",
             "m4a" => "MPEG-4 Audio (M4A)",
             _ => "MP4 Video",
         };
+    }
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        return "WebP Image";
     }
     if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return if ext == "webm" { "WebM Video" } else { "Matroska Video (MKV)" };
@@ -3992,6 +3999,54 @@ pub fn detect_magic_file_type(bytes: &[u8], ext: &str) -> &'static str {
     }
     if bytes.starts_with(b"fLaC") {
         return "FLAC Audio";
+    }
+    if bytes.starts_with(&[0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11]) {
+        return if ext == "wma" { "Windows Media Audio (WMA)" } else { "Windows Media Video (WMV)" };
+    }
+    if bytes.starts_with(b"#!AMR") {
+        return "AMR Mobile Audio";
+    }
+    if bytes.starts_with(b"{\\rtf") {
+        return "Rich Text Format (RTF)";
+    }
+    if bytes.starts_with(b"SQLite format 3\0") {
+        return "SQLite Database";
+    }
+    if bytes.starts_with(b"Rar!\x1A\x07") {
+        return "RAR Archive";
+    }
+    if bytes.starts_with(&[0x1F, 0x8B]) {
+        return "GZIP Archive";
+    }
+    if bytes.starts_with(b"BZh") {
+        return "BZIP2 Archive";
+    }
+    if bytes.starts_with(&[0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00]) {
+        return "XZ Archive";
+    }
+    if bytes.len() > 262 && &bytes[257..262] == b"ustar" {
+        return "TAR Archive";
+    }
+    if bytes.starts_with(b"EVF\x09\x0D\x0A\xFF\x00") {
+        return "EnCase Forensic Image (E01)";
+    }
+    if bytes.starts_with(b"AC10") {
+        return "AutoCAD Drawing (DWG)";
+    }
+    if bytes.starts_with(b"8BPS") {
+        return "Adobe Photoshop (PSD)";
+    }
+    if bytes.starts_with(b"PAR1") {
+        return "Apache Parquet Dataset";
+    }
+    if bytes.starts_with(b"%!PS-") {
+        return "PostScript / EPS";
+    }
+    if bytes.starts_with(b"BEGIN:VCARD") {
+        return "vCard Contact (VCF)";
+    }
+    if bytes.starts_with(b"BEGIN:VCALENDAR") {
+        return "iCalendar Invite (ICS)";
     }
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
     if (head.contains("From:") && head.contains("Subject:")) || ext == "eml" {
