@@ -58,6 +58,11 @@ function getMatterUniqueId(d) {
 
 const ALL_METADATA_COLS = [
   { key: 'unique_id', label: 'UniqueID', render: (d) => `<code>${getMatterUniqueId(d)}</code>` },
+  { key: 'beg_bates', label: 'BegBates', render: (d) => `<code>${d.beg_bates || d.bates_number || '—'}</code>` },
+  { key: 'end_bates', label: 'EndBates', render: (d) => `<code>${d.end_bates || d.bates_number || '—'}</code>` },
+  { key: 'production_set', label: 'Production Set', render: (d) => d.production_set ? `<span class="badge badge-open">${d.production_set}</span>` : '—' },
+  { key: 'confidentiality', label: 'Confidentiality', render: (d) => d.confidentiality || '—' },
+  { key: 'redacted', label: 'Redacted', render: (d) => (isDocRedacted(d) ? '<span class="badge badge-warn">Yes</span>' : 'No') },
   { key: 'family_icon', label: 'Family', render: (d) => renderFamilyRoleIcon(d) },
   { key: 'mime_icon', label: 'Type', render: (d) => renderMimeAppIcon(d) },
   { key: 'control_number', label: 'Control #', render: (d) => `<code>${d.control_number || d.doc_id}</code>` },
@@ -85,6 +90,11 @@ const ALL_METADATA_COLS = [
 const DEFAULT_COLS = [
   'unique_id', 'family_icon', 'mime_icon', 'control_number', 'doc_id', 'subject', 'filename', 'custodian',
   'ocr_status', 'review_status', 'privilege_tag', 'responsiveness', 'md5',
+];
+
+const PRODUCTION_COLS = [
+  'beg_bates', 'end_bates', 'production_set', 'confidentiality', 'redacted',
+  'family_icon', 'mime_icon', 'control_number', 'subject', 'filename', 'custodian', 'privilege_tag',
 ];
 
 const state = {
@@ -2120,10 +2130,11 @@ async function loadGridViews() {
     const prev = sel.value;
     sel.innerHTML =
       `<option value="default">Default EDRM View</option>` +
+      `<option value="production">Production</option>` +
       state.gridViews
         .map((v) => `<option value="${v.view_id}">${v.name} ${v.is_global ? '(Global)' : '(Personal)'}</option>`)
         .join('');
-    if (prev && (prev === 'default' || state.gridViews.some((v) => v.view_id === prev))) sel.value = prev;
+    if (prev && (prev === 'default' || prev === 'production' || state.gridViews.some((v) => v.view_id === prev))) sel.value = prev;
   } catch (err) {
     console.error('loadGridViews failed', err);
   }
@@ -2260,6 +2271,8 @@ $('grid-view-select')?.addEventListener('change', (e) => {
   const val = e.target.value;
   if (val === 'default') {
     state.activeColumns = [...DEFAULT_COLS];
+  } else if (val === 'production') {
+    state.activeColumns = [...PRODUCTION_COLS];
   } else {
     const v = state.gridViews.find((x) => x.view_id === val);
     if (v) {
@@ -6005,10 +6018,26 @@ function renderRelatedItemsModal() {
   });
 
   const cards = [
-    { key: 'exact', title: 'Exact Duplicates', sub: '100% MD5 Hash Match', count: exactDups.length, bg: '#fef2f2', bd: '#fecaca', fg: '#991b1b', items: exactDups },
-    { key: 'high', title: 'High Similarity', sub: '80% – 99% Near-Duplicate', count: highSim.length, bg: '#fffbeb', bd: '#fde68a', fg: '#92400e', items: highSim },
-    { key: 'conceptual', title: 'Conceptual Similarity', sub: '50% – 79% Related Topics', count: conceptualSim.length, bg: '#eff6ff', bd: '#bfdbfe', fg: '#1e40af', items: conceptualSim },
-    { key: 'family', title: 'Family Group', sub: `Family ID: ${fid}`, count: familyDocs.length, bg: '#f0fdf4', bd: '#bbf7d0', fg: '#166534', items: familyDocs },
+    {
+      key: 'exact', title: 'Exact Duplicates', sub: '100% MD5 Hash Match', count: exactDups.length,
+      bg: '#fef2f2', bd: '#fecaca', fg: '#991b1b', items: exactDups,
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    },
+    {
+      key: 'high', title: 'High Similarity', sub: '80% – 99% Near-Duplicate', count: highSim.length,
+      bg: '#fffbeb', bd: '#fde68a', fg: '#92400e', items: highSim,
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+    },
+    {
+      key: 'conceptual', title: 'Conceptual Similarity', sub: '50% – 79% Related Topics', count: conceptualSim.length,
+      bg: '#eff6ff', bd: '#bfdbfe', fg: '#1e40af', items: conceptualSim,
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+    },
+    {
+      key: 'family', title: 'Family Group', sub: `Family ID: ${fid}`, count: familyDocs.length,
+      bg: '#f0fdf4', bd: '#bbf7d0', fg: '#166534', items: familyDocs,
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+    },
   ];
 
   if (!cards.some((c) => c.key === _relActiveCategory)) _relActiveCategory = 'family';
@@ -6019,7 +6048,7 @@ function renderRelatedItemsModal() {
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;padding:12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;">
       ${cards.map((c) => `
         <button type="button" class="rel-cat-card" data-rel-cat="${c.key}" style="text-align:left;cursor:pointer;padding:12px 14px;border-radius:10px;background:${c.bg};border:2px solid ${c.key === _relActiveCategory ? c.fg : c.bd};transition:transform .12s;">
-          <div style="font-size:12px;font-weight:700;color:${c.fg};">${c.title}</div>
+          <div style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:${c.fg};">${c.icon}<span>${c.title}</span></div>
           <div style="font-size:24px;font-weight:800;color:${c.fg};margin:4px 0 2px;">${c.count}</div>
           <div style="font-size:11px;color:#475569;">${c.sub}</div>
         </button>
