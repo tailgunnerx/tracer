@@ -9375,6 +9375,173 @@ $('tai-form')?.addEventListener('submit', (e) => {
 });
 setTimeout(syncMatterAiToggleUI, 600);
 
+// ===== EXTERNAL PRODUCTION LOAD FILE STUDIO (.DAT / .CSV + .OPT) =====
+const EXT_TARGET_FIELDS = [
+  ['', '— Skip / Ignore —'],
+  ['beg_bates', 'BegBates (Start Bates)'],
+  ['end_bates', 'EndBates (End Bates)'],
+  ['control_number', 'Control Number'],
+  ['custodian', 'Custodian'],
+  ['filename', 'File Name'],
+  ['subject', 'Email Subject'],
+  ['author', 'Author / From'],
+  ['sent_date', 'Sent / Created Date'],
+  ['native_path', 'Native File Path (NATIVES/)'],
+  ['text_path', 'Extracted Text Path (TEXT/)'],
+  ['image_path', 'Image Path (IMAGES/)'],
+  ['confidentiality', 'Confidentiality Endorsement'],
+  ['md5', 'MD5 Hash'],
+];
+
+let _extParsedHeaders = [];
+let _extParsedRows = [];
+let _extOptPages = 0;
+
+function autoMapExtHeader(h) {
+  const n = String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (/^(begbates|begdoc|batesbeg|prod_beg)/.test(n)) return 'beg_bates';
+  if (/^(endbates|enddoc|batesend|prod_end)/.test(n)) return 'end_bates';
+  if (/^(control|docid)/.test(n)) return 'control_number';
+  if (/custodian/.test(n)) return 'custodian';
+  if (/^(filename|file_name|docname)/.test(n)) return 'filename';
+  if (/subject/.test(n)) return 'subject';
+  if (/^(author|from)/.test(n)) return 'author';
+  if (/^(sent|date)/.test(n)) return 'sent_date';
+  if (/native/.test(n)) return 'native_path';
+  if (/text|ocr/.test(n)) return 'text_path';
+  if (/image|tiff/.test(n)) return 'image_path';
+  if (/confid|endorse|stamp/.test(n)) return 'confidentiality';
+  if (/md5/.test(n)) return 'md5';
+  return '';
+}
+
+function parseExtLoadText(text, delimMode) {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter((l) => l.trim().length > 0);
+  if (!lines.length) return { headers: [], rows: [] };
+  let isConc = delimMode === 'concordance' || (delimMode === 'auto' && lines[0].includes('\x14'));
+  const splitLine = (line) => {
+    if (isConc) return line.split('\x14').map((c) => c.replace(/^\xfe|\xfe$/g, '').trim());
+    if (delimMode === 'tsv' || (delimMode === 'auto' && line.includes('\t'))) return line.split('\t').map((c) => c.trim());
+    return line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+  };
+  const headers = splitLine(lines[0]);
+  const rows = lines.slice(1).map(splitLine);
+  return { headers, rows };
+}
+
+function renderExtMappingStudio() {
+  const wrap = $('ext-mapping-table-wrap');
+  if (!wrap) return;
+  if (!_extParsedHeaders.length) {
+    wrap.innerHTML = '<div class="muted" style="padding:20px;text-align:center;font-size:12.5px;">Upload a <code>.DAT</code> or <code>.CSV</code> load file above to inspect columns and auto-map fields.</div>';
+    return;
+  }
+  const sample = _extParsedRows[0] || [];
+  let mappedCount = 0;
+  wrap.innerHTML = `
+    <table class="data-table compact-table">
+      <thead><tr><th>Incoming Load Column</th><th>Sample Value (Row 1)</th><th>Map to Tracer Field</th><th>Status</th></tr></thead>
+      <tbody>
+        ${_extParsedHeaders.map((h, i) => {
+          const auto = autoMapExtHeader(h);
+          if (auto) mappedCount += 1;
+          return `<tr>
+            <td><code>${String(h).replace(/</g, '&lt;')}</code></td>
+            <td class="muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;">${String(sample[i] || '—').replace(/</g, '&lt;')}</td>
+            <td>
+              <select class="ext-map-sel" data-col-idx="${i}" style="margin:0;padding:3px 6px;font-size:11.5px;">
+                ${EXT_TARGET_FIELDS.map(([k, lbl]) => `<option value="${k}" ${k === auto ? 'selected' : ''}>${lbl}</option>`).join('')}
+              </select>
+            </td>
+            <td><span class="badge ${auto ? 'badge-ok' : 'badge-warn'}">${auto ? 'Auto-Matched' : 'Unmapped'}</span></td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+  if ($('ext-stat-records')) $('ext-stat-records').textContent = _extParsedRows.length.toLocaleString();
+  if ($('ext-stat-mapped')) $('ext-stat-mapped').textContent = String(mappedCount);
+  if ($('ext-stat-opt')) $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
+  if ($('ext-stat-warn')) $('ext-stat-warn').textContent = String(_extParsedHeaders.length - mappedCount);
+  if ($('ext-run-import-btn')) $('ext-run-import-btn').disabled = _extParsedRows.length === 0;
+}
+
+$('open-ext-load-tab-btn')?.addEventListener('click', () => {
+  document.querySelectorAll('#ingest-workspace-tabs .ing-ws-tab').forEach((b) => {
+    b.classList.remove('active', 'btn-discovery');
+    b.classList.add('btn-secondary');
+  });
+  $('open-ext-load-tab-btn')?.classList.add('active', 'btn-discovery');
+  $('open-ext-load-tab-btn')?.classList.remove('btn-secondary');
+  $('cloud-connectors-panel')?.classList.add('hidden');
+  $('new-ingest-panel')?.classList.add('hidden');
+  $('ingest-jobs-grid')?.classList.add('hidden');
+  $('ext-load-panel')?.classList.remove('hidden');
+});
+document.querySelector('#ingest-workspace-tabs .ing-ws-tab[data-ing-tab="jobs"]')?.addEventListener('click', () => {
+  $('ext-load-panel')?.classList.add('hidden');
+  $('ingest-jobs-grid')?.classList.remove('hidden');
+});
+
+$('ext-dat-file')?.addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const txt = await f.text();
+  const parsed = parseExtLoadText(txt, $('ext-delim-select')?.value || 'auto');
+  _extParsedHeaders = parsed.headers;
+  _extParsedRows = parsed.rows;
+  if ($('ext-dat-status')) $('ext-dat-status').textContent = `Loaded: ${f.name} (${parsed.rows.length} records)`;
+  renderExtMappingStudio();
+});
+
+$('ext-opt-file')?.addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const txt = await f.text();
+  _extOptPages = txt.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
+  if ($('ext-opt-status')) $('ext-opt-status').textContent = `Loaded: ${f.name} (${_extOptPages} image pages)`;
+  if ($('ext-stat-opt')) $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
+});
+
+$('ext-run-import-btn')?.addEventListener('click', async () => {
+  const zipFile = $('ext-zip-file')?.files?.[0];
+  const datFile = $('ext-dat-file')?.files?.[0];
+  const volName = ($('ext-vol-name')?.value || 'OPPOSING_VOL001').trim();
+  const msg = $('ext-load-status-msg');
+  if (!zipFile && !datFile) return;
+  const btn = $('ext-run-import-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Importing External Production...'; }
+  try {
+    const fd = new FormData();
+    fd.append('matter_code', state.activeMatterCode || '1004');
+    fd.append('custodian', volName);
+    fd.append('control_prefix', volName);
+    fd.append('ticket_id', (state.batches?.[0]?.ticket_id) || 'TKT-1003');
+    fd.append('file', zipFile || datFile);
+    const res = await fetch('/api/ingest', {
+      method: 'POST',
+      headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (msg) {
+      msg.textContent = `External Production Load "${volName}" queued (${data.job_id || 'OK'}) with ${_extParsedRows.length} mapped records and ${_extOptPages} OPT pages.`;
+      msg.className = 'status-banner ok';
+      msg.classList.remove('hidden');
+    }
+    await refreshAll();
+  } catch (err) {
+    if (msg) {
+      msg.textContent = `External Load import failed: ${err.message}`;
+      msg.className = 'status-banner err';
+      msg.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Import External Production Load'; }
+  }
+});
+
 // ===== IN-APP MODAL PROMPT & TOAST ALERT (ZERO NATIVE BROWSER DIALOGS) =====
 function tracerInAppAlert(message) {
   const toast = document.createElement('div');

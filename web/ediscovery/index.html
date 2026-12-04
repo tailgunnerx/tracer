@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261204-prod-view-icons" />
+  <link rel="stylesheet" href="/styles.css?v=20261204-ext-load-studio" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -156,7 +156,7 @@
 
         <div id="hub-hold-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-hold.jpg?v=20261204-prod-view-icons" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-hold.jpg?v=20261204-ext-load-studio" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Legal Hold &amp; Preservation</h2>
@@ -172,7 +172,7 @@
 
         <div id="hub-timeline-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-prod-view-icons" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-ext-load-studio" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Case Chronology &amp; Storybuilder</h2>
@@ -780,6 +780,85 @@
       <!-- TABBED INGESTION WORKSPACE BAR -->
       <div id="ingest-workspace-tabs" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid #cbd5e1;padding-bottom:8px;margin-bottom:14px;">
         <button type="button" class="btn-discovery btn-sm ing-ws-tab active" data-ing-tab="jobs">Ingest Jobs &amp; Holding</button>
+        <button type="button" id="open-ext-load-tab-btn" class="btn-secondary btn-sm ing-ws-tab" data-ing-tab="extload">External Load (.DAT / .OPT)</button>
+      </div>
+
+      <!-- EXTERNAL PRODUCTION LOAD WIZARD (EVERLAW / RELATIVITY-STYLE .DAT / .CSV + .OPT STUDIO) -->
+      <div id="ext-load-panel" class="hidden" style="max-width:960px;margin:0 auto 24px;">
+        <div class="card" style="padding:20px 22px;border:1px solid #e2e8f0;box-shadow:0 6px 20px rgba(15,23,42,0.05);">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #e2e8f0;">
+            <div>
+              <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#2563eb;margin-bottom:2px;">External Production Ingestion</div>
+              <h2 style="margin:0;font-size:17.5px;color:#0f172a;">External Load File Studio (.DAT / .CSV + .OPT)</h2>
+              <p class="muted" style="margin:3px 0 0;font-size:12.5px;">Ingest opposing counsel or third-party productions with full Bates, Native, Text, and Image path mapping.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="ext-vol-name" type="text" value="OPPOSING_VOL001" placeholder="Production Volume Name" style="width:170px;margin:0;font-size:12px;padding:6px 10px;" />
+              <select id="ext-delim-select" style="width:auto;margin:0;font-size:12px;padding:6px 10px;">
+                <option value="auto" selected>Delimiter: Auto-Detect</option>
+                <option value="concordance">Concordance (þ / ¶)</option>
+                <option value="csv">CSV (Comma ,)</option>
+                <option value="tsv">Tab-Delimited (\t)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- STEP 1: LOAD FILES & VOLUME CARDS -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px;">
+            <label style="display:flex;flex-direction:column;gap:6px;background:#f8fafc;border:1.5px dashed #94a3b8;border-radius:10px;padding:12px 14px;cursor:pointer;margin:0;">
+              <span style="font-size:12px;font-weight:700;color:#0f172a;">1. Metadata Load File (.DAT / .CSV)</span>
+              <span id="ext-dat-status" class="muted" style="font-size:11.5px;">Required · Concordance .DAT or .CSV</span>
+              <input id="ext-dat-file" type="file" accept=".dat,.csv,.tsv,.txt" style="font-size:11.5px;" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:6px;background:#f8fafc;border:1.5px dashed #94a3b8;border-radius:10px;padding:12px 14px;cursor:pointer;margin:0;">
+              <span style="font-size:12px;font-weight:700;color:#0f172a;">2. Image Load File (.OPT / .LFP)</span>
+              <span id="ext-opt-status" class="muted" style="font-size:11.5px;">Optional · Opticon .OPT page map</span>
+              <input id="ext-opt-file" type="file" accept=".opt,.lfp,.txt" style="font-size:11.5px;" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:6px;background:#f8fafc;border:1.5px dashed #94a3b8;border-radius:10px;padding:12px 14px;cursor:pointer;margin:0;">
+              <span style="font-size:12px;font-weight:700;color:#0f172a;">3. Production Volume (.ZIP)</span>
+              <span id="ext-zip-status" class="muted" style="font-size:11.5px;">Contains NATIVES/, TEXT/, IMAGES/</span>
+              <input id="ext-zip-file" type="file" accept=".zip" style="font-size:11.5px;" />
+            </label>
+          </div>
+
+          <!-- STEP 2: PRE-FLIGHT VALIDATION STATS -->
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px;">
+            <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;">
+              <div style="font-size:10.5px;font-weight:700;color:#1e40af;text-transform:uppercase;">Parsed Records</div>
+              <div id="ext-stat-records" style="font-size:20px;font-weight:800;color:#1e3a8a;">0</div>
+            </div>
+            <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px;">
+              <div style="font-size:10.5px;font-weight:700;color:#166534;text-transform:uppercase;">Auto-Mapped Fields</div>
+              <div id="ext-stat-mapped" style="font-size:20px;font-weight:800;color:#14532d;">0</div>
+            </div>
+            <div style="background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;padding:10px 12px;">
+              <div style="font-size:10.5px;font-weight:700;color:#6b21a8;text-transform:uppercase;">OPT Image Pages</div>
+              <div id="ext-stat-opt" style="font-size:20px;font-weight:800;color:#581c87;">0</div>
+            </div>
+            <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 12px;">
+              <div style="font-size:10.5px;font-weight:700;color:#92400e;text-transform:uppercase;">Validation Warnings</div>
+              <div id="ext-stat-warn" style="font-size:20px;font-weight:800;color:#78350f;">0</div>
+            </div>
+          </div>
+
+          <!-- STEP 3: FIELD MAPPING STUDIO -->
+          <div style="margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="font-size:13px;color:#0f172a;">Field Mapping Studio</strong>
+              <span class="muted" style="font-size:11.5px;">Verify incoming load-file columns against Tracer schema fields before importing.</span>
+            </div>
+            <div id="ext-mapping-table-wrap" style="max-height:260px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;background:#ffffff;">
+              <div class="muted" style="padding:20px;text-align:center;font-size:12.5px;">Upload a <code>.DAT</code> or <code>.CSV</code> load file above to inspect columns and auto-map fields.</div>
+            </div>
+          </div>
+
+          <div id="ext-load-status-msg" class="status-banner hidden" style="margin-bottom:12px;"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid #e2e8f0;">
+            <span class="muted" style="font-size:12px;">Documents will be grouped under the Production Volume name and searchable in the <strong>Production</strong> view.</span>
+            <button type="button" id="ext-run-import-btn" class="btn-discovery" disabled>Import External Production Load</button>
+          </div>
+        </div>
       </div>
 
       <!-- DIRECT CLOUD CONNECTORS (M365 / GOOGLE VAULT / SLACK) — STREAMLINED SAAS UI -->
@@ -2499,6 +2578,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
-    <script src="/app.js?v=20261204-prod-view-icons"></script>
+    <script src="/app.js?v=20261204-ext-load-studio"></script>
 </body>
 </html>
