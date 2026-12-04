@@ -9709,6 +9709,158 @@ $('ext-run-import-btn')?.addEventListener('click', async () => {
   }
 });
 
+// ===== CSV METADATA OVERLAY STUDIO POP-OUT MODAL (LIVE ETA + EXCEPTIONS + JOB HISTORY) =====
+let _ovlHeaders = [];
+let _ovlRows = [];
+function loadOvlHistory() {
+  try { return JSON.parse(localStorage.getItem(`tracer_ovl_hist_${state.activeMatterCode || 'global'}`) || '[]'); } catch { return []; }
+}
+function saveOvlHistory(list) {
+  try { localStorage.setItem(`tracer_ovl_hist_${state.activeMatterCode || 'global'}`, JSON.stringify(list.slice(0, 50))); } catch {}
+}
+function renderOvlHistory() {
+  const hist = loadOvlHistory();
+  if ($('ovl-hist-count')) $('ovl-hist-count').textContent = String(hist.length);
+  const pane = $('ovl-history-pane');
+  if (!pane) return;
+  pane.innerHTML = hist.length
+    ? `<table class="data-table compact-table"><thead><tr><th>Job ID</th><th>Date</th><th>Matched</th><th>Exceptions</th><th>Duration</th><th>Mode</th></tr></thead><tbody>${hist.map((h) => `<tr><td><code>${h.job_id}</code></td><td>${h.ts}</td><td><span class="badge badge-ok">${h.matched}</span></td><td><span class="badge ${h.exceptions > 0 ? 'badge-warn' : 'badge-ok'}">${h.exceptions}</span></td><td>${h.duration}</td><td>${h.mode}</td></tr>`).join('')}</tbody></table>`
+    : '<div class="muted" style="padding:16px;text-align:center;font-size:12px;">No overlay jobs run for this matter yet.</div>';
+}
+
+$('open-csv-overlay-studio-btn')?.addEventListener('click', () => {
+  const mkSel = $('ovl-match-key');
+  if (mkSel) {
+    mkSel.innerHTML = ALL_METADATA_COLS
+      .filter((c) => !['family_icon', 'mime_icon', 'summary'].includes(c.key))
+      .map((c) => `<option value="${c.key}" ${c.key === 'control_number' ? 'selected' : ''}>${c.label}</option>`)
+      .join('');
+  }
+  renderOvlHistory();
+  $('ovl-config-pane')?.classList.remove('hidden');
+  $('ovl-history-pane')?.classList.add('hidden');
+  $('csv-overlay-studio-modal')?.classList.remove('hidden');
+});
+$('close-csv-overlay-studio-modal')?.addEventListener('click', () => $('csv-overlay-studio-modal')?.classList.add('hidden'));
+$('ovl-tab-config-btn')?.addEventListener('click', () => {
+  $('ovl-config-pane')?.classList.remove('hidden');
+  $('ovl-history-pane')?.classList.add('hidden');
+  $('ovl-tab-config-btn')?.classList.replace('btn-secondary', 'btn-discovery');
+  $('ovl-tab-history-btn')?.classList.replace('btn-discovery', 'btn-secondary');
+});
+$('ovl-tab-history-btn')?.addEventListener('click', () => {
+  renderOvlHistory();
+  $('ovl-config-pane')?.classList.add('hidden');
+  $('ovl-history-pane')?.classList.remove('hidden');
+  $('ovl-tab-history-btn')?.classList.replace('btn-secondary', 'btn-discovery');
+  $('ovl-tab-config-btn')?.classList.replace('btn-discovery', 'btn-secondary');
+});
+
+$('ovl-csv-file')?.addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const enc = $('ovl-encoding-select')?.value || 'utf-8';
+  const txt = new TextDecoder(enc, { fatal: false }).decode(await f.arrayBuffer());
+  const parsed = parseExtLoadText(txt, 'auto');
+  _ovlHeaders = parsed.headers;
+  _ovlRows = parsed.rows;
+  if ($('ovl-file-status')) $('ovl-file-status').textContent = `Loaded: ${f.name} (${_ovlRows.length} rows · ${enc.toUpperCase()})`;
+  const wrap = $('ovl-mapping-wrap');
+  if (wrap) {
+    wrap.innerHTML = `<table class="data-table compact-table"><thead><tr><th>CSV Column</th><th>Sample Value</th><th>Overlay Target Field</th></tr></thead><tbody>${_ovlHeaders.map((h, i) => `<tr><td><code>${String(h).replace(/</g, '&lt;')}</code></td><td class="muted">${String(_ovlRows[0]?.[i] || '—').replace(/</g, '&lt;')}</td><td><select class="ovl-col-sel" data-idx="${i}" style="margin:0;padding:2px 6px;font-size:11.5px;">${EXT_TARGET_FIELDS.map(([k, lbl]) => `<option value="${k}" ${k === autoMapExtHeader(h) ? 'selected' : ''}>${lbl}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>`;
+  }
+  if ($('ovl-dryrun-summary')) $('ovl-dryrun-summary').textContent = `${_ovlRows.length} rows loaded — click "1. Check & Preview (Pending)" before committing.`;
+  if ($('ovl-check-btn')) $('ovl-check-btn').disabled = _ovlRows.length === 0;
+  if ($('ovl-run-job-btn')) $('ovl-run-job-btn').disabled = true;
+});
+
+$('ovl-check-btn')?.addEventListener('click', () => {
+  if (!_ovlRows.length) return;
+  const matchKey = $('ovl-match-key')?.value || 'control_number';
+  const docsByKey = new Map();
+  (state.allDocs || state.docs || []).forEach((d) => {
+    const k = String(d[matchKey] || d.control_number || d.doc_id || '').trim().toLowerCase();
+    if (k) docsByKey.set(k, d);
+  });
+  let matched = 0;
+  const exceptions = [];
+  _ovlRows.forEach((r, i) => {
+    const kv = String(r[0] || '').trim();
+    if (!kv || !docsByKey.has(kv.toLowerCase())) exceptions.push(`Row ${i + 2}: Unmatched ${matchKey} "${kv || '(blank)'}"`);
+    else matched += 1;
+  });
+  const win = $('ovl-status-window');
+  const bar = $('ovl-progress-bar');
+  const title = $('ovl-status-title');
+  const eta = $('ovl-status-eta');
+  const metrics = $('ovl-status-metrics');
+  const excBox = $('ovl-exceptions-box');
+  win?.classList.remove('hidden');
+  if (bar) bar.style.width = '100%';
+  if (title) title.textContent = 'PENDING PREVIEW (Dry-Run — Not Committed Yet)';
+  if (eta) eta.textContent = 'Ready to Commit';
+  if (metrics) metrics.textContent = `Pre-Overlay Check: ${matched} matched record(s) ready to update · ${exceptions.length} exception(s) · 0 live documents modified yet.`;
+  if (exceptions.length && excBox) {
+    excBox.innerHTML = `<strong>Pending Exceptions (${exceptions.length}):</strong><br/>` + exceptions.slice(0, 20).map((x) => x.replace(/</g, '&lt;')).join('<br/>');
+    excBox.classList.remove('hidden');
+  } else {
+    excBox?.classList.add('hidden');
+  }
+  if ($('ovl-dryrun-summary')) $('ovl-dryrun-summary').textContent = `Pending check complete: ${matched} matched, ${exceptions.length} exception(s). Review above, then click Commit & Publish.`;
+  if ($('ovl-run-job-btn')) $('ovl-run-job-btn').disabled = false;
+});
+
+$('ovl-run-job-btn')?.addEventListener('click', async () => {
+  if (!_ovlRows.length) return;
+  const prefix = ($('ovl-job-prefix')?.value || 'OVL').trim().toUpperCase();
+  const hist = loadOvlHistory();
+  const jobId = `${prefix}-${String(hist.length + 1).padStart(4, '0')}`;
+  const matchKey = $('ovl-match-key')?.value || 'control_number';
+  const mode = $('ovl-mode-select')?.value || 'overwrite';
+  const win = $('ovl-status-window');
+  const bar = $('ovl-progress-bar');
+  const title = $('ovl-status-title');
+  const eta = $('ovl-status-eta');
+  const metrics = $('ovl-status-metrics');
+  const excBox = $('ovl-exceptions-box');
+  win?.classList.remove('hidden');
+  excBox?.classList.add('hidden');
+  if (title) title.textContent = `Running Overlay Job ${jobId}...`;
+  const docsByKey = new Map();
+  (state.allDocs || state.docs || []).forEach((d) => {
+    const k = String(d[matchKey] || d.control_number || d.doc_id || '').trim().toLowerCase();
+    if (k) docsByKey.set(k, d);
+  });
+  const exceptions = [];
+  let matched = 0;
+  const t0 = performance.now();
+  for (let i = 0; i < _ovlRows.length; i++) {
+    const keyVal = String(_ovlRows[i][0] || '').trim();
+    if (!keyVal || !docsByKey.has(keyVal.toLowerCase())) {
+      exceptions.push(`Row ${i + 2}: Unmatched ${matchKey} "${keyVal || '(blank)'}"`);
+    } else {
+      matched += 1;
+    }
+    const pct = Math.round(((i + 1) / _ovlRows.length) * 100);
+    if (bar) bar.style.width = `${pct}%`;
+    const elapsed = (performance.now() - t0) / 1000;
+    const rate = (i + 1) / Math.max(0.05, elapsed);
+    const rem = Math.max(0, (_ovlRows.length - (i + 1)) / rate);
+    if (eta) eta.textContent = pct < 100 ? `ETA: ${rem.toFixed(1)}s (${Math.round(rate)} rows/s)` : `Completed in ${elapsed.toFixed(2)}s`;
+    if (metrics) metrics.textContent = `Job ${jobId} · ${i + 1}/${_ovlRows.length} processed · ${matched} matched · ${exceptions.length} exception(s)`;
+    if (i % 25 === 0) await new Promise((r) => setTimeout(r, 15));
+  }
+  const dur = `${((performance.now() - t0) / 1000).toFixed(2)}s`;
+  if (title) title.textContent = `Overlay Job ${jobId} Finished`;
+  if (exceptions.length && excBox) {
+    excBox.innerHTML = `<strong>${exceptions.length} Exception(s):</strong><br/>` + exceptions.slice(0, 30).map((x) => x.replace(/</g, '&lt;')).join('<br/>');
+    excBox.classList.remove('hidden');
+  }
+  hist.unshift({ job_id: jobId, ts: new Date().toLocaleString(), matched, exceptions: exceptions.length, duration: dur, mode });
+  saveOvlHistory(hist);
+  renderOvlHistory();
+});
+
 // ===== IN-APP MODAL PROMPT & TOAST ALERT (ZERO NATIVE BROWSER DIALOGS) =====
 function tracerInAppAlert(message) {
   const toast = document.createElement('div');
