@@ -1071,7 +1071,7 @@ function renderDocumentPreview() {
       ['Reviewer Notes', d.reviewer_notes || '—'],
       ['Ingest Batch ID', `<code>${d.batch_id || '—'}</code>`],
       ['Desk Task ID', `<code>${String(d.ticket_id || '—').replace(/^TKT-/i, '')}</code>`],
-      ['Published to Review', d.published_to_review ? 'Yes' : 'No'],
+      ['Published to Review', d.published_to_review === false ? 'No' : 'Yes'],
       ['Rendered Production Image', state.selectedDocHasImage ? 'Yes (300 DPI TIFF)' : 'No'],
       ['Ingested At', d.created_at || '—'],
     ];
@@ -9501,20 +9501,36 @@ document.querySelectorAll('input[name="ext-load-mode"]').forEach((r) => {
   });
 });
 
-$('ext-pdf-files')?.addEventListener('change', (e) => {
+let _extPdfPageWarnings = [];
+$('ext-pdf-files')?.addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []);
   if (!files.length) return;
-  _extParsedHeaders = ['BegBates', 'EndBates', 'FileName', 'FileSize'];
-  _extParsedRows = files.map((f) => {
+  _extPdfPageWarnings = [];
+  _extParsedHeaders = ['BegBates', 'EndBates', 'FileName', 'Pages (Actual / Expected)'];
+  let totalActualPages = 0;
+  _extParsedRows = await Promise.all(files.map(async (f) => {
     const stem = f.name.replace(/\.pdf$/i, '');
-    const m = stem.match(/^([A-Za-z0-9_]+?)[-_\s]+([A-Za-z0-9_]+)$/);
-    const beg = m ? m[1] : stem;
-    const end = m ? m[2] : stem;
-    return [beg, end, f.name, `${(f.size / 1024).toFixed(1)} KB`];
-  });
-  _extOptPages = files.length;
-  if ($('ext-pdf-status')) $('ext-pdf-status').textContent = `Parsed ${files.length} Bates-stamped PDF(s) — BegBates & EndBates extracted from filenames.`;
+    const m = stem.match(/^([A-Za-z_]+?)(\d+)[-_\s]+([A-Za-z_]*?)(\d+)$/);
+    const beg = m ? `${m[1]}${m[2]}` : stem;
+    const end = m ? `${m[3] || m[1]}${m[4]}` : stem;
+    const expectedPages = m ? Math.max(1, Number(m[4]) - Number(m[2]) + 1) : 1;
+    const buf = await f.arrayBuffer();
+    const rawStr = new TextDecoder('latin1').decode(buf);
+    const actualPages = Math.max(1, (rawStr.match(/\/Type\s*\/Page\b(?!s)/g) || []).length);
+    totalActualPages += actualPages;
+    if (actualPages !== expectedPages) {
+      _extPdfPageWarnings.push(`${f.name}: expected ${expectedPages} page(s) from Bates range, found ${actualPages}`);
+    }
+    return [beg, end, f.name, `${actualPages} / ${expectedPages}`];
+  }));
+  _extOptPages = totalActualPages;
+  if ($('ext-pdf-status')) {
+    $('ext-pdf-status').textContent = _extPdfPageWarnings.length
+      ? `Parsed ${files.length} PDF(s) (${totalActualPages} pages) — ${_extPdfPageWarnings.length} Bates page-count mismatch(es) detected!`
+      : `Parsed ${files.length} Bates-stamped PDF(s) (${totalActualPages} pages) — all PDF page counts match Bates ranges.`;
+  }
   renderExtMappingStudio();
+  if ($('ext-stat-warn')) $('ext-stat-warn').textContent = String(_extPdfPageWarnings.length);
 });
 
 $('ext-merge-dt-btn')?.addEventListener('click', () => {
