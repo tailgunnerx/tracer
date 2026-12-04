@@ -9419,18 +9419,22 @@ function parseExtLoadText(text, delimMode) {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter((l) => l.trim().length > 0);
   if (!lines.length) return { headers: [], rows: [] };
   let isConc = delimMode === 'concordance' || (delimMode === 'auto' && lines[0].includes('\x14'));
+  const customCol = $('ext-custom-col-delim')?.value || '|';
+  const customQuote = $('ext-custom-quote-delim')?.value || '"';
   const splitLine = (line) => {
     if (isConc) return line.split('\x14').map((c) => c.replace(/^\xfe|\xfe$/g, '').trim());
     if (delimMode === 'tsv' || (delimMode === 'auto' && line.includes('\t'))) return line.split('\t').map((c) => c.trim());
+    const colCh = delimMode === 'pipe' ? '|' : delimMode === 'semicolon' ? ';' : delimMode === 'custom' ? customCol : ',';
+    const qCh = delimMode === 'custom' ? customQuote : '"';
     const out = [];
     let cur = '';
     let inQ = false;
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
-      if (ch === '"') {
-        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+      if (qCh && ch === qCh) {
+        if (inQ && line[i + 1] === qCh) { cur += qCh; i++; }
         else inQ = !inQ;
-      } else if (ch === ',' && !inQ) {
+      } else if (ch === colCh && !inQ) {
         out.push(cur.trim());
         cur = '';
       } else {
@@ -9562,6 +9566,12 @@ $('open-ext-load-tab-btn')?.addEventListener('click', () => {
 document.querySelector('#ingest-workspace-tabs .ing-ws-tab[data-ing-tab="jobs"]')?.addEventListener('click', () => {
   $('ext-load-panel')?.classList.add('hidden');
   $('ingest-jobs-grid')?.classList.remove('hidden');
+});
+
+$('ext-delim-select')?.addEventListener('change', (e) => {
+  const isCustom = e.target.value === 'custom';
+  $('ext-custom-col-delim')?.classList.toggle('hidden', !isCustom);
+  $('ext-custom-quote-delim')?.classList.toggle('hidden', !isCustom);
 });
 
 $('ext-dat-file')?.addEventListener('change', async (e) => {
