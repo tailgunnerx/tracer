@@ -9569,29 +9569,76 @@ $('ext-opt-file')?.addEventListener('change', async (e) => {
 });
 
 $('ext-run-import-btn')?.addEventListener('click', async () => {
-  const zipFile = $('ext-zip-file')?.files?.[0];
-  const datFile = $('ext-dat-file')?.files?.[0];
   const volName = ($('ext-vol-name')?.value || 'OPPOSING_VOL001').trim();
   const msg = $('ext-load-status-msg');
-  if (!zipFile && !datFile) return;
+  if (!_extParsedRows.length) return;
   const btn = $('ext-run-import-btn');
   if (btn) { btn.disabled = true; btn.textContent = 'Importing External Production...'; }
   try {
-    const fd = new FormData();
-    fd.append('matter_code', state.activeMatterCode || '1004');
-    fd.append('custodian', volName);
-    fd.append('control_prefix', volName);
-    fd.append('ticket_id', (state.batches?.[0]?.ticket_id) || 'TKT-1003');
-    fd.append('file', zipFile || datFile);
-    const res = await fetch('/api/ingest', {
+    const colMap = {};
+    document.querySelectorAll('#ext-mapping-table-wrap .ext-map-sel').forEach((sel) => {
+      if (sel.value) colMap[sel.value] = Number(sel.dataset.colIdx);
+    });
+    const files = _extParsedRows.map((row, idx) => {
+      const getVal = (k, fallback = '') => (colMap[k] != null ? String(row[colMap[k]] || fallback).trim() : fallback);
+      const beg = getVal('beg_bates', `${volName}_${String(idx + 1).padStart(6, '0')}`);
+      const end = getVal('end_bates', beg);
+      const cust = getVal('custodian', volName);
+      const fname = getVal('filename', `${beg}.txt`);
+      const subj = getVal('subject', fname);
+      const auth = getVal('author', cust);
+      const sent = getVal('sent_date', '');
+      const conf = getVal('confidentiality', 'CONFIDENTIAL');
+      const bodyLines = [
+        `From: ${auth}`,
+        `Subject: ${subj}`,
+        sent ? `Date: ${sent}` : '',
+        `X-Production-Volume: ${volName}`,
+        `X-BegBates: ${beg}`,
+        `X-EndBates: ${end}`,
+        `X-Confidentiality: ${conf}`,
+        '',
+        `External Production Record (${volName})`,
+        `BegBates: ${beg} | EndBates: ${end}`,
+        `Custodian: ${cust}`,
+        sent ? `DateTimeSent: ${sent}` : '',
+        `Original File: ${fname}`,
+      ].filter((l) => l !== '');
+      return { filename: `${beg}_${fname.replace(/[^a-zA-Z0-9._-]/g, '_')}.eml`, content_utf8: bodyLines.join('\n') };
+    });
+    const res = await fetch('/api/ingest/json', {
       method: 'POST',
-      headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
-      body: fd,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
+      },
+      body: JSON.stringify({
+        ticket_id: (state.batches?.[0]?.ticket_id) || 'TKT-1003',
+        matter_code: state.activeMatterCode || '1004',
+        custodian: volName,
+        control_prefix: volName,
+        files,
+      }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    const batchId = data.receipt?.batch_id || data.batch_id;
+    if (batchId) {
+      await fetch(`/api/batches/${encodeURIComponent(batchId)}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}) },
+        body: '{}',
+      });
+    }
+    if ($('ext-register-prod-chk')?.checked) {
+      try {
+        const sets = JSON.parse(localStorage.getItem('tracer_prod_sets') || '[]');
+        sets.unshift({ name: volName, prefix: volName, type: 'External Load', count: files.length, created_at: new Date().toISOString() });
+        localStorage.setItem('tracer_prod_sets', JSON.stringify(sets.slice(0, 50)));
+      } catch {}
+    }
     if (msg) {
-      msg.textContent = `External Production Load "${volName}" queued (${data.job_id || 'OK'}) with ${_extParsedRows.length} mapped records and ${_extOptPages} OPT pages.`;
+      msg.textContent = `External Production Load "${volName}" imported & published (${files.length} mapped records, ${_extOptPages} OPT pages — zero raw .OPT/.CSV artifacts).`;
       msg.className = 'status-banner ok';
       msg.classList.remove('hidden');
     }

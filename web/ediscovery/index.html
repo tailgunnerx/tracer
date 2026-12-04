@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261204-ext-pdf-merge" />
+  <link rel="stylesheet" href="/styles.css?v=20261204-ext-json-ingest" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -156,7 +156,7 @@
 
         <div id="hub-hold-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-hold.jpg?v=20261204-ext-pdf-merge" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-hold.jpg?v=20261204-ext-json-ingest" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Legal Hold &amp; Preservation</h2>
@@ -172,7 +172,7 @@
 
         <div id="hub-timeline-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-ext-pdf-merge" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-ext-json-ingest" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Case Chronology &amp; Storybuilder</h2>
@@ -840,7 +840,7 @@
               <span>+</span>
               <select id="ext-merge-time-col" style="width:auto;margin:0;padding:3px 6px;font-size:11.5px;"><option value="">Time Column...</option></select>
               <span>→</span>
-              <input id="ext-merge-header" type="text" value="SentDateTime" placeholder="Merged Header Name" style="width:130px;margin:0;padding:3px 6px;font-size:11.5px;" />
+              <input id="ext-merge-header" type="text" value="DateTimeSent" placeholder="Merged Header Name" style="width:130px;margin:0;padding:3px 6px;font-size:11.5px;" />
               <button type="button" id="ext-merge-dt-btn" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11px;">Merge</button>
             </div>
             <button type="button" id="ext-scan-verify-btn" class="btn-secondary btn-sm" style="padding:4px 10px;font-size:11.5px;">Scan &amp; Verify Load Files</button>
@@ -879,7 +879,11 @@
 
           <div id="ext-load-status-msg" class="status-banner hidden" style="margin-bottom:12px;"></div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid #e2e8f0;">
-            <span class="muted" style="font-size:12px;">Documents will be grouped under the Production Volume name and searchable in the <strong>Production</strong> view.</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;">
+              <input id="ext-register-prod-chk" type="checkbox" checked style="width:auto;" />
+              <span><strong>Register in Production Registry</strong></span>
+              <span title="When enabled, this externally loaded production volume (including PDF loads) is registered directly in the Production Register alongside internally created production sets." style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:700;cursor:help;">i</span>
+            </label>
             <button type="button" id="ext-run-import-btn" class="btn-discovery" disabled>Import External Production Load</button>
           </div>
         </div>
@@ -2602,6 +2606,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
-    <script src="/app.js?v=20261204-ext-pdf-merge"></script>
+    <script src="/app.js?v=20261204-ext-json-ingest"></script>
 </body>
 </html>
