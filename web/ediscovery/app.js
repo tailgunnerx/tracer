@@ -9464,7 +9464,72 @@ function renderExtMappingStudio() {
   if ($('ext-stat-opt')) $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
   if ($('ext-stat-warn')) $('ext-stat-warn').textContent = String(_extParsedHeaders.length - mappedCount);
   if ($('ext-run-import-btn')) $('ext-run-import-btn').disabled = _extParsedRows.length === 0;
+  const dateSel = $('ext-merge-date-col');
+  const timeSel = $('ext-merge-time-col');
+  if (dateSel && timeSel) {
+    const opts = '<option value="">Select column...</option>' + _extParsedHeaders.map((h, i) => `<option value="${i}">${String(h).replace(/</g, '&lt;')}</option>`).join('');
+    dateSel.innerHTML = opts;
+    timeSel.innerHTML = opts;
+  }
 }
+
+document.querySelectorAll('input[name="ext-load-mode"]').forEach((r) => {
+  r.addEventListener('change', () => {
+    const isPdf = r.value === 'pdf' && r.checked;
+    $('ext-edrm-cards')?.classList.toggle('hidden', isPdf);
+    $('ext-pdf-load-card')?.classList.toggle('hidden', !isPdf);
+  });
+});
+
+$('ext-pdf-files')?.addEventListener('change', (e) => {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  _extParsedHeaders = ['BegBates', 'EndBates', 'FileName', 'FileSize'];
+  _extParsedRows = files.map((f) => {
+    const stem = f.name.replace(/\.pdf$/i, '');
+    const m = stem.match(/^([A-Za-z0-9_]+?)[-_\s]+([A-Za-z0-9_]+)$/);
+    const beg = m ? m[1] : stem;
+    const end = m ? m[2] : stem;
+    return [beg, end, f.name, `${(f.size / 1024).toFixed(1)} KB`];
+  });
+  _extOptPages = files.length;
+  if ($('ext-pdf-status')) $('ext-pdf-status').textContent = `Parsed ${files.length} Bates-stamped PDF(s) — BegBates & EndBates extracted from filenames.`;
+  renderExtMappingStudio();
+});
+
+$('ext-merge-dt-btn')?.addEventListener('click', () => {
+  const dIdx = Number($('ext-merge-date-col')?.value);
+  const tIdx = Number($('ext-merge-time-col')?.value);
+  const hdr = ($('ext-merge-header')?.value || 'SentDateTime').trim();
+  if (Number.isNaN(dIdx) || Number.isNaN(tIdx) || $('ext-merge-date-col')?.value === '' || $('ext-merge-time-col')?.value === '') {
+    tracerInAppAlert('Select both a Date column and a Time column to merge.');
+    return;
+  }
+  _extParsedHeaders.push(hdr);
+  _extParsedRows = _extParsedRows.map((row) => [...row, `${row[dIdx] || ''} ${row[tIdx] || ''}`.trim()]);
+  renderExtMappingStudio();
+  tracerInAppAlert(`Merged into "${hdr}" (${_extParsedRows.length} rows updated).`);
+});
+
+$('ext-scan-verify-btn')?.addEventListener('click', () => {
+  const msg = $('ext-load-status-msg');
+  if (!_extParsedRows.length) {
+    tracerInAppAlert('Upload a .DAT/.CSV or PDF load first before scanning.');
+    return;
+  }
+  const colLen = _extParsedHeaders.length;
+  const brokenRows = _extParsedRows.filter((r) => r.length !== colLen).length;
+  const optDiff = _extOptPages > 0 ? Math.abs(_extOptPages - _extParsedRows.length) : 0;
+  const warnings = brokenRows + (optDiff > 0 ? 1 : 0);
+  if ($('ext-stat-warn')) $('ext-stat-warn').textContent = String(warnings);
+  if (msg) {
+    msg.textContent = warnings === 0
+      ? `Pre-Flight Scan PASSED: ${_extParsedRows.length} records verified, 0 broken delimiters, ${_extOptPages} OPT image pages aligned (TIF/JPG/PNG/PDF supported).`
+      : `Pre-Flight Scan found ${warnings} warning(s): ${brokenRows} row column-count mismatch(es), OPT page delta = ${optDiff}.`;
+    msg.className = `status-banner ${warnings === 0 ? 'ok' : 'warn'}`;
+    msg.classList.remove('hidden');
+  }
+});
 
 $('open-ext-load-tab-btn')?.addEventListener('click', () => {
   document.querySelectorAll('#ingest-workspace-tabs .ing-ws-tab').forEach((b) => {
