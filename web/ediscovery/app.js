@@ -6662,9 +6662,12 @@ function renderNativeSlipsheetPreview() {
   prev.style.textAlign = align;
   prev.style.border = border;
   prev.innerHTML = `
-    <div style="font-size:${Number(fontSize) + 2}px;font-weight:800;color:#0f172a;letter-spacing:0.04em;margin-bottom:8px;">${heading}</div>
-    <div style="white-space:pre-wrap;font-size:${fontSize}px;line-height:1.5;color:#1e293b;">${renderedBody}</div>
-    <div style="display:flex;justify-content:space-between;border-top:1px solid #cbd5e1;margin-top:10px;padding-top:6px;font-family:ui-monospace,monospace;font-size:11px;color:#0f172a;">
+    <div style="font-size:10px;letter-spacing:0.1em;color:#64748b;font-weight:700;">NATIVE PRODUCTION PLACEHOLDER</div>
+    <div style="my:auto;padding:12px 0;">
+      <div style="font-size:${Number(fontSize) + 2}px;font-weight:800;color:#0f172a;letter-spacing:0.03em;margin-bottom:10px;">${heading}</div>
+      <div style="white-space:pre-wrap;font-size:${fontSize}px;line-height:1.55;color:#1e293b;">${renderedBody}</div>
+    </div>
+    <div style="display:flex;justify-content:space-between;border-top:1px solid #cbd5e1;padding-top:8px;font-family:ui-monospace,monospace;font-size:10.5px;color:#0f172a;">
       <span>${stamp}</span>
       <strong>${prefix}000001</strong>
     </div>
