@@ -6640,7 +6640,39 @@ function renderProductionSetModal() {
   $(id)?.addEventListener(id === 'ps-prefix' || id === 'ps-start' ? 'input' : 'change', renderProductionSetModal);
 });
 $('ps-field-preset')?.addEventListener('change', (e) => applyProdFieldPreset(e.target.value));
-$('open-prod-set-modal')?.addEventListener('click', () => { renderProdHeaderMappingGrid(); renderProductionSetModal(); $('prod-set-modal')?.classList.remove('hidden'); });
+$('open-prod-set-modal')?.addEventListener('click', () => { renderProdHeaderMappingGrid(); renderProductionSetModal(); renderNativeSlipsheetPreview(); $('prod-set-modal')?.classList.remove('hidden'); });
+
+function renderNativeSlipsheetPreview() {
+  const prev = $('ps-ns-live-preview');
+  if (!prev) return;
+  const heading = ($('ps-ns-heading')?.value || 'DOCUMENT PRODUCED IN NATIVE FORMAT').replace(/</g, '&lt;');
+  const align = $('ps-ns-align')?.value || 'center';
+  const fontSize = $('ps-ns-fontsize')?.value || '14';
+  const border = $('ps-ns-border')?.value || '2px solid #0f172a';
+  const prefix = ($('ps-prefix')?.value || 'SPX').trim().toUpperCase();
+  const stamp = $('ps-stamp')?.value || 'CONFIDENTIAL';
+  const rawBody = $('ps-ns-body')?.value || '';
+  const renderedBody = rawBody
+    .replace(/\{BATES\}/g, `${prefix}000001`)
+    .replace(/\{FILENAME\}/g, 'Q3_Financial_Model.xlsx')
+    .replace(/\{CUSTODIAN\}/g, 'Finance Team')
+    .replace(/\{CONTROL_NO\}/g, 'CUST01_00000001')
+    .replace(/\{CONFIDENTIALITY\}/g, stamp || 'NONE')
+    .replace(/</g, '&lt;');
+  prev.style.textAlign = align;
+  prev.style.border = border;
+  prev.innerHTML = `
+    <div style="font-size:${Number(fontSize) + 2}px;font-weight:800;color:#0f172a;letter-spacing:0.04em;margin-bottom:8px;">${heading}</div>
+    <div style="white-space:pre-wrap;font-size:${fontSize}px;line-height:1.5;color:#1e293b;">${renderedBody}</div>
+    <div style="display:flex;justify-content:space-between;border-top:1px solid #cbd5e1;margin-top:10px;padding-top:6px;font-family:ui-monospace,monospace;font-size:11px;color:#0f172a;">
+      <span>${stamp}</span>
+      <strong>${prefix}000001</strong>
+    </div>
+  `;
+}
+['ps-ns-heading', 'ps-ns-align', 'ps-ns-fontsize', 'ps-ns-border', 'ps-ns-body', 'ps-ns-custom-exts'].forEach((id) => {
+  $(id)?.addEventListener(id.includes('align') || id.includes('font') || id.includes('border') ? 'change' : 'input', renderNativeSlipsheetPreview);
+});
 $('close-prod-set-modal')?.addEventListener('click', () => $('prod-set-modal')?.classList.add('hidden'));
 
 $('ps-export-dat-btn')?.addEventListener('click', () => {
