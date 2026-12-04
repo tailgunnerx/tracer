@@ -9537,15 +9537,24 @@ $('ext-scan-verify-btn')?.addEventListener('click', () => {
     tracerInAppAlert('Upload a .DAT/.CSV or PDF load first before scanning.');
     return;
   }
+  const colMap = {};
+  document.querySelectorAll('#ext-mapping-table-wrap .ext-map-sel').forEach((sel) => {
+    if (sel.value) colMap[sel.value] = Number(sel.dataset.colIdx);
+  });
+  const countNonEmpty = (key) => (colMap[key] != null ? _extParsedRows.filter((r) => String(r[colMap[key]] || '').trim().length > 0).length : 0);
+  const nativeCnt = countNonEmpty('native_path');
+  const textCnt = countNonEmpty('text_path');
+  const imgColCnt = countNonEmpty('image_path');
   const colLen = _extParsedHeaders.length;
   const brokenRows = _extParsedRows.filter((r) => r.length !== colLen).length;
   const optDiff = _extOptPages > 0 ? Math.abs(_extOptPages - _extParsedRows.length) : 0;
   const warnings = brokenRows + (optDiff > 0 ? 1 : 0);
   if ($('ext-stat-warn')) $('ext-stat-warn').textContent = String(warnings);
   if (msg) {
+    const readout = `Records: ${_extParsedRows.length.toLocaleString()} · Natives: ${nativeCnt.toLocaleString()} · Text/OCR: ${textCnt.toLocaleString()} · Images: ${Math.max(imgColCnt, _extOptPages).toLocaleString()} (${_extOptPages.toLocaleString()} OPT pages)`;
     msg.textContent = warnings === 0
-      ? `Pre-Flight Scan PASSED: ${_extParsedRows.length} records verified, 0 broken delimiters, ${_extOptPages} OPT image pages aligned (TIF/JPG/PNG/PDF supported).`
-      : `Pre-Flight Scan found ${warnings} warning(s): ${brokenRows} row column-count mismatch(es), OPT page delta = ${optDiff}.`;
+      ? `Pre-Flight Scan PASSED — ${readout} · 0 broken rows.`
+      : `Pre-Flight Scan (${warnings} warning${warnings === 1 ? '' : 's'}) — ${readout} · ${brokenRows} row mismatch(es), OPT delta = ${optDiff}.`;
     msg.className = `status-banner ${warnings === 0 ? 'ok' : 'warn'}`;
     msg.classList.remove('hidden');
   }
