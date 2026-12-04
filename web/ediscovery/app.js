@@ -6699,7 +6699,7 @@ function renderNativeSlipsheetPreview() {
     </div>
   `;
 }
-['ps-ns-heading', 'ps-ns-align', 'ps-ns-fontsize', 'ps-ns-border', 'ps-ns-body', 'ps-ns-custom-exts'].forEach((id) => {
+['ps-ns-heading', 'ps-ns-align', 'ps-ns-fontsize', 'ps-ns-border', 'ps-ns-body', 'ps-ns-custom-exts', 'ps-stamp', 'ps-prefix'].forEach((id) => {
   $(id)?.addEventListener(id.includes('align') || id.includes('font') || id.includes('border') ? 'change' : 'input', renderNativeSlipsheetPreview);
 });
 $('close-prod-set-modal')?.addEventListener('click', () => $('prod-set-modal')?.classList.add('hidden'));

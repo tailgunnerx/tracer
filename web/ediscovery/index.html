@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261204-iqc-letter" />
+  <link rel="stylesheet" href="/styles.css?v=20261204-custom-endorse" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -156,7 +156,7 @@
 
         <div id="hub-hold-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-hold.jpg?v=20261204-iqc-letter" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-hold.jpg?v=20261204-custom-endorse" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Legal Hold &amp; Preservation</h2>
@@ -172,7 +172,7 @@
 
         <div id="hub-timeline-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-iqc-letter" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-custom-endorse" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Case Chronology &amp; Storybuilder</h2>
@@ -2161,12 +2161,16 @@
           <label><span>Production Set Name</span><input id="ps-name" type="text" value="PROD-001" /></label>
           <label><span>Bates Prefix</span><input id="ps-prefix" type="text" value="SPX" /></label>
           <label><span>Start Number</span><input id="ps-start" type="number" min="1" value="1" /></label>
-          <label><span>Endorsement Stamp</span>
-            <select id="ps-stamp">
-              <option value="CONFIDENTIAL">CONFIDENTIAL</option>
-              <option value="HIGHLY CONFIDENTIAL — AEO">HIGHLY CONFIDENTIAL — AEO</option>
-              <option value="">None</option>
-            </select>
+          <label><span>Endorsement Stamp (Custom or Preset)</span>
+            <input id="ps-stamp" type="text" list="ps-stamp-presets" value="CONFIDENTIAL" placeholder="Type custom endorsement..." />
+            <datalist id="ps-stamp-presets">
+              <option value="CONFIDENTIAL"></option>
+              <option value="HIGHLY CONFIDENTIAL — AEO"></option>
+              <option value="ATTORNEYS' EYES ONLY"></option>
+              <option value="SUBJECT TO PROTECTIVE ORDER"></option>
+              <option value="PRODUCED PURSUANT TO FRE 502(d)"></option>
+              <option value=""></option>
+            </datalist>
           </label>
         </div>
         <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px;font-size:12px;flex-wrap:wrap;">
@@ -2495,6 +2499,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
-    <script src="/app.js?v=20261204-iqc-letter"></script>
+    <script src="/app.js?v=20261204-custom-endorse"></script>
 </body>
 </html>
