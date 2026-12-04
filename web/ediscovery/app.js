@@ -9422,7 +9422,23 @@ function parseExtLoadText(text, delimMode) {
   const splitLine = (line) => {
     if (isConc) return line.split('\x14').map((c) => c.replace(/^\xfe|\xfe$/g, '').trim());
     if (delimMode === 'tsv' || (delimMode === 'auto' && line.includes('\t'))) return line.split('\t').map((c) => c.trim());
-    return line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+    const out = [];
+    let cur = '';
+    let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = !inQ;
+      } else if (ch === ',' && !inQ) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
   };
   const headers = splitLine(lines[0]);
   const rows = lines.slice(1).map(splitLine);
@@ -9551,20 +9567,24 @@ document.querySelector('#ingest-workspace-tabs .ing-ws-tab[data-ing-tab="jobs"]'
 $('ext-dat-file')?.addEventListener('change', async (e) => {
   const f = e.target.files?.[0];
   if (!f) return;
-  const txt = await f.text();
+  const enc = $('ext-encoding-select')?.value || 'utf-8';
+  const buf = await f.arrayBuffer();
+  const txt = new TextDecoder(enc, { fatal: false }).decode(buf);
   const parsed = parseExtLoadText(txt, $('ext-delim-select')?.value || 'auto');
   _extParsedHeaders = parsed.headers;
   _extParsedRows = parsed.rows;
-  if ($('ext-dat-status')) $('ext-dat-status').textContent = `Loaded: ${f.name} (${parsed.rows.length} records)`;
+  if ($('ext-dat-status')) $('ext-dat-status').textContent = `Loaded: ${f.name} (${parsed.rows.length} records · ${enc.toUpperCase()})`;
   renderExtMappingStudio();
 });
 
 $('ext-opt-file')?.addEventListener('change', async (e) => {
   const f = e.target.files?.[0];
   if (!f) return;
-  const txt = await f.text();
+  const enc = $('ext-encoding-select')?.value || 'utf-8';
+  const buf = await f.arrayBuffer();
+  const txt = new TextDecoder(enc, { fatal: false }).decode(buf);
   _extOptPages = txt.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
-  if ($('ext-opt-status')) $('ext-opt-status').textContent = `Loaded: ${f.name} (${_extOptPages} image pages)`;
+  if ($('ext-opt-status')) $('ext-opt-status').textContent = `Loaded: ${f.name} (${_extOptPages} image pages · ${enc.toUpperCase()})`;
   if ($('ext-stat-opt')) $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
 });
 

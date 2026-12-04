@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261204-ext-json-ingest" />
+  <link rel="stylesheet" href="/styles.css?v=20261204-unicode-enc" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -156,7 +156,7 @@
 
         <div id="hub-hold-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-hold.jpg?v=20261204-ext-json-ingest" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-hold.jpg?v=20261204-unicode-enc" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Legal Hold &amp; Preservation</h2>
@@ -172,7 +172,7 @@
 
         <div id="hub-timeline-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-ext-json-ingest" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-unicode-enc" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Case Chronology &amp; Storybuilder</h2>
@@ -799,6 +799,12 @@
                 <option value="concordance">Concordance (þ / ¶)</option>
                 <option value="csv">CSV (Comma ,)</option>
                 <option value="tsv">Tab-Delimited (\t)</option>
+              </select>
+              <select id="ext-encoding-select" style="width:auto;margin:0;font-size:12px;padding:6px 10px;" title="Character Encoding for .DAT / .CSV / .OPT">
+                <option value="utf-8" selected>Encoding: UTF-8</option>
+                <option value="utf-16le">UTF-16 LE (Unicode)</option>
+                <option value="windows-1252">Windows-1252 (ANSI)</option>
+                <option value="iso-8859-1">ISO-8859-1 (Latin-1)</option>
               </select>
             </div>
           </div>
@@ -2606,6 +2612,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
-    <script src="/app.js?v=20261204-ext-json-ingest"></script>
+    <script src="/app.js?v=20261204-unicode-enc"></script>
 </body>
 </html>
