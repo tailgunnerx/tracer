@@ -1135,7 +1135,9 @@ function renderDocumentPreview() {
     const isNativeImage = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext);
     const isNativePdf = ext === 'pdf';
     const isNativeExcel = ['xlsx', 'xls', 'csv'].includes(ext);
-    if (isNativeImage || isNativePdf || isNativeExcel) {
+    const isNativeVideo = ['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv'].includes(ext);
+    const isNativeAudio = ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'].includes(ext);
+    if (isNativeImage || isNativePdf || isNativeExcel || isNativeVideo || isNativeAudio) {
       $('doc-viewer').innerHTML = `<div class="muted" style="padding:24px;text-align:center;">Loading native ${ext.toUpperCase()}...</div>`;
       const targetDocId = d.doc_id;
       fetch(`/api/documents/${encodeURIComponent(targetDocId)}/native`, {
@@ -1236,10 +1238,34 @@ function renderDocumentPreview() {
               return;
             }
           }
-          const blobType = isNativePdf ? 'application/pdf' : (d.mime_type && d.mime_type !== 'application/octet-stream' ? d.mime_type : 'application/octet-stream');
+          const mediaMimeMap = {
+            mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', ogv: 'video/ogg', mkv: 'video/x-matroska',
+            mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', aac: 'audio/aac',
+          };
+          const blobType = isNativePdf
+            ? 'application/pdf'
+            : (mediaMimeMap[ext] || (d.mime_type && d.mime_type !== 'application/octet-stream' ? d.mime_type : 'application/octet-stream'));
           const blob = new Blob([buf], { type: blobType });
           const url = URL.createObjectURL(blob);
-          if (isNativeImage) {
+          if (isNativeVideo) {
+            $('doc-viewer').innerHTML = `
+              <div style="background:#0f172a;padding:18px;border-radius:10px;text-align:center;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:#e2e8f0;font-size:12px;">
+                  <span><strong>Native Video Player</strong> · <code>.${ext.toUpperCase()}</code> · ${(buf.byteLength / 1024).toFixed(1)} KB</span>
+                  <a href="${url}" download="${(d.filename || `video.${ext}`).replace(/"/g, '&quot;')}" class="btn-secondary btn-sm" style="text-decoration:none;">Download Native</a>
+                </div>
+                <video controls playsinline src="${url}" style="width:100%;max-width:820px;max-height:66vh;border-radius:6px;background:#000;"></video>
+              </div>`;
+          } else if (isNativeAudio) {
+            $('doc-viewer').innerHTML = `
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;padding:24px;border-radius:10px;max-width:680px;margin:16px auto;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;font-size:12.5px;color:#0f172a;">
+                  <span><strong>Native Audio Player</strong> · <code>.${ext.toUpperCase()}</code> · ${(buf.byteLength / 1024).toFixed(1)} KB</span>
+                  <a href="${url}" download="${(d.filename || `audio.${ext}`).replace(/"/g, '&quot;')}" class="btn-secondary btn-sm" style="text-decoration:none;">Download Native</a>
+                </div>
+                <audio controls src="${url}" style="width:100%;"></audio>
+              </div>`;
+          } else if (isNativeImage) {
             $('doc-viewer').innerHTML = `
               <div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;">
                 <img src="${url}" alt="${d.filename}" style="max-width:100%;max-height:72vh;height:auto;background:#fff;border:1px solid #cbd5e1;border-radius:4px;box-shadow:0 4px 14px rgba(15,23,42,0.1);" />
