@@ -8476,15 +8476,16 @@ function renderImageQcModal() {
   const showGuide = Boolean($('iqc-margin-guide')?.checked);
   const isLandscape = st.fix === 'landscape';
   const customImg = st.customImageUrl;
+  const imgBoxId = `iqc-img-box-${r.d.doc_id}`;
   const bodyText = (r.d.extracted_text || r.d.body_preview || r.d.subject || 'Rendered production image preview').slice(0, 2600).replace(/</g, '&lt;');
   const contentHtml = customImg
-    ? `<div style="text-align:center;"><div class="badge badge-ok" style="margin-bottom:8px;font-size:11px;">Custom Replacement Image: ${(st.customImageName || 'Uploaded').replace(/</g, '&lt;')}</div><img src="${customImg}" alt="Replacement Production Image" style="max-width:100%;max-height:360px;object-fit:contain;border:1px solid #e2e8f0;border-radius:4px;" /></div>`
-    : `<pre style="white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.45;color:#1e293b;margin:0;max-height:360px;overflow:auto;">${bodyText}</pre>`;
+    ? `<div style="text-align:center;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;"><div class="badge badge-ok" style="margin-bottom:8px;font-size:11px;">Custom Replacement Image: ${(st.customImageName || 'Uploaded').replace(/</g, '&lt;')}</div><img src="${customImg}" alt="Replacement Production Image" style="max-width:100%;max-height:100%;object-fit:contain;border:1px solid #e2e8f0;border-radius:4px;" /></div>`
+    : `<div id="${imgBoxId}" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;"><div class="muted" style="font-size:12px;">Loading rendered 300 DPI production image...</div></div>`;
   stage.innerHTML = `
-    <div style="position:relative;width:${isLandscape ? '840px' : '640px'};min-height:460px;background:#ffffff;box-shadow:0 10px 28px rgba(15,23,42,0.18);padding:28px 32px 44px;border:1px solid #cbd5e1;transition:width 0.15s ease;">
+    <div style="position:relative;width:${isLandscape ? '680px' : '520px'};max-width:95%;aspect-ratio:${isLandscape ? '11 / 8.5' : '8.5 / 11'};background:#ffffff;box-shadow:0 10px 28px rgba(15,23,42,0.18);padding:24px 28px 40px;border:1px solid #cbd5e1;display:flex;flex-direction:column;box-sizing:border-box;transition:width 0.15s ease;">
       ${showGuide ? '<div style="position:absolute;inset:14px;border:1.5px dashed rgba(239,68,68,0.55);pointer-events:none;" title="Printable Safe-Zone Margin Guide"></div>' : ''}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;font-size:11.5px;">
-        <div><strong>${(r.d.file_name || r.d.subject || 'Document').replace(/</g, '&lt;')}</strong> <span class="muted">(${(r.d.custodian || 'Unassigned').replace(/</g, '&lt;')})</span></div>
+        <div><strong>${(r.d.filename || r.d.file_name || r.d.subject || 'Document').replace(/</g, '&lt;')}</strong> <span class="muted">(${(r.d.custodian || 'Unassigned').replace(/</g, '&lt;')})</span></div>
         <span class="badge ${st.state === 'approved' ? 'badge-ok' : st.state === 'flagged' ? 'badge-warn' : 'badge-open'}">
           ${st.state === 'approved' ? (customImg ? 'QC Approved (Replaced)' : 'QC Approved') : st.state === 'flagged' ? `Flagged (${st.fix || 'Re-Image'})` : (customImg ? 'Image Replaced (Pending QC)' : 'Pending QC')}
         </span>
@@ -8492,10 +8493,27 @@ function renderImageQcModal() {
       ${contentHtml}
       <div style="position:absolute;left:24px;right:24px;bottom:12px;display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#0f172a;letter-spacing:0.04em;">
         <span>${r.stamp || ''}</span>
-        <code>${r.bates}</code>
+        <code>${r.bates} · 8.5"×11"</code>
       </div>
     </div>
   `;
+  if (!customImg && r.d?.doc_id) {
+    fetch(`/api/documents/${encodeURIComponent(r.d.doc_id)}/image-preview`, {
+      headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+    })
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('not rendered'))))
+      .then((blob) => {
+        const box = $(imgBoxId);
+        if (!box) return;
+        const url = URL.createObjectURL(blob);
+        box.innerHTML = `<img src="${url}" alt="Rendered 300 DPI Production Image" style="max-width:100%;max-height:100%;object-fit:contain;" />`;
+      })
+      .catch(() => {
+        const box = $(imgBoxId);
+        if (!box) return;
+        box.innerHTML = `<pre style="white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.45;color:#1e293b;margin:0;width:100%;height:100%;overflow:auto;text-align:left;">${bodyText}</pre>`;
+      });
+  }
 }
 
 $('ps-open-image-qc-btn')?.addEventListener('click', () => {
