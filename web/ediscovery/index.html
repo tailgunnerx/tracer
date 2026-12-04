@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261204-letter-slip" />
+  <link rel="stylesheet" href="/styles.css?v=20261204-popout-fields" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -156,7 +156,7 @@
 
         <div id="hub-hold-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-hold.jpg?v=20261204-letter-slip" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-hold.jpg?v=20261204-popout-fields" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Legal Hold &amp; Preservation</h2>
@@ -172,7 +172,7 @@
 
         <div id="hub-timeline-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-letter-slip" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-popout-fields" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Case Chronology &amp; Storybuilder</h2>
@@ -2227,36 +2227,56 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
             </div>
           </div>
         </details>
-        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-bottom:10px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin-bottom:10px;">
+          <div>
             <strong style="font-size:12px;color:#0f172a;">Export Header Mapping &amp; Field Selection</strong>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span class="muted" style="font-size:11.5px;">Preset:</span>
-              <select id="ps-field-preset" style="width:auto;padding:3px 8px;font-size:11.5px;">
-                <option value="standard" selected>Standard EDRM</option>
-                <option value="bare">Bare Minimum (Beg/End Bates, Custodian, Date, Redacted)</option>
-                <option value="full">Full Metadata (All Fields)</option>
-              </select>
-            </div>
+            <span class="muted" style="font-size:11.5px;margin-left:6px;">Configure load file columns, presets, and custom header names.</span>
           </div>
-          <div id="ps-header-mapping-grid" style="display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto;"></div>
+          <button type="button" id="ps-open-field-mapping-btn" class="btn-secondary btn-sm">Configure Fields &amp; Headers...</button>
         </div>
         <div id="ps-conflict-banner" class="status-banner hidden" style="margin-bottom:10px;"></div>
         <div id="ps-preview-wrap" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:12px;"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid #e2e8f0;">
           <span id="ps-range-label" class="muted" style="font-size:12px;"></span>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="ps-open-image-qc-btn" class="btn-secondary btn-sm" title="Rapidly scan rendered production images for Word/table cut-offs before final export">Image QC Check</button>
-            <button type="button" id="ps-export-csv-btn" class="btn-secondary btn-sm">Export .CSV</button>
-            <button type="button" id="ps-export-opt-btn" class="btn-secondary btn-sm">Export .OPT (Opticon)</button>
-            <button type="button" id="ps-export-dat-btn" class="btn-discovery btn-sm">Export .DAT (Concordance)</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="ps-generate-images-btn" class="btn-discovery btn-sm">1. Generate Images &amp; Slipsheets</button>
+            <button type="button" id="ps-open-image-qc-btn" class="btn-secondary btn-sm" disabled title="Complete Step 1 (Generate Images) before running Image QC Check">2. Image QC Check</button>
+            <span style="color:#cbd5e1;">|</span>
+            <button type="button" id="ps-export-csv-btn" class="btn-secondary btn-sm" disabled title="Generate images first">3. Stamp &amp; Export .CSV</button>
+            <button type="button" id="ps-export-opt-btn" class="btn-secondary btn-sm" disabled title="Generate images first">.OPT</button>
+            <button type="button" id="ps-export-dat-btn" class="btn-discovery btn-sm" disabled title="Generate images first">.DAT</button>
           </div>
         </div>
       </div>
     </div>
 
+    <!-- PRODUCTION EXPORT HEADER MAPPING & FIELD SELECTION POP-OUT MODAL -->
+    <div id="prod-field-mapping-modal" class="cols-modal-backdrop hidden" style="z-index:10050;">
+      <div class="cols-modal-card" style="max-width:560px;width:92vw;max-height:86vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;">
+          <div>
+            <h2 style="margin:0;font-size:16.5px;">Export Header Mapping &amp; Field Selection</h2>
+            <p class="muted" style="font-size:12px;margin:2px 0 0;">Select which metadata fields to include and customize exported column headers.</p>
+          </div>
+          <button type="button" id="close-prod-field-mapping-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+          <span style="font-size:12px;font-weight:600;color:#334155;">Field Preset:</span>
+          <select id="ps-field-preset" style="width:auto;padding:4px 10px;font-size:12px;">
+            <option value="standard" selected>Standard EDRM</option>
+            <option value="bare">Bare Minimum (Beg/End Bates, Custodian, Date, Redacted)</option>
+            <option value="full">Full Metadata (All Fields)</option>
+          </select>
+        </div>
+        <div id="ps-header-mapping-grid" style="display:flex;flex-direction:column;gap:6px;flex:1;overflow:auto;padding:4px 2px;margin-bottom:12px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
+          <button type="button" id="ps-done-field-mapping-btn" class="btn-discovery btn-sm">Done</button>
+        </div>
+      </div>
+    </div>
+
     <!-- PRODUCTION IMAGE QC (RAPID VISUAL INSPECTION MODAL) -->
-    <div id="prod-image-qc-modal" class="cols-modal-backdrop hidden" style="z-index:130;">
+    <div id="prod-image-qc-modal" class="cols-modal-backdrop hidden" style="z-index:10050;">
       <div class="cols-modal-card" style="max-width:960px;width:96vw;max-height:90vh;display:flex;flex-direction:column;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
           <div>
@@ -2475,6 +2495,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
-    <script src="/app.js?v=20261204-letter-slip"></script>
+    <script src="/app.js?v=20261204-popout-fields"></script>
 </body>
 </html>

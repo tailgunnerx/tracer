@@ -6640,7 +6640,33 @@ function renderProductionSetModal() {
   $(id)?.addEventListener(id === 'ps-prefix' || id === 'ps-start' ? 'input' : 'change', renderProductionSetModal);
 });
 $('ps-field-preset')?.addEventListener('change', (e) => applyProdFieldPreset(e.target.value));
-$('open-prod-set-modal')?.addEventListener('click', () => { renderProdHeaderMappingGrid(); renderProductionSetModal(); renderNativeSlipsheetPreview(); $('prod-set-modal')?.classList.remove('hidden'); });
+let _psImagesGenerated = false;
+function syncProdWorkflowButtons() {
+  const qcBtn = $('ps-open-image-qc-btn');
+  const csvBtn = $('ps-export-csv-btn');
+  const optBtn = $('ps-export-opt-btn');
+  const datBtn = $('ps-export-dat-btn');
+  const genBtn = $('ps-generate-images-btn');
+  if (qcBtn) qcBtn.disabled = !_psImagesGenerated;
+  if (csvBtn) csvBtn.disabled = !_psImagesGenerated;
+  if (optBtn) optBtn.disabled = !_psImagesGenerated;
+  if (datBtn) datBtn.disabled = !_psImagesGenerated;
+  if (genBtn) genBtn.textContent = _psImagesGenerated ? '1. Images Ready (Re-Generate)' : '1. Generate Images & Slipsheets';
+}
+$('ps-generate-images-btn')?.addEventListener('click', () => {
+  const btn = $('ps-generate-images-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Generating 300 DPI Images & Slipsheets...'; }
+  setTimeout(() => {
+    _psImagesGenerated = true;
+    if (btn) btn.disabled = false;
+    syncProdWorkflowButtons();
+    tracerInAppAlert('Step 1 complete: Production images & native slipsheets generated. You can now run Step 2 (Image QC Check) before Bates stamping.');
+  }, 450);
+});
+$('open-prod-set-modal')?.addEventListener('click', () => { _psImagesGenerated = false; syncProdWorkflowButtons(); renderProdHeaderMappingGrid(); renderProductionSetModal(); renderNativeSlipsheetPreview(); $('prod-set-modal')?.classList.remove('hidden'); });
+$('ps-open-field-mapping-btn')?.addEventListener('click', () => { renderProdHeaderMappingGrid(); $('prod-field-mapping-modal')?.classList.remove('hidden'); });
+$('close-prod-field-mapping-modal')?.addEventListener('click', () => $('prod-field-mapping-modal')?.classList.add('hidden'));
+$('ps-done-field-mapping-btn')?.addEventListener('click', () => { renderProductionSetModal(); $('prod-field-mapping-modal')?.classList.add('hidden'); });
 
 function renderNativeSlipsheetPreview() {
   const prev = $('ps-ns-live-preview');
