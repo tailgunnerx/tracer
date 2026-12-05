@@ -9861,6 +9861,73 @@ $('ovl-run-job-btn')?.addEventListener('click', async () => {
   renderOvlHistory();
 });
 
+// ===== TAG TREE & CONDITIONAL LOGIC STUDIO =====
+function loadTagLogicRules() {
+  try { return JSON.parse(localStorage.getItem(`tracer_tag_rules_${state.activeMatterCode || 'global'}`) || '[]'); } catch { return []; }
+}
+function saveTagLogicRules(rules) {
+  try { localStorage.setItem(`tracer_tag_rules_${state.activeMatterCode || 'global'}`, JSON.stringify(rules)); } catch {}
+}
+function renderTagLogicRules() {
+  const rules = loadTagLogicRules();
+  if ($('ts-rule-count')) $('ts-rule-count').textContent = String(rules.length);
+  const list = $('ts-rules-list');
+  if (!list) return;
+  list.innerHTML = rules.length
+    ? rules.map((r, i) => `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;">
+        <div>
+          <span class="badge badge-open">IF</span> <strong>${String(r.ifTag).replace(/</g, '&lt;')}</strong>
+          <span class="badge ${r.op === 'EXCLUDES' ? 'badge-warn' : 'badge-ok'}" style="margin:0 4px;">${r.op.replace('_', ' ')}</span>
+          <strong>${String(r.thenTag).replace(/</g, '&lt;')}</strong>
+        </div>
+        <button type="button" class="btn-ghost-sm ts-del-rule" data-ridx="${i}">Remove</button>
+      </div>`).join('')
+    : '<div class="muted" style="padding:14px;text-align:center;font-size:12px;">No conditional rules configured yet. Add a custom IF/THEN rule above or click <strong>+ Load Standard eDiscovery Rules</strong>.</div>';
+  list.querySelectorAll('.ts-del-rule').forEach((b) => {
+    b.addEventListener('click', () => {
+      const next = loadTagLogicRules();
+      next.splice(Number(b.dataset.ridx), 1);
+      saveTagLogicRules(next);
+      renderTagLogicRules();
+    });
+  });
+}
+document.querySelectorAll('.tag-studio-tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const isLogic = btn.dataset.tstab === 'logic';
+    document.querySelectorAll('.tag-studio-tab').forEach((b) => {
+      b.classList.toggle('btn-discovery', b === btn);
+      b.classList.toggle('btn-secondary', b !== btn);
+    });
+    $('ts-pane-tree')?.classList.toggle('hidden', isLogic);
+    $('ts-pane-logic')?.classList.toggle('hidden', !isLogic);
+    if (isLogic) renderTagLogicRules();
+  });
+});
+$('ts-add-rule-btn')?.addEventListener('click', () => {
+  const ifTag = ($('ts-rule-if')?.value || '').trim();
+  const thenTag = ($('ts-rule-then')?.value || '').trim();
+  const op = $('ts-rule-op')?.value || 'EXCLUDES';
+  if (!ifTag || !thenTag) return;
+  const rules = loadTagLogicRules();
+  rules.push({ ifTag, op, thenTag });
+  saveTagLogicRules(rules);
+  if ($('ts-rule-if')) $('ts-rule-if').value = '';
+  if ($('ts-rule-then')) $('ts-rule-then').value = '';
+  renderTagLogicRules();
+});
+$('ts-load-std-rules-btn')?.addEventListener('click', () => {
+  const std = [
+    { ifTag: 'Responsive', op: 'EXCLUDES', thenTag: 'Non-Responsive' },
+    { ifTag: 'Hot Document', op: 'AUTO_APPLIES', thenTag: 'Responsive' },
+    { ifTag: 'Attorney-Client Privileged', op: 'REQUIRES', thenTag: 'Privilege Basis' },
+    { ifTag: 'Confidential — AEO', op: 'EXCLUDES', thenTag: 'Public / Non-Confidential' },
+  ];
+  saveTagLogicRules(std);
+  renderTagLogicRules();
+});
+
 // ===== IN-APP MODAL PROMPT & TOAST ALERT (ZERO NATIVE BROWSER DIALOGS) =====
 function tracerInAppAlert(message) {
   const toast = document.createElement('div');

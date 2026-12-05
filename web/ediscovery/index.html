@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261204-csv-overlay-studio" />
+  <link rel="stylesheet" href="/styles.css?v=20261204-tag-studio" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -156,7 +156,7 @@
 
         <div id="hub-hold-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-hold.jpg?v=20261204-csv-overlay-studio" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-hold.jpg?v=20261204-tag-studio" alt="tracer Hold" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Legal Hold &amp; Preservation</h2>
@@ -172,7 +172,7 @@
 
         <div id="hub-timeline-card" class="hub-card">
           <div class="hub-card-top">
-            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-csv-overlay-studio" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+            <img src="/assets/logo-tracer-timeline.jpg?v=20261204-tag-studio" alt="tracer Timeline" style="height:36px;max-width:210px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
             <span class="badge badge-ok">Authorized</span>
           </div>
           <h2>Case Chronology &amp; Storybuilder</h2>
@@ -1655,22 +1655,54 @@
 
       <!-- SUBTAB 2: Tag Trees & Coding Palette -->
       <div id="asub-tags" class="admin-spane hidden">
-        <div class="card" style="margin-bottom:16px;">
-          <h3 style="margin:0 0 10px;font-size:15px;">Matter Tag Tree Builder</h3>
-          <p class="muted" style="font-size:12.5px;margin:0 0 12px;">Create hierarchical issue/privilege/production tag groups. Tags added here immediately sync to the Document Review coding panel for this matter.</p>
-          <div class="ingest-grid">
-            <label><span>Parent Category</span>
-              <select id="admin-tag-group">
-                <option>Issue Codes</option>
-                <option>Privilege Basis</option>
-                <option>Confidentiality</option>
-                <option>Production Sets</option>
-              </select>
-            </label>
-            <label><span>New Tag Label</span><input id="admin-tag-name" type="text" placeholder="e.g., Issue #3 — Licensing Terms" /></label>
-            <div style="display:flex;align-items:flex-end;"><button type="button" id="admin-add-tag-btn" class="btn-discovery">Add Tag to Tree</button></div>
+        <div class="card" style="max-width:780px;margin:0 auto 16px;padding:18px 20px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
+            <div>
+              <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#2563eb;">Nuix / Relativity-Style Coding Engine</div>
+              <h3 style="margin:2px 0 0;font-size:16px;">Tag Tree &amp; Conditional Logic Studio</h3>
+              <p class="muted" style="font-size:12px;margin:2px 0 0;">Drag-and-drop tag hierarchy with IF/THEN mutual exclusions, requirements, and auto-tagging rules.</p>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-discovery btn-sm tag-studio-tab" data-tstab="tree">1. Tag Hierarchy</button>
+              <button type="button" class="btn-secondary btn-sm tag-studio-tab" data-tstab="logic">2. Conditional Logic (<span id="ts-rule-count">0</span>)</button>
+            </div>
           </div>
-          <div id="admin-tag-tree-list" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+
+          <div id="ts-pane-tree">
+            <div style="display:grid;grid-template-columns:1fr 1.5fr auto;gap:8px;align-items:end;margin-bottom:12px;">
+              <label style="margin:0;"><span>Parent Category</span>
+                <select id="admin-tag-group" style="margin:0;padding:6px 8px;font-size:12px;">
+                  <option>Issue Codes</option>
+                  <option>Privilege Basis</option>
+                  <option>Confidentiality</option>
+                  <option>Production Sets</option>
+                </select>
+              </label>
+              <label style="margin:0;"><span>New Tag Label</span><input id="admin-tag-name" type="text" placeholder="e.g., Hot Document / Key Evidence" style="margin:0;padding:6px 8px;font-size:12px;" /></label>
+              <button type="button" id="admin-add-tag-btn" class="btn-discovery btn-sm" style="height:32px;">+ Add Tag</button>
+            </div>
+            <div id="admin-tag-tree-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+
+          <div id="ts-pane-logic" class="hidden">
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <strong style="font-size:12.5px;color:#0f172a;">Add Conditional Coding Rule (IF / THEN)</strong>
+                <button type="button" id="ts-load-std-rules-btn" class="btn-secondary btn-sm" style="font-size:11px;padding:3px 8px;">+ Load Standard eDiscovery Rules</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center;">
+                <input id="ts-rule-if" type="text" placeholder="IF Tag (e.g. Responsive)" style="margin:0;padding:5px 8px;font-size:12px;" />
+                <select id="ts-rule-op" style="width:auto;margin:0;padding:5px 8px;font-size:12px;">
+                  <option value="EXCLUDES">EXCLUDES (Cannot also tag)</option>
+                  <option value="REQUIRES">REQUIRES (Must also tag)</option>
+                  <option value="AUTO_APPLIES">AUTO-APPLIES</option>
+                </select>
+                <input id="ts-rule-then" type="text" placeholder="THEN Tag (e.g. Non-Responsive)" style="margin:0;padding:5px 8px;font-size:12px;" />
+                <button type="button" id="ts-add-rule-btn" class="btn-discovery btn-sm">Add Rule</button>
+              </div>
+            </div>
+            <div id="ts-rules-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
         </div>
       </div>
 
@@ -2692,6 +2724,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
-    <script src="/app.js?v=20261204-csv-overlay-studio"></script>
+    <script src="/app.js?v=20261204-tag-studio"></script>
 </body>
 </html>
