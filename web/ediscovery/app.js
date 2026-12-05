@@ -181,6 +181,10 @@ function renderSmartFilters() {
   const ocrBuckets = {};
   const prodBuckets = { 'Tagged for Production': 0, 'Not Tagged': 0 };
   const analyticsBuckets = { 'Small (< 10 KB)': 0, 'Medium (10 KB–1 MB)': 0, 'Large (> 1 MB)': 0 };
+  const dupBuckets = { 'Unique Originals': 0, 'Exact Duplicates (MD5)': 0 };
+  const familyBuckets = { 'Email Parents': 0, 'Attachments': 0, 'Standalone Files': 0 };
+  const mediaBuckets = { 'Emails': 0, 'Documents / Office': 0, 'Images': 0, 'Video / Audio': 0 };
+  const seenMd5 = new Set();
   docsPool.forEach((d) => {
     const dt = (d.sent_date || '').match(/(20\d{2}|19\d{2})/);
     const yr = dt ? dt[1] : 'Undated';
@@ -193,23 +197,38 @@ function renderSmartFilters() {
     if (sz < 10240) analyticsBuckets['Small (< 10 KB)'] += 1;
     else if (sz <= 1048576) analyticsBuckets['Medium (10 KB–1 MB)'] += 1;
     else analyticsBuckets['Large (> 1 MB)'] += 1;
+    if (d.md5 && seenMd5.has(d.md5)) dupBuckets['Exact Duplicates (MD5)'] += 1;
+    else { if (d.md5) seenMd5.add(d.md5); dupBuckets['Unique Originals'] += 1; }
+    const ext = (d.file_ext || '').toLowerCase();
+    if (d.parent_doc_id) familyBuckets['Attachments'] += 1;
+    else if (['eml', 'msg', 'pst', 'mbox'].includes(ext)) familyBuckets['Email Parents'] += 1;
+    else familyBuckets['Standalone Files'] += 1;
+    if (['eml', 'msg', 'pst', 'mbox'].includes(ext)) mediaBuckets['Emails'] += 1;
+    else if (['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'heic', 'tif', 'tiff'].includes(ext)) mediaBuckets['Images'] += 1;
+    else if (['mp4', 'mov', 'webm', 'avi', 'mkv', 'mp3', 'wav', 'ogg', 'm4a', 'flac'].includes(ext)) mediaBuckets['Video / Audio'] += 1;
+    else mediaBuckets['Documents / Office'] += 1;
   });
 
   const sections = [
     {
+      title: 'Custodian',
+      active: Boolean(state.activeCustodian),
+      groups: [{ sub: 'Custodian', map: state.filters.custodians, activeVal: state.activeCustodian, key: 'custodian' }],
+    },
+    {
       title: 'Analytics',
       active: false,
-      groups: [{ sub: 'File Size Distribution', map: analyticsBuckets, activeVal: '', key: 'noop' }],
+      groups: [
+        { sub: 'Duplicate Analysis', map: dupBuckets, activeVal: '', key: 'noop' },
+        { sub: 'Family & Threading', map: familyBuckets, activeVal: '', key: 'noop' },
+        { sub: 'Content Category', map: mediaBuckets, activeVal: '', key: 'noop' },
+        { sub: 'File Size Distribution', map: analyticsBuckets, activeVal: '', key: 'noop' },
+      ],
     },
     {
       title: 'Date',
       active: Boolean(state.activeDateFilter),
       groups: [{ sub: 'Sent Year', map: dateBuckets, activeVal: state.activeDateFilter, key: 'date' }],
-    },
-    {
-      title: 'Email Properties',
-      active: Boolean(state.activeCustodian),
-      groups: [{ sub: 'Custodian', map: state.filters.custodians, activeVal: state.activeCustodian, key: 'custodian' }],
     },
     {
       title: 'File Properties',
