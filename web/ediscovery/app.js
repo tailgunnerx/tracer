@@ -9999,6 +9999,63 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// ===== TOP BAR TRIPLE-BAR MENU & MATTER VOLUME INVENTORY POPUP =====
+$('matter-tools-menu-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('matter-tools-dropdown')?.classList.toggle('hidden');
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#matter-tools-menu-btn') && !e.target.closest('#matter-tools-dropdown')) {
+    $('matter-tools-dropdown')?.classList.add('hidden');
+  }
+});
+$('close-matter-inventory-modal')?.addEventListener('click', () => $('matter-inventory-modal')?.classList.add('hidden'));
+$('open-matter-inventory-btn')?.addEventListener('click', () => {
+  $('matter-tools-dropdown')?.classList.add('hidden');
+  const docs = state.allDocs || state.docs || [];
+  const totalBytes = docs.reduce((s, d) => s + (Number(d.byte_size) || 0), 0);
+  const textCount = docs.filter((d) => (d.text_preview || d.extracted_text || '').trim().length > 0).length;
+  const imgCount = docs.filter((d) => ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'heic', 'tif', 'tiff'].includes((d.file_ext || '').toLowerCase())).length;
+  const emailCount = docs.filter((d) => ['eml', 'msg', 'pst', 'mbox'].includes((d.file_ext || '').toLowerCase())).length;
+  const mediaCount = docs.filter((d) => ['mp4', 'mov', 'webm', 'avi', 'mkv', 'mp3', 'wav', 'ogg', 'm4a', 'flac'].includes((d.file_ext || '').toLowerCase())).length;
+  const officeCount = Math.max(0, docs.length - emailCount - imgCount - mediaCount);
+  if ($('minv-title')) $('minv-title').textContent = `Volume & Inventory — ${state.activeMatterName || 'Active Matter'}`;
+  const body = $('minv-body');
+  if (body) {
+    body.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px;">
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;">
+          <div style="font-size:11px;font-weight:700;color:#1e40af;text-transform:uppercase;">Total Documents / Natives</div>
+          <div style="font-size:24px;font-weight:800;color:#1e3a8a;margin-top:4px;">${docs.length.toLocaleString()}</div>
+        </div>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;">
+          <div style="font-size:11px;font-weight:700;color:#166534;text-transform:uppercase;">Extracted Text / OCR Indexed</div>
+          <div style="font-size:24px;font-weight:800;color:#14532d;margin-top:4px;">${textCount.toLocaleString()}</div>
+        </div>
+        <div style="background:#faf5ff;border:1px solid #e9d5ff;border-radius:10px;padding:12px 14px;">
+          <div style="font-size:11px;font-weight:700;color:#6b21a8;text-transform:uppercase;">Native Image Files</div>
+          <div style="font-size:24px;font-weight:800;color:#581c87;margin-top:4px;">${imgCount.toLocaleString()}</div>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;">
+          <div style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;">Total Storage Footprint</div>
+          <div style="font-size:24px;font-weight:800;color:#0f172a;margin-top:4px;">${(totalBytes / (1024 * 1024)).toFixed(2)} MB</div>
+        </div>
+      </div>
+      <table class="data-table compact-table">
+        <thead><tr><th>Content Category</th><th>Document Count</th></tr></thead>
+        <tbody>
+          <tr><td>Emails (.eml / .msg / .pst)</td><td><strong>${emailCount.toLocaleString()}</strong></td></tr>
+          <tr><td>Office / PDF / Text Documents</td><td><strong>${officeCount.toLocaleString()}</strong></td></tr>
+          <tr><td>Images (.jpg / .png / .tif / .heic)</td><td><strong>${imgCount.toLocaleString()}</strong></td></tr>
+          <tr><td>Video &amp; Audio (.mp4 / .mov / .mp3 / .wav)</td><td><strong>${mediaCount.toLocaleString()}</strong></td></tr>
+          <tr><td>Ingest Batches in Matter</td><td><strong>${(state.batches || []).length.toLocaleString()}</strong></td></tr>
+        </tbody>
+      </table>
+    `;
+  }
+  $('matter-inventory-modal')?.classList.remove('hidden');
+});
+
 // ===== IN-APP MODAL PROMPT & TOAST ALERT (ZERO NATIVE BROWSER DIALOGS) =====
 function tracerInAppAlert(message) {
   const toast = document.createElement('div');
