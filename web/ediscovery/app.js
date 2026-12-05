@@ -9928,6 +9928,58 @@ $('ts-load-std-rules-btn')?.addEventListener('click', () => {
   renderTagLogicRules();
 });
 
+// ===== REVIEW CODING: TAG SEARCH FILTER, FAMILY PROPAGATION & HIGH-SPEED HOTKEYS =====
+$('coding-tag-search')?.addEventListener('input', (e) => {
+  const q = String(e.target.value || '').trim().toLowerCase();
+  document.querySelectorAll('#issue-tags-list .tag-check').forEach((lbl) => {
+    const txt = (lbl.textContent || '').toLowerCase();
+    lbl.style.display = !q || txt.includes(q) ? '' : 'none';
+  });
+});
+
+$('save-coding-btn')?.addEventListener('click', () => {
+  if (!$('coding-propagate-family')?.checked || !state.selectedDoc) return;
+  const fid = state.selectedDoc.family_id || state.selectedDoc.parent_doc_id;
+  if (!fid) return;
+  const famDocs = (state.allDocs || state.docs || []).filter(
+    (x) => x.doc_id !== state.selectedDoc.doc_id && (x.family_id === fid || x.parent_doc_id === fid)
+  );
+  if (!famDocs.length) return;
+  const curTags = [...document.querySelectorAll('#issue-tags-list input[type="checkbox"]:checked')].map((c) => c.value);
+  famDocs.forEach((fd) => {
+    fd.review_status = $('code-status')?.value || fd.review_status;
+    fd.responsiveness = $('code-resp')?.value || fd.responsiveness;
+    fd.privilege_tag = $('code-priv')?.value || fd.privilege_tag;
+    state.docTags[fd.doc_id] = [...curTags];
+  });
+  tracerInAppAlert(`Propagated coding to ${famDocs.length} family/thread member(s).`);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (!$('coding-hotkeys-toggle')?.checked || !state.selectedDoc) return;
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r') {
+    if ($('code-status')) $('code-status').value = 'Reviewed';
+    if ($('code-resp')) $('code-resp').value = 'Responsive';
+    tracerInAppAlert('Hotkey R: Marked Responsive');
+  } else if (k === 'n') {
+    if ($('code-status')) $('code-status').value = 'Reviewed';
+    if ($('code-resp')) $('code-resp').value = 'Non-Responsive';
+    tracerInAppAlert('Hotkey N: Marked Non-Responsive');
+  } else if (k === 'p') {
+    if ($('code-status')) $('code-status').value = 'Reviewed';
+    if ($('code-priv')) $('code-priv').value = 'Attorney-Client Privileged';
+    tracerInAppAlert('Hotkey P: Marked Attorney-Client Privileged');
+  } else if (k === 'h') {
+    if ($('code-status')) $('code-status').value = 'Reviewed';
+    if ($('code-resp')) $('code-resp').value = 'Hot Doc';
+    tracerInAppAlert('Hotkey H: Marked Hot Doc');
+  }
+});
+
 // ===== IN-APP MODAL PROMPT & TOAST ALERT (ZERO NATIVE BROWSER DIALOGS) =====
 function tracerInAppAlert(message) {
   const toast = document.createElement('div');
