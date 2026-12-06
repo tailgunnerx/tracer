@@ -25,119 +25,127 @@
       --shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    html, body { margin: 0; padding: 0; height: 100%; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    .app-frame { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
 
-    /* Unified Tracer Suite Topbar (matches tracer Drop single-row header) */
+    /* Unified Single-Row White Topbar (matches tracer Desk / Drop) */
     .app-topbar {
+      height: 54px;
+      flex: 0 0 54px;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 11px 28px;
+      padding: 0 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      flex-wrap: nowrap;
-      position: sticky;
-      top: 0;
-      z-index: 40;
+      z-index: 30;
     }
-    .brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .drawer-toggle-btn {
-      width: 32px; height: 32px; flex-shrink: 0;
-      border: 1px solid #d1d5db;
-      background: #ffffff;
-      color: #1e293b;
-      border-radius: 8px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 15px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-    .drawer-toggle-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
-    .topbar-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .topbar-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-    .mode-tabs { display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 9px; gap: 4px; flex-shrink: 0; }
-    .mode-tab {
-      border: none; background: transparent; padding: 6px 12px; border-radius: 7px;
-      font: inherit; font-size: 12.5px; font-weight: 600; color: #4b5563; cursor: pointer;
-      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-    }
-    .mode-tab.active { background: #ffffff; color: var(--accent); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
-    .tab-pill { font-size: 11px; background: #e5e7eb; color: #374151; padding: 1px 7px; border-radius: 999px; }
-    .mode-tab.active .tab-pill { background: var(--accent-soft); color: var(--accent); }
-    .user-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; padding-left: 10px; border-left: 1px solid var(--border); white-space: nowrap; }
-
-    /* Dark Slate Sub-bar Strip (matches tracer Drop connection bar) */
-    .context-strip {
-      background: #0f172a;
-      border-bottom: 1px solid #1e293b;
-      padding: 8px 28px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      font-size: 12px;
-      color: #cbd5e1;
-    }
-    .context-strip-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,0.2); display: inline-block; }
+    .brand-row { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .topbar-sub { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .topbar-center { flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px; min-width: 0; }
     .matter-pill-select {
-      background: #1e293b; color: #f8fafc; border: 1px solid #334155;
-      border-radius: 6px; padding: 3px 9px; font: inherit; font-size: 12px; font-weight: 600;
-      min-width: 230px; max-width: 340px;
+      background: #f8fafc; color: var(--text); border: 1px solid #d1d5db;
+      border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600;
+      width: 100%; max-width: 340px;
     }
-    .context-strip .btn-strip {
-      background: rgba(255,255,255,0.08); color: #e2e8f0; border: 1px solid #334155;
-      border-radius: 6px; padding: 3px 9px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    .topbar-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; font-size: 12.5px; position: relative; }
+    .user-menu-wrap { position: relative; display: inline-flex; align-items: center; }
+    .user-pill-btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 4px 11px 4px 5px;
+      border-radius: 999px; border: 1px solid #e2e8f0; background: #ffffff;
+      cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: #0f172a;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); transition: all 0.15s ease;
     }
-    .context-strip .btn-strip:hover { background: rgba(255,255,255,0.16); color: #ffffff; }
-    .suite-links { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
-    .suite-links a { color: #cbd5e1; text-decoration: none; font-weight: 500; padding: 3px 9px; border-radius: 6px; }
-    .suite-links a:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
+    .user-pill-btn:hover { border-color: #cbd5e1; background: #f8fafc; }
+    .user-avatar-circle {
+      width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #ffffff;
+      font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
+      position: relative; flex-shrink: 0; letter-spacing: 0.02em;
+    }
+    .user-avatar-dot {
+      position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px;
+      border-radius: 50%; background: #10b981; border: 2px solid #ffffff;
+    }
+    .user-pill-caret { font-size: 10px; color: #64748b; margin-left: 2px; }
+    .user-dropdown {
+      position: absolute; top: calc(100% + 8px); right: 0; width: 240px;
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14); padding: 12px; z-index: 60;
+    }
+    .user-dropdown.hidden { display: none; }
+    .user-dd-head { padding-bottom: 10px; border-bottom: 1px solid #f1f5f9; margin-bottom: 8px; }
+    .user-dd-name { font-weight: 700; font-size: 13px; color: #0f172a; }
+    .user-dd-email { font-size: 11.5px; color: #64748b; margin-top: 1px; word-break: break-all; }
+    .user-dd-signout {
+      width: 100%; border: 1px solid #fecaca; background: #fff; color: #dc2626;
+      border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; text-align: center;
+    }
+    .user-dd-signout:hover { background: #fef2f2; }
 
-    /* Left Pop-Out Panel Handle (visible edge tab) + Light Slide-Out Drawer */
-    .left-popout-tab {
-      position: fixed; left: 0; top: 50%; transform: translateY(-50%);
-      z-index: 45; background: var(--surface); border: 1px solid #cbd5e1; border-left: none;
-      border-radius: 0 10px 10px 0; padding: 12px 7px; box-shadow: 3px 4px 14px rgba(15,23,42,0.08);
-      display: flex; flex-direction: column; align-items: center; gap: 6px;
-      cursor: pointer; color: #334155; font-size: 11px; font-weight: 700;
-      writing-mode: vertical-rl; text-orientation: mixed; letter-spacing: 0.05em;
-      transition: all 0.15s ease;
+    /* Desk-Style Body + Slim 78px Left Icon Rail + Flyout Menu */
+    .app-body { flex: 1; display: flex; min-height: 0; position: relative; }
+    .icon-rail {
+      width: 78px;
+      flex: 0 0 78px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 10px 6px;
+      gap: 6px;
+      z-index: 25;
     }
-    .left-popout-tab:hover { background: var(--accent-soft); color: #047857; border-color: #6ee7b7; padding-left: 10px; }
-    .drawer-backdrop {
-      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35);
-      backdrop-filter: blur(2px); z-index: 80; opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    .rail-btn {
+      border: none;
+      background: transparent;
+      border-radius: 10px;
+      padding: 10px 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      color: #475569;
+      font: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      transition: all 0.14s ease;
+      position: relative;
     }
-    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
-    .nav-drawer {
-      position: fixed; top: 0; left: 0; bottom: 0; width: 280px; max-width: 86vw;
+    .rail-btn svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .rail-btn:hover { background: #f1f5f9; color: #0f172a; }
+    .rail-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+    .rail-badge {
+      position: absolute; top: 4px; right: 6px;
+      font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px;
+      background: #e2e8f0; color: #334155; line-height: 16px;
+    }
+    .rail-btn.active .rail-badge { background: #bbf7d0; color: #047857; }
+
+    .flyout-menu {
+      position: absolute; left: 78px; top: 0; bottom: 0; width: 260px;
       background: var(--surface); border-right: 1px solid var(--border);
-      box-shadow: 12px 0 32px rgba(15, 23, 42, 0.14);
-      z-index: 90; padding: 18px 16px; display: flex; flex-direction: column; gap: 18px;
-      transform: translateX(-100%); transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 12px 0 32px rgba(15, 23, 42, 0.10);
+      padding: 18px 16px; display: flex; flex-direction: column; gap: 6px;
+      z-index: 40; overflow-y: auto;
     }
-    .nav-drawer.open { transform: translateX(0); }
-    .drawer-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-    .drawer-section-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 0 8px; margin-bottom: 6px; }
-    .nav { display: flex; flex-direction: column; gap: 4px; }
-    .drawer-nav-btn {
-      display: flex; align-items: center; justify-content: space-between; width: 100%;
-      border: 1px solid transparent; background: transparent; color: #334155;
-      padding: 9px 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500;
-      cursor: pointer; text-align: left; text-decoration: none; transition: all 0.15s ease;
+    .flyout-menu.hidden { display: none; }
+    .flyout-heading {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--muted); padding: 4px 8px 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px;
     }
-    .drawer-nav-btn:hover { background: #f8fafc; border-color: var(--border); color: var(--text); }
-    .drawer-nav-btn.active { background: var(--accent-soft); border-color: #a7f3d0; color: #047857; font-weight: 600; }
-    .sidebar-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+    .flyout-link {
+      width: 100%; text-align: left; border: none; background: transparent;
+      padding: 9px 10px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500;
+      color: #334155; cursor: pointer; text-decoration: none; display: flex; align-items: center; justify-content: space-between;
+    }
+    .flyout-link:hover { background: var(--accent-soft); color: #047857; }
 
-    /* Centered Container (matches tracer Drop 1060px centered layout) */
-    .main { padding: 28px 24px 56px; max-width: 1060px; width: 100%; margin: 0 auto; }
+    /* Centered Scrollable Canvas */
+    .main-canvas { flex: 1; min-width: 0; overflow-y: auto; padding: 26px 28px 56px; }
+    .main { max-width: 1060px; width: 100%; margin: 0 auto; }
     .topbar {
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
       padding: 20px 24px; box-shadow: var(--shadow);
@@ -216,71 +224,75 @@
       </form>
     </div>
   </div>
-  <!-- UNIFIED TOP HEADER BAR (matches tracer Drop) -->
-  <header class="app-topbar">
-    <div class="brand-row">
-      <button type="button" id="hold-drawer-btn" class="drawer-toggle-btn" title="Open Left Pop-Out Panel" aria-label="Open Navigation Menu">&#9776;</button>
-      <img src="/assets/logo-tracer-hold.jpg?v=4" alt="tracer Hold" style="height:28px;max-width:170px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
-      <span class="topbar-sub">Legal Hold &amp; Preservation</span>
-    </div>
-    <div class="topbar-right">
-      <nav class="mode-tabs">
-        <button type="button" class="mode-tab nav-btn active" data-view="holds"><span>Command Center</span><span id="nav-holds-cnt" class="tab-pill">0</span></button>
-        <button type="button" class="mode-tab nav-btn" data-view="custodians"><span>Custodians</span><span id="nav-cust-cnt" class="tab-pill">0</span></button>
-      </nav>
-      <div class="user-chip">
-        <span id="hold-top-user" style="font-weight:600;color:#0f172a;max-width:180px;overflow:hidden;text-overflow:ellipsis;"></span>
-        <span id="hold-top-role" class="badge badge-ok" style="font-size:10.5px;"></span>
-        <button type="button" id="hold-signout-btn" class="btn btn-sm">Sign out</button>
+  <div class="app-frame">
+    <!-- UNIFIED TOPBAR (matches tracer Desk) -->
+    <header class="app-topbar">
+      <div class="brand-row">
+        <img src="/assets/logo-tracer-hold.jpg?v=4" alt="tracer Hold" style="height:28px;max-width:170px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+        <span class="topbar-sub">Legal Hold &amp; Preservation</span>
       </div>
-    </div>
-  </header>
-
-  <!-- ACTIVE MATTER & SUITE STRIP -->
-  <div class="context-strip">
-    <div class="context-strip-left">
-      <span class="status-dot"></span>
-      <strong>Active Matter:</strong>
-      <select id="matter-select" class="matter-pill-select"></select>
-    </div>
-    <div class="suite-links">
-      <a href="/">tracer Discovery</a>
-      <a href="/timeline.html">tracer Timeline</a>
-    </div>
-  </div>
-
-  <!-- VISIBLE LEFT POP-OUT PANEL TAB -->
-  <button type="button" id="hold-popout-edge-tab" class="left-popout-tab" title="Open Hold Tools &amp; Navigation Panel">MENU &#8250;</button>
-
-  <!-- SLIDE-OUT LEFT NAVIGATION DRAWER -->
-  <div id="hold-drawer-backdrop" class="drawer-backdrop"></div>
-  <aside id="hold-nav-drawer" class="nav-drawer" aria-label="tracer Hold Navigation">
-    <div class="drawer-head">
-      <img src="/assets/logo-tracer-hold.jpg?v=4" alt="tracer Hold" style="height:26px;max-width:165px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
-      <button type="button" id="hold-drawer-close" class="btn btn-sm" aria-label="Close Menu">&times;</button>
-    </div>
-    <div>
-      <div class="drawer-section-label">Preservation Views</div>
-      <nav class="nav">
-        <button type="button" class="drawer-nav-btn nav-btn active" data-view="holds"><span>Command Center</span></button>
-        <button type="button" class="drawer-nav-btn nav-btn" data-view="custodians"><span>Custodian Directory</span></button>
-      </nav>
-    </div>
-    <div>
-      <div class="drawer-section-label">Quick Actions</div>
-      <div class="nav">
-        <button type="button" class="drawer-nav-btn" onclick="document.getElementById('hold-drawer-close').click(); document.getElementById('btn-new-hold').click();"><span>+ Issue Legal Hold</span></button>
-        <button type="button" class="drawer-nav-btn" onclick="document.getElementById('hold-drawer-close').click(); document.getElementById('btn-export-hold-csv').click();"><span>Export Compliance CSV</span></button>
+      <div class="topbar-center">
+        <select id="matter-select" class="matter-pill-select" title="Select Active Matter"></select>
       </div>
-    </div>
-    <div class="sidebar-footer">
-      <div class="drawer-section-label" style="margin-bottom:4px;">Tracer Suite</div>
-      <a href="/" class="drawer-nav-btn">← Return to tracer Discovery</a>
-      <a href="/timeline.html" class="drawer-nav-btn">→ Open tracer Timeline</a>
-    </div>
-  </aside>
+      <div class="topbar-right">
+        <div class="user-menu-wrap">
+          <button type="button" id="hold-user-pill-btn" class="user-pill-btn" aria-haspopup="true" aria-expanded="false">
+            <span class="user-avatar-circle"><span id="hold-avatar-initials">SA</span><span class="user-avatar-dot"></span></span>
+            <span id="hold-top-user">Account</span>
+            <span class="user-pill-caret">&#9662;</span>
+          </button>
+          <div id="hold-user-dropdown" class="user-dropdown hidden">
+            <div class="user-dd-head">
+              <div id="hold-dd-name" class="user-dd-name"></div>
+              <div id="hold-dd-email" class="user-dd-email"></div>
+              <span id="hold-top-role" class="badge badge-ok" style="font-size:10.5px;margin-top:6px;"></span>
+            </div>
+            <button type="button" id="hold-signout-btn" class="user-dd-signout">Sign out</button>
+          </div>
+        </div>
+      </div>
+    </header>
 
-  <main class="main">
+    <div class="app-body">
+      <!-- Slim 78px Left Icon Rail (matches tracer Desk) -->
+      <aside class="icon-rail" aria-label="tracer Hold Navigation">
+        <button type="button" class="rail-btn nav-btn active" data-view="holds">
+          <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Holds</span>
+          <span id="nav-holds-cnt" class="rail-badge">0</span>
+        </button>
+        <button type="button" class="rail-btn nav-btn" data-view="custodians">
+          <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Custodians</span>
+          <span id="nav-cust-cnt" class="rail-badge">0</span>
+        </button>
+        <button type="button" class="rail-btn" data-flyout="hold-flyout-actions">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span>Actions</span>
+        </button>
+        <button type="button" class="rail-btn" data-flyout="hold-flyout-suite">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>Suite</span>
+        </button>
+      </aside>
+
+      <!-- Flyout Panel: Actions -->
+      <div id="hold-flyout-actions" class="flyout-menu hidden">
+        <div class="flyout-heading">Preservation Actions</div>
+        <button type="button" class="flyout-link" onclick="document.getElementById('hold-flyout-actions').classList.add('hidden'); document.getElementById('btn-new-hold')?.click();"><span>+ Issue Legal Hold</span></button>
+        <button type="button" class="flyout-link" onclick="document.getElementById('hold-flyout-actions').classList.add('hidden'); document.getElementById('btn-export-hold-csv')?.click();"><span>Export Compliance CSV</span></button>
+        <button type="button" class="flyout-link" onclick="document.getElementById('hold-flyout-actions').classList.add('hidden'); document.getElementById('btn-remind-all')?.click();"><span>Remind All Pending</span></button>
+      </div>
+
+      <!-- Flyout Panel: Tracer Suite -->
+      <div id="hold-flyout-suite" class="flyout-menu hidden">
+        <div class="flyout-heading">Connected Portals</div>
+        <a href="/" class="flyout-link"><span>tracer Discovery</span><span>↗</span></a>
+        <a href="/timeline.html" class="flyout-link"><span>tracer Timeline</span><span>↗</span></a>
+      </div>
+
+      <div class="main-canvas">
+      <main class="main">
       <section id="hold-no-access-card" class="card" style="display:none;max-width:620px;margin:48px auto;text-align:center;padding:36px 28px;">
         <div style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:18px;margin-bottom:12px;">!</div>
         <h2 style="margin:0 0 8px;font-size:19px;color:#0f172a;">No Active Matters Enabled for Your Account</h2>
@@ -397,6 +409,9 @@
       </div>
       </div>
     </main>
+      </div>
+    </div>
+  </div>
 
   <!-- ISSUE NEW LEGAL HOLD MODAL -->
   <div id="new-hold-modal" class="backdrop hidden">
@@ -747,14 +762,29 @@
       }
     })();
 
+    function applyHoldUserBadge(u) {
+      const displayName = u.name || u.email || 'Account';
+      const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'U';
+      if ($('hold-avatar-initials')) $('hold-avatar-initials').textContent = initials;
+      if ($('hold-top-user')) $('hold-top-user').textContent = displayName;
+      if ($('hold-dd-name')) $('hold-dd-name').textContent = displayName;
+      if ($('hold-dd-email')) $('hold-dd-email').textContent = u.email || '';
+      if ($('hold-top-role')) $('hold-top-role').textContent = u.role || 'Authorized';
+    }
+    $('hold-user-pill-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      $('hold-user-dropdown')?.classList.toggle('hidden');
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.user-menu-wrap')) $('hold-user-dropdown')?.classList.add('hidden');
+    });
     async function checkHoldAuth() {
       try {
         const raw = sessionStorage.getItem('tracer_hold_user');
         if (raw) {
           const u = JSON.parse(raw);
           $('hold-login-gate').style.display = 'none';
-          $('hold-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
-          $('hold-top-role').textContent = u.role || 'Authorized';
+          applyHoldUserBadge(u);
           syncLiveMatters(u.token || localStorage.getItem('tracer_discovery_token') || '', u);
           return true;
         }
@@ -766,8 +796,7 @@
             const u = { email: me.email, name: me.display_name || '', role: me.role || 'Authorized', token: ssoToken };
             sessionStorage.setItem('tracer_hold_user', JSON.stringify(u));
             $('hold-login-gate').style.display = 'none';
-            $('hold-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
-            $('hold-top-role').textContent = u.role;
+            applyHoldUserBadge(u);
             syncLiveMatters(ssoToken, u);
             return true;
           }
@@ -804,23 +833,28 @@
       sessionStorage.removeItem('tracer_hold_user');
       checkHoldAuth();
     });
-    (function initHoldDrawer() {
-      const drawer = $('hold-nav-drawer');
-      const backdrop = $('hold-drawer-backdrop');
-      const openDrawer = () => { drawer?.classList.add('open'); backdrop?.classList.add('open'); };
-      const closeDrawer = () => { drawer?.classList.remove('open'); backdrop?.classList.remove('open'); };
-      $('hold-drawer-btn')?.addEventListener('click', openDrawer);
-      $('hold-popout-edge-tab')?.addEventListener('click', openDrawer);
-      $('hold-drawer-close')?.addEventListener('click', closeDrawer);
-      backdrop?.addEventListener('click', closeDrawer);
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
-      document.querySelectorAll('.nav-btn[data-view]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const v = btn.dataset.view;
-          document.querySelectorAll('.nav-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
-          closeDrawer();
+    (function initHoldRail() {
+      const closeFlyouts = () => document.querySelectorAll('.flyout-menu').forEach((f) => f.classList.add('hidden'));
+      document.querySelectorAll('.rail-btn[data-flyout]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const target = $(btn.dataset.flyout);
+          const wasOpen = target && !target.classList.contains('hidden');
+          closeFlyouts();
+          if (target && !wasOpen) target.classList.remove('hidden');
         });
       });
+      document.querySelectorAll('.nav-btn[data-view]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          closeFlyouts();
+          const v = btn.dataset.view;
+          document.querySelectorAll('.nav-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+        });
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('.flyout-menu') && !e.target.closest('.icon-rail')) closeFlyouts();
+      });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFlyouts(); });
     })();
     checkHoldAuth();
     render();
