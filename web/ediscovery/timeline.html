@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>tracer Timeline — Case Chronology &amp; Deposition Storybuilder</title>
+  <title>tracer Timeline — Case Chronology &amp; Storybuilder</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -22,6 +22,8 @@
       --warn-soft: #fffbeb;
       --danger: #dc2626;
       --danger-soft: #fef2f2;
+      --purple: #6d28d9;
+      --purple-soft: #f5f3ff;
       --radius: 12px;
       --shadow: 0 4px 16px rgba(15,23,42,0.04);
     }
@@ -29,7 +31,7 @@
     html, body { margin: 0; padding: 0; height: 100%; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
     .app-frame { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
 
-    /* Unified Single-Row White Topbar (matches tracer Desk / Drop) */
+    /* Unified Single-Row White Topbar (matches tracer Desk) */
     .app-topbar {
       height: 54px;
       flex: 0 0 54px;
@@ -95,14 +97,15 @@
       display: flex;
       flex-direction: column;
       padding: 10px 6px;
-      gap: 6px;
+      gap: 4px;
       z-index: 25;
+      overflow-y: auto;
     }
     .rail-btn {
       border: none;
       background: transparent;
       border-radius: 10px;
-      padding: 10px 4px;
+      padding: 9px 4px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -110,18 +113,18 @@
       cursor: pointer;
       color: #475569;
       font: inherit;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 500;
       transition: all 0.14s ease;
       position: relative;
     }
-    .rail-btn svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .rail-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .rail-btn:hover { background: #f1f5f9; color: #0f172a; }
     .rail-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
     .rail-badge {
-      position: absolute; top: 4px; right: 6px;
-      font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px;
-      background: #e2e8f0; color: #334155; line-height: 16px;
+      position: absolute; top: 3px; right: 5px;
+      font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 999px;
+      background: #e2e8f0; color: #334155; line-height: 15px;
     }
     .rail-btn.active .rail-badge { background: #c7d2fe; color: var(--accent); }
 
@@ -145,66 +148,177 @@
     .flyout-link:hover { background: var(--accent-soft); color: var(--accent); }
 
     /* Centered Scrollable Canvas */
-    .main-canvas { flex: 1; min-width: 0; overflow-y: auto; padding: 26px 28px 56px; }
-    .main { max-width: 1060px; width: 100%; margin: 0 auto; }
+    .main-canvas { flex: 1; min-width: 0; overflow-y: auto; padding: 24px 28px 56px; }
+    .main { max-width: 1120px; width: 100%; margin: 0 auto; }
     .topbar {
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 20px 24px; box-shadow: var(--shadow);
-      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px;
+      padding: 18px 22px; box-shadow: var(--shadow);
+      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
     }
-    .topbar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
-    .topbar p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
-    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
-    .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 9px 14px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .topbar h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
+    .topbar p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 8px 13px; border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.14s ease; }
     .btn:hover { border-color: #cbd5e1; background: #f8fafc; }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(79,70,229,0.28); }
-    .btn-primary:hover { background: #4338ca; }
-    .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 6px; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(30,64,175,0.22); }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-danger { border-color: #fecaca; color: #dc2626; background: #fff; }
+    .btn-danger:hover { background: #fef2f2; }
+    .btn-sm { padding: 5px 9px; font-size: 11.5px; border-radius: 6px; }
+    .btn-xs { padding: 3px 7px; font-size: 11px; border-radius: 6px; }
 
-    .filter-bar { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 22px; box-shadow: var(--shadow); }
-    .filter-bar input, .filter-bar select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 12.5px; }
-    .filter-bar input { flex: 1; min-width: 200px; }
+    /* Segmented View Switcher (List vs Visual Horizontal Timeline) */
+    .seg-group { display: inline-flex; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; padding: 2px; }
+    .seg-btn { border: none; background: transparent; color: #475569; padding: 6px 12px; border-radius: 6px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .seg-btn.active { background: #ffffff; color: var(--accent); box-shadow: 0 1px 3px rgba(15,23,42,0.08); }
 
-    .timeline-rail { position: relative; padding-left: 28px; display: flex; flex-direction: column; gap: 16px; }
+    /* KPI Strip */
+    .kpi-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow); }
+    .kpi-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .kpi-val { font-size: 22px; font-weight: 700; color: var(--text); margin-top: 3px; }
+
+    /* Filter Bar */
+    .filter-bar { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; box-shadow: var(--shadow); }
+    .filter-bar input[type="text"], .filter-bar select, .filter-bar input[type="date"] { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 12px; background: #fff; color: var(--text); }
+    .filter-bar input[type="text"] { flex: 1; min-width: 190px; }
+    .filter-date-lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+
+    /* Vertical Chronology Rail */
+    .timeline-rail { position: relative; padding-left: 28px; display: flex; flex-direction: column; gap: 14px; }
     .timeline-rail::before { content: ''; position: absolute; left: 9px; top: 8px; bottom: 8px; width: 2px; background: #cbd5e1; }
-    .tl-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+    .tl-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 15px 18px; box-shadow: var(--shadow); transition: border-color 0.14s ease; }
+    .tl-card:hover { border-color: #cbd5e1; }
     .tl-dot { position: absolute; left: -25px; top: 20px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--accent); }
     .tl-dot.hot { background: var(--danger); box-shadow: 0 0 0 2px var(--danger); }
+    .tl-dot.disputed { background: var(--warn); box-shadow: 0 0 0 2px var(--warn); }
     .tl-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
-    .tl-date { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.02em; }
-    .tl-title { font-size: 15px; font-weight: 700; margin: 2px 0 0; }
-    .tl-body { font-size: 13px; line-height: 1.55; color: #334155; margin: 8px 0 10px; }
-    .tl-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 11.5px; }
+    .tl-date { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.02em; display: inline-flex; align-items: center; gap: 6px; }
+    .tl-title { font-size: 15px; font-weight: 700; margin: 2px 0 0; color: #0f172a; }
+    .tl-body { font-size: 13px; line-height: 1.55; color: #334155; margin: 8px 0 10px; white-space: pre-wrap; }
+    .tl-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 11.5px; }
+    .tl-card-actions { display: flex; gap: 6px; align-items: center; }
 
-    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
-    .badge-hot { background: var(--danger-soft); color: #b91c1c; }
-    .badge-tag { background: var(--accent-soft); color: #4338ca; }
-    .badge-bates { background: var(--emerald-soft); color: #047857; font-family: ui-monospace, Consolas, monospace; }
-    .badge-wit { background: #f1f5f9; color: #334155; }
+    /* Visual Horizontal Timeline Mode */
+    .visual-tl-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; }
+    .visual-tl-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .visual-tl-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: #475569; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 4px; vertical-align: middle; }
+    .visual-tl-scroll { overflow-x: auto; padding: 18px 8px 20px; }
+    .visual-tl-track { position: relative; min-height: 290px; display: flex; align-items: center; }
+    .visual-tl-axis { position: absolute; left: 0; right: 0; top: 50%; height: 3px; background: #cbd5e1; border-radius: 2px; transform: translateY(-50%); }
+    .visual-tl-nodes { position: relative; display: flex; align-items: center; gap: 20px; padding: 0 18px; z-index: 2; }
+    .v-node { width: 230px; flex: 0 0 230px; display: flex; flex-direction: column; align-items: center; position: relative; cursor: pointer; }
+    .v-node.compact { width: 175px; flex: 0 0 175px; }
+    .v-node.detailed { width: 290px; flex: 0 0 290px; }
+    .v-node-card {
+      width: 100%; background: #ffffff; border: 1px solid #cbd5e1; border-top: 3px solid var(--accent);
+      border-radius: 10px; padding: 10px 12px; box-shadow: 0 4px 12px rgba(15,23,42,0.06);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .v-node:hover .v-node-card { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(15,23,42,0.10); }
+    .v-node.top { padding-bottom: 136px; }
+    .v-node.bottom { padding-top: 136px; }
+    .v-node-pin {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 14px; height: 14px; border-radius: 50%; background: var(--accent);
+      border: 3px solid #fff; box-shadow: 0 0 0 2px var(--accent); z-index: 3;
+    }
+    .v-node-stem {
+      position: absolute; left: 50%; width: 2px; height: 22px; background: #94a3b8; transform: translateX(-50%);
+    }
+    .v-node.top .v-node-stem { bottom: calc(50% + 7px); }
+    .v-node.bottom .v-node-stem { top: calc(50% + 7px); }
+    .v-node-date { font-size: 11px; font-weight: 700; color: var(--accent); }
+    .v-node-title { font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .v-node-meta { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
 
+    /* Badges */
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid transparent; }
+    .badge-hot { background: var(--danger-soft); color: #b91c1c; border-color: #fecaca; }
+    .badge-tag { background: var(--accent-soft); color: #3730a3; border-color: #c7d2fe; }
+    .badge-bates { background: var(--emerald-soft); color: #047857; border-color: #a7f3d0; font-family: ui-monospace, Consolas, monospace; }
+    .badge-exhibit-btn {
+      background: #ecfdf5; color: #065f46; border: 1px solid #6ee7b7;
+      font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .badge-exhibit-btn:hover { background: #d1fae5; border-color: #10b981; }
+    .badge-wit { background: #f1f5f9; color: #334155; border-color: #e2e8f0; cursor: pointer; }
+    .badge-wit:hover { background: #e2e8f0; }
+    .badge-cite { background: var(--purple-soft); color: var(--purple); border-color: #ddd6fe; font-family: ui-monospace, Consolas, monospace; }
+    .badge-status-undisputed { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .badge-status-disputed { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .badge-status-corroboration { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .badge-status-theory { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .badge-status-rebuttal { background: #fdf4ff; color: #86198f; border-color: #f5d0fe; }
+    .badge-muted { background: #f8fafc; color: #64748b; border-color: #e2e8f0; }
+
+    /* Cards & Tables */
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 16px; }
-    .card-hdr { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
-    .card-hdr h2 { margin: 0; font-size: 15px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { text-align: left; font-size: 11px; text-transform: uppercase; color: var(--muted); background: #f8fafc; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-    td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; }
+    .card-hdr { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .card-hdr h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .card-body { padding: 16px 18px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); background: #f8fafc; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+    td { padding: 11px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+    tr:last-child td { border-bottom: none; }
 
-    .backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+    /* Grid layouts for Cast of Characters & Issues */
+    .profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .profile-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
+    .profile-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .profile-avatar { width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .profile-avatar.org { background: #ecfdf5; color: #047857; }
+    .issue-bar-bg { height: 7px; background: #f1f5f9; border-radius: 999px; overflow: hidden; display: flex; }
+    .issue-bar-undisp { background: #10b981; }
+    .issue-bar-disp { background: #ef4444; }
+    .issue-bar-other { background: #6366f1; }
+
+    /* Multi-issue picker chips */
+    .chip-picker { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; }
+    .chip-toggle {
+      border: 1px solid #cbd5e1; background: #fff; color: #334155; padding: 4px 10px;
+      border-radius: 999px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .chip-toggle.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* Notice / Toast */
+    .toast-bar {
+      position: fixed; bottom: 22px; right: 24px; background: #0f172a; color: #ffffff;
+      padding: 10px 16px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+      box-shadow: 0 10px 26px rgba(15,23,42,0.24); z-index: 300; display: none;
+    }
+    .toast-bar.show { display: block; }
+
+    /* Modals */
+    .backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 120; padding: 16px; }
     .backdrop.hidden { display: none; }
-    .modal { background: #fff; border-radius: 14px; width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 48px rgba(15,23,42,0.25); padding: 22px 24px; }
-    .modal-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-    .modal-hdr h3 { margin: 0; font-size: 17px; }
+    .modal { background: #fff; border-radius: 14px; width: 100%; max-width: 700px; max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 48px rgba(15,23,42,0.25); padding: 22px 24px; }
+    .modal.modal-lg { max-width: 920px; }
+    .modal-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9; }
+    .modal-hdr h3 { margin: 0; font-size: 16.5px; }
     .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .field { display: flex; flex-direction: column; gap: 5px; }
     .field.full { grid-column: 1 / -1; }
     .field label { font-size: 12px; font-weight: 600; color: #334155; }
-    .field input, .field select, .field textarea { width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 13px; }
+    .field input, .field select, .field textarea { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 12.5px; }
+    .vault-banner {
+      background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; border-radius: 10px;
+      padding: 10px 14px; font-size: 12px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
 
-    @media (hover: none) and (pointer: coarse) {
-      .app-topbar { padding: 10px 14px; }
-      .topbar-sub { display: none; }
-      .context-strip { padding: 8px 14px; }
-      .main { padding: 16px 12px 32px; }
+    @media print {
+      .app-topbar, .icon-rail, .flyout-menu, .filter-bar, .actions, .tl-card-actions, .seg-group, #tl-login-gate, .toast-bar { display: none !important; }
+      .app-frame, .app-body, .main-canvas { height: auto !important; overflow: visible !important; display: block !important; padding: 0 !important; }
+      .main { max-width: 100% !important; }
+      .tl-card, .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+    }
+
+    @media (max-width: 920px) {
+      .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .profile-grid { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
     }
   </style>
@@ -224,6 +338,7 @@
       </form>
     </div>
   </div>
+
   <div class="app-frame">
     <!-- UNIFIED TOPBAR (matches tracer Desk) -->
     <header class="app-topbar">
@@ -254,17 +369,32 @@
     </header>
 
     <div class="app-body">
-      <!-- Slim 78px Left Icon Rail (matches tracer Desk) -->
+      <!-- Slim 78px Left Icon Rail (matches tracer Desk; isolated hub, no Suite cross-links) -->
       <aside class="icon-rail" aria-label="tracer Timeline Navigation">
         <button type="button" class="rail-btn nav-btn active" data-view="chronology">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           <span>Timeline</span>
           <span id="nav-tl-cnt" class="rail-badge">0</span>
         </button>
-        <button type="button" class="rail-btn nav-btn" data-view="witnesses">
+        <button type="button" class="rail-btn nav-btn" data-view="exhibits">
+          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Exhibits</span>
+          <span id="nav-exh-cnt" class="rail-badge">0</span>
+        </button>
+        <button type="button" class="rail-btn nav-btn" data-view="characters">
           <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <span>Witnesses</span>
+          <span>People</span>
           <span id="nav-wit-cnt" class="rail-badge">0</span>
+        </button>
+        <button type="button" class="rail-btn nav-btn" data-view="issues">
+          <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <span>Issues</span>
+          <span id="nav-iss-cnt" class="rail-badge">0</span>
+        </button>
+        <button type="button" class="rail-btn nav-btn" data-view="questions">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>Questions</span>
+          <span id="nav-q-cnt" class="rail-badge">0</span>
         </button>
         <button type="button" class="rail-btn" data-flyout="tl-flyout-actions">
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
@@ -274,78 +404,202 @@
 
       <!-- Flyout Panel: Actions -->
       <div id="tl-flyout-actions" class="flyout-menu hidden">
-        <div class="flyout-heading">Chronology Actions</div>
-        <button type="button" class="flyout-link" onclick="document.getElementById('tl-flyout-actions').classList.add('hidden'); document.getElementById('btn-add-event')?.click();"><span>+ Add Chronology Event</span></button>
-        <button type="button" class="flyout-link" onclick="document.getElementById('tl-flyout-actions').classList.add('hidden'); document.getElementById('btn-export-tl-csv')?.click();"><span>Export Chronology CSV</span></button>
-        <button type="button" class="flyout-link" onclick="document.getElementById('tl-flyout-actions').classList.add('hidden'); window.print();"><span>Print / Save PDF</span></button>
+        <div class="flyout-heading">Case Chronology Actions</div>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); openEventModal();"><span>+ Add Chronology Fact</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); openExhibitModal();"><span>+ Upload Standalone Exhibit</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); openCharacterModal();"><span>+ Add Person / Organization</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); openIssueModal();"><span>+ Add Legal Issue</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); openQuestionModal();"><span>+ Add Open Question / Depo Point</span></button>
+        <div class="flyout-heading" style="margin-top:8px;">Exports &amp; Reports</div>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); exportFilteredCsv();"><span>Export Filtered Chronology CSV</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); window.print();"><span>Print / Save Court-Ready PDF</span></button>
       </div>
 
       <div class="main-canvas">
-      <main class="main">
-      <section id="tl-no-access-card" class="card" style="display:none;max-width:620px;margin:48px auto;text-align:center;padding:36px 28px;">
-        <div style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:18px;margin-bottom:12px;">!</div>
-        <h2 style="margin:0 0 8px;font-size:19px;color:#0f172a;">No Active Matters Enabled for Your Account</h2>
-        <p class="muted" style="margin:0 0 20px;font-size:13.5px;line-height:1.55;">
-          Your account is not currently assigned to any active matters with <strong>tracer Timeline</strong> enabled. Ask a Matter Administrator in <strong>tracer Discovery → Matter Admin</strong> to enable tracer Timeline for your matter and grant your account access.
-        </p>
-        <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
-          <a href="/" class="btn btn-primary" style="text-decoration:none;">← Return to tracer Discovery</a>
-          <button type="button" class="btn" onclick="document.getElementById('tl-signout-btn')?.click();">Sign Out</button>
-        </div>
-      </section>
+        <main class="main">
+          <!-- Restricted Access Disclaimer -->
+          <section id="tl-no-access-card" class="card" style="display:none;max-width:620px;margin:48px auto;text-align:center;padding:36px 28px;">
+            <div style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:18px;margin-bottom:12px;">!</div>
+            <h2 style="margin:0 0 8px;font-size:19px;color:#0f172a;">No Active Matters Enabled for Your Account</h2>
+            <p style="margin:0 0 20px;font-size:13.5px;line-height:1.55;color:#64748b;">
+              Your account is not currently assigned to any active matters with <strong>tracer Timeline</strong> enabled. Ask a Matter Administrator to enable tracer Timeline for your matter and grant your account access.
+            </p>
+            <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+              <button type="button" class="btn" onclick="document.getElementById('tl-signout-btn')?.click();">Sign Out</button>
+            </div>
+          </section>
 
-      <div id="tl-workspace-body">
-      <div class="topbar">
-        <div>
-          <h1>Master Case Chronology &amp; Storybuilder</h1>
-          <p>Link Bates-numbered hot documents into a chronological case narrative, organize witness exhibit binders, and export trial-ready timelines.</p>
-        </div>
-        <div class="actions">
-          <button type="button" id="btn-export-tl-csv" class="btn">Export Chronology CSV</button>
-          <button type="button" onclick="window.print()" class="btn">Print / Save PDF</button>
-          <button type="button" id="btn-add-event" class="btn btn-primary">+ Add Chronology Event</button>
-        </div>
-      </div>
+          <div id="tl-workspace-body">
+            <!-- Header Card -->
+            <div class="topbar">
+              <div>
+                <h1 id="view-heading">Master Case Chronology &amp; Storybuilder</h1>
+                <p id="view-subtitle">Air-gapped legal chronology with standalone exhibits, visual timeline mode, cast of characters, issue trees, and deposition outlines.</p>
+              </div>
+              <div class="actions">
+                <div id="tl-mode-switch" class="seg-group" role="group" aria-label="Timeline Display Mode">
+                  <button type="button" class="seg-btn active" data-mode="list">List View</button>
+                  <button type="button" class="seg-btn" data-mode="visual">Visual Timeline</button>
+                </div>
+                <button type="button" id="btn-export-tl-csv" class="btn">Export Filtered CSV</button>
+                <button type="button" onclick="window.print()" class="btn">Print / PDF</button>
+                <button type="button" id="btn-add-event" class="btn btn-primary">+ Add Fact</button>
+              </div>
+            </div>
 
-      <div id="view-chronology">
-        <div class="filter-bar">
-          <input id="tl-search" type="text" placeholder="Search events, Bates numbers, witnesses, or narrative..." />
-          <select id="tl-tag-filter">
-            <option value="all">All Issue Tags</option>
-            <option value="Key Admission">Key Admission</option>
-            <option value="Financial &amp; Accounting">Financial &amp; Accounting</option>
-            <option value="Regulatory / SEC">Regulatory / SEC</option>
-            <option value="Privilege &amp; Legal">Privilege &amp; Legal</option>
-            <option value="Witness Testimony">Witness Testimony</option>
-          </select>
-          <select id="tl-imp-filter">
-            <option value="all">All Importance Levels</option>
-            <option value="Critical / Hot">Critical / Hot Only</option>
-          </select>
-        </div>
-        <div id="timeline-rail" class="timeline-rail"></div>
-      </div>
+            <!-- KPI Strip -->
+            <div class="kpi-row">
+              <div class="kpi-card"><div class="kpi-label">Total Facts</div><div id="kpi-facts" class="kpi-val">0</div></div>
+              <div class="kpi-card"><div class="kpi-label">Disputed / Hot</div><div id="kpi-disputed" class="kpi-val" style="color:#dc2626;">0</div></div>
+              <div class="kpi-card"><div class="kpi-label">Vault Exhibits</div><div id="kpi-exhibits" class="kpi-val" style="color:#059669;">0</div></div>
+              <div class="kpi-card"><div class="kpi-label">Cast of Characters</div><div id="kpi-people" class="kpi-val" style="color:#1e40af;">0</div></div>
+              <div class="kpi-card"><div class="kpi-label">Open Questions</div><div id="kpi-questions" class="kpi-val" style="color:#d97706;">0</div></div>
+            </div>
 
-      <div id="view-witnesses" style="display:none;">
-        <div id="witness-binders-wrap"></div>
-      </div>
-      </div>
-    </main>
+            <!-- VIEW 1: CHRONOLOGY (LIST + VISUAL HORIZONTAL TIMELINE) -->
+            <div id="view-chronology">
+              <div class="filter-bar">
+                <input id="tl-search" type="text" placeholder="Search facts, Bates, citations, people, or narrative..." />
+                <select id="tl-tag-filter"><option value="all">All Issues</option></select>
+                <select id="tl-status-filter">
+                  <option value="all">All Fact Statuses</option>
+                  <option value="Undisputed">Undisputed</option>
+                  <option value="Disputed">Disputed</option>
+                  <option value="Needs Corroboration">Needs Corroboration</option>
+                  <option value="Plaintiff Theory">Plaintiff Theory</option>
+                  <option value="Defense Rebuttal">Defense Rebuttal</option>
+                </select>
+                <select id="tl-imp-filter">
+                  <option value="all">All Importance</option>
+                  <option value="Critical / Hot">Critical / Hot</option>
+                  <option value="Key Fact">Key Fact</option>
+                  <option value="Background">Background</option>
+                </select>
+                <span class="filter-date-lbl">From</span>
+                <input id="tl-date-from" type="date" title="Filter start date" />
+                <span class="filter-date-lbl">To</span>
+                <input id="tl-date-to" type="date" title="Filter end date" />
+                <button type="button" id="tl-clear-filters" class="btn btn-sm">Clear</button>
+              </div>
+
+              <div id="timeline-rail" class="timeline-rail"></div>
+
+              <div id="visual-timeline-panel" class="visual-tl-wrap" style="display:none;">
+                <div class="visual-tl-toolbar">
+                  <div id="visual-tl-legend" class="visual-tl-legend"></div>
+                  <div class="seg-group" role="group" aria-label="Visual Zoom">
+                    <button type="button" class="seg-btn" data-zoom="compact">Compact</button>
+                    <button type="button" class="seg-btn active" data-zoom="standard">Standard</button>
+                    <button type="button" class="seg-btn" data-zoom="detailed">Detailed</button>
+                  </div>
+                </div>
+                <div class="visual-tl-scroll">
+                  <div id="visual-tl-track" class="visual-tl-track"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW 2: STANDALONE AIR-GAPPED EXHIBIT VAULT -->
+            <div id="view-exhibits" style="display:none;">
+              <div class="vault-banner">
+                <div><strong>Air-Gapped Timeline Exhibit Vault</strong> — Files uploaded here are stored exclusively in Timeline's isolated exhibit storage for this matter. Zero queries or links touch Discovery.</div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="openExhibitModal()">+ Upload Exhibit</button>
+              </div>
+              <section class="card">
+                <div class="card-hdr">
+                  <h2>Standalone Matter Exhibits</h2>
+                  <span id="exhibit-vault-count" class="badge badge-bates">0 Exhibits</span>
+                </div>
+                <table>
+                  <thead>
+                    <tr><th>Bates / Exhibit Label</th><th>File &amp; Title</th><th>Linked Facts</th><th>Uploaded</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody id="exhibits-tbody"></tbody>
+                </table>
+              </section>
+            </div>
+
+            <!-- VIEW 3: CAST OF CHARACTERS (PEOPLE & ORGANIZATIONS) + WITNESS BINDERS -->
+            <div id="view-characters" style="display:none;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+                <div style="font-size:13px;color:#475569;">Manage People &amp; Organizations profiles and view auto-linked Witness Exhibit Binders.</div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="openCharacterModal()">+ Add Person / Organization</button>
+              </div>
+              <div id="characters-grid" class="profile-grid"></div>
+              <div id="witness-binders-wrap"></div>
+            </div>
+
+            <!-- VIEW 4: HIERARCHICAL ISSUES & PROOF COVERAGE -->
+            <div id="view-issues" style="display:none;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+                <div style="font-size:13px;color:#475569;">CaseMap-style legal elements tree showing fact coverage and undisputed vs. disputed proof strength.</div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="openIssueModal()">+ Add Legal Issue</button>
+              </div>
+              <section class="card">
+                <div class="card-hdr"><h2>Legal Issues &amp; Proof Matrix</h2><span id="issues-total-badge" class="badge badge-tag">0 Issues</span></div>
+                <table>
+                  <thead><tr><th>Issue / Legal Element</th><th>Category</th><th>Linked Facts</th><th>Proof Balance (Undisputed / Disputed)</th><th>Actions</th></tr></thead>
+                  <tbody id="issues-tbody"></tbody>
+                </table>
+              </section>
+            </div>
+
+            <!-- VIEW 5: OPEN QUESTIONS & DEPOSITION OUTLINES -->
+            <div id="view-questions" style="display:none;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+                <div style="font-size:13px;color:#475569;">Track open investigative leads, examination points, and witness deposition outlines tied to facts and exhibits.</div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="openQuestionModal()">+ Add Question / Depo Point</button>
+              </div>
+              <section class="card">
+                <div class="card-hdr"><h2>Open Questions &amp; Deposition Outlines</h2><span id="questions-total-badge" class="badge badge-tag">0 Questions</span></div>
+                <table>
+                  <thead><tr><th>Status</th><th>Question / Examination Point</th><th>Target Witness</th><th>Linked Fact &amp; Exhibit</th><th>Actions</th></tr></thead>
+                  <tbody id="questions-tbody"></tbody>
+                </table>
+              </section>
+            </div>
+          </div>
+        </main>
       </div>
     </div>
   </div>
 
-  <!-- ADD CHRONOLOGY EVENT MODAL -->
+  <!-- MODAL 1: ADD / EDIT CHRONOLOGY FACT -->
   <div id="add-event-modal" class="backdrop hidden">
     <div class="modal">
       <div class="modal-hdr">
-        <h3>Add Fact / Chronology Event</h3>
-        <button type="button" id="close-add-event" class="btn btn-sm">&times;</button>
+        <h3 id="event-modal-title">Add Fact / Chronology Event</h3>
+        <button type="button" class="btn btn-sm" onclick="closeModal('add-event-modal')">&times;</button>
       </div>
       <form id="add-event-form" class="form-grid">
+        <input id="ev-id" type="hidden" />
         <div class="field">
-          <label>Event Date *</label>
+          <label>Date Precision</label>
+          <select id="ev-precision">
+            <option value="Exact">Exact Date</option>
+            <option value="Circa">Circa (Approx.)</option>
+            <option value="Before">Before</option>
+            <option value="After">After</option>
+            <option value="Range">Date Range (Start – End)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Start / Event Date *</label>
           <input id="ev-date" type="date" required />
+        </div>
+        <div class="field" id="ev-end-date-wrap" style="display:none;">
+          <label>End Date (for Range)</label>
+          <input id="ev-end-date" type="date" />
+        </div>
+        <div class="field">
+          <label>Fact Status (Dispute Tracking)</label>
+          <select id="ev-status">
+            <option value="Undisputed">Undisputed</option>
+            <option value="Disputed">Disputed</option>
+            <option value="Needs Corroboration">Needs Corroboration</option>
+            <option value="Plaintiff Theory">Plaintiff Theory</option>
+            <option value="Defense Rebuttal">Defense Rebuttal</option>
+          </select>
         </div>
         <div class="field">
           <label>Importance</label>
@@ -355,51 +609,542 @@
             <option value="Background">Background</option>
           </select>
         </div>
+        <div class="field">
+          <label>Transcript Citation (Optional)</label>
+          <input id="ev-citation" type="text" placeholder="e.g., Depo Tr. 42:10–43:4" />
+        </div>
         <div class="field full">
           <label>Event Headline *</label>
           <input id="ev-title" type="text" placeholder="e.g., Raptor SPV Valuation Warning Email Sent to CFO" required />
         </div>
-        <div class="field">
-          <label>Issue / Fact Tag</label>
-          <select id="ev-tag">
-            <option value="Key Admission">Key Admission</option>
-            <option value="Financial & Accounting">Financial &amp; Accounting</option>
-            <option value="Regulatory / SEC">Regulatory / SEC</option>
-            <option value="Privilege & Legal">Privilege &amp; Legal</option>
-            <option value="Witness Testimony">Witness Testimony</option>
-          </select>
+        <div class="field full">
+          <label>Legal Issues (Select one or more)</label>
+          <div id="ev-issues-picker" class="chip-picker"></div>
         </div>
         <div class="field">
-          <label>Linked Bates / Control Number</label>
+          <label>Plain Bates / Citation Label (Optional)</label>
           <input id="ev-bates" type="text" placeholder="e.g., ENRONPST_00000142" />
         </div>
+        <div class="field">
+          <label>Attach Standalone Vault Exhibits</label>
+          <div id="ev-exhibits-picker" class="chip-picker" style="max-height:92px;overflow-y:auto;"></div>
+        </div>
         <div class="field full">
-          <label>Witness(es) / Custodians (comma-separated)</label>
-          <input id="ev-witnesses" type="text" placeholder="e.g., Jeff Skilling, Andy Fastow" />
+          <label>Witnesses / Cast of Characters (comma-separated)</label>
+          <input id="ev-witnesses" type="text" placeholder="e.g., Ken Lay, Sherron Watkins, Arthur Andersen" />
         </div>
         <div class="field full">
           <label>Narrative Summary &amp; Deposition Notes *</label>
-          <textarea id="ev-notes" rows="4" placeholder="Summarize the factual significance and key quotes..." required></textarea>
+          <textarea id="ev-notes" rows="4" placeholder="Summarize factual significance, key quotes, and impeachment points..." required></textarea>
         </div>
         <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;margin-top:4px;">
-          <button type="button" id="cancel-add-event" class="btn">Cancel</button>
-          <button type="submit" class="btn btn-primary">Add to Chronology</button>
+          <button type="button" class="btn" onclick="closeModal('add-event-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="ev-submit-btn">Save to Chronology</button>
         </div>
       </form>
     </div>
   </div>
 
+  <!-- MODAL 2: UPLOAD STANDALONE EXHIBIT -->
+  <div id="exhibit-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3>Upload Standalone Timeline Exhibit</h3>
+        <button type="button" class="btn btn-sm" onclick="closeModal('exhibit-modal')">&times;</button>
+      </div>
+      <div class="vault-banner" style="margin-bottom:12px;">
+        <span>Stored strictly in Timeline's isolated exhibit storage for Matter <strong id="exh-modal-matter"></strong>. Zero Discovery connection.</span>
+      </div>
+      <form id="exhibit-upload-form" class="form-grid">
+        <div class="field">
+          <label>Exhibit / Bates Label *</label>
+          <input id="exh-bates" type="text" placeholder="e.g., EX-001 or SEC-000142" required />
+        </div>
+        <div class="field">
+          <label>Exhibit Title *</label>
+          <input id="exh-title" type="text" placeholder="e.g., Aug 15 Internal Accounting Memo" required />
+        </div>
+        <div class="field full">
+          <label>Exhibit File (PDF, PNG/JPG, TXT, CSV — up to 50 MB) *</label>
+          <input id="exh-file" type="file" required />
+        </div>
+        <div class="field full">
+          <label>Notes / Description</label>
+          <textarea id="exh-notes" rows="2" placeholder="Optional provenance or impeachment notes..."></textarea>
+        </div>
+        <div id="exh-upload-err" class="field full" style="color:#dc2626;font-size:12px;display:none;"></div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal('exhibit-modal')">Cancel</button>
+          <button type="submit" id="exh-upload-btn" class="btn btn-primary">Upload to Timeline Vault</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: STANDALONE EXHIBIT PREVIEWER -->
+  <div id="exhibit-preview-modal" class="backdrop hidden">
+    <div class="modal modal-lg">
+      <div class="modal-hdr">
+        <div>
+          <h3 id="preview-exh-title">Exhibit Preview</h3>
+          <div id="preview-exh-meta" style="font-size:12px;color:#64748b;margin-top:2px;"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <a id="preview-exh-download" class="btn btn-sm" download>Download Copy</a>
+          <button type="button" class="btn btn-sm" onclick="closeModal('exhibit-preview-modal')">&times;</button>
+        </div>
+      </div>
+      <div id="preview-exh-body" style="min-height:420px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;overflow:hidden;display:flex;align-items:center;justify-content:center;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: ADD / EDIT CHARACTER (OBJECT) -->
+  <div id="character-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3 id="char-modal-title">Add Person or Organization</h3>
+        <button type="button" class="btn btn-sm" onclick="closeModal('character-modal')">&times;</button>
+      </div>
+      <form id="character-form" class="form-grid">
+        <input id="char-id" type="hidden" />
+        <div class="field">
+          <label>Full Name / Entity Name *</label>
+          <input id="char-name" type="text" placeholder="e.g., Sherron Watkins" required />
+        </div>
+        <div class="field">
+          <label>Entity Type</label>
+          <select id="char-type">
+            <option value="Person">Person (Witness / Custodian)</option>
+            <option value="Organization">Organization (Company / Agency)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Title / Role</label>
+          <input id="char-role" type="text" placeholder="e.g., VP of Corporate Development" />
+        </div>
+        <div class="field">
+          <label>Affiliation / Alignment</label>
+          <input id="char-affil" type="text" placeholder="e.g., Enron Corp. (Whistleblower)" />
+        </div>
+        <div class="field full">
+          <label>Profile &amp; Testimony Notes</label>
+          <textarea id="char-notes" rows="3" placeholder="Key involvement, credibility notes, or deposition summary..."></textarea>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal('character-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: ADD LEGAL ISSUE -->
+  <div id="issue-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3>Add Legal Issue / Element</h3>
+        <button type="button" class="btn btn-sm" onclick="closeModal('issue-modal')">&times;</button>
+      </div>
+      <form id="issue-form" class="form-grid">
+        <div class="field">
+          <label>Issue / Element Name *</label>
+          <input id="iss-name" type="text" placeholder="e.g., Rule 10b-5 — Scienter" required />
+        </div>
+        <div class="field">
+          <label>Parent Category</label>
+          <input id="iss-parent" type="text" placeholder="e.g., Securities Fraud" />
+        </div>
+        <div class="field">
+          <label>Color Accent</label>
+          <select id="iss-color">
+            <option value="#1e40af">Cobalt Blue</option>
+            <option value="#059669">Emerald</option>
+            <option value="#d97706">Amber</option>
+            <option value="#dc2626">Crimson</option>
+            <option value="#6d28d9">Violet</option>
+            <option value="#0891b2">Teal</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label>Legal Standard / Notes</label>
+          <textarea id="iss-notes" rows="2" placeholder="What must be proved or rebutted for this element..."></textarea>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal('issue-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Issue</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 6: ADD / EDIT OPEN QUESTION / DEPOSITION OUTLINE POINT -->
+  <div id="question-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3 id="q-modal-title">Add Open Question / Deposition Point</h3>
+        <button type="button" class="btn btn-sm" onclick="closeModal('question-modal')">&times;</button>
+      </div>
+      <form id="question-form" class="form-grid">
+        <input id="q-id" type="hidden" />
+        <div class="field">
+          <label>Status</label>
+          <select id="q-status">
+            <option value="Open">Open Lead</option>
+            <option value="Depo Ready">Deposition Ready</option>
+            <option value="Answered">Answered</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Target Witness</label>
+          <input id="q-witness" type="text" placeholder="e.g., Andy Fastow" />
+        </div>
+        <div class="field full">
+          <label>Question / Examination Point *</label>
+          <textarea id="q-text" rows="3" placeholder="e.g., Why were Raptor III valuation losses omitted from the Q3 board deck?" required></textarea>
+        </div>
+        <div class="field">
+          <label>Linked Chronology Fact</label>
+          <select id="q-fact"><option value="">None</option></select>
+        </div>
+        <div class="field">
+          <label>Linked Vault Exhibit</label>
+          <select id="q-exhibit"><option value="">None</option></select>
+        </div>
+        <div class="field full">
+          <label>Answer / Follow-Up Notes</label>
+          <textarea id="q-answer" rows="2" placeholder="Record testimony answer or follow-up citation..."></textarea>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal('question-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Question</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-bar" class="toast-bar"></div>
+
   <script>
-    const KEY = 'tracer_timeline_events_v1';
-    const MATTERS_KEY = 'tracer_shared_matters_v1';
+    const EVENTS_KEY = 'tracer_timeline_events_v2';
+    const LEGACY_KEY = 'tracer_timeline_events_v1';
+    const CHARS_KEY = 'tracer_timeline_chars_v1';
+    const ISSUES_KEY = 'tracer_timeline_issues_v1';
+    const QUESTIONS_KEY = 'tracer_timeline_questions_v1';
+
     const $ = (id) => document.getElementById(id);
+    const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
     let activeMatterCode = '1004';
     let _apiMatters = [];
     let _mattersChecked = false;
+    let _activeView = 'chronology';
+    let _displayMode = 'list'; // 'list' | 'visual'
+    let _visualZoom = 'standard'; // 'compact' | 'standard' | 'detailed'
+    let _matterExhibits = []; // fetched from standalone /api/timeline/exhibits
+    let _selectedModalIssues = new Set();
+    let _selectedModalExhibits = new Set();
 
-    function loadMatters() {
-      return Array.isArray(_apiMatters) ? _apiMatters : [];
+    function getAuthToken() {
+      try {
+        const raw = sessionStorage.getItem('tracer_timeline_user');
+        if (raw) {
+          const u = JSON.parse(raw);
+          if (u.token) return u.token;
+        }
+      } catch {}
+      return localStorage.getItem('tracer_discovery_token') || '';
     }
+
+    function showToast(msg) {
+      const el = $('toast-bar');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function closeModal(id) { $(id)?.classList.add('hidden'); }
+    function closeFlyouts() { document.querySelectorAll('.flyout-menu').forEach((f) => f.classList.add('hidden')); }
+
+    // -------------------------------------------------------------------------
+    // Storage Helpers (Per-Matter CaseMap Entities + Server Exhibit Vault)
+    // -------------------------------------------------------------------------
+    const DEFAULT_ISSUES = [
+      { id: 'ISS-1', name: 'Key Admission', parent: 'Liability', color: '#dc2626', notes: 'Direct statements or contemporaneous acknowledgments of key facts.' },
+      { id: 'ISS-2', name: 'Financial & Accounting', parent: 'Damages & GAAP', color: '#1e40af', notes: 'Accounting treatment, restatements, and off-balance-sheet structures.' },
+      { id: 'ISS-3', name: 'Regulatory / SEC', parent: 'Enforcement', color: '#059669', notes: 'SEC filings, disclosures, and regulatory correspondence.' },
+      { id: 'ISS-4', name: 'Scienter / Intent', parent: 'Rule 10b-5', color: '#d97706', notes: 'Evidence of knowledge or reckless disregard.' },
+      { id: 'ISS-5', name: 'Privilege & Legal', parent: 'Governance', color: '#6d28d9', notes: 'In-house counsel advice and privilege boundaries.' },
+      { id: 'ISS-6', name: 'Witness Testimony', parent: 'Examination', color: '#0891b2', notes: 'Sworn deposition testimony and impeachment points.' },
+    ];
+
+    function loadIssues(matter) {
+      try {
+        const all = JSON.parse(localStorage.getItem(ISSUES_KEY) || '{}');
+        if (Array.isArray(all[matter]) && all[matter].length) return all[matter];
+      } catch {}
+      return DEFAULT_ISSUES.map((x) => ({ ...x }));
+    }
+    function saveIssues(matter, list) {
+      try {
+        const all = JSON.parse(localStorage.getItem(ISSUES_KEY) || '{}');
+        all[matter] = list;
+        localStorage.setItem(ISSUES_KEY, JSON.stringify(all));
+      } catch {}
+    }
+
+    function loadEvents() {
+      try {
+        const raw = localStorage.getItem(EVENTS_KEY);
+        if (raw) return JSON.parse(raw);
+        // Migrate legacy v1 events smoothly
+        const legacy = localStorage.getItem(LEGACY_KEY);
+        if (legacy) {
+          const parsed = JSON.parse(legacy);
+          if (Array.isArray(parsed)) {
+            return parsed.map((e) => ({
+              ...e,
+              precision: e.precision || 'Exact',
+              endDate: e.endDate || '',
+              status: e.status || (e.importance === 'Critical / Hot' ? 'Disputed' : 'Undisputed'),
+              tags: Array.isArray(e.tags) ? e.tags : (e.tag ? [e.tag] : ['Key Admission']),
+              citation: e.citation || '',
+              exhibitIds: Array.isArray(e.exhibitIds) ? e.exhibitIds : [],
+            }));
+          }
+        }
+      } catch {}
+      const seedMatter = activeMatterCode || '1004';
+      return [
+        {
+          id: 'EV-1',
+          matter: seedMatter,
+          precision: 'Exact',
+          date: '2001-08-15',
+          endDate: '',
+          status: 'Undisputed',
+          importance: 'Critical / Hot',
+          title: 'Internal Accounting Whistleblower Memo Raised to Executive Office',
+          tags: ['Key Admission', 'Scienter / Intent'],
+          bates: 'ENRONPST_00000042',
+          citation: 'Watkins Depo Tr. 84:12–86:03',
+          exhibitIds: [],
+          witnesses: ['Ken Lay', 'Sherron Watkins'],
+          notes: 'Detailed warning flagging off-balance-sheet Raptor/Condor hedging structures and potential accounting restatement exposure.',
+        },
+        {
+          id: 'EV-2',
+          matter: seedMatter,
+          precision: 'Exact',
+          date: '2001-10-16',
+          endDate: '',
+          status: 'Disputed',
+          importance: 'Critical / Hot',
+          title: 'Q3 Earnings Release & $1.01B Non-Recurring Charge Announcement',
+          tags: ['Financial & Accounting', 'Regulatory / SEC'],
+          bates: 'CUST01_00000118',
+          citation: 'Form 8-K Ex. 99.1',
+          exhibitIds: [],
+          witnesses: ['Jeff Skilling', 'Andy Fastow'],
+          notes: 'Public disclosure of third-quarter losses tied to LJM2 partnership unwinds; triggers immediate SEC informal inquiry.',
+        },
+        {
+          id: 'EV-3',
+          matter: seedMatter,
+          precision: 'Range',
+          date: '2001-10-22',
+          endDate: '2001-11-08',
+          status: 'Needs Corroboration',
+          importance: 'Key Fact',
+          title: 'SEC Formal Inquiry & Audit Committee Restatement Review',
+          tags: ['Regulatory / SEC', 'Financial & Accounting'],
+          bates: 'SEC_INQ_00000412',
+          citation: 'SEC Staff Ltr. Oct. 22, 2001',
+          exhibitIds: [],
+          witnesses: ['Ken Lay', 'Arthur Andersen'],
+          notes: 'SEC requests LJM1/LJM2 transaction documentation; company announces restatement of 1997–2001 financial statements.',
+        },
+      ];
+    }
+    function saveEvents(ev) { try { localStorage.setItem(EVENTS_KEY, JSON.stringify(ev)); } catch {} }
+
+    function loadCharacters(matter) {
+      try {
+        const all = JSON.parse(localStorage.getItem(CHARS_KEY) || '{}');
+        if (Array.isArray(all[matter])) return all[matter];
+      } catch {}
+      return [
+        { id: 'CHR-1', name: 'Sherron Watkins', type: 'Person', role: 'VP of Corporate Development', affiliation: 'Enron Corp.', notes: 'Authored Aug. 15, 2001 accounting warning memo delivered to Chairman.' },
+        { id: 'CHR-2', name: 'Ken Lay', type: 'Person', role: 'Chairman & CEO', affiliation: 'Enron Corp.', notes: 'Recipient of internal accounting memo and signatory on public filings.' },
+        { id: 'CHR-3', name: 'Andy Fastow', type: 'Person', role: 'Chief Financial Officer', affiliation: 'Enron Corp. / LJM2', notes: 'Structured LJM1, LJM2, and Raptor special purpose vehicles.' },
+        { id: 'CHR-4', name: 'Arthur Andersen', type: 'Organization', role: 'External Auditor', affiliation: 'Independent Accounting Firm', notes: 'Issued audit opinions on 1997–2000 financial statements.' },
+      ];
+    }
+    function saveCharacters(matter, list) {
+      try {
+        const all = JSON.parse(localStorage.getItem(CHARS_KEY) || '{}');
+        all[matter] = list;
+        localStorage.setItem(CHARS_KEY, JSON.stringify(all));
+      } catch {}
+    }
+
+    function loadQuestions(matter) {
+      try {
+        const all = JSON.parse(localStorage.getItem(QUESTIONS_KEY) || '{}');
+        if (Array.isArray(all[matter])) return all[matter];
+      } catch {}
+      return [
+        {
+          id: 'Q-1',
+          status: 'Depo Ready',
+          witness: 'Ken Lay',
+          text: 'When you received the August 15 memo warning of an accounting implosion, why were the Raptor losses not disclosed prior to the October 16 earnings release?',
+          factId: 'EV-1',
+          exhibitId: '',
+          answer: '',
+        },
+        {
+          id: 'Q-2',
+          status: 'Open',
+          witness: 'Andy Fastow',
+          text: 'Confirm whether independent GAAP review was obtained before treating the $1.01B Q3 charge as non-recurring.',
+          factId: 'EV-2',
+          exhibitId: '',
+          answer: '',
+        },
+      ];
+    }
+    function saveQuestions(matter, list) {
+      try {
+        const all = JSON.parse(localStorage.getItem(QUESTIONS_KEY) || '{}');
+        all[matter] = list;
+        localStorage.setItem(QUESTIONS_KEY, JSON.stringify(all));
+      } catch {}
+    }
+
+    // -------------------------------------------------------------------------
+    // Standalone Air-Gapped Exhibit Vault API Client
+    // -------------------------------------------------------------------------
+    async function fetchMatterExhibits() {
+      const token = getAuthToken();
+      if (!token || !activeMatterCode) { _matterExhibits = []; return; }
+      try {
+        const res = await fetch(`/api/timeline/exhibits?matter_code=${encodeURIComponent(activeMatterCode)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          _matterExhibits = Array.isArray(data) ? data : [];
+        } else {
+          _matterExhibits = [];
+        }
+      } catch {
+        _matterExhibits = [];
+      }
+    }
+
+    function openExhibitModal() {
+      $('exhibit-upload-form').reset();
+      $('exh-upload-err').style.display = 'none';
+      $('exh-modal-matter').textContent = `#${activeMatterCode}`;
+      $('exhibit-modal').classList.remove('hidden');
+    }
+
+    $('exhibit-upload-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = $('exh-upload-err');
+      errEl.style.display = 'none';
+      const fileInput = $('exh-file');
+      if (!fileInput.files || !fileInput.files[0]) {
+        errEl.textContent = 'Please select an exhibit file to upload.';
+        errEl.style.display = 'block';
+        return;
+      }
+      const btn = $('exh-upload-btn');
+      btn.disabled = true;
+      btn.textContent = 'Uploading...';
+      try {
+        const fd = new FormData();
+        fd.append('matter_code', activeMatterCode);
+        fd.append('bates_label', $('exh-bates').value.trim());
+        fd.append('title', $('exh-title').value.trim());
+        fd.append('notes', $('exh-notes').value.trim());
+        fd.append('file', fileInput.files[0]);
+        const res = await fetch('/api/timeline/exhibits', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${getAuthToken()}` },
+          body: fd,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Upload failed');
+        closeModal('exhibit-modal');
+        await fetchMatterExhibits();
+        render();
+        showToast(`Uploaded exhibit ${data.bates_label || data.id} to Timeline Vault`);
+      } catch (ex) {
+        errEl.textContent = ex.message || 'Exhibit upload failed';
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Upload to Timeline Vault';
+      }
+    });
+
+    async function previewExhibit(exhibitId) {
+      const exh = _matterExhibits.find((x) => x.id === exhibitId);
+      if (!exh) { showToast('Exhibit not found in this matter vault.'); return; }
+      const token = getAuthToken();
+      const fileUrl = `/api/timeline/exhibits/${encodeURIComponent(activeMatterCode)}/${encodeURIComponent(exh.id)}/file?token=${encodeURIComponent(token)}`;
+      $('preview-exh-title').textContent = `${exh.bates_label} — ${exh.title}`;
+      $('preview-exh-meta').textContent = `${exh.filename} (${formatBytes(exh.size_bytes)}) • Air-Gapped Timeline Exhibit Vault • Uploaded by ${exh.uploaded_by}`;
+      const dl = $('preview-exh-download');
+      dl.href = fileUrl;
+      dl.download = exh.filename;
+      const body = $('preview-exh-body');
+      const ct = String(exh.content_type || '').toLowerCase();
+      if (ct.includes('pdf')) {
+        body.innerHTML = `<iframe src="${fileUrl}" style="width:100%;height:520px;border:none;background:#fff;"></iframe>`;
+      } else if (ct.startsWith('image/')) {
+        body.innerHTML = `<img src="${fileUrl}" alt="${escHtml(exh.title)}" style="max-width:100%;max-height:520px;object-fit:contain;padding:12px;" />`;
+      } else if (ct.startsWith('text/')) {
+        body.innerHTML = `<div style="padding:20px;color:#64748b;">Loading text exhibit...</div>`;
+        try {
+          const r = await fetch(fileUrl);
+          const txt = await r.text();
+          body.innerHTML = `<pre style="margin:0;padding:18px;width:100%;max-height:520px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;color:#0f172a;background:#fff;white-space:pre-wrap;">${escHtml(txt)}</pre>`;
+        } catch {
+          body.innerHTML = `<div style="padding:24px;color:#dc2626;">Could not load exhibit preview. Use Download Copy above.</div>`;
+        }
+      } else {
+        body.innerHTML = `<div style="padding:36px;text-align:center;color:#475569;"><div style="font-weight:700;margin-bottom:6px;">${escHtml(exh.filename)}</div><div style="font-size:12.5px;margin-bottom:14px;">Inline preview is unavailable for this file type.</div><a href="${fileUrl}" download="${escHtml(exh.filename)}" class="btn btn-primary btn-sm" style="text-decoration:none;">Download Exhibit File</a></div>`;
+      }
+      $('exhibit-preview-modal').classList.remove('hidden');
+    }
+
+    async function deleteExhibit(exhibitId) {
+      const res = await fetch(`/api/timeline/exhibits/${encodeURIComponent(activeMatterCode)}/${encodeURIComponent(exhibitId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getAuthToken()}` },
+      });
+      if (res.ok) {
+        await fetchMatterExhibits();
+        render();
+        showToast('Removed exhibit from Timeline Vault');
+      }
+    }
+
+    function formatBytes(n) {
+      const b = Number(n || 0);
+      if (b < 1024) return `${b} B`;
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+      return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    // -------------------------------------------------------------------------
+    // Matter Sync & Strict Per-Matter / Per-User Access Control
+    // -------------------------------------------------------------------------
+    function loadMatters() { return Array.isArray(_apiMatters) ? _apiMatters : []; }
 
     async function syncLiveMatters(token, userObj) {
       if (!token) return;
@@ -408,12 +1153,7 @@
       const isPlatformAdmin = role.includes('admin') || role.includes('system');
       try {
         const res = await fetch('/api/matters', { headers: { Authorization: `Bearer ${token}` } });
-        if (!res.ok) {
-          _apiMatters = [];
-          _mattersChecked = true;
-          render();
-          return;
-        }
+        if (!res.ok) { _apiMatters = []; _mattersChecked = true; render(); return; }
         const list = await res.json();
         const activeList = Array.isArray(list) ? list.filter((m) => !m.archived) : [];
         const allowed = [];
@@ -441,6 +1181,10 @@
         }
         _apiMatters = allowed;
         _mattersChecked = true;
+        if (allowed.length && !allowed.some((m) => m.code === activeMatterCode)) {
+          activeMatterCode = allowed[0].code;
+        }
+        await fetchMatterExhibits();
         render();
       } catch {
         _apiMatters = [];
@@ -455,10 +1199,7 @@
       const bodyWrap = $('tl-workspace-body');
       const matters = loadMatters();
       if (!matters.length) {
-        if (sel) {
-          sel.innerHTML = `<option value="">No enabled matters assigned</option>`;
-          sel.disabled = true;
-        }
+        if (sel) { sel.innerHTML = `<option value="">No enabled matters assigned</option>`; sel.disabled = true; }
         if (_mattersChecked) {
           if (noAccess) noAccess.style.display = 'block';
           if (bodyWrap) bodyWrap.style.display = 'none';
@@ -470,163 +1211,695 @@
       if (sel) {
         sel.disabled = false;
         if (!matters.some((m) => m.code === activeMatterCode)) activeMatterCode = matters[0].code;
-        sel.innerHTML = matters.map((m) => `<option value="${m.code}" ${m.code === activeMatterCode ? 'selected' : ''}>#${m.code} — ${m.name}</option>`).join('');
+        sel.innerHTML = matters.map((m) => `<option value="${escHtml(m.code)}" ${m.code === activeMatterCode ? 'selected' : ''}>#${escHtml(m.code)} — ${escHtml(m.name)}</option>`).join('');
       }
       return true;
     }
 
-    $('matter-select')?.addEventListener('change', (e) => {
+    $('matter-select')?.addEventListener('change', async (e) => {
       activeMatterCode = e.target.value;
+      await fetchMatterExhibits();
       render();
     });
 
-    function loadEvents() {
-      try {
-        const raw = localStorage.getItem(KEY);
-        if (raw) return JSON.parse(raw);
-      } catch {}
-      return [
-        {
-          id: 'EV-1',
-          date: '2001-08-15',
-          title: 'Internal Accounting Whistleblower Memo Raised to Executive Office',
-          tag: 'Key Admission',
-          importance: 'Critical / Hot',
-          bates: 'ENRONPST_00000042',
-          witnesses: ['Ken Lay', 'Sherron Watkins'],
-          notes: 'Detailed warning flagging off-balance-sheet Raptor/Condor hedging structures and potential accounting restatement exposure.',
-        },
-        {
-          id: 'EV-2',
-          date: '2001-10-16',
-          title: 'Q3 Earnings Release & $1.01B Non-Recurring Charge Announcement',
-          tag: 'Financial & Accounting',
-          importance: 'Critical / Hot',
-          bates: 'CUST01_00000118',
-          witnesses: ['Jeff Skilling', 'Andy Fastow'],
-          notes: 'Public disclosure of third-quarter losses tied to LJM2 partnership unwinds; triggers immediate SEC informal inquiry.',
-        },
-      ];
+    // -------------------------------------------------------------------------
+    // Helpers for Dates, Statuses, Issues, & Filtering
+    // -------------------------------------------------------------------------
+    function formatFactDate(e) {
+      const p = e.precision || 'Exact';
+      if (p === 'Range' && e.endDate) return `${e.date} – ${e.endDate}`;
+      if (p === 'Circa') return `Circa ${e.date}`;
+      if (p === 'Before') return `Before ${e.date}`;
+      if (p === 'After') return `After ${e.date}`;
+      return e.date || 'Undated';
     }
-    function saveEvents(ev) { try { localStorage.setItem(KEY, JSON.stringify(ev)); } catch {} }
 
+    function statusBadgeClass(st) {
+      if (st === 'Undisputed') return 'badge-status-undisputed';
+      if (st === 'Disputed') return 'badge-status-disputed';
+      if (st === 'Needs Corroboration') return 'badge-status-corroboration';
+      if (st === 'Plaintiff Theory') return 'badge-status-theory';
+      if (st === 'Defense Rebuttal') return 'badge-status-rebuttal';
+      return 'badge-muted';
+    }
+
+    function getMatterEvents() {
+      return loadEvents()
+        .filter((e) => String(e.matter || activeMatterCode) === String(activeMatterCode))
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    }
+
+    function getFilteredEvents(events) {
+      const q = ($('tl-search')?.value || '').trim().toLowerCase();
+      const tagF = $('tl-tag-filter')?.value || 'all';
+      const statusF = $('tl-status-filter')?.value || 'all';
+      const impF = $('tl-imp-filter')?.value || 'all';
+      const fromD = $('tl-date-from')?.value || '';
+      const toD = $('tl-date-to')?.value || '';
+
+      return events.filter((e) => {
+        const tags = Array.isArray(e.tags) ? e.tags : (e.tag ? [e.tag] : []);
+        if (tagF !== 'all' && !tags.includes(tagF)) return false;
+        if (statusF !== 'all' && (e.status || 'Undisputed') !== statusF) return false;
+        if (impF !== 'all' && e.importance !== impF) return false;
+        if (fromD && e.date && e.date < fromD) return false;
+        if (toD && e.date && e.date > toD) return false;
+        if (!q) return true;
+        const exhLabels = (e.exhibitIds || []).map((id) => {
+          const x = _matterExhibits.find((m) => m.id === id);
+          return x ? `${x.bates_label} ${x.title}` : id;
+        }).join(' ');
+        const hay = `${e.date} ${e.endDate || ''} ${e.title} ${tags.join(' ')} ${e.status || ''} ${e.bates || ''} ${e.citation || ''} ${exhLabels} ${(e.witnesses || []).join(' ')} ${e.notes}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // Master Render
+    // -------------------------------------------------------------------------
     function render() {
       renderMatterSelect();
-      const events = loadEvents()
-        .filter((e) => String(e.matter || '1001') === String(activeMatterCode))
-        .sort((a, b) => a.date.localeCompare(b.date));
-      const q = ($('tl-search').value || '').trim().toLowerCase();
-      const tagF = $('tl-tag-filter').value;
-      const impF = $('tl-imp-filter').value;
+      const events = getMatterEvents();
+      const issues = loadIssues(activeMatterCode);
+      const chars = loadCharacters(activeMatterCode);
+      const questions = loadQuestions(activeMatterCode);
 
-      const filtered = events.filter((e) => {
-        if (tagF !== 'all' && e.tag !== tagF) return false;
-        if (impF !== 'all' && e.importance !== impF) return false;
-        if (!q) return true;
-        return `${e.date} ${e.title} ${e.tag} ${e.bates} ${(e.witnesses || []).join(' ')} ${e.notes}`.toLowerCase().includes(q);
-      });
+      // Keep issue filter dropdown synced with matter issues
+      const tagSel = $('tl-tag-filter');
+      if (tagSel) {
+        const cur = tagSel.value || 'all';
+        tagSel.innerHTML = `<option value="all">All Issues</option>` + issues.map((i) => `<option value="${escHtml(i.name)}">${escHtml(i.name)}</option>`).join('');
+        tagSel.value = issues.some((i) => i.name === cur) ? cur : 'all';
+      }
 
-      $('nav-tl-cnt').textContent = events.length;
+      const filtered = getFilteredEvents(events);
+
+      // Build witness map across both explicit profiles and event mentions
       const witMap = new Map();
+      chars.forEach((c) => witMap.set(c.name, []));
       events.forEach((e) => (e.witnesses || []).forEach((w) => {
         const k = w.trim();
         if (!k) return;
         if (!witMap.has(k)) witMap.set(k, []);
         witMap.get(k).push(e);
       }));
+
+      // Update Rail Badges & KPIs
+      $('nav-tl-cnt').textContent = events.length;
+      $('nav-exh-cnt').textContent = _matterExhibits.length;
       $('nav-wit-cnt').textContent = witMap.size;
+      $('nav-iss-cnt').textContent = issues.length;
+      $('nav-q-cnt').textContent = questions.filter((q) => q.status !== 'Answered').length;
 
-      $('timeline-rail').innerHTML = filtered.length ? filtered.map((e) => `
-        <article class="tl-card">
-          <div class="tl-dot ${e.importance === 'Critical / Hot' ? 'hot' : ''}"></div>
-          <div class="tl-head">
-            <div>
-              <div class="tl-date">${e.date}</div>
-              <div class="tl-title">${e.title.replace(/</g, '&lt;')}</div>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${e.importance === 'Critical / Hot' ? '<span class="badge badge-hot">Critical / Hot</span>' : ''}
-              <span class="badge badge-tag">${e.tag}</span>
-            </div>
-          </div>
-          <div class="tl-body">${e.notes.replace(/</g, '&lt;')}</div>
-          <div class="tl-meta">
-            ${e.bates ? `<span class="badge badge-bates">Exhibit: ${e.bates.replace(/</g, '&lt;')}</span>` : ''}
-            ${(e.witnesses || []).map((w) => `<span class="badge badge-wit">${w.replace(/</g, '&lt;')}</span>`).join('')}
-          </div>
-        </article>
-      `).join('') : '<div class="card" style="padding:20px;color:#64748b;">No chronology events match the current filter.</div>';
+      $('kpi-facts').textContent = events.length;
+      $('kpi-disputed').textContent = events.filter((e) => e.status === 'Disputed' || e.importance === 'Critical / Hot').length;
+      $('kpi-exhibits').textContent = _matterExhibits.length;
+      $('kpi-people').textContent = witMap.size;
+      $('kpi-questions').textContent = questions.filter((q) => q.status !== 'Answered').length;
 
-      $('witness-binders-wrap').innerHTML = Array.from(witMap.entries()).map(([wit, list]) => `
-        <section class="card">
-          <div class="card-hdr">
-            <h2>Witness Exhibit Binder — ${wit.replace(/</g, '&lt;')}</h2>
-            <span class="badge badge-tag">${list.length} Linked Exhibit(s)</span>
-          </div>
-          <table>
-            <thead><tr><th>Date</th><th>Bates / Exhibit</th><th>Event Headline</th><th>Issue Tag</th></tr></thead>
-            <tbody>
-              ${list.map((e) => `
-                <tr>
-                  <td style="white-space:nowrap;"><strong>${e.date}</strong></td>
-                  <td><span class="badge badge-bates">${e.bates || '—'}</span></td>
-                  <td>${e.title.replace(/</g, '&lt;')}</td>
-                  <td><span class="badge badge-tag">${e.tag}</span></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </section>
-      `).join('') || '<div class="card" style="padding:20px;color:#64748b;">No witnesses linked yet.</div>';
+      renderChronologyList(filtered, issues);
+      renderVisualTimeline(filtered, issues);
+      renderExhibitsVault(events);
+      renderCharactersView(chars, witMap);
+      renderIssuesView(issues, events);
+      renderQuestionsView(questions, events);
+
+      // Toggle list vs visual timeline panel
+      $('timeline-rail').style.display = _displayMode === 'list' ? 'flex' : 'none';
+      $('visual-timeline-panel').style.display = _displayMode === 'visual' ? 'block' : 'none';
+      $('tl-mode-switch').style.display = _activeView === 'chronology' ? 'inline-flex' : 'none';
     }
 
-    document.querySelectorAll('.nav-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        document.querySelectorAll('.nav-btn').forEach((x) => x.classList.remove('active'));
-        b.classList.add('active');
-        $('view-chronology').style.display = b.dataset.view === 'chronology' ? 'block' : 'none';
-        $('view-witnesses').style.display = b.dataset.view === 'witnesses' ? 'block' : 'none';
+    function renderExhibitChips(e) {
+      const parts = [];
+      (e.exhibitIds || []).forEach((id) => {
+        const exh = _matterExhibits.find((x) => x.id === id);
+        if (exh) {
+          parts.push(`<button type="button" class="badge-exhibit-btn" onclick="previewExhibit('${escHtml(exh.id)}')" title="Open standalone Timeline vault copy">${escHtml(exh.bates_label)}</button>`);
+        }
       });
+      if (e.bates) {
+        parts.push(`<span class="badge badge-bates">Ref: ${escHtml(e.bates)}</span>`);
+      }
+      if (e.citation) {
+        parts.push(`<span class="badge badge-cite">${escHtml(e.citation)}</span>`);
+      }
+      return parts.join('');
+    }
+
+    function renderChronologyList(filtered, issues) {
+      const issueColor = (name) => (issues.find((i) => i.name === name)?.color || '#1e40af');
+      $('timeline-rail').innerHTML = filtered.length ? filtered.map((e) => {
+        const tags = Array.isArray(e.tags) ? e.tags : (e.tag ? [e.tag] : []);
+        const dotCls = e.importance === 'Critical / Hot' ? 'hot' : (e.status === 'Disputed' ? 'disputed' : '');
+        return `
+          <article class="tl-card">
+            <div class="tl-dot ${dotCls}"></div>
+            <div class="tl-head">
+              <div>
+                <div class="tl-date">${escHtml(formatFactDate(e))}</div>
+                <div class="tl-title">${escHtml(e.title)}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <span class="badge ${statusBadgeClass(e.status || 'Undisputed')}">${escHtml(e.status || 'Undisputed')}</span>
+                ${e.importance === 'Critical / Hot' ? '<span class="badge badge-hot">Critical / Hot</span>' : ''}
+                ${tags.map((t) => `<span class="badge badge-tag" style="border-left:3px solid ${escHtml(issueColor(t))};">${escHtml(t)}</span>`).join('')}
+                <div class="tl-card-actions">
+                  <button type="button" class="btn btn-xs" onclick="openEventModal('${escHtml(e.id)}')">Edit</button>
+                  <button type="button" class="btn btn-xs btn-danger" onclick="deleteEvent('${escHtml(e.id)}')">Delete</button>
+                </div>
+              </div>
+            </div>
+            <div class="tl-body">${escHtml(e.notes)}</div>
+            <div class="tl-meta">
+              ${renderExhibitChips(e)}
+              ${(e.witnesses || []).map((w) => `<span class="badge badge-wit" onclick="filterByPerson('${escHtml(w)}')" title="Filter timeline by ${escHtml(w)}">${escHtml(w)}</span>`).join('')}
+            </div>
+          </article>
+        `;
+      }).join('') : '<div class="card" style="padding:24px;color:#64748b;text-align:center;">No chronology facts match the current filter.</div>';
+    }
+
+    function renderVisualTimeline(filtered, issues) {
+      const issueColor = (name) => (issues.find((i) => i.name === name)?.color || '#1e40af');
+      $('visual-tl-legend').innerHTML = issues.slice(0, 6).map((i) =>
+        `<span><span class="legend-dot" style="background:${escHtml(i.color)};"></span>${escHtml(i.name)}</span>`
+      ).join('');
+
+      const track = $('visual-tl-track');
+      if (!filtered.length) {
+        track.innerHTML = '<div style="width:100%;text-align:center;color:#64748b;padding:40px 0;">No facts match the current filter.</div>';
+        return;
+      }
+
+      const nodesHtml = filtered.map((e, idx) => {
+        const tags = Array.isArray(e.tags) ? e.tags : (e.tag ? [e.tag] : []);
+        const color = e.importance === 'Critical / Hot' ? '#dc2626' : issueColor(tags[0]);
+        const pos = idx % 2 === 0 ? 'top' : 'bottom';
+        const zoomCls = _visualZoom === 'compact' ? 'compact' : (_visualZoom === 'detailed' ? 'detailed' : '');
+        return `
+          <div class="v-node ${pos} ${zoomCls}" onclick="openEventModal('${escHtml(e.id)}')">
+            <div class="v-node-card" style="border-top-color:${escHtml(color)};">
+              <div class="v-node-date">${escHtml(formatFactDate(e))}</div>
+              <div class="v-node-title">${escHtml(e.title)}</div>
+              ${_visualZoom === 'detailed' ? `<div style="font-size:11.5px;color:#475569;margin-top:4px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escHtml(e.notes)}</div>` : ''}
+              <div class="v-node-meta">
+                <span class="badge ${statusBadgeClass(e.status || 'Undisputed')}" style="font-size:10px;padding:2px 7px;">${escHtml(e.status || 'Undisputed')}</span>
+                ${tags[0] ? `<span class="badge badge-tag" style="font-size:10px;padding:2px 7px;">${escHtml(tags[0])}</span>` : ''}
+              </div>
+            </div>
+            <div class="v-node-stem"></div>
+            <div class="v-node-pin" style="background:${escHtml(color)};box-shadow:0 0 0 2px ${escHtml(color)};"></div>
+          </div>
+        `;
+      }).join('');
+
+      track.innerHTML = `<div class="visual-tl-axis"></div><div class="visual-tl-nodes">${nodesHtml}</div>`;
+    }
+
+    function renderExhibitsVault(events) {
+      $('exhibit-vault-count').textContent = `${_matterExhibits.length} Exhibit${_matterExhibits.length === 1 ? '' : 's'}`;
+      const tbody = $('exhibits-tbody');
+      if (!_matterExhibits.length) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:28px;">No standalone exhibits uploaded for Matter #${escHtml(activeMatterCode)} yet. Click <strong>+ Upload Exhibit</strong> to add PDFs, images, or transcripts.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = _matterExhibits.map((exh) => {
+        const linked = events.filter((e) => (e.exhibitIds || []).includes(exh.id));
+        const dt = exh.uploaded_at ? new Date(exh.uploaded_at).toLocaleDateString() : '';
+        return `
+          <tr>
+            <td><button type="button" class="badge-exhibit-btn" onclick="previewExhibit('${escHtml(exh.id)}')">${escHtml(exh.bates_label)}</button></td>
+            <td>
+              <div style="font-weight:600;color:#0f172a;">${escHtml(exh.title)}</div>
+              <div style="font-size:11.5px;color:#64748b;">${escHtml(exh.filename)} (${formatBytes(exh.size_bytes)})</div>
+              ${exh.notes ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;">${escHtml(exh.notes)}</div>` : ''}
+            </td>
+            <td><span class="badge badge-tag">${linked.length} Fact${linked.length === 1 ? '' : 's'}</span></td>
+            <td style="font-size:11.5px;color:#64748b;white-space:nowrap;">${escHtml(dt)}<br/>${escHtml(exh.uploaded_by)}</td>
+            <td style="white-space:nowrap;">
+              <button type="button" class="btn btn-xs" onclick="previewExhibit('${escHtml(exh.id)}')">Preview</button>
+              <button type="button" class="btn btn-xs btn-danger" onclick="deleteExhibit('${escHtml(exh.id)}')">Delete</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderCharactersView(chars, witMap) {
+      const charByName = new Map(chars.map((c) => [c.name.toLowerCase(), c]));
+      const allNames = Array.from(witMap.keys());
+
+      $('characters-grid').innerHTML = allNames.map((name) => {
+        const prof = charByName.get(name.toLowerCase()) || { id: '', name, type: 'Person', role: 'Linked Witness', affiliation: '', notes: '' };
+        const linked = witMap.get(name) || [];
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'P';
+        return `
+          <div class="profile-card">
+            <div class="profile-head">
+              <div style="display:flex;gap:10px;align-items:center;">
+                <div class="profile-avatar ${prof.type === 'Organization' ? 'org' : ''}">${escHtml(initials)}</div>
+                <div>
+                  <div style="font-weight:700;font-size:14.5px;color:#0f172a;">${escHtml(prof.name)}</div>
+                  <div style="font-size:12px;color:#64748b;">${escHtml(prof.role || prof.type)}${prof.affiliation ? ` — ${escHtml(prof.affiliation)}` : ''}</div>
+                </div>
+              </div>
+              <span class="badge badge-tag">${linked.length} Fact${linked.length === 1 ? '' : 's'}</span>
+            </div>
+            ${prof.notes ? `<div style="font-size:12.5px;color:#334155;line-height:1.45;">${escHtml(prof.notes)}</div>` : ''}
+            <div style="display:flex;gap:6px;margin-top:auto;padding-top:6px;">
+              <button type="button" class="btn btn-xs" onclick="filterByPerson('${escHtml(prof.name)}')">View Facts</button>
+              ${prof.id ? `<button type="button" class="btn btn-xs" onclick="openCharacterModal('${escHtml(prof.id)}')">Edit Profile</button>` : `<button type="button" class="btn btn-xs" onclick="openCharacterModal('', '${escHtml(prof.name)}')">Complete Profile</button>`}
+              ${prof.id ? `<button type="button" class="btn btn-xs btn-danger" onclick="deleteCharacter('${escHtml(prof.id)}')">Delete</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('') || '<div class="card" style="padding:20px;color:#64748b;">No characters or witnesses added yet.</div>';
+
+      // Witness Exhibit Binders Table
+      $('witness-binders-wrap').innerHTML = allNames.filter((n) => (witMap.get(n) || []).length > 0).map((wit) => {
+        const list = witMap.get(wit);
+        return `
+          <section class="card">
+            <div class="card-hdr">
+              <h2>Witness Exhibit Binder — ${escHtml(wit)}</h2>
+              <span class="badge badge-tag">${list.length} Linked Event${list.length === 1 ? '' : 's'}</span>
+            </div>
+            <table>
+              <thead><tr><th>Date</th><th>Status</th><th>Exhibits / Citations</th><th>Fact Headline</th></tr></thead>
+              <tbody>
+                ${list.map((e) => `
+                  <tr>
+                    <td style="white-space:nowrap;"><strong>${escHtml(formatFactDate(e))}</strong></td>
+                    <td><span class="badge ${statusBadgeClass(e.status || 'Undisputed')}">${escHtml(e.status || 'Undisputed')}</span></td>
+                    <td>${renderExhibitChips(e) || '<span style="color:#94a3b8;">—</span>'}</td>
+                    <td>${escHtml(e.title)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </section>
+        `;
+      }).join('');
+    }
+
+    function renderIssuesView(issues, events) {
+      $('issues-total-badge').textContent = `${issues.length} Issue${issues.length === 1 ? '' : 's'}`;
+      $('issues-tbody').innerHTML = issues.map((iss) => {
+        const linked = events.filter((e) => (Array.isArray(e.tags) ? e.tags : [e.tag]).includes(iss.name));
+        const undisp = linked.filter((e) => (e.status || 'Undisputed') === 'Undisputed').length;
+        const disp = linked.filter((e) => e.status === 'Disputed').length;
+        const other = Math.max(0, linked.length - undisp - disp);
+        const total = Math.max(1, linked.length);
+        return `
+          <tr>
+            <td>
+              <div style="font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
+                <span class="legend-dot" style="background:${escHtml(iss.color)};margin:0;"></span>
+                ${escHtml(iss.name)}
+              </div>
+              ${iss.notes ? `<div style="font-size:11.5px;color:#64748b;margin-top:2px;">${escHtml(iss.notes)}</div>` : ''}
+            </td>
+            <td><span class="badge badge-muted">${escHtml(iss.parent || 'General')}</span></td>
+            <td><strong>${linked.length}</strong></td>
+            <td style="min-width:190px;">
+              <div class="issue-bar-bg">
+                <div class="issue-bar-undisp" style="width:${(undisp / total) * 100}%"></div>
+                <div class="issue-bar-disp" style="width:${(disp / total) * 100}%"></div>
+                <div class="issue-bar-other" style="width:${(other / total) * 100}%"></div>
+              </div>
+              <div style="font-size:11px;color:#64748b;margin-top:4px;">${undisp} Undisputed • ${disp} Disputed • ${other} Other</div>
+            </td>
+            <td style="white-space:nowrap;">
+              <button type="button" class="btn btn-xs" onclick="filterByIssue('${escHtml(iss.name)}')">Filter Facts</button>
+              <button type="button" class="btn btn-xs btn-danger" onclick="deleteIssue('${escHtml(iss.id)}')">Delete</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderQuestionsView(questions, events) {
+      $('questions-total-badge').textContent = `${questions.length} Question${questions.length === 1 ? '' : 's'}`;
+      const tbody = $('questions-tbody');
+      if (!questions.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">No open questions or deposition examination points logged yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = questions.map((q) => {
+        const fact = events.find((e) => e.id === q.factId);
+        const exh = _matterExhibits.find((x) => x.id === q.exhibitId);
+        const stCls = q.status === 'Answered' ? 'badge-status-undisputed' : (q.status === 'Depo Ready' ? 'badge-tag' : 'badge-status-corroboration');
+        return `
+          <tr>
+            <td style="white-space:nowrap;"><span class="badge ${stCls}">${escHtml(q.status)}</span></td>
+            <td>
+              <div style="font-weight:600;color:#0f172a;line-height:1.45;">${escHtml(q.text)}</div>
+              ${q.answer ? `<div style="font-size:12px;color:#047857;margin-top:4px;"><strong>Answer:</strong> ${escHtml(q.answer)}</div>` : ''}
+            </td>
+            <td>${q.witness ? `<span class="badge badge-wit" onclick="filterByPerson('${escHtml(q.witness)}')">${escHtml(q.witness)}</span>` : '<span style="color:#94a3b8;">—</span>'}</td>
+            <td>
+              ${fact ? `<div style="font-size:12px;font-weight:600;color:#334155;">${escHtml(fact.date)} — ${escHtml(fact.title)}</div>` : ''}
+              ${exh ? `<button type="button" class="badge-exhibit-btn" style="margin-top:4px;" onclick="previewExhibit('${escHtml(exh.id)}')">${escHtml(exh.bates_label)}</button>` : ''}
+              ${!fact && !exh ? '<span style="color:#94a3b8;">—</span>' : ''}
+            </td>
+            <td style="white-space:nowrap;">
+              <button type="button" class="btn btn-xs" onclick="openQuestionModal('${escHtml(q.id)}')">Edit</button>
+              <button type="button" class="btn btn-xs btn-danger" onclick="deleteQuestion('${escHtml(q.id)}')">Delete</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // -------------------------------------------------------------------------
+    // Quick Cross-Filters
+    // -------------------------------------------------------------------------
+    function switchView(v) {
+      _activeView = v;
+      closeFlyouts();
+      document.querySelectorAll('.nav-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+      ['chronology', 'exhibits', 'characters', 'issues', 'questions'].forEach((id) => {
+        const el = $(`view-${id}`);
+        if (el) el.style.display = id === v ? 'block' : 'none';
+      });
+      const titles = {
+        chronology: ['Master Case Chronology & Storybuilder', 'Air-gapped legal chronology with standalone exhibits, visual timeline mode, cast of characters, issue trees, and deposition outlines.'],
+        exhibits: ['Standalone Exhibit Vault', 'Upload and preview matter exhibits stored strictly inside Timeline — completely air-gapped from Discovery.'],
+        characters: ['Cast of Characters & Witness Binders', 'Structured People and Organizations directory auto-linked to chronology facts and exhibits.'],
+        issues: ['Legal Issues & Proof Matrix', 'CaseMap-style legal elements tree tracking undisputed vs. disputed factual coverage.'],
+        questions: ['Open Questions & Deposition Outlines', 'Track investigative leads, unanswered proof gaps, and witness examination outlines.'],
+      };
+      $('view-heading').textContent = titles[v][0];
+      $('view-subtitle').textContent = titles[v][1];
+      $('tl-mode-switch').style.display = v === 'chronology' ? 'inline-flex' : 'none';
+    }
+
+    function filterByPerson(name) {
+      switchView('chronology');
+      $('tl-search').value = name;
+      render();
+    }
+
+    function filterByIssue(issueName) {
+      switchView('chronology');
+      $('tl-tag-filter').value = issueName;
+      render();
+    }
+
+    // -------------------------------------------------------------------------
+    // CRUD Modals: Facts, Characters, Issues, Questions
+    // -------------------------------------------------------------------------
+    function renderModalPickers() {
+      const issues = loadIssues(activeMatterCode);
+      $('ev-issues-picker').innerHTML = issues.map((i) => {
+        const sel = _selectedModalIssues.has(i.name);
+        return `<button type="button" class="chip-toggle ${sel ? 'selected' : ''}" onclick="toggleModalIssue('${escHtml(i.name)}')">${escHtml(i.name)}</button>`;
+      }).join('');
+
+      $('ev-exhibits-picker').innerHTML = _matterExhibits.length ? _matterExhibits.map((exh) => {
+        const sel = _selectedModalExhibits.has(exh.id);
+        return `<button type="button" class="chip-toggle ${sel ? 'selected' : ''}" onclick="toggleModalExhibit('${escHtml(exh.id)}')">${escHtml(exh.bates_label)}</button>`;
+      }).join('') : '<span style="font-size:11.5px;color:#64748b;">No exhibits in Timeline Vault yet (upload in Exhibits tab).</span>';
+    }
+
+    function toggleModalIssue(name) {
+      if (_selectedModalIssues.has(name)) _selectedModalIssues.delete(name);
+      else _selectedModalIssues.add(name);
+      renderModalPickers();
+    }
+    function toggleModalExhibit(id) {
+      if (_selectedModalExhibits.has(id)) _selectedModalExhibits.delete(id);
+      else _selectedModalExhibits.add(id);
+      renderModalPickers();
+    }
+
+    $('ev-precision').addEventListener('change', (e) => {
+      $('ev-end-date-wrap').style.display = e.target.value === 'Range' ? 'flex' : 'none';
     });
 
-    $('tl-search').addEventListener('input', render);
-    $('tl-tag-filter').addEventListener('change', render);
-    $('tl-imp-filter').addEventListener('change', render);
-    $('btn-add-event').addEventListener('click', () => $('add-event-modal').classList.remove('hidden'));
-    $('close-add-event').addEventListener('click', () => $('add-event-modal').classList.add('hidden'));
-    $('cancel-add-event').addEventListener('click', () => $('add-event-modal').classList.add('hidden'));
+    function openEventModal(editId = '') {
+      $('add-event-form').reset();
+      _selectedModalIssues.clear();
+      _selectedModalExhibits.clear();
+      if (editId) {
+        const ev = loadEvents().find((x) => x.id === editId);
+        if (ev) {
+          $('event-modal-title').textContent = 'Edit Chronology Fact';
+          $('ev-id').value = ev.id;
+          $('ev-precision').value = ev.precision || 'Exact';
+          $('ev-date').value = ev.date || '';
+          $('ev-end-date').value = ev.endDate || '';
+          $('ev-end-date-wrap').style.display = ev.precision === 'Range' ? 'flex' : 'none';
+          $('ev-status').value = ev.status || 'Undisputed';
+          $('ev-imp').value = ev.importance || 'Key Fact';
+          $('ev-citation').value = ev.citation || '';
+          $('ev-title').value = ev.title || '';
+          $('ev-bates').value = ev.bates || '';
+          $('ev-witnesses').value = (ev.witnesses || []).join(', ');
+          $('ev-notes').value = ev.notes || '';
+          (Array.isArray(ev.tags) ? ev.tags : (ev.tag ? [ev.tag] : [])).forEach((t) => _selectedModalIssues.add(t));
+          (ev.exhibitIds || []).forEach((id) => _selectedModalExhibits.add(id));
+        }
+      } else {
+        $('event-modal-title').textContent = 'Add Fact / Chronology Event';
+        $('ev-id').value = '';
+        $('ev-end-date-wrap').style.display = 'none';
+        const firstIss = loadIssues(activeMatterCode)[0]?.name;
+        if (firstIss) _selectedModalIssues.add(firstIss);
+      }
+      renderModalPickers();
+      $('add-event-modal').classList.remove('hidden');
+    }
 
     $('add-event-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const events = loadEvents();
-      events.push({
-        id: `EV-${Date.now()}`,
+      const editId = $('ev-id').value;
+      const tags = Array.from(_selectedModalIssues);
+      if (!tags.length) tags.push('Key Admission');
+      const payload = {
+        id: editId || `EV-${Date.now()}`,
         matter: activeMatterCode,
+        precision: $('ev-precision').value,
         date: $('ev-date').value,
+        endDate: $('ev-precision').value === 'Range' ? $('ev-end-date').value : '',
+        status: $('ev-status').value,
         importance: $('ev-imp').value,
+        citation: $('ev-citation').value.trim(),
         title: $('ev-title').value.trim(),
-        tag: $('ev-tag').value,
+        tags,
+        tag: tags[0],
         bates: $('ev-bates').value.trim(),
+        exhibitIds: Array.from(_selectedModalExhibits),
         witnesses: $('ev-witnesses').value.split(',').map((x) => x.trim()).filter(Boolean),
         notes: $('ev-notes').value.trim(),
-      });
+      };
+      const idx = events.findIndex((x) => x.id === payload.id);
+      if (idx >= 0) events[idx] = payload;
+      else events.push(payload);
       saveEvents(events);
-      $('add-event-modal').classList.add('hidden');
-      $('add-event-form').reset();
+      closeModal('add-event-modal');
       render();
+      showToast(editId ? 'Updated chronology fact' : 'Added fact to chronology');
     });
 
-    $('btn-export-tl-csv').addEventListener('click', () => {
-      const events = loadEvents().sort((a, b) => a.date.localeCompare(b.date));
+    function deleteEvent(id) {
+      const next = loadEvents().filter((x) => x.id !== id);
+      saveEvents(next);
+      render();
+      showToast('Deleted chronology fact');
+    }
+
+    function openCharacterModal(editId = '', prefillName = '') {
+      $('character-form').reset();
+      if (editId) {
+        const c = loadCharacters(activeMatterCode).find((x) => x.id === editId);
+        if (c) {
+          $('char-modal-title').textContent = 'Edit Profile';
+          $('char-id').value = c.id;
+          $('char-name').value = c.name;
+          $('char-type').value = c.type || 'Person';
+          $('char-role').value = c.role || '';
+          $('char-affil').value = c.affiliation || '';
+          $('char-notes').value = c.notes || '';
+        }
+      } else {
+        $('char-modal-title').textContent = 'Add Person or Organization';
+        $('char-id').value = '';
+        if (prefillName) $('char-name').value = prefillName;
+      }
+      $('character-modal').classList.remove('hidden');
+    }
+
+    $('character-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const list = loadCharacters(activeMatterCode);
+      const id = $('char-id').value || `CHR-${Date.now()}`;
+      const rec = {
+        id,
+        name: $('char-name').value.trim(),
+        type: $('char-type').value,
+        role: $('char-role').value.trim(),
+        affiliation: $('char-affil').value.trim(),
+        notes: $('char-notes').value.trim(),
+      };
+      const idx = list.findIndex((x) => x.id === id);
+      if (idx >= 0) list[idx] = rec;
+      else list.push(rec);
+      saveCharacters(activeMatterCode, list);
+      closeModal('character-modal');
+      render();
+      showToast(`Saved profile for ${rec.name}`);
+    });
+
+    function deleteCharacter(id) {
+      saveCharacters(activeMatterCode, loadCharacters(activeMatterCode).filter((x) => x.id !== id));
+      render();
+      showToast('Removed character profile');
+    }
+
+    function openIssueModal() {
+      $('issue-form').reset();
+      $('issue-modal').classList.remove('hidden');
+    }
+
+    $('issue-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const list = loadIssues(activeMatterCode);
+      list.push({
+        id: `ISS-${Date.now()}`,
+        name: $('iss-name').value.trim(),
+        parent: $('iss-parent').value.trim() || 'General',
+        color: $('iss-color').value,
+        notes: $('iss-notes').value.trim(),
+      });
+      saveIssues(activeMatterCode, list);
+      closeModal('issue-modal');
+      render();
+      showToast('Added legal issue');
+    });
+
+    function deleteIssue(id) {
+      saveIssues(activeMatterCode, loadIssues(activeMatterCode).filter((x) => x.id !== id));
+      render();
+      showToast('Deleted legal issue');
+    }
+
+    function openQuestionModal(editId = '') {
+      $('question-form').reset();
+      const events = getMatterEvents();
+      $('q-fact').innerHTML = `<option value="">None</option>` + events.map((e) => `<option value="${escHtml(e.id)}">${escHtml(e.date)} — ${escHtml(e.title)}</option>`).join('');
+      $('q-exhibit').innerHTML = `<option value="">None</option>` + _matterExhibits.map((x) => `<option value="${escHtml(x.id)}">${escHtml(x.bates_label)} — ${escHtml(x.title)}</option>`).join('');
+      if (editId) {
+        const q = loadQuestions(activeMatterCode).find((x) => x.id === editId);
+        if (q) {
+          $('q-modal-title').textContent = 'Edit Question / Deposition Point';
+          $('q-id').value = q.id;
+          $('q-status').value = q.status || 'Open';
+          $('q-witness').value = q.witness || '';
+          $('q-text').value = q.text || '';
+          $('q-fact').value = q.factId || '';
+          $('q-exhibit').value = q.exhibitId || '';
+          $('q-answer').value = q.answer || '';
+        }
+      } else {
+        $('q-modal-title').textContent = 'Add Open Question / Deposition Point';
+        $('q-id').value = '';
+      }
+      $('question-modal').classList.remove('hidden');
+    }
+
+    $('question-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const list = loadQuestions(activeMatterCode);
+      const id = $('q-id').value || `Q-${Date.now()}`;
+      const rec = {
+        id,
+        status: $('q-status').value,
+        witness: $('q-witness').value.trim(),
+        text: $('q-text').value.trim(),
+        factId: $('q-fact').value,
+        exhibitId: $('q-exhibit').value,
+        answer: $('q-answer').value.trim(),
+      };
+      const idx = list.findIndex((x) => x.id === id);
+      if (idx >= 0) list[idx] = rec;
+      else list.unshift(rec);
+      saveQuestions(activeMatterCode, list);
+      closeModal('question-modal');
+      render();
+      showToast('Saved question / deposition point');
+    });
+
+    function deleteQuestion(id) {
+      saveQuestions(activeMatterCode, loadQuestions(activeMatterCode).filter((x) => x.id !== id));
+      render();
+      showToast('Deleted question');
+    }
+
+    // -------------------------------------------------------------------------
+    // Filtered CSV Export
+    // -------------------------------------------------------------------------
+    function exportFilteredCsv() {
+      const filtered = getFilteredEvents(getMatterEvents());
       const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const lines = [['Date', 'Importance', 'Title', 'Issue Tag', 'Bates / Exhibit', 'Witnesses', 'Narrative Notes'].map(esc).join(',')];
-      events.forEach((e) => lines.push([e.date, e.importance, e.title, e.tag, e.bates, (e.witnesses || []).join('; '), e.notes].map(esc).join(',')));
+      const headers = ['Date', 'Precision', 'End Date', 'Status', 'Importance', 'Headline', 'Issues', 'Vault Exhibits', 'Bates Ref', 'Transcript Citation', 'Witnesses', 'Narrative Notes'];
+      const lines = [headers.map(esc).join(',')];
+      filtered.forEach((e) => {
+        const tags = Array.isArray(e.tags) ? e.tags : (e.tag ? [e.tag] : []);
+        const exhs = (e.exhibitIds || []).map((id) => _matterExhibits.find((x) => x.id === id)?.bates_label || id).join('; ');
+        lines.push([
+          e.date, e.precision || 'Exact', e.endDate || '', e.status || 'Undisputed', e.importance,
+          e.title, tags.join('; '), exhs, e.bates || '', e.citation || '', (e.witnesses || []).join('; '), e.notes,
+        ].map(esc).join(','));
+      });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }));
-      a.download = `tracer_case_chronology_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `tracer_timeline_matter_${activeMatterCode}_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
+      showToast(`Exported ${filtered.length} filtered fact(s) to CSV`);
+    }
+
+    // -------------------------------------------------------------------------
+    // Event Listeners & Navigation
+    // -------------------------------------------------------------------------
+    document.querySelectorAll('.nav-btn[data-view]').forEach((b) => {
+      b.addEventListener('click', () => switchView(b.dataset.view));
+    });
+    document.querySelectorAll('#tl-mode-switch .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        _displayMode = b.dataset.mode;
+        document.querySelectorAll('#tl-mode-switch .seg-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === _displayMode));
+        render();
+      });
+    });
+    document.querySelectorAll('[data-zoom]').forEach((b) => {
+      b.addEventListener('click', () => {
+        _visualZoom = b.dataset.zoom;
+        document.querySelectorAll('[data-zoom]').forEach((x) => x.classList.toggle('active', x.dataset.zoom === _visualZoom));
+        render();
+      });
     });
 
+    ['tl-search', 'tl-tag-filter', 'tl-status-filter', 'tl-imp-filter', 'tl-date-from', 'tl-date-to'].forEach((id) => {
+      $(id)?.addEventListener(id === 'tl-search' ? 'input' : 'change', render);
+    });
+    $('tl-clear-filters')?.addEventListener('click', () => {
+      $('tl-search').value = '';
+      $('tl-tag-filter').value = 'all';
+      $('tl-status-filter').value = 'all';
+      $('tl-imp-filter').value = 'all';
+      $('tl-date-from').value = '';
+      $('tl-date-to').value = '';
+      render();
+    });
+    $('btn-add-event').addEventListener('click', () => openEventModal());
+    $('btn-export-tl-csv').addEventListener('click', exportFilteredCsv);
+
+    // -------------------------------------------------------------------------
+    // Auth & Topbar User Pill
+    // -------------------------------------------------------------------------
     function applyTlUserBadge(u) {
       const displayName = u.name || u.email || 'Account';
       const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'U';
@@ -642,7 +1915,24 @@
     });
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.user-menu-wrap')) $('tl-user-dropdown')?.classList.add('hidden');
+      if (!e.target.closest('.flyout-menu') && !e.target.closest('.icon-rail')) closeFlyouts();
     });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeFlyouts();
+        document.querySelectorAll('.backdrop').forEach((m) => m.classList.add('hidden'));
+      }
+    });
+    document.querySelectorAll('.rail-btn[data-flyout]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = $(btn.dataset.flyout);
+        const wasOpen = target && !target.classList.contains('hidden');
+        closeFlyouts();
+        if (target && !wasOpen) target.classList.remove('hidden');
+      });
+    });
+
     async function checkTlAuth() {
       try {
         const raw = sessionStorage.getItem('tracer_timeline_user');
@@ -670,6 +1960,7 @@
       $('tl-login-gate').style.display = 'flex';
       return false;
     }
+
     $('tl-login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const err = $('tl-err');
@@ -694,33 +1985,12 @@
         err.style.display = 'block';
       }
     });
+
     $('tl-signout-btn').addEventListener('click', () => {
       sessionStorage.removeItem('tracer_timeline_user');
       checkTlAuth();
     });
-    (function initTlRail() {
-      const closeFlyouts = () => document.querySelectorAll('.flyout-menu').forEach((f) => f.classList.add('hidden'));
-      document.querySelectorAll('.rail-btn[data-flyout]').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const target = $(btn.dataset.flyout);
-          const wasOpen = target && !target.classList.contains('hidden');
-          closeFlyouts();
-          if (target && !wasOpen) target.classList.remove('hidden');
-        });
-      });
-      document.querySelectorAll('.nav-btn[data-view]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          closeFlyouts();
-          const v = btn.dataset.view;
-          document.querySelectorAll('.nav-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
-        });
-      });
-      document.addEventListener('click', (e) => {
-        if (!e.target.closest('.flyout-menu') && !e.target.closest('.icon-rail')) closeFlyouts();
-      });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFlyouts(); });
-    })();
+
     checkTlAuth();
     render();
   </script>

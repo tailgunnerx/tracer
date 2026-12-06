@@ -29,6 +29,7 @@ pub struct DiscoveryState {
     pub internal_service_key: String,
     pub desk_internal_url: String,
     pub http: reqwest::Client,
+    pub timeline_exhibits_dir: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -175,6 +176,19 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/jobs/:job_id", get(get_job))
         .route("/api/overlays", get(list_overlays).post(apply_overlay))
         .route("/api/overlays/:overlay_id/rollback", post(rollback_overlay))
+        // Standalone Air-Gapped Timeline Exhibit Vault (zero queries to Discovery documents/blobs)
+        .route(
+            "/api/timeline/exhibits",
+            get(list_timeline_exhibits).post(upload_timeline_exhibit),
+        )
+        .route(
+            "/api/timeline/exhibits/:matter_code/:exhibit_id/file",
+            get(get_timeline_exhibit_file),
+        )
+        .route(
+            "/api/timeline/exhibits/:matter_code/:exhibit_id",
+            delete(delete_timeline_exhibit),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(256 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(state);
@@ -1685,12 +1699,19 @@ async fn main() -> Result<()> {
     let engine = Arc::new(VaultEngine::open(&data_dir)?);
     // Clean-slate startup: do not auto-seed demo matters or sample documents.
 
+    let timeline_exhibits_dir = PathBuf::from(
+        std::env::var("TIMELINE_EXHIBITS_DIR")
+            .unwrap_or_else(|_| format!("{data_dir}/timeline_exhibits")),
+    );
+    let _ = std::fs::create_dir_all(&timeline_exhibits_dir);
+
     let state = DiscoveryState {
         engine,
         jwt_secret,
         internal_service_key: internal_key,
         desk_internal_url: desk_url,
         http: reqwest::Client::new(),
+        timeline_exhibits_dir,
     };
 
     let app = build_discovery_router(state, Some(web_root));
@@ -1720,6 +1741,7 @@ mod tests {
             internal_service_key: "svc-key".into(),
             desk_internal_url: "http://127.0.0.1:4001".into(),
             http: reqwest::Client::new(),
+            timeline_exhibits_dir: dir.join("timeline_exhibits"),
         };
         let app = build_discovery_router(state.clone(), None);
 
@@ -1963,4 +1985,268 @@ async fn get_review_metrics(
         Ok(m) => Json(m).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Standalone Air-Gapped Timeline Exhibit Vault
+// Stored strictly under {timeline_exhibits_dir}/{matter_code}/ — NEVER reads
+// Discovery's SQLite documents table or vault_blobs directory.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TimelineExhibitRecord {
+    id: String,
+    matter_code: String,
+    bates_label: String,
+    title: String,
+    notes: String,
+    filename: String,
+    stored_filename: String,
+    content_type: String,
+    size_bytes: u64,
+    uploaded_by: String,
+    uploaded_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct TimelineExhibitQuery {
+    matter_code: Option<String>,
+    token: Option<String>,
+}
+
+fn sanitize_tl_segment(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    cleaned.trim_matches('.').to_string()
+}
+
+fn verify_timeline_jwt(
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+    secret: &str,
+) -> Result<Claims, Response> {
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .or(query_token)
+        .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Missing Bearer token"))?;
+    verify_jwt(secret, token)
+        .map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired JWT"))
+}
+
+fn read_tl_manifest(matter_dir: &std::path::Path) -> Vec<TimelineExhibitRecord> {
+    let manifest_path = matter_dir.join("manifest.json");
+    match std::fs::read_to_string(&manifest_path) {
+        Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn write_tl_manifest(
+    matter_dir: &std::path::Path,
+    records: &[TimelineExhibitRecord],
+) -> Result<(), String> {
+    std::fs::create_dir_all(matter_dir).map_err(|e| e.to_string())?;
+    let manifest_path = matter_dir.join("manifest.json");
+    let body = serde_json::to_string_pretty(records).map_err(|e| e.to_string())?;
+    std::fs::write(&manifest_path, body).map_err(|e| e.to_string())
+}
+
+fn guess_exhibit_mime(filename: &str) -> &'static str {
+    let lower = filename.to_ascii_lowercase();
+    if lower.ends_with(".pdf") {
+        "application/pdf"
+    } else if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".txt") || lower.ends_with(".log") || lower.ends_with(".md") {
+        "text/plain; charset=utf-8"
+    } else if lower.ends_with(".csv") {
+        "text/csv; charset=utf-8"
+    } else if lower.ends_with(".html") || lower.ends_with(".htm") {
+        "text/plain; charset=utf-8"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+async fn list_timeline_exhibits(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Query(q): Query<TimelineExhibitQuery>,
+) -> Response {
+    if let Err(resp) = verify_timeline_jwt(&headers, q.token.as_deref(), &state.jwt_secret) {
+        return resp;
+    }
+    let matter = sanitize_tl_segment(q.matter_code.as_deref().unwrap_or(""));
+    if matter.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "matter_code is required");
+    }
+    let matter_dir = state.timeline_exhibits_dir.join(&matter);
+    let records = read_tl_manifest(&matter_dir);
+    Json(records).into_response()
+}
+
+async fn upload_timeline_exhibit(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Response {
+    let claims = match verify_timeline_jwt(&headers, None, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+
+    let mut matter_code = String::new();
+    let mut bates_label = String::new();
+    let mut title = String::new();
+    let mut notes = String::new();
+    let mut orig_filename = String::new();
+    let mut file_bytes: Vec<u8> = Vec::new();
+
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        if name == "file" {
+            orig_filename = field.file_name().unwrap_or("exhibit.bin").to_string();
+            match field.bytes().await {
+                Ok(b) => file_bytes = b.to_vec(),
+                Err(e) => return json_error(StatusCode::BAD_REQUEST, format!("Failed to read file: {e}")),
+            }
+        } else if let Ok(txt) = field.text().await {
+            match name.as_str() {
+                "matter_code" => matter_code = txt.trim().to_string(),
+                "bates_label" => bates_label = txt.trim().to_string(),
+                "title" => title = txt.trim().to_string(),
+                "notes" => notes = txt.trim().to_string(),
+                _ => {}
+            }
+        }
+    }
+
+    let safe_matter = sanitize_tl_segment(&matter_code);
+    if safe_matter.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "matter_code is required");
+    }
+    if file_bytes.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "An exhibit file is required");
+    }
+    if file_bytes.len() > 50 * 1024 * 1024 {
+        return json_error(StatusCode::PAYLOAD_TOO_LARGE, "Exhibit file exceeds 50 MB limit");
+    }
+
+    let safe_name = {
+        let s = sanitize_tl_segment(&orig_filename);
+        if s.is_empty() { "exhibit.bin".to_string() } else { s }
+    };
+    let exhibit_id = format!("EXH-{}", &uuid::Uuid::new_v4().to_string()[..8].to_uppercase());
+    let stored_filename = format!("{exhibit_id}_{safe_name}");
+    let matter_dir = state.timeline_exhibits_dir.join(&safe_matter);
+    if let Err(e) = std::fs::create_dir_all(&matter_dir) {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Storage error: {e}"));
+    }
+    if let Err(e) = std::fs::write(matter_dir.join(&stored_filename), &file_bytes) {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Write failed: {e}"));
+    }
+
+    let record = TimelineExhibitRecord {
+        id: exhibit_id,
+        matter_code: safe_matter.clone(),
+        bates_label: if bates_label.is_empty() { safe_name.clone() } else { bates_label },
+        title: if title.is_empty() { orig_filename.clone() } else { title },
+        notes,
+        filename: orig_filename,
+        stored_filename,
+        content_type: guess_exhibit_mime(&safe_name).to_string(),
+        size_bytes: file_bytes.len() as u64,
+        uploaded_by: claims.email,
+        uploaded_at: chrono::Utc::now().to_rfc3339(),
+    };
+
+    let mut records = read_tl_manifest(&matter_dir);
+    records.insert(0, record.clone());
+    if let Err(e) = write_tl_manifest(&matter_dir, &records) {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Manifest update failed: {e}"));
+    }
+
+    (StatusCode::CREATED, Json(record)).into_response()
+}
+
+async fn get_timeline_exhibit_file(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath((matter_code, exhibit_id)): AxumPath<(String, String)>,
+    Query(q): Query<TimelineExhibitQuery>,
+) -> Response {
+    if let Err(resp) = verify_timeline_jwt(&headers, q.token.as_deref(), &state.jwt_secret) {
+        return resp;
+    }
+    let safe_matter = sanitize_tl_segment(&matter_code);
+    let safe_id = sanitize_tl_segment(&exhibit_id);
+    if safe_matter.is_empty() || safe_id.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid exhibit path");
+    }
+    let matter_dir = state.timeline_exhibits_dir.join(&safe_matter);
+    let records = read_tl_manifest(&matter_dir);
+    let Some(rec) = records.into_iter().find(|r| r.id == safe_id) else {
+        return json_error(StatusCode::NOT_FOUND, "Timeline exhibit not found");
+    };
+    let file_path = matter_dir.join(&rec.stored_filename);
+    let bytes = match std::fs::read(&file_path) {
+        Ok(b) => b,
+        Err(_) => return json_error(StatusCode::NOT_FOUND, "Exhibit file missing from vault"),
+    };
+    let safe_disp = sanitize_tl_segment(&rec.filename);
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, rec.content_type),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("inline; filename=\"{safe_disp}\""),
+            ),
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn delete_timeline_exhibit(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath((matter_code, exhibit_id)): AxumPath<(String, String)>,
+) -> Response {
+    if let Err(resp) = verify_timeline_jwt(&headers, None, &state.jwt_secret) {
+        return resp;
+    }
+    let safe_matter = sanitize_tl_segment(&matter_code);
+    let safe_id = sanitize_tl_segment(&exhibit_id);
+    if safe_matter.is_empty() || safe_id.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid exhibit path");
+    }
+    let matter_dir = state.timeline_exhibits_dir.join(&safe_matter);
+    let mut records = read_tl_manifest(&matter_dir);
+    if let Some(pos) = records.iter().position(|r| r.id == safe_id) {
+        let removed = records.remove(pos);
+        let _ = std::fs::remove_file(matter_dir.join(&removed.stored_filename));
+        if let Err(e) = write_tl_manifest(&matter_dir, &records) {
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Manifest update failed: {e}"));
+        }
+        return Json(serde_json::json!({ "deleted": safe_id })).into_response();
+    }
+    json_error(StatusCode::NOT_FOUND, "Timeline exhibit not found")
 }
