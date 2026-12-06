@@ -1605,8 +1605,9 @@ impl VaultEngine {
             )?;
         }
 
-        // Index in Tantivy
+        // Index in Tantivy (include control_number in body tokens without altering on-disk schema)
         {
+            let indexed_body = format!("{control_number}\n{body_text}");
             let writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
             writer.add_document(doc!(
                 self.fields.doc_id => doc_id.clone(),
@@ -1614,7 +1615,7 @@ impl VaultEngine {
                 self.fields.custodian => opts.custodian.clone(),
                 self.fields.filename => filename.to_string(),
                 self.fields.subject => subject.clone(),
-                self.fields.body => body_text.clone(),
+                self.fields.body => indexed_body,
             ))?;
         }
 
@@ -2289,8 +2290,23 @@ impl VaultEngine {
         let limit = query.limit.unwrap_or(500).min(50_000);
         let matter_filter = query.matter_code.as_deref().unwrap_or("").trim();
         let mut candidate_ids: Option<HashSet<String>> = None;
+        let mut plain_substring_q: Option<String> = None;
 
         if let Some(q) = query.q.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            let upper = q.to_uppercase();
+            let has_bool_ops = upper.contains(" AND ")
+                || upper.contains(" OR ")
+                || upper.contains(" NOT ")
+                || q.starts_with('-')
+                || q.starts_with('+')
+                || q.contains('"')
+                || q.contains(':')
+                || q.contains('(')
+                || q.contains(')');
+            if !has_bool_ops {
+                plain_substring_q = Some(q.trim_end_matches('*').to_lowercase());
+            }
+
             let reader = self
                 .index
                 .reader_builder()
@@ -2329,6 +2345,10 @@ impl VaultEngine {
                     }
                 }
                 candidate_ids = Some(ids);
+            } else {
+                // Malformed Lucene syntax: never silently return all docs; fall back to literal substring match
+                candidate_ids = Some(HashSet::new());
+                plain_substring_q = Some(q.to_lowercase());
             }
         }
 
@@ -2366,7 +2386,27 @@ impl VaultEngine {
         for row in rows {
             let doc = row?;
             if let Some(ref ids) = candidate_ids {
-                if !ids.contains(&doc.doc_id) {
+                let tantivy_hit = ids.contains(&doc.doc_id);
+                let metadata_hit = plain_substring_q
+                    .as_ref()
+                    .map(|sub| {
+                        !sub.is_empty()
+                            && (doc.control_number.to_lowercase().contains(sub)
+                                || doc.filename.to_lowercase().contains(sub)
+                                || doc.subject.to_lowercase().contains(sub)
+                                || doc.custodian.to_lowercase().contains(sub)
+                                || doc.author.to_lowercase().contains(sub)
+                                || doc.doc_id.to_lowercase().contains(sub)
+                                || doc.issue_tags.to_lowercase().contains(sub)
+                                || doc.unique_id.to_string() == *sub
+                                || doc
+                                    .beg_bates
+                                    .as_deref()
+                                    .map(|b| b.to_lowercase().contains(sub))
+                                    .unwrap_or(false))
+                    })
+                    .unwrap_or(false);
+                if !tantivy_hit && !metadata_hit {
                     continue;
                 }
             }
@@ -4572,6 +4612,21 @@ mod tests {
             .unwrap();
         assert_eq!(out_a.batch.documents_processed, 6);
         assert_eq!(out_a.batch.exceptions_quarantined, 0);
+
+        // Verify Control Number prefix search finds all 6 media docs in Matter 1004
+        let media_hits = engine
+            .search_documents(&SearchQuery {
+                q: Some("MEDIA_0000".into()),
+                matter_code: Some("1004".into()),
+                custodian: None,
+                file_ext: None,
+                review_status: None,
+                privilege_tag: None,
+                published_only: None,
+                limit: Some(10),
+            })
+            .unwrap();
+        assert_eq!(media_hits.len(), 6);
 
         // Verify per-matter sequence isolation with same prefix "MEDIA" in a second matter
         let opts_b = IngestionOptions {
