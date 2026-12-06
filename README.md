@@ -82,11 +82,16 @@ Interactive case chronology and witness storybuilder linked directly to matter e
 
 ## Running Locally
 
+Start the three Rust gateways (each in its own terminal). **tracer Hold** and **tracer Timeline** are served directly by `ediscovery-gateway` alongside **tracer Discovery**—they share the matter vault and do not require separate gateway processes:
+
 ```bash
 # Terminal 1 — tracer Desk (http://127.0.0.1:4001)
 cargo run -p ticketing-gateway
 
-# Terminal 2 — tracer Discovery, Hold & Timeline (http://127.0.0.1:4002)
+# Terminal 2 — tracer Discovery, Hold & Timeline (:4002)
+#   • Discovery: http://127.0.0.1:4002
+#   • Hold:      http://127.0.0.1:4002/hold.html
+#   • Timeline:  http://127.0.0.1:4002/timeline.html
 cargo run -p ediscovery-gateway
 
 # Terminal 3 — tracer Drop (http://127.0.0.1:4003)
