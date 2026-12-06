@@ -1241,7 +1241,6 @@ async fn delete_view(
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
-}
 
 async fn list_batches(
     State(state): State<DiscoveryState>,

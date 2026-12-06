@@ -2449,9 +2449,6 @@ async fn internal_sync_matter(
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
         .unwrap_or(0);
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
-        .unwrap_or(0);
     let ticket_id = format!("TKT-{}", 1001 + count);
     let _ = conn.execute(
         r#"INSERT INTO tickets
