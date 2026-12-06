@@ -1,20 +1,84 @@
 # Tracer
 
-**Tracer** is a modern, source-available Rust eDiscovery & Legal Operations platform engineered as a fast, crash-proof alternative to legacy review suites.
+**Tracer** is a modern, source-available Rust **eDiscovery & Legal Operations Suite** built for law firms, corporate legal departments, and litigation support teams. Engineered on Rust, SQLite, and Tantivy, Tracer delivers a fast, self-hostable alternative to legacy review platforms with strict gateway isolation, full-text search, native multi-format review, redactions, productions, legal holds, chronology building, ticketing, and secure file transfers.
 
-## Architecture: Two Strictly Isolated Gateways
+---
 
-| Gateway | App Name | Internal Port | Domain | Isolated Storage |
-| --- | --- | --- | --- | --- |
-| `ticketing-gateway` | **tracer Desk** | `:4001` | `desk.tracerlegal.com` | `/data/ticketing/tickets.db` |
-| `ediscovery-gateway` | **tracer Discovery** | `:4002` | `discovery.tracerlegal.com` | `/data/ediscovery/{evidence.db, tantivy_index/, vault_blobs/}` |
+## Platform Suite & Architecture
 
-### Hard Security & Data Lineage Guarantees
-- **Zero Evidence Leakage:** `ticketing-gateway` has **no** dependency on `ediscovery-engine` and zero filesystem/database access to evidence, Tantivy indexes, or vault blobs.
-- **Scope Enforcement:** `ediscovery-gateway` requires `data:*` JWT scopes; ticketing-only accounts (e.g., `pm@ops.local`) receive `HTTP 403 Forbidden` at login and if replaying a Desk JWT.
-- **Ticket-Locked Mutations:** Every ingestion batch, metadata overlay, and 1-click rollback validates an open Ticket ID against Desk using `X-Internal-Service-Key`.
-- **One-Way Non-PII Receipts (Vault → Desk):** Completed batches, overlays, and rollbacks push opaque IDs (`BAT-...`, `OVL-...`, `RBK-...`), matter codes, operator emails, timestamps, and numeric counts — never filenames, document text, custodian names, or field values.
-- **Deterministic 1-Click Rollback:** Every metadata overlay records exact field-level `old_value -> new_value` diffs so any bad overlay can be reverted cleanly with full cross-referenced ticket lineage.
+Tracer runs as **three strictly isolated Rust gateways** serving **five unified web applications**:
+
+| Gateway Crate | Application(s) | Port | Isolated Storage |
+| --- | --- | --- | --- |
+| `ediscovery-gateway` | **tracer Discovery**, **tracer Hold**, **tracer Timeline** | `:4002` | `/data/ediscovery/{evidence.db, tantivy_index/, vault_blobs/, rendered_images/}` |
+| `ticketing-gateway` | **tracer Desk** | `:4001` | `/data/ticketing/tickets.db` |
+| `transfer-gateway` | **tracer Drop** | `:4003` | `/data/drop/{drop.db, packages/}` |
+
+---
+
+## Screenshots & Applications
+
+### 1. tracer Discovery — Document Review Workbench
+Four-pane review workspace with smart facet filters, saved searches, customizable metadata grid views, multi-tab viewer (`Native`, `Image`, `Text`, `Production`, `Metadata`, `History`), pop-out second-monitor viewer, and hotkey-driven review coding.
+
+![tracer Discovery — Document Review Workbench](docs/screenshots/discovery-review.png)
+
+### 2. tracer Discovery — 9-Stage Ingest Holding & Overlays
+Automated ingestion holding environment with live WebSocket stage telemetry, NIST NSRL de-NISTing, MD5/SHA-256 deduplication, quarantine exception remediation, External Load (`.DAT` / `.OPT`), Cloud Connectors, and the CSV Metadata Overlay Studio with 1-click rollback.
+
+![tracer Discovery — Ingest Holding](docs/screenshots/discovery-ingest.png)
+
+### 3. tracer Discovery — Production Studio & Slipsheets
+End-to-end production builder with Bates prefix sequencing, 300 DPI TIFF imaging, customizable native/privilege slipsheets, counsel QC approval gates, Concordance `.DAT` / `.OPT` load-file generation, and full production ZIP exports.
+
+![tracer Discovery — Production Studio](docs/screenshots/discovery-productions.png)
+
+### 4. tracer Desk — Legal Operations & SOW Ticketing
+Dedicated legal operations command center for managing matters, work requests, workflow templates, automated SOW-backed billing and revenue tracking, and non-PII operational receipts from Discovery.
+
+![tracer Desk — Legal Operations Dashboard](docs/screenshots/desk-dashboard.png)
+
+### 5. tracer Drop — Multi-Firm Secure File Transfer Portal
+Encrypted, matter-aware upload and staging portal for outside counsel, clients, and custodians with chain-of-custody receipts, download links, and direct handoff to Discovery ingestion.
+
+![tracer Drop — Secure File Transfer Portal](docs/screenshots/drop-portal.png)
+
+### 6. tracer Hold — Legal Hold & Preservation Command Center
+Matter-scoped legal hold notices, custodian tracking, acknowledgement links (`?ack=`), automated reminder workflows, and preservation audit logs.
+
+![tracer Hold — Legal Hold Command Center](docs/screenshots/hold-center.png)
+
+### 7. tracer Timeline — Case Chronology & Deposition Storybuilder
+Interactive case chronology and witness storybuilder linked directly to matter evidence for deposition prep and trial presentation.
+
+![tracer Timeline — Case Chronology & Storybuilder](docs/screenshots/timeline-builder.png)
+
+---
+
+## Core Features
+
+### Ingestion, Processing & Format Support
+- **9-Stage Forensic Pipeline**: Unpacking, magic-byte file identification, MD5 & SHA-256 hashing, NIST NSRL de-NISTing, Global or Custodian-level deduplication, OCR/text extraction, per-matter Control Number & UniqueID assignment, Tantivy indexing, and exception quarantine.
+- **Broad Container & File Support**: Outlook `.pst` / `.ost` (`readpst`), `.msg`, `.mbox`, `.eml`, `.zip`, `.7z`, EnCase `.E01` (`tsk_recover`), PDFs (`pdftotext` + `pdftoppm`/`tesseract` OCR fallback), Office documents (`.docx`, `.xlsx`, `.pptx`, `.doc`, `.xls`, `.ppt`, `.rtf`, `.odt`, `.ods`), raster images (`.png`, `.jpg`, `.tif`, `.gif`, `.bmp`, `.webp`, `.heic`), and native audio/video playback (`.mp4`, `.webm`, `.mov`, `.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`).
+- **Clean Extracted Text & On-Demand OCR**: Stores authentic extracted or OCR text (`POST /api/documents/:id/ocr`) without injecting internal container paths into `text_body` or exported `.TXT` production files.
+- **External Load Files & Overlays**: Import `.DAT` / `.OPT` load files and apply atomic CSV metadata overlays with exact `old_value -> new_value` diffs and deterministic 1-click rollback.
+
+### Search, Analytics & Review
+- **Hybrid Tantivy + Metadata Search**: Full-text Boolean queries, Control Number / Bates / UniqueID lookup, persistent keyword highlighting, smart facets, saved searches, and Matter Volume & Inventory reporting.
+- **Multi-Tab & Pop-Out Viewer**: Native rendering for PDFs, Excel spreadsheets (multi-sheet formula bar & zoom), Word `.docx`, cleaned `.rtf`/`.doc`, email threads with clickable attachment chips that transfer selection in the database and open in a synchronized Pop-Out window, plus native video/audio players.
+- **Industry-Standard Redactions**:
+  - **Native Redactions** restricted to spreadsheet mimetypes (`XLSX`, `XLS`, `CSV`, `TSV`, `ODS`) via cell, row, column, and PII masking.
+  - **Image Redactions** restricted to rendered 300 DPI TIFF page images on the **Image** tab (Black, White, Cross-Box, Text labels, Inverse redactions, Markup Sets, and QC transparency toggle).
+  - Audio/video streams are protected from misleading box-redaction and handled via native production or Slipsheets.
+- **Review Coding & Governance**: Matter-scoped Tag Trees, conditional coding logic (`EXCLUDES`, `REQUIRES`, `AUTO_APPLIES`), family propagation, mass edit, keyboard hotkeys (`R`, `N`, `P`, `H`), and TAR 2.0 / review batch queues.
+
+### Security & Data Lineage Guarantees
+- **Zero Evidence Leakage**: `ticketing-gateway` has **no** dependency on `ediscovery-engine` and zero filesystem or database access to evidence, Tantivy indexes, or vault blobs.
+- **Strict RBAC & Scope Enforcement**: JWT scope checks (`admin:all`, `data:read`, `data:write`, `data:overlay`, `tickets:write`) prevent ticketing-only accounts from accessing Discovery evidence.
+- **Ticket-Locked Mutations**: Ingestion batches, metadata overlays, rollbacks, and productions validate open Ticket IDs against Desk via `X-Internal-Service-Key`.
+- **One-Way Non-PII Receipts (Vault -> Desk)**: Completed operations push opaque IDs (`BAT-...`, `OVL-...`, `RBK-...`), matter codes, operator emails, timestamps, and numeric counts — never filenames, document text, or custodian PII.
+
+---
 
 ## Running Locally
 
@@ -22,24 +86,33 @@
 # Terminal 1 — tracer Desk (http://127.0.0.1:4001)
 cargo run -p ticketing-gateway
 
-# Terminal 2 — tracer Discovery (http://127.0.0.1:4002)
+# Terminal 2 — tracer Discovery, Hold & Timeline (http://127.0.0.1:4002)
 cargo run -p ediscovery-gateway
+
+# Terminal 3 — tracer Drop (http://127.0.0.1:4003)
+cargo run -p transfer-gateway
 ```
 
 ### Demo Accounts (Seeded Automatically)
+
 | Email | Password | Role | Desk (`:4001`) | Discovery (`:4002`) |
 | --- | --- | --- | --- | --- |
 | `pm@ops.local` | `tracer-demo` | Legal Ops PM (Ticketing-Only) | Allowed | **403 Forbidden** |
 | `analyst@ediscovery.local` | `tracer-demo` | eDiscovery Analyst | Allowed | Allowed |
 | `admin@tracerlegal.com` | `tracer-demo` | Platform Admin | Allowed | Allowed |
 
-## Deployment (Oracle Cloud ARM64 VM)
+---
+
+## Deployment
 
 ```bash
 cp .env.example .env
-# Edit .env with strong secrets and your domains
+# Configure JWT secrets, internal service key, and domains in .env
 docker compose up -d --build
 ```
 
+Production deployments to Ubuntu/ARM64/x86_64 VMs are also automated via GitHub Actions in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
+
 ## Licensing
+
 Source-available under the [PolyForm Noncommercial License 1.0.0](./LICENSE). Commercial use by law firms, corporations, and LSPs requires a [Commercial License](./COMMERCIAL-LICENSE.md).
