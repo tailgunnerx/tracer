@@ -2,6 +2,177 @@ const SPREADSHEET_EXTS = new Set(['xlsx', 'xls', 'csv', 'tsv', 'ods']);
 const MEDIA_VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv', 'avi']);
 const MEDIA_AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac']);
 
+function cleanDisplayFilename(raw) {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  const afterContainer = s.includes('::') ? s.split('::').pop() : s;
+  const base = afterContainer.replace(/\\/g, '/').split('/').pop();
+  return base || afterContainer || s;
+}
+
+function cleanDisplaySubject(d) {
+  if (!d) return '';
+  const subj = String(d.subject || '').trim();
+  const fname = String(d.filename || '').trim();
+  if (!subj) return cleanDisplayFilename(fname);
+  if (subj === fname || subj.includes('::')) return cleanDisplayFilename(subj);
+  return subj;
+}
+
+function parseRtfToReadableText(rtf) {
+  let out = '';
+  let i = 0;
+  let depth = 0;
+  let ignoreDepth = -1;
+  const skipDestinations = new Set([
+    'fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'object',
+    'header', 'footer', 'headerl', 'headerr', 'footerl', 'footerr',
+    'fldinst', 'xmlnstbl', 'listtable', 'listoverridetable', 'rsidtbl', 'generator',
+  ]);
+  const n = rtf.length;
+  while (i < n) {
+    const ch = rtf[i];
+    if (ch === '{') {
+      depth++;
+      if (ignoreDepth < 0) {
+        const ahead = rtf.slice(i + 1, i + 32);
+        if (ahead.startsWith('\\*\\')) {
+          ignoreDepth = depth;
+        } else {
+          const m = ahead.match(/^\\([a-zA-Z]+)/);
+          if (m && skipDestinations.has(m[1].toLowerCase())) {
+            ignoreDepth = depth;
+          }
+        }
+      }
+      i++;
+    } else if (ch === '}') {
+      if (depth === ignoreDepth) ignoreDepth = -1;
+      depth = Math.max(0, depth - 1);
+      i++;
+    } else if (ch === '\\') {
+      i++;
+      if (i >= n) break;
+      const next = rtf[i];
+      if (next === '\\' || next === '{' || next === '}') {
+        if (ignoreDepth < 0) out += next;
+        i++;
+      } else if (next === "'" && i + 2 < n) {
+        const hex = rtf.slice(i + 1, i + 3);
+        const code = parseInt(hex, 16);
+        if (ignoreDepth < 0 && !Number.isNaN(code)) out += String.fromCharCode(code);
+        i += 3;
+      } else if (next === '~') {
+        if (ignoreDepth < 0) out += ' ';
+        i++;
+      } else if (next === '_' || next === '-') {
+        if (ignoreDepth < 0 && next === '_') out += '-';
+        i++;
+      } else if (next === '\n' || next === '\r') {
+        if (ignoreDepth < 0) out += '\n';
+        i++;
+      } else {
+        const m = rtf.slice(i).match(/^([a-zA-Z]+)(-?\d+)? ?/);
+        if (m) {
+          const word = m[1].toLowerCase();
+          if (ignoreDepth < 0) {
+            if (word === 'par' || word === 'line' || word === 'row' || word === 'page' || word === 'sect') {
+              out += '\n';
+            } else if (word === 'tab' || word === 'cell') {
+              out += '\t';
+            } else if (word === 'u' && m[2] != null) {
+              let cp = parseInt(m[2], 10);
+              if (cp < 0) cp += 65536;
+              if (cp >= 32) out += String.fromCodePoint(cp);
+              i += m[0].length;
+              if (i < n && rtf[i] === '?') i++;
+              continue;
+            }
+          }
+          i += m[0].length;
+        } else {
+          i++;
+        }
+      }
+    } else if (ch === '\r' || ch === '\n') {
+      i++;
+    } else {
+      if (ignoreDepth < 0) out += ch;
+      i++;
+    }
+  }
+  return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function formatNativePreviewText(d, rawText) {
+  const raw = String(rawText || '');
+  if (!raw.trim()) return '';
+  const ext = String(d?.file_ext || '').toLowerCase();
+  const magic = String(d?.magic_file_type || '');
+  const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes(ext);
+
+  if (ext === 'rtf' || raw.trimStart().startsWith('{\\rtf')) {
+    return parseRtfToReadableText(raw);
+  }
+
+  const looksBinaryOle =
+    ['doc', 'ppt', 'xls'].includes(ext)
+    || magic.includes('OLE2')
+    || raw.includes('\uFFFD')
+    || /\u00e0\u00a1\u00b1/.test(raw.slice(0, 64));
+
+  if (looksBinaryOle) {
+    const noiseRe = /^(Root Entry|WordDocument|[01]Table|SummaryInformation|DocumentSummaryInformation|CompObj|ObjInfo|Ole10Native|Microsoft Word.*|MSWordDoc|Word\.Document\.\d+|Normal\.dotm?|Default Paragraph Font|Times New Roman|Arial|Calibri|Courier New|Symbol|Wingdings|Tahoma|Verdana|[A-Z]{1,2}\d{0,2}|bjbj.+)$/i;
+    const chunks = raw
+      .replace(/\uFFFD+/g, '\n')
+      .split(/[^\t\r\n\x20-\x7E]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 4 && /[A-Za-z]{2,}/.test(s) && !noiseRe.test(s));
+    return chunks.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  let cleaned = raw
+    .replace(/\uFFFD+/g, '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+
+  if (isEmail) {
+    const lines = cleaned.split(/\r?\n/);
+    let idx = 0;
+    const hdrRe = /^(Message-ID|Date|From|To|Cc|Bcc|Subject|Mime-Version|Content-Type|Content-Transfer-Encoding|Return-Path|Received|X-[A-Za-z0-9-]+):/i;
+    if (lines.length > 1 && hdrRe.test(lines[0])) {
+      while (idx < lines.length && lines[idx].trim() !== '') {
+        if (hdrRe.test(lines[idx]) || /^\s+/.test(lines[idx])) idx++;
+        else break;
+      }
+      while (idx < lines.length && lines[idx].trim() === '') idx++;
+      if (idx > 0 && idx < lines.length) {
+        cleaned = lines.slice(idx).join('\n');
+      }
+    }
+  }
+  return cleaned.trim();
+}
+
+function getTrueEmailAttachments(d) {
+  if (!d) return [];
+  const docId = String(d.doc_id);
+  const byId = new Map();
+  const pool = [...(state.allDocs || []), ...(state.docs || []), ...(state.currentFamilyNodes || [])];
+  pool.forEach((x) => {
+    if (x && String(x.parent_doc_id || '') === docId && String(x.doc_id) !== docId) {
+      if (!byId.has(String(x.doc_id))) byId.set(String(x.doc_id), x);
+    }
+  });
+  return Array.from(byId.values());
+}
+
+function getParentDocumentRef(d) {
+  if (!d || !d.parent_doc_id) return null;
+  const pid = String(d.parent_doc_id);
+  const pool = [...(state.currentFamilyNodes || []), ...(state.allDocs || []), ...(state.docs || [])];
+  return pool.find((x) => x && String(x.doc_id) === pid) || { doc_id: pid, control_number: pid, filename: '' };
+}
+
 function isSpreadsheetDoc(d) {
   if (!d) return false;
   const ext = String(d.file_ext || '').toLowerCase();
@@ -65,7 +236,8 @@ function renderFamilyRoleIcon(d) {
   if (d.parent_doc_id) {
     return `<button type="button" class="fam-ico-btn" data-fam-doc="${d.doc_id}" title="Child / Attachment Document (Click to view Family)" style="background:none;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:2px 2px 2px 6px;color:#3b82f6;"><svg width="12" height="12" viewBox="0 0 24 24" fill="#3b82f6" stroke="#1d4ed8" stroke-width="1.5"><circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0z"/></svg></button>`;
   }
-  const hasChildren = (state.docs || []).some((x) => x.parent_doc_id === d.doc_id || (d.family_id && x.family_id === d.family_id && x.doc_id !== d.doc_id));
+  const pool = (state.allDocs && state.allDocs.length) ? state.allDocs : (state.docs || []);
+  const hasChildren = pool.some((x) => x.parent_doc_id === d.doc_id);
   if (hasChildren) {
     return `<button type="button" class="fam-ico-btn" data-fam-doc="${d.doc_id}" title="Parent Document (Click to view Family)" style="background:none;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:2px;color:#2563eb;"><svg width="17" height="17" viewBox="0 0 24 24" fill="#2563eb" stroke="#1e40af" stroke-width="1.4"><circle cx="12" cy="7" r="4.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0z"/></svg></button>`;
   }
@@ -102,8 +274,8 @@ const ALL_METADATA_COLS = [
   { key: 'mime_icon', label: 'Type', render: (d) => renderMimeAppIcon(d) },
   { key: 'control_number', label: 'Control #', render: (d) => `<code>${d.control_number || d.doc_id}</code>` },
   { key: 'doc_id', label: 'Doc ID', render: (d) => `<code>${d.doc_id}</code>` },
-  { key: 'subject', label: 'Email Subject', render: (d) => (['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase()) ? `<strong>${d.subject || '—'}</strong>` : '—') },
-  { key: 'filename', label: 'File Name', render: (d) => d.filename || '—' },
+  { key: 'subject', label: 'Email Subject', render: (d) => (['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase()) ? `<strong>${(cleanDisplaySubject(d) || '—').replace(/</g, '&lt;')}</strong>` : '—') },
+  { key: 'filename', label: 'File Name', render: (d) => d.filename ? `<span title="${String(d.filename).replace(/"/g, '&quot;')}">${cleanDisplayFilename(d.filename).replace(/</g, '&lt;')}</span>` : '—' },
   { key: 'custodian', label: 'Custodian', render: (d) => d.custodian || '—' },
   { key: 'author', label: 'Author', render: (d) => d.author || '—' },
   { key: 'sent_date', label: 'Sent Date', render: (d) => d.sent_date || '—' },
@@ -895,7 +1067,7 @@ function showDocContextMenu(x, y, doc, colKey = null) {
   }
 
   menu.innerHTML = `
-    <div id="ctx-header" class="ctx-header">${doc.control_number || doc.doc_id} — ${doc.filename}</div>
+    <div id="ctx-header" class="ctx-header">${doc.control_number || doc.doc_id} — ${cleanDisplayFilename(doc.filename)}</div>
     <button type="button" class="ctx-item" data-ctx="open">Open Document Preview</button>
     ${isMediaDoc(doc) ? '' : '<button type="button" class="ctx-item" data-ctx="render-image">Render Production Image (300 DPI TIFF)</button>'}
     <button type="button" class="ctx-item" data-ctx="popout">Pop Out to Second Window</button>
@@ -1101,16 +1273,19 @@ function renderDocumentPreview() {
   if (typeof syncRedactionToolbarState === 'function') syncRedactionToolbarState();
   if (state.viewerTab === 'metadata') {
     const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase());
+    const cleanName = cleanDisplayFilename(d.filename);
+    const hasContainerPath = Boolean(d.filename && d.filename !== cleanName);
     const knownFields = [
       ['DocID', `<code>${d.doc_id || '—'}</code>`],
       ['Control / Bates #', `<code>${d.control_number || '—'}</code>`],
       ['Matter Code', `#${d.matter_code || '—'}`],
-      ['File Name', d.filename || '—'],
+      ['File Name', cleanName ? cleanName.replace(/</g, '&lt;') : '—'],
+      ...(hasContainerPath ? [['Source Container Path', `<code>${String(d.filename).replace(/</g, '&lt;')}</code>`]] : []),
       ['File Extension', d.file_ext ? `<code>.${d.file_ext}</code>` : '—'],
       ['True File Type (Magic Bytes)', d.magic_file_type || '—'],
       ['MIME Type', d.mime_type || '—'],
       ['File Size', `${(d.byte_size || 0).toLocaleString()} bytes`],
-      ['Email Subject', isEmail ? (d.subject || '—') : '—'],
+      ['Email Subject', isEmail ? (cleanDisplaySubject(d) || '—').replace(/</g, '&lt;') : '—'],
       ['Custodian', d.custodian || '—'],
       ['Author / From', d.author || '—'],
       ['Sent / Created Date', d.sent_date || '—'],
@@ -1356,12 +1531,22 @@ function renderDocumentPreview() {
         });
       return;
     }
-    const hlBody = highlightKeywords(safeText);
+    const cleanFname = cleanDisplayFilename(d.filename) || d.control_number || d.doc_id;
+    const parentRef = getParentDocumentRef(d);
+    const parentBarHtml = parentRef
+      ? `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:7px 12px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#1e3a8a;">
+          <span><strong>Attachment</strong> of Parent Document <code>${(parentRef.control_number || parentRef.doc_id).replace(/</g, '&lt;')}</code>${parentRef.subject ? ` — ${cleanDisplaySubject(parentRef).replace(/</g, '&lt;')}` : ''}</span>
+          <button type="button" class="btn-secondary btn-sm email-att-chip" data-att-doc="${parentRef.doc_id}" style="padding:2px 9px;font-size:11px;border-color:#93c5fd;color:#1d4ed8;background:#fff;">Open Parent ↗</button>
+        </div>`
+      : '';
+    const nativeCleanText = formatNativePreviewText(d, state.selectedDocText || '');
+    const safeNativeText = nativeCleanText.replace(/</g, '&lt;');
+    const hlBody = highlightKeywords(safeNativeText);
     const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes(ext);
     const isAudio = ['mp3', 'wav', 'm4a', 'ogg', 'flac'].includes(ext);
     const isVideo = ['mp4', 'webm', 'mov'].includes(ext);
     const isDocx = ext === 'docx';
-    const isShortMsg = ext === 'rsmf' || /slack|teams|sms|imessage|whatsapp/i.test(d.filename || d.subject || '');
+    const isShortMsg = ext === 'rsmf' || /slack|teams|sms|imessage|whatsapp/i.test(cleanFname || d.subject || '');
     if (isDocx && typeof mammoth !== 'undefined') {
       const nativeUrl = `/api/documents/${encodeURIComponent(d.doc_id)}/native`;
       $('doc-viewer').innerHTML = `<div class="empty-box" style="padding:20px;">Rendering rich native Word document (.docx)...</div>`;
@@ -1369,15 +1554,15 @@ function renderDocumentPreview() {
         .then((r) => r.arrayBuffer())
         .then((buf) => mammoth.convertToHtml({ arrayBuffer: buf }))
         .then((res) => {
-          $('doc-viewer').innerHTML = `<div style="max-width:820px;margin:12px auto;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:28px 34px;box-shadow:0 4px 14px rgba(15,23,42,0.05);line-height:1.65;color:#1e293b;">${res.value || '<p class="muted">(Empty Word document)</p>'}</div>`;
+          $('doc-viewer').innerHTML = `${parentBarHtml}<div style="max-width:820px;margin:12px auto;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:28px 34px;box-shadow:0 4px 14px rgba(15,23,42,0.05);line-height:1.65;color:#1e293b;">${res.value || '<p class="muted">(Empty Word document)</p>'}</div>`;
         })
         .catch(() => {
-          $('doc-viewer').innerHTML = `<pre style="white-space:pre-wrap;padding:16px;">${safeText}</pre>`;
+          $('doc-viewer').innerHTML = `${parentBarHtml}<pre style="white-space:pre-wrap;padding:16px;">${safeNativeText}</pre>`;
         });
       return;
     }
     if (isShortMsg) {
-      const lines = (state.selectedDocText || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const lines = nativeCleanText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       const bubbles = lines.map((line, i) => {
         const m = line.match(/^\[?([^\]]{2,28})\]?\s+([^:]{2,32}):\s*(.+)$/);
         const ts = m ? m[1] : `Msg #${i + 1}`;
@@ -1389,42 +1574,42 @@ function renderDocumentPreview() {
           <div style="max-width:74%;padding:8px 12px;border-radius:12px;background:${isRight ? '#eff6ff' : '#f1f5f9'};border:1px solid ${isRight ? '#bfdbfe' : '#e2e8f0'};color:#0f172a;font-size:12.5px;">${msg.replace(/</g, '&lt;')}</div>
         </div>`;
       }).join('');
-      $('doc-viewer').innerHTML = `<div style="max-width:760px;margin:12px auto;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px 20px;"><div style="font-size:12px;font-weight:600;color:#1e40af;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">Short Message Timeline (RSMF / Chat) — ${(d.filename || d.control_number).replace(/</g, '&lt;')}</div>${bubbles || '<div class="muted">No messages found.</div>'}</div>`;
+      $('doc-viewer').innerHTML = `${parentBarHtml}<div style="max-width:760px;margin:12px auto;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px 20px;"><div style="font-size:12px;font-weight:600;color:#1e40af;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">Short Message Timeline (RSMF / Chat) — ${cleanFname.replace(/</g, '&lt;')}</div>${bubbles || '<div class="muted">No messages found.</div>'}</div>`;
       return;
     }
     if (isAudio || isVideo) {
       const mediaUrl = `/api/documents/${encodeURIComponent(d.doc_id)}/native?token=${encodeURIComponent(state.token || '')}`;
       $('doc-viewer').innerHTML = `
+        ${parentBarHtml}
         <div style="padding:20px;text-align:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin:12px;">
-          <div style="font-size:13px;font-weight:600;color:#0f172a;margin-bottom:12px;">${(d.filename || d.control_number || '').replace(/</g, '&lt;')}</div>
+          <div style="font-size:13px;font-weight:600;color:#0f172a;margin-bottom:12px;">${cleanFname.replace(/</g, '&lt;')}</div>
           ${isVideo
             ? `<video controls style="max-width:100%;max-height:62vh;border-radius:8px;background:#000;" src="${mediaUrl}"></video>`
             : `<audio controls style="width:100%;max-width:540px;" src="${mediaUrl}"></audio>`}
         </div>`;
       return;
     }
-    const emailAttachments = isEmail
-      ? (state.docs || []).filter((x) => x.parent_doc_id === d.doc_id || (d.family_id && x.family_id === d.family_id && x.doc_id !== d.doc_id))
-      : [];
+    const emailAttachments = isEmail ? getTrueEmailAttachments(d) : [];
+    const dispSubj = isEmail ? (cleanDisplaySubject(d) || '(No Subject)') : '';
+    const hlSubj = isEmail ? highlightKeywords(dispSubj.replace(/</g, '&lt;')) : { html: '', count: 0 };
     const emailHeaderHtml = isEmail
       ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:10px;font-size:12px;">
-          <div style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:6px;">${(d.subject || d.filename || '(No Subject)').replace(/</g, '&lt;')}</div>
+          <div style="font-size:14px;font-weight:700;color:#0f172a;margin-bottom:6px;">${hlSubj.html}</div>
           <div style="display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:4px 12px;color:#334155;">
             <div><span class="muted">From:</span> <strong>${(d.email_from || d.author || d.custodian || '—').replace(/</g, '&lt;')}</strong></div>
             <div><span class="muted">Date:</span> <strong>${(d.sent_date || d.ingested_at || '—').slice(0, 19)}</strong></div>
             <div><span class="muted">To:</span> <strong>${(d.email_to || '—').replace(/</g, '&lt;')}</strong></div>
             <div><span class="muted">Custodian:</span> <strong>${(d.custodian || '—').replace(/</g, '&lt;')}</strong></div>
           </div>
-          ${emailAttachments.length ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="muted">Attachments (${emailAttachments.length}):</span>${emailAttachments.map((a) => `<button type="button" class="btn-secondary btn-sm email-att-chip" data-att-doc="${a.doc_id}" style="padding:2px 8px;font-size:11px;">${(a.filename || a.control_number).replace(/</g, '&lt;')}</button>`).join('')}</div>` : ''}
+          ${emailAttachments.length ? `<div style="margin-top:8px;padding-top:7px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="muted" style="font-weight:600;">Attachments (${emailAttachments.length}):</span>${emailAttachments.map((a) => `<button type="button" class="btn-secondary btn-sm email-att-chip" data-att-doc="${a.doc_id}" title="Select ${a.control_number || a.doc_id} in database and open in Pop-Out viewer" style="padding:3px 9px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;border-color:#cbd5e1;background:#fff;color:#0f172a;"><span>${(cleanDisplayFilename(a.filename) || a.control_number || a.doc_id).replace(/</g, '&lt;')}</span><span style="color:#2563eb;font-weight:700;">↗</span></button>`).join('')}</div>` : ''}
         </div>`
       : '';
-    const hlSubj = isEmail ? highlightKeywords(safeSubject) : { html: '', count: 0 };
     const totalHits = hlBody.count + hlSubj.count;
     $('doc-viewer').innerHTML = `
+      ${parentBarHtml}
       ${emailHeaderHtml}
       ${totalHits > 0 ? `<div style="margin-bottom:8px;"><span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${totalHits} hit${totalHits === 1 ? '' : 's'} highlighted</span></div>` : ''}
       <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:14px 16px;">
-        ${isEmail ? `<div style="font-weight:700;font-size:14.5px;margin-bottom:4px;color:#0f172a;">${hlSubj.html}</div><div class="muted" style="font-size:12px;margin-bottom:12px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'}</div>` : ''}
         <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;color:#1e293b;">${hlBody.html || '(No native text content extracted)'}</div>
       </div>`;
   }
@@ -1432,9 +1617,17 @@ function renderDocumentPreview() {
 
 async function loadFamilyTree(docId) {
   const el = $('family-tree-list');
-  if (!el) return;
   try {
     const nodes = await api(`/api/documents/${docId}/family`);
+    state.currentFamilyNodes = Array.isArray(nodes) ? nodes : [];
+    if (state.selectedDoc && String(state.selectedDoc.doc_id) === String(docId) && state.viewerTab === 'native') {
+      const ext = String(state.selectedDoc.file_ext || '').toLowerCase();
+      if (['eml', 'msg', 'mbox', 'pst'].includes(ext) || state.selectedDoc.parent_doc_id) {
+        renderDocumentPreview();
+        if (popoutWin && !popoutWin.closed) renderPopoutWindow();
+      }
+    }
+    if (!el) return;
     if (!nodes.length) {
       el.innerHTML = `<div class="muted" style="font-size:12px;">Standalone document (no family attachments).</div>`;
       return;
@@ -1444,16 +1637,17 @@ async function loadFamilyTree(docId) {
         (n) => `
         <div class="family-node ${n.parent_doc_id ? 'child' : ''} ${n.doc_id === docId ? 'current' : ''}" data-fdoc="${n.doc_id}">
           <div style="font-weight:600;">${n.parent_doc_id ? 'Attachment' : 'Parent'} · ${n.control_number || n.doc_id}</div>
-          <div style="font-size:11.5px;color:#374151;">${n.subject || n.filename}</div>
+          <div style="font-size:11.5px;color:#374151;">${(cleanDisplaySubject(n) || cleanDisplayFilename(n.filename)).replace(/</g, '&lt;')}</div>
           <div class="muted" style="font-size:11px;">${n.magic_file_type} · ${n.byte_size.toLocaleString()} B</div>
         </div>`
       )
       .join('');
     el.querySelectorAll('.family-node').forEach((node) => {
-      node.addEventListener('click', () => openDocument(node.dataset.fdoc));
+      node.addEventListener('click', () => openAttachmentInDatabaseAndPopout(node.dataset.fdoc, false));
     });
   } catch {
-    el.innerHTML = `<div class="muted" style="font-size:12px;">Could not load family tree.</div>`;
+    state.currentFamilyNodes = [];
+    if (el) el.innerHTML = `<div class="muted" style="font-size:12px;">Could not load family tree.</div>`;
   }
 }
 
@@ -1541,10 +1735,23 @@ async function openDocument(docId) {
     cb.checked = savedTags.has(cb.value);
   });
 
+  if (!(state.docs || []).some((x) => String(x.doc_id) === String(d.doc_id))) {
+    state.docs = [d, ...(state.docs || [])];
+  }
+  const targetRowIdx = (state.docs || []).findIndex((x) => String(x.doc_id) === String(d.doc_id));
+  if (targetRowIdx >= 0 && typeof _gridPage !== 'undefined') {
+    const pageSize = Number($('grid-page-size')?.value) || 50;
+    _gridPage = Math.floor(targetRowIdx / pageSize) + 1;
+  }
+  state.currentFamilyNodes = [];
   renderDocs();
+  if (typeof applyGridPagination === 'function' && !_inlineColFiltersEnabled) applyGridPagination();
+  const activeTr = $('docs-tbody')?.querySelector(`tr[data-id="${CSS.escape(String(d.doc_id))}"]`);
+  activeTr?.scrollIntoView({ block: 'nearest' });
   renderDocumentPreview();
   loadFamilyTree(d.doc_id);
   updateProdTagButtonState();
+  if (popoutWin && !popoutWin.closed) renderPopoutWindow();
 }
 
 function renderBatches() {
@@ -3370,14 +3577,16 @@ function renderPopoutWindow() {
   const idx = state.docs.findIndex((x) => x.doc_id === d.doc_id);
   const total = state.docs.length;
   const bates = d.control_number || d.doc_id;
-  const safeBody = (state.selectedDocText || '').replace(/</g, '&lt;');
+  const cleanFname = cleanDisplayFilename(d.filename) || bates;
+  const rawSafeBody = (state.selectedDocText || '').replace(/</g, '&lt;');
+  const nativeCleanBody = formatNativePreviewText(d, state.selectedDocText || '').replace(/</g, '&lt;');
   const ext = (d.file_ext || '').toLowerCase();
 
   const root = popoutWin.document.getElementById('pop-root');
   if (!root) return;
-  popoutWin.document.title = `${bates} (${idx + 1}/${total}) — tracer Discovery`;
-  popoutWin.document.getElementById('pop-counter').textContent = `${idx + 1} / ${total}`;
-  popoutWin.document.getElementById('pop-doc-label').textContent = `${bates} · Matter #${d.matter_code}`;
+  popoutWin.document.title = `${bates} — ${cleanFname} — tracer Discovery`;
+  popoutWin.document.getElementById('pop-counter').textContent = idx >= 0 ? `${idx + 1} / ${total}` : `1 / ${Math.max(1, total)}`;
+  popoutWin.document.getElementById('pop-doc-label').textContent = `${bates} · ${cleanFname} · Matter #${d.matter_code}`;
   popoutWin.document.getElementById('pop-prev').disabled = idx <= 0;
   popoutWin.document.getElementById('pop-next').disabled = idx < 0 || idx >= total - 1;
   ['native', 'image', 'text'].forEach((m) => {
@@ -3386,7 +3595,9 @@ function renderPopoutWindow() {
   });
 
   if (popoutMode === 'image') {
-    if (!state.selectedDocHasImage || !state.selectedDocImageUrl) {
+    if (isMediaDoc(d)) {
+      root.innerHTML = `<div style="padding:36px;text-align:center;color:#475569;font-weight:600;">Audio and video streams cannot be converted to static TIFF page images.</div>`;
+    } else if (!state.selectedDocHasImage || !state.selectedDocImageUrl) {
       root.innerHTML = `<div style="padding:36px;text-align:center;color:#475569;font-weight:600;">There is no image rendered for this document.</div>`;
     } else {
       root.innerHTML = `<div style="background:#e2e8f0;padding:16px;border-radius:8px;text-align:center;"><img src="${state.selectedDocImageUrl}" style="width:100%;max-width:860px;height:auto;background:#fff;border:1px solid #94a3b8;" /></div>`;
@@ -3395,15 +3606,47 @@ function renderPopoutWindow() {
   }
 
   if (popoutMode === 'text') {
-    root.innerHTML = `<pre>${safeBody || '(No extracted text)'}</pre>`;
+    root.innerHTML = `<pre>${rawSafeBody || '(No extracted text)'}</pre>`;
     return;
   }
 
+  const parentRef = getParentDocumentRef(d);
+  const popParentBar = parentRef
+    ? `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:7px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#1e3a8a;">
+        <span><strong>Attachment</strong> of Parent Document <code>${(parentRef.control_number || parentRef.doc_id).replace(/</g, '&lt;')}</code>${parentRef.subject ? ` — ${cleanDisplaySubject(parentRef).replace(/</g, '&lt;')}` : ''}</span>
+        <button type="button" class="nav-btn pop-att-chip" data-att-doc="${parentRef.doc_id}" style="padding:3px 9px;font-size:11.5px;">Open Parent ↗</button>
+      </div>`
+    : '';
+
   const isNativeImage = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext);
   const isNativePdf = ext === 'pdf';
-  const isNativeExcel = ['xlsx', 'xls', 'csv'].includes(ext);
+  const isNativeExcel = isSpreadsheetDoc(d);
+  const isNativeVideo = MEDIA_VIDEO_EXTS.has(ext);
+  const isNativeAudio = MEDIA_AUDIO_EXTS.has(ext);
+  const isDocx = ext === 'docx';
 
-  if (isNativeImage || isNativePdf || isNativeExcel) {
+  if (isDocx && typeof mammoth !== 'undefined') {
+    root.innerHTML = `<div style="padding:28px;text-align:center;color:#64748b;">Rendering native Word document (.docx)...</div>`;
+    const targetDocId = d.doc_id;
+    fetch(`/api/documents/${encodeURIComponent(targetDocId)}/native`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+    })
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('Native unavailable'))))
+      .then((buf) => mammoth.convertToHtml({ arrayBuffer: buf }))
+      .then((res) => {
+        if (!popoutWin || popoutWin.closed || state.selectedDoc?.doc_id !== targetDocId || popoutMode !== 'native') return;
+        const r = popoutWin.document.getElementById('pop-root');
+        if (r) r.innerHTML = `${popParentBar}<div style="max-width:860px;margin:0 auto;line-height:1.65;color:#1e293b;">${res.value || '(Empty Word document)'}</div>`;
+      })
+      .catch(() => {
+        if (!popoutWin || popoutWin.closed) return;
+        const r = popoutWin.document.getElementById('pop-root');
+        if (r) r.innerHTML = `${popParentBar}<pre>${nativeCleanBody || '(No native text content extracted)'}</pre>`;
+      });
+    return;
+  }
+
+  if (isNativeImage || isNativePdf || isNativeExcel || isNativeVideo || isNativeAudio) {
     root.innerHTML = `<div style="padding:28px;text-align:center;color:#64748b;">Loading native ${ext.toUpperCase()}...</div>`;
     const targetDocId = d.doc_id;
     fetch(`/api/documents/${encodeURIComponent(targetDocId)}/native`, {
@@ -3443,6 +3686,7 @@ function renderPopoutWindow() {
               (name) => `<button type="button" class="xlsx-sheet-tab ${name === sheetName ? 'active' : ''}" data-sheet="${name.replace(/"/g, '&quot;')}">${name}</button>`
             ).join('');
             r.innerHTML = `
+              ${popParentBar}
               <div class="xlsx-viewer-wrap ${showGrid ? '' : 'no-gridlines'}">
                 <div class="xl-toolbar">
                   <div style="display:flex;align-items:center;gap:8px;">
@@ -3483,7 +3727,7 @@ function renderPopoutWindow() {
             popoutWin.document.getElementById('pop-xl-dl')?.addEventListener('click', () => {
               const a = popoutWin.document.createElement('a');
               a.href = URL.createObjectURL(new Blob([buf], { type: d.mime_type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-              a.download = d.filename || 'spreadsheet.xlsx';
+              a.download = cleanFname || 'spreadsheet.xlsx';
               a.click();
             });
             r.querySelectorAll('.xlsx-sheet-tab').forEach((btn) => {
@@ -3493,27 +3737,53 @@ function renderPopoutWindow() {
           renderSheet(wb.SheetNames[0]);
           return;
         }
-        const blobType = isNativePdf ? 'application/pdf' : (d.mime_type && d.mime_type !== 'application/octet-stream' ? d.mime_type : 'application/octet-stream');
+        if (isNativePdf) {
+          const hdr = String.fromCharCode(...new Uint8Array(buf.slice(0, 5)));
+          if (hdr !== '%PDF-') {
+            const txt = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+            r.innerHTML = `${popParentBar}<pre>${txt.replace(/</g, '&lt;')}</pre>`;
+            return;
+          }
+        }
+        const mediaMimeMap = {
+          mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', ogv: 'video/ogg', mkv: 'video/x-matroska',
+          mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', aac: 'audio/aac',
+        };
+        const blobType = isNativePdf
+          ? 'application/pdf'
+          : (mediaMimeMap[ext] || (d.mime_type && d.mime_type !== 'application/octet-stream' ? d.mime_type : 'application/octet-stream'));
         const blob = new Blob([buf], { type: blobType });
         const url = URL.createObjectURL(blob);
-        if (isNativeImage) {
-          r.innerHTML = `<div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;"><img src="${url}" style="max-width:100%;max-height:78vh;height:auto;background:#fff;border:1px solid #cbd5e1;" /></div>`;
+        if (isNativeVideo) {
+          r.innerHTML = `${popParentBar}<div style="background:#0f172a;padding:18px;border-radius:10px;text-align:center;"><video controls playsinline src="${url}" style="width:100%;max-width:860px;max-height:74vh;border-radius:6px;background:#000;"></video></div>`;
+        } else if (isNativeAudio) {
+          r.innerHTML = `${popParentBar}<div style="background:#f8fafc;border:1px solid #e2e8f0;padding:24px;border-radius:10px;max-width:680px;margin:16px auto;"><div style="margin-bottom:12px;font-weight:600;">${cleanFname.replace(/</g, '&lt;')}</div><audio controls src="${url}" style="width:100%;"></audio></div>`;
+        } else if (isNativeImage) {
+          r.innerHTML = `${popParentBar}<div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;"><img src="${url}" style="max-width:100%;max-height:78vh;height:auto;background:#fff;border:1px solid #cbd5e1;" /></div>`;
         } else {
-          r.innerHTML = `<iframe src="${url}" style="width:100%;height:78vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
+          r.innerHTML = `${popParentBar}<iframe src="${url}" style="width:100%;height:78vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
         }
       })
       .catch(() => {
         if (!popoutWin || popoutWin.closed) return;
         const r = popoutWin.document.getElementById('pop-root');
-        if (r) r.innerHTML = `<div style="padding:24px;color:#64748b;">Unable to load native ${ext.toUpperCase()} file.</div>`;
+        if (r) r.innerHTML = `${popParentBar}<div style="padding:24px;color:#64748b;">Unable to load native ${ext.toUpperCase()} file.</div>`;
       });
     return;
   }
 
   const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes(ext);
+  const emailAtts = isEmail ? getTrueEmailAttachments(d) : [];
+  const emailAttHtml = emailAtts.length
+    ? `<div style="margin:10px 0 14px;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;">
+        <span style="color:#64748b;font-weight:600;">Attachments (${emailAtts.length}):</span>
+        ${emailAtts.map((a) => `<button type="button" class="nav-btn pop-att-chip" data-att-doc="${a.doc_id}" style="padding:3px 9px;font-size:11.5px;">${(cleanDisplayFilename(a.filename) || a.control_number || a.doc_id).replace(/</g, '&lt;')} ↗</button>`).join('')}
+      </div>`
+    : '';
   root.innerHTML = `
-    ${isEmail ? `<h2 style="margin:0 0 6px;font-size:18px;">${d.subject || d.filename}</h2><div style="font-size:12.5px;color:#64748b;margin-bottom:14px;">From: ${d.author || '—'} · Date: ${d.sent_date || '—'}</div>` : ''}
-    <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;">${safeBody || '(No native text content extracted)'}</div>`;
+    ${popParentBar}
+    ${isEmail ? `<h2 style="margin:0 0 6px;font-size:18px;">${(cleanDisplaySubject(d) || '(No Subject)').replace(/</g, '&lt;')}</h2><div style="font-size:12.5px;color:#64748b;margin-bottom:10px;">From: ${(d.author || '—').replace(/</g, '&lt;')} · Date: ${(d.sent_date || '—').replace(/</g, '&lt;')}</div>${emailAttHtml}` : ''}
+    <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;">${nativeCleanBody || '(No native text content extracted)'}</div>`;
 }
 
 async function stepPopout(delta) {
@@ -3525,17 +3795,17 @@ async function stepPopout(delta) {
   renderPopoutWindow();
 }
 
-$('btn-popout').addEventListener('click', () => {
-  if (!state.selectedDoc) return;
-  popoutMode = state.viewerTab === 'image' || state.viewerTab === 'text' ? state.viewerTab : 'native';
-  popoutWin = window.open('', 'tracer_doc_preview', 'width=1020,height=780,resizable=yes,scrollbars=yes');
-  if (!popoutWin) return;
-  popoutWin.document.open();
-  popoutWin.document.write(`<!doctype html><html><head><title>tracer Discovery Preview</title>
+function openOrInitPopoutShell(initialMode = 'native') {
+  popoutMode = initialMode;
+  if (!popoutWin || popoutWin.closed || !popoutWin.document.getElementById('pop-root')) {
+    popoutWin = window.open('', 'tracer_doc_preview', 'width=1020,height=780,resizable=yes,scrollbars=yes');
+    if (!popoutWin) return null;
+    popoutWin.document.open();
+    popoutWin.document.write(`<!doctype html><html><head><title>tracer Discovery Preview</title>
     <style>
       body{font-family:-apple-system,Segoe UI,Inter,sans-serif;margin:0;background:#f4f6f8;color:#111827;}
-      .top{position:sticky;top:0;background:#fff;border-bottom:1px solid #e5e7eb;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
-      .group{display:flex;align-items:center;gap:8px;}
+      .top{position:sticky;top:0;background:#fff;border-bottom:1px solid #e5e7eb;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;z-index:10;}
+      .group{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
       .nav-btn{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:7px;padding:6px 12px;font-weight:600;cursor:pointer;font-size:12.5px;}
       .nav-btn:hover:not(:disabled){border-color:#1e40af;color:#1e40af;background:#eff6ff;}
       .nav-btn:disabled{opacity:0.4;cursor:not-allowed;}
@@ -3561,13 +3831,7 @@ $('btn-popout').addEventListener('click', () => {
       .xlsx-sheet-tabs{display:flex;gap:4px;padding:6px 10px;background:#f1f5f9;border-top:1px solid #cbd5e1;overflow-x:auto;}
       .xlsx-sheet-tab{padding:5px 12px;border:1px solid #cbd5e1;border-radius:5px;background:#e2e8f0;color:#334155;font-size:12px;font-weight:600;cursor:pointer;}
       .xlsx-sheet-tab.active{background:#fff;color:#059669;border-color:#10b981;}
-      .meta-strip{font-size:12px;color:#475569;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid #e5e7eb;}
       pre{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:13px;background:#f9fafb;padding:16px;border-radius:8px;border:1px solid #e5e7eb;}
-      .img-sheet{border:1px solid #cbd5e1;border-radius:8px;padding:24px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,0.05);}
-      .img-head{display:flex;justify-content:space-between;border-bottom:2px solid #1e40af;padding-bottom:8px;margin-bottom:10px;}
-      .img-meta{font-size:11.5px;color:#64748b;margin-bottom:14px;}
-      .img-body{white-space:pre-wrap;font-size:13px;line-height:1.65;min-height:360px;}
-      .img-foot{margin-top:20px;padding-top:8px;border-top:1px solid #e5e7eb;font-family:monospace;font-size:11px;color:#64748b;text-align:right;}
       code{background:#f1f5f9;padding:1px 5px;border-radius:4px;}
     </style></head><body>
     <div class="top">
@@ -3583,23 +3847,57 @@ $('btn-popout').addEventListener('click', () => {
         <button type="button" id="pop-tab-text" class="ptab">Text</button>
       </div>
     </div>
-    <div class="card" id="pop-root"></div>
+    <div class="card" id="pop-root"><div style="padding:28px;text-align:center;color:#64748b;">Loading document preview...</div></div>
     </body></html>`);
-  popoutWin.document.close();
+    popoutWin.document.close();
 
-  popoutWin.document.getElementById('pop-prev').addEventListener('click', () => stepPopout(-1));
-  popoutWin.document.getElementById('pop-next').addEventListener('click', () => stepPopout(1));
-  ['native', 'image', 'text'].forEach((m) => {
-    popoutWin.document.getElementById(`pop-tab-${m}`).addEventListener('click', () => {
-      popoutMode = m;
-      renderPopoutWindow();
+    popoutWin.document.getElementById('pop-prev').addEventListener('click', () => stepPopout(-1));
+    popoutWin.document.getElementById('pop-next').addEventListener('click', () => stepPopout(1));
+    ['native', 'image', 'text'].forEach((m) => {
+      popoutWin.document.getElementById(`pop-tab-${m}`).addEventListener('click', () => {
+        popoutMode = m;
+        renderPopoutWindow();
+      });
     });
-  });
-  popoutWin.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowLeft') stepPopout(-1);
-    if (e.key === 'ArrowRight') stepPopout(1);
-  });
-  renderPopoutWindow();
+    popoutWin.document.getElementById('pop-root').addEventListener('click', (ev) => {
+      const chip = ev.target.closest('.pop-att-chip');
+      if (!chip || !chip.dataset.attDoc) return;
+      openAttachmentInDatabaseAndPopout(chip.dataset.attDoc, true);
+    });
+    popoutWin.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowLeft') stepPopout(-1);
+      if (ev.key === 'ArrowRight') stepPopout(1);
+    });
+  }
+  try { popoutWin.focus(); } catch {}
+  return popoutWin;
+}
+
+async function openAttachmentInDatabaseAndPopout(docId, shouldPopout = true) {
+  if (!docId) return;
+  if (shouldPopout) {
+    const win = openOrInitPopoutShell('native');
+    const root = win?.document?.getElementById('pop-root');
+    if (root) {
+      root.innerHTML = `<div style="padding:28px;text-align:center;color:#64748b;">Opening document in database &amp; loading Native preview...</div>`;
+    }
+  }
+  state.viewerTab = 'native';
+  document.querySelectorAll('.viewer-tab').forEach((b) => b.classList.toggle('active', b.dataset.vtab === 'native'));
+  await openDocument(docId);
+  if (shouldPopout && popoutWin && !popoutWin.closed) {
+    popoutMode = 'native';
+    renderPopoutWindow();
+    try { popoutWin.focus(); } catch {}
+  }
+}
+
+$('btn-popout').addEventListener('click', () => {
+  if (!state.selectedDoc) return;
+  const mode = state.viewerTab === 'image' || state.viewerTab === 'text' ? state.viewerTab : 'native';
+  if (openOrInitPopoutShell(mode)) {
+    renderPopoutWindow();
+  }
 });
 
 // Right panel custom tag & atomic coding save (synced with Matter Admin Tag Tree & Conditional Logic)
@@ -7594,9 +7892,9 @@ document.querySelector('[data-ctx="family"]')?.addEventListener('click', () => {
 });
 $('doc-viewer')?.addEventListener('click', (e) => {
   const chip = e.target.closest('.email-att-chip');
-  if (!chip) return;
-  const target = (state.docs || []).find((x) => x.doc_id === chip.dataset.attDoc);
-  if (target && typeof selectDocument === 'function') selectDocument(target);
+  if (!chip || !chip.dataset.attDoc) return;
+  e.preventDefault();
+  openAttachmentInDatabaseAndPopout(chip.dataset.attDoc, true);
 });
 
 // ===== NATIVE EXCEL CELL REDACTIONS (NO TIFF CONVERSION REQUIRED) =====
