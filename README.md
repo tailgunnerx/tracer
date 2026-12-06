@@ -39,9 +39,11 @@ Dedicated legal operations command center for managing matters, work requests, w
 ![tracer Desk — Legal Operations Dashboard](docs/screenshots/desk-dashboard.png)
 
 ### 5. tracer Drop — Multi-Firm Secure File Transfer Portal
-Encrypted, matter-aware upload and staging portal for outside counsel, clients, and custodians with chain-of-custody receipts, download links, and direct handoff to Discovery ingestion.
+Encrypted, matter-aware upload and staging portal for outside counsel, clients, and custodians with isolated firm/matter chroot folder structures (`00_RAW_IMMUTABLE/` and `01_PREP_WORKSPACE/`), chain-of-custody receipts, download links, and direct handoff to Discovery ingestion.
 
 ![tracer Drop — Secure File Transfer Portal](docs/screenshots/drop-portal.png)
+
+![tracer Drop — Isolated Firm & Matter Folder Structure](docs/screenshots/drop-folders.png)
 
 ### 6. tracer Hold — Legal Hold & Preservation Command Center
 Matter-scoped legal hold notices, custodian tracking, acknowledgement links (`?ack=`), automated reminder workflows, and preservation audit logs.

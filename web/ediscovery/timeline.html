@@ -9,14 +9,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #f8fafc;
+      --bg: #f8f9fb;
       --surface: #ffffff;
-      --sidebar: #0b1120;
-      --sidebar-hover: #1e293b;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #64748b;
-      --accent: #4f46e5;
+      --border: #e5e7eb;
+      --text: #111827;
+      --muted: #6b7280;
+      --accent: #1e40af;
       --accent-soft: #eef2ff;
       --emerald: #059669;
       --emerald-soft: #ecfdf5;
@@ -25,26 +23,106 @@
       --danger: #dc2626;
       --danger-soft: #fef2f2;
       --radius: 12px;
-      --shadow: 0 1px 3px rgba(15,23,42,0.05), 0 8px 24px rgba(15,23,42,0.04);
+      --shadow: 0 4px 16px rgba(15,23,42,0.04);
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
-    .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
-    .sidebar { background: var(--sidebar); color: #e2e8f0; padding: 20px 14px; display: flex; flex-direction: column; gap: 22px; }
-    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
-    .brand-mark { width: 32px; height: 32px; border-radius: 9px; background: linear-gradient(135deg, #6366f1, #4f46e5); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 15px; box-shadow: 0 4px 12px rgba(99,102,241,0.35); }
-    .brand-title { font-size: 15px; font-weight: 700; color: #fff; letter-spacing: -0.01em; }
-    .brand-sub { font-size: 10.5px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.08em; }
-    .nav { display: flex; flex-direction: column; gap: 4px; }
-    .nav-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; border: none; background: transparent; color: #cbd5e1; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; }
-    .nav-btn:hover { background: var(--sidebar-hover); color: #fff; }
-    .nav-btn.active { background: rgba(99,102,241,0.2); color: #a5b4fc; font-weight: 600; }
-    .nav-pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #cbd5e1; }
-    .sidebar-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; gap: 4px; }
-    .back-link { color: #94a3b8; text-decoration: none; font-size: 12px; padding: 6px 10px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; }
-    .back-link:hover { background: var(--sidebar-hover); color: #fff; }
+    html, body { margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
 
-    .main { padding: 26px 32px 48px; max-width: 1200px; width: 100%; margin: 0 auto; }
+    /* Unified Tracer Suite Topbar (matches tracer Drop / Discovery) */
+    .app-topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 11px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .brand-row { display: flex; align-items: center; gap: 11px; }
+    .drawer-toggle-btn {
+      width: 34px; height: 34px;
+      border: 1px solid #d1d5db;
+      background: #ffffff;
+      color: #1e293b;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .drawer-toggle-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+    .topbar-sub { font-size: 12.5px; color: var(--muted); }
+    .topbar-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .mode-tabs { display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 9px; gap: 4px; }
+    .mode-tab {
+      border: none; background: transparent; padding: 6px 12px; border-radius: 7px;
+      font: inherit; font-size: 12.5px; font-weight: 600; color: #4b5563; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .mode-tab.active { background: #ffffff; color: var(--accent); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
+    .tab-pill { font-size: 11px; background: #e5e7eb; color: #374151; padding: 1px 7px; border-radius: 999px; }
+    .mode-tab.active .tab-pill { background: var(--accent-soft); color: var(--accent); }
+    .user-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; padding-left: 8px; border-left: 1px solid var(--border); }
+
+    /* Sub-bar Strip (matches tracer Drop connection bar) */
+    .context-strip {
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .context-strip-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
+    .matter-pill-select {
+      background: #f8fafc; color: var(--text); border: 1px solid #d1d5db;
+      border-radius: 7px; padding: 4px 10px; font: inherit; font-size: 12.5px; font-weight: 600;
+      min-width: 240px; max-width: 360px;
+    }
+    .suite-links { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; }
+    .suite-links a { color: #475569; text-decoration: none; font-weight: 500; padding: 3px 8px; border-radius: 6px; }
+    .suite-links a:hover { background: #f1f5f9; color: var(--text); }
+
+    /* Pop-Out Left Drawer (Light Theme) */
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(2px); z-index: 80; opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    }
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+    .nav-drawer {
+      position: fixed; top: 0; left: 0; bottom: 0; width: 280px; max-width: 86vw;
+      background: var(--surface); border-right: 1px solid var(--border);
+      box-shadow: 12px 0 32px rgba(15, 23, 42, 0.14);
+      z-index: 90; padding: 18px 16px; display: flex; flex-direction: column; gap: 18px;
+      transform: translateX(-100%); transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nav-drawer.open { transform: translateX(0); }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .drawer-section-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 0 8px; margin-bottom: 6px; }
+    .nav { display: flex; flex-direction: column; gap: 4px; }
+    .drawer-nav-btn {
+      display: flex; align-items: center; justify-content: space-between; width: 100%;
+      border: 1px solid transparent; background: transparent; color: #334155;
+      padding: 9px 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500;
+      cursor: pointer; text-align: left; text-decoration: none; transition: all 0.15s ease;
+    }
+    .drawer-nav-btn:hover { background: #f8fafc; border-color: var(--border); color: var(--text); }
+    .drawer-nav-btn.active { background: var(--accent-soft); border-color: #c7d2fe; color: var(--accent); font-weight: 600; }
+    .sidebar-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+
+    .main { padding: 24px 28px 52px; max-width: 1200px; width: 100%; margin: 0 auto; }
     .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
     .topbar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
     .topbar p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
@@ -95,10 +173,9 @@
     .field input, .field select, .field textarea { width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 13px; }
 
     @media (hover: none) and (pointer: coarse) {
-      .shell { grid-template-columns: 1fr; }
-      .sidebar { padding: 12px; gap: 10px; }
-      .nav { flex-direction: row; flex-wrap: wrap; }
-      .nav-btn { width: auto; }
+      .app-topbar { padding: 10px 14px; }
+      .topbar-sub { display: none; }
+      .context-strip { padding: 8px 14px; }
       .main { padding: 16px 12px 32px; }
       .form-grid { grid-template-columns: 1fr; }
     }
@@ -119,34 +196,70 @@
       </form>
     </div>
   </div>
-  <div class="shell">
-    <aside class="sidebar">
-      <div class="brand" style="background:#ffffff;border-radius:9px;padding:8px 10px;justify-content:center;">
-        <img src="/assets/logo-tracer-timeline.jpg?v=4" alt="tracer Timeline" style="height:28px;max-width:190px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
-      </div>
-      <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;">
-        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
-          <span>Active Matter</span>
-          <button type="button" id="btn-add-matter" style="background:none;border:none;color:#a5b4fc;font-size:11px;font-weight:600;cursor:pointer;padding:0;">+ New</button>
-        </div>
-        <select id="matter-select" style="width:100%;background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:7px;padding:7px 8px;font:inherit;font-size:12px;"></select>
-      </div>
-      <nav class="nav">
-        <button type="button" class="nav-btn active" data-view="chronology"><span>Master Chronology</span><span id="nav-tl-cnt" class="nav-pill">0</span></button>
-        <button type="button" class="nav-btn" data-view="witnesses"><span>Witness &amp; Exhibit Binders</span><span id="nav-wit-cnt" class="nav-pill">0</span></button>
+  <!-- UNIFIED TOP HEADER BAR (matches tracer Drop) -->
+  <header class="app-topbar">
+    <div class="brand-row">
+      <button type="button" id="tl-drawer-btn" class="drawer-toggle-btn" title="Open Navigation &amp; Tools Menu" aria-label="Open Navigation Menu">&#9776;</button>
+      <img src="/assets/logo-tracer-timeline.jpg?v=4" alt="tracer Timeline" style="height:30px;max-width:190px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+      <span class="topbar-sub">Case Chronology &amp; Deposition Storybuilder</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="mode-tabs">
+        <button type="button" class="mode-tab nav-btn active" data-view="chronology"><span>Master Chronology</span><span id="nav-tl-cnt" class="tab-pill">0</span></button>
+        <button type="button" class="mode-tab nav-btn" data-view="witnesses"><span>Witness &amp; Exhibit Binders</span><span id="nav-wit-cnt" class="tab-pill">0</span></button>
       </nav>
-      <div class="sidebar-footer">
-        <a href="/hold.html" class="back-link">→ Open tracer Hold</a>
-        <a href="/" class="back-link">← Return to tracer Discovery</a>
-      </div>
-    </aside>
-
-    <main class="main">
-      <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--border);font-size:12.5px;">
+      <div class="user-chip">
         <span id="tl-top-user" style="font-weight:600;color:#0f172a;"></span>
         <span id="tl-top-role" class="badge badge-tag" style="font-size:11px;"></span>
         <button type="button" id="tl-signout-btn" class="btn btn-sm">Sign out</button>
       </div>
+    </div>
+  </header>
+
+  <!-- ACTIVE MATTER & SUITE STRIP -->
+  <div class="context-strip">
+    <div class="context-strip-left">
+      <span class="status-dot"></span>
+      <strong>Active Matter:</strong>
+      <select id="matter-select" class="matter-pill-select"></select>
+      <button type="button" id="btn-add-matter" class="btn btn-sm">+ New Matter</button>
+    </div>
+    <div class="suite-links">
+      <a href="/">tracer Discovery</a>
+      <a href="/hold.html">tracer Hold</a>
+    </div>
+  </div>
+
+  <!-- SLIDE-OUT LEFT NAVIGATION DRAWER -->
+  <div id="tl-drawer-backdrop" class="drawer-backdrop"></div>
+  <aside id="tl-nav-drawer" class="nav-drawer" aria-label="tracer Timeline Navigation">
+    <div class="drawer-head">
+      <img src="/assets/logo-tracer-timeline.jpg?v=4" alt="tracer Timeline" style="height:26px;max-width:165px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+      <button type="button" id="tl-drawer-close" class="btn btn-sm" aria-label="Close Menu">&times;</button>
+    </div>
+    <div>
+      <div class="drawer-section-label">Storybuilder Views</div>
+      <nav class="nav">
+        <button type="button" class="drawer-nav-btn nav-btn active" data-view="chronology"><span>Master Chronology</span></button>
+        <button type="button" class="drawer-nav-btn nav-btn" data-view="witnesses"><span>Witness &amp; Exhibit Binders</span></button>
+      </nav>
+    </div>
+    <div>
+      <div class="drawer-section-label">Quick Actions</div>
+      <div class="nav">
+        <button type="button" class="drawer-nav-btn" onclick="document.getElementById('tl-drawer-close').click(); document.getElementById('btn-add-event').click();"><span>+ Add Chronology Event</span></button>
+        <button type="button" class="drawer-nav-btn" onclick="document.getElementById('tl-drawer-close').click(); document.getElementById('btn-export-tl-csv').click();"><span>Export Chronology CSV</span></button>
+        <button type="button" class="drawer-nav-btn" onclick="document.getElementById('tl-drawer-close').click(); window.print();"><span>Print / Save PDF</span></button>
+      </div>
+    </div>
+    <div class="sidebar-footer">
+      <div class="drawer-section-label" style="margin-bottom:4px;">Tracer Suite</div>
+      <a href="/" class="drawer-nav-btn">← Return to tracer Discovery</a>
+      <a href="/hold.html" class="drawer-nav-btn">→ Open tracer Hold</a>
+    </div>
+  </aside>
+
+  <main class="main">
       <div class="topbar">
         <div>
           <h1>Master Case Chronology &amp; Storybuilder</h1>
@@ -182,7 +295,6 @@
         <div id="witness-binders-wrap"></div>
       </div>
     </main>
-  </div>
 
   <!-- ADD CHRONOLOGY EVENT MODAL -->
   <div id="add-event-modal" class="backdrop hidden">
@@ -514,6 +626,23 @@
       sessionStorage.removeItem('tracer_timeline_user');
       checkTlAuth();
     });
+    (function initTlDrawer() {
+      const drawer = $('tl-nav-drawer');
+      const backdrop = $('tl-drawer-backdrop');
+      const openDrawer = () => { drawer?.classList.add('open'); backdrop?.classList.add('open'); };
+      const closeDrawer = () => { drawer?.classList.remove('open'); backdrop?.classList.remove('open'); };
+      $('tl-drawer-btn')?.addEventListener('click', openDrawer);
+      $('tl-drawer-close')?.addEventListener('click', closeDrawer);
+      backdrop?.addEventListener('click', closeDrawer);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+      document.querySelectorAll('.nav-btn[data-view]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const v = btn.dataset.view;
+          document.querySelectorAll('.nav-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+          closeDrawer();
+        });
+      });
+    })();
     checkTlAuth();
     render();
   </script>
