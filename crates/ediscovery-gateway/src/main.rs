@@ -118,7 +118,6 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/ws/logs", get(ws_logs_handler))
         .route("/api/auth/login", post(login))
         .route("/api/admin/login-history", get(list_login_history))
-        .route("/api/ai/ask", post(ai_ask_local))
         .route("/api/auth/me", get(me))
         .route("/api/matters", get(list_matters).post(create_matter))
         .route("/api/matters/next-id", get(next_matter_id))
@@ -335,59 +334,6 @@ async fn handle_log_socket(mut socket: WebSocket, engine: Arc<VaultEngine>) {
                 break;
             }
         }
-    }
-}
-
-#[derive(Deserialize)]
-struct AiAskRequest {
-    prompt: String,
-    context: Option<String>,
-}
-
-async fn ai_ask_local(
-    State(state): State<DiscoveryState>,
-    headers: HeaderMap,
-    Json(req): Json<AiAskRequest>,
-) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
-    let ctx = req.context.unwrap_or_default();
-    let trimmed_ctx: String = ctx.chars().take(6000).collect();
-    let full_prompt = if trimmed_ctx.is_empty() {
-        format!("You are tracer AI, an on-premise eDiscovery legal assistant. Answer concisely and accurately.\n\nQuestion: {}", req.prompt.trim())
-    } else {
-        format!("You are tracer AI, an on-premise eDiscovery legal assistant. Use ONLY the provided document excerpt below to answer concisely with exact citations where possible.\n\n--- DOCUMENT EXCERPT ---\n{trimmed_ctx}\n--- END EXCERPT ---\n\nTask / Question: {}", req.prompt.trim())
-    };
-    let ollama_url = std::env::var("TRACER_OLLAMA_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:11434/api/generate".to_string());
-    let model = std::env::var("TRACER_AI_MODEL").unwrap_or_else(|_| "lfm2:350m".to_string());
-    let payload = serde_json::json!({
-        "model": model,
-        "prompt": full_prompt,
-        "stream": false,
-        "keep_alive": "30m",
-        "options": {
-            "num_ctx": 2048,
-            "num_predict": 300,
-            "temperature": 0.2
-        }
-    });
-    match state.http.post(&ollama_url).json(&payload).send().await {
-        Ok(resp) if resp.status().is_success() => {
-            if let Ok(j) = resp.json::<serde_json::Value>().await {
-                let answer = j.get("response").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-                Json(serde_json::json!({
-                    "model": model,
-                    "on_premise": true,
-                    "answer": answer
-                })).into_response()
-            } else {
-                json_error(StatusCode::BAD_GATEWAY, "Invalid response from local AI engine")
-            }
-        }
-        Ok(resp) => json_error(StatusCode::BAD_GATEWAY, &format!("Local AI engine returned HTTP {}", resp.status())),
-        Err(e) => json_error(StatusCode::SERVICE_UNAVAILABLE, &format!("Local AI engine offline: {e}")),
     }
 }
 

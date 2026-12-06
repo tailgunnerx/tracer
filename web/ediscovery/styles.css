@@ -2928,19 +2928,4 @@ kbd {
     max-height: 92vh !important;
     padding: 14px !important;
   }
-  body:not(.force-desktop-view) #tracer-ai-modal .cols-modal-card > div:first-child {
-    flex-direction: column !important;
-    align-items: flex-start !important;
-    gap: 8px !important;
-  }
-  body:not(.force-desktop-view) #tai-scope-select {
-    width: 100% !important;
-  }
-  body:not(.force-desktop-view) #tai-form {
-    flex-direction: column !important;
-    gap: 8px !important;
-  }
-  body:not(.force-desktop-view) #tai-form button {
-    width: 100% !important;
-  }
 }
