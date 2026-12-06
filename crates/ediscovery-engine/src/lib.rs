@@ -3167,7 +3167,10 @@ impl VaultEngine {
         };
         let ext_lower = doc.file_ext.trim().to_lowercase();
         let mime_lower = doc.mime_type.trim().to_lowercase();
-        if Self::is_supported_media(&ext_lower)
+        if matches!(
+            ext_lower.as_str(),
+            "mp4" | "m4v" | "webm" | "mov" | "avi" | "mkv" | "wmv" | "ogv" | "mp3" | "wav" | "ogg" | "oga" | "m4a" | "flac" | "aac" | "wma" | "amr" | "opus"
+        )
             || mime_lower.starts_with("video/")
             || mime_lower.starts_with("audio/")
         {
