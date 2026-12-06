@@ -74,7 +74,6 @@ jobs:
             sudo cp -r /home/ubuntu/tracer-deploy/web /opt/tracer/web
             sudo chown -R tracer:tracer /opt/tracer
             sudo systemctl restart tracer-desk tracer-discovery tracer-drop
-            sleep 1
-            curl -sf http://127.0.0.1:4001/health
-            curl -sf http://127.0.0.1:4002/health
-            curl -sf http://127.0.0.1:4003/health
+            curl -sf --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:4001/health
+            curl -sf --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:4002/health
+            curl -sf --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:4003/health
