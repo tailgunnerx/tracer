@@ -27,23 +27,23 @@
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
 
-    /* Unified Tracer Suite Topbar (matches tracer Drop / Discovery) */
+    /* Unified Tracer Suite Topbar (matches tracer Drop single-row header) */
     .app-topbar {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 11px 24px;
+      padding: 11px 28px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
+      gap: 16px;
+      flex-wrap: nowrap;
       position: sticky;
       top: 0;
       z-index: 40;
     }
-    .brand-row { display: flex; align-items: center; gap: 11px; }
+    .brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .drawer-toggle-btn {
-      width: 34px; height: 34px;
+      width: 32px; height: 32px; flex-shrink: 0;
       border: 1px solid #d1d5db;
       background: #ffffff;
       color: #1e293b;
@@ -51,50 +51,65 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 700;
       cursor: pointer;
       transition: all 0.15s ease;
     }
     .drawer-toggle-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
-    .topbar-sub { font-size: 12.5px; color: var(--muted); }
-    .topbar-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .mode-tabs { display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 9px; gap: 4px; }
+    .topbar-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+    .mode-tabs { display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 9px; gap: 4px; flex-shrink: 0; }
     .mode-tab {
       border: none; background: transparent; padding: 6px 12px; border-radius: 7px;
       font: inherit; font-size: 12.5px; font-weight: 600; color: #4b5563; cursor: pointer;
-      display: inline-flex; align-items: center; gap: 6px;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
     }
     .mode-tab.active { background: #ffffff; color: var(--accent); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
     .tab-pill { font-size: 11px; background: #e5e7eb; color: #374151; padding: 1px 7px; border-radius: 999px; }
     .mode-tab.active .tab-pill { background: var(--accent-soft); color: var(--accent); }
-    .user-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; padding-left: 8px; border-left: 1px solid var(--border); }
+    .user-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; padding-left: 10px; border-left: 1px solid var(--border); white-space: nowrap; }
 
-    /* Sub-bar Strip (matches tracer Drop connection bar) */
+    /* Dark Slate Sub-bar Strip (matches tracer Drop connection bar) */
     .context-strip {
-      background: #ffffff;
-      border-bottom: 1px solid var(--border);
-      padding: 8px 24px;
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+      padding: 8px 28px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
-      font-size: 12.5px;
-      color: var(--muted);
+      font-size: 12px;
+      color: #cbd5e1;
     }
     .context-strip-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,0.2); display: inline-block; }
     .matter-pill-select {
-      background: #f8fafc; color: var(--text); border: 1px solid #d1d5db;
-      border-radius: 7px; padding: 4px 10px; font: inherit; font-size: 12.5px; font-weight: 600;
-      min-width: 240px; max-width: 360px;
+      background: #1e293b; color: #f8fafc; border: 1px solid #334155;
+      border-radius: 6px; padding: 3px 9px; font: inherit; font-size: 12px; font-weight: 600;
+      min-width: 230px; max-width: 340px;
     }
-    .suite-links { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; }
-    .suite-links a { color: #475569; text-decoration: none; font-weight: 500; padding: 3px 8px; border-radius: 6px; }
-    .suite-links a:hover { background: #f1f5f9; color: var(--text); }
+    .context-strip .btn-strip {
+      background: rgba(255,255,255,0.08); color: #e2e8f0; border: 1px solid #334155;
+      border-radius: 6px; padding: 3px 9px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .context-strip .btn-strip:hover { background: rgba(255,255,255,0.16); color: #ffffff; }
+    .suite-links { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+    .suite-links a { color: #cbd5e1; text-decoration: none; font-weight: 500; padding: 3px 9px; border-radius: 6px; }
+    .suite-links a:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
 
-    /* Pop-Out Left Drawer (Light Theme) */
+    /* Left Pop-Out Panel Handle (visible edge tab) + Light Slide-Out Drawer */
+    .left-popout-tab {
+      position: fixed; left: 0; top: 50%; transform: translateY(-50%);
+      z-index: 45; background: var(--surface); border: 1px solid #cbd5e1; border-left: none;
+      border-radius: 0 10px 10px 0; padding: 12px 7px; box-shadow: 3px 4px 14px rgba(15,23,42,0.08);
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      cursor: pointer; color: #334155; font-size: 11px; font-weight: 700;
+      writing-mode: vertical-rl; text-orientation: mixed; letter-spacing: 0.05em;
+      transition: all 0.15s ease;
+    }
+    .left-popout-tab:hover { background: var(--accent-soft); color: #047857; border-color: #6ee7b7; padding-left: 10px; }
     .drawer-backdrop {
       position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35);
       backdrop-filter: blur(2px); z-index: 80; opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
@@ -121,8 +136,13 @@
     .drawer-nav-btn.active { background: var(--accent-soft); border-color: #a7f3d0; color: #047857; font-weight: 600; }
     .sidebar-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
 
-    .main { padding: 24px 28px 52px; max-width: 1280px; width: 100%; margin: 0 auto; }
-    .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+    /* Centered Container (matches tracer Drop 1060px centered layout) */
+    .main { padding: 28px 24px 56px; max-width: 1060px; width: 100%; margin: 0 auto; }
+    .topbar {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 20px 24px; box-shadow: var(--shadow);
+      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px;
+    }
     .topbar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
     .topbar p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -199,18 +219,18 @@
   <!-- UNIFIED TOP HEADER BAR (matches tracer Drop) -->
   <header class="app-topbar">
     <div class="brand-row">
-      <button type="button" id="hold-drawer-btn" class="drawer-toggle-btn" title="Open Navigation &amp; Tools Menu" aria-label="Open Navigation Menu">&#9776;</button>
-      <img src="/assets/logo-tracer-hold.jpg?v=4" alt="tracer Hold" style="height:30px;max-width:190px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
-      <span class="topbar-sub">Legal Hold &amp; Preservation Command Center</span>
+      <button type="button" id="hold-drawer-btn" class="drawer-toggle-btn" title="Open Left Pop-Out Panel" aria-label="Open Navigation Menu">&#9776;</button>
+      <img src="/assets/logo-tracer-hold.jpg?v=4" alt="tracer Hold" style="height:28px;max-width:170px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+      <span class="topbar-sub">Legal Hold &amp; Preservation</span>
     </div>
     <div class="topbar-right">
       <nav class="mode-tabs">
         <button type="button" class="mode-tab nav-btn active" data-view="holds"><span>Command Center</span><span id="nav-holds-cnt" class="tab-pill">0</span></button>
-        <button type="button" class="mode-tab nav-btn" data-view="custodians"><span>Custodian Directory</span><span id="nav-cust-cnt" class="tab-pill">0</span></button>
+        <button type="button" class="mode-tab nav-btn" data-view="custodians"><span>Custodians</span><span id="nav-cust-cnt" class="tab-pill">0</span></button>
       </nav>
       <div class="user-chip">
-        <span id="hold-top-user" style="font-weight:600;color:#0f172a;"></span>
-        <span id="hold-top-role" class="badge badge-ok" style="font-size:11px;"></span>
+        <span id="hold-top-user" style="font-weight:600;color:#0f172a;max-width:180px;overflow:hidden;text-overflow:ellipsis;"></span>
+        <span id="hold-top-role" class="badge badge-ok" style="font-size:10.5px;"></span>
         <button type="button" id="hold-signout-btn" class="btn btn-sm">Sign out</button>
       </div>
     </div>
@@ -222,13 +242,15 @@
       <span class="status-dot"></span>
       <strong>Active Matter:</strong>
       <select id="matter-select" class="matter-pill-select"></select>
-      <button type="button" id="btn-add-matter" class="btn btn-sm">+ New Matter</button>
     </div>
     <div class="suite-links">
       <a href="/">tracer Discovery</a>
       <a href="/timeline.html">tracer Timeline</a>
     </div>
   </div>
+
+  <!-- VISIBLE LEFT POP-OUT PANEL TAB -->
+  <button type="button" id="hold-popout-edge-tab" class="left-popout-tab" title="Open Hold Tools &amp; Navigation Panel">MENU &#8250;</button>
 
   <!-- SLIDE-OUT LEFT NAVIGATION DRAWER -->
   <div id="hold-drawer-backdrop" class="drawer-backdrop"></div>
@@ -259,6 +281,19 @@
   </aside>
 
   <main class="main">
+      <section id="hold-no-access-card" class="card" style="display:none;max-width:620px;margin:48px auto;text-align:center;padding:36px 28px;">
+        <div style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:18px;margin-bottom:12px;">!</div>
+        <h2 style="margin:0 0 8px;font-size:19px;color:#0f172a;">No Active Matters Enabled for Your Account</h2>
+        <p class="muted" style="margin:0 0 20px;font-size:13.5px;line-height:1.55;">
+          Your account is not currently assigned to any active matters with <strong>tracer Hold</strong> enabled. Ask a Matter Administrator in <strong>tracer Discovery → Matter Admin</strong> to enable tracer Hold for your matter and grant your account access.
+        </p>
+        <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+          <a href="/" class="btn btn-primary" style="text-decoration:none;">← Return to tracer Discovery</a>
+          <button type="button" class="btn" onclick="document.getElementById('hold-signout-btn')?.click();">Sign Out</button>
+        </div>
+      </section>
+
+      <div id="hold-workspace-body">
       <div class="topbar">
         <div>
           <h1>Legal Hold Command Center</h1>
@@ -360,6 +395,7 @@
           </div>
         </section>
       </div>
+      </div>
     </main>
 
   <!-- ISSUE NEW LEGAL HOLD MODAL -->
@@ -409,45 +445,86 @@
     const $ = (id) => document.getElementById(id);
     let selectedHoldId = null;
     let activeMatterCode = '1004';
-    let _apiMatters = null;
+    let _apiMatters = [];
+    let _mattersChecked = false;
 
     function loadMatters() {
-      if (Array.isArray(_apiMatters) && _apiMatters.length) return _apiMatters;
-      try {
-        const raw = localStorage.getItem(MATTERS_KEY);
-        if (raw) { const arr = JSON.parse(raw); if (arr.length) return arr; }
-      } catch {}
-      return [{ code: '1004', name: 'File Type & Ingestion QA Lab' }];
-    }
-    function saveMatters(m) {
-      _apiMatters = m;
-      try { localStorage.setItem(MATTERS_KEY, JSON.stringify(m)); } catch {}
+      return Array.isArray(_apiMatters) ? _apiMatters : [];
     }
 
-    async function syncLiveMatters(token) {
+    async function syncLiveMatters(token, userObj) {
       if (!token) return;
+      const email = String(userObj?.email || '').toLowerCase();
+      const role = String(userObj?.role || '').toLowerCase();
+      const isPlatformAdmin = role.includes('admin') || role.includes('system');
       try {
         const res = await fetch('/api/matters', { headers: { Authorization: `Bearer ${token}` } });
-        if (res.ok) {
-          const list = await res.json();
-          if (Array.isArray(list) && list.length) {
-            _apiMatters = list.filter((m) => !m.archived).map((m) => ({ code: String(m.matter_code), name: m.name }));
-            if (_apiMatters.length) {
-              localStorage.setItem(MATTERS_KEY, JSON.stringify(_apiMatters));
-              render();
-            }
-          }
+        if (!res.ok) {
+          _apiMatters = [];
+          _mattersChecked = true;
+          render();
+          return;
         }
-      } catch {}
+        const list = await res.json();
+        const activeList = Array.isArray(list) ? list.filter((m) => !m.archived) : [];
+        const allowed = [];
+        for (const m of activeList) {
+          const code = String(m.matter_code);
+          if (localStorage.getItem(`tracer_hold_enabled_${code}`) === 'false') continue;
+          let userMap = {};
+          try { userMap = JSON.parse(localStorage.getItem(`tracer_hold_users_${code}`) || '{}'); } catch {}
+          if (userMap[email] === false) continue;
+          let isAssigned = isPlatformAdmin || userMap[email] === true;
+          if (!isAssigned) {
+            try {
+              const mRes = await fetch(`/api/matters/${encodeURIComponent(code)}/members`, {
+                headers: { Authorization: `Bearer ${token}` },
+              });
+              if (mRes.ok) {
+                const members = await mRes.json();
+                isAssigned = Array.isArray(members) && members.some(
+                  (mem) => String(mem.email || '').toLowerCase() === email && mem.can_view !== false
+                );
+              }
+            } catch {}
+          }
+          if (isAssigned) allowed.push({ code, name: m.name });
+        }
+        _apiMatters = allowed;
+        _mattersChecked = true;
+        render();
+      } catch {
+        _apiMatters = [];
+        _mattersChecked = true;
+        render();
+      }
     }
 
     function renderMatterSelect() {
       const sel = $('matter-select');
-      if (!sel) return;
+      const noAccess = $('hold-no-access-card');
+      const bodyWrap = $('hold-workspace-body');
       const matters = loadMatters();
-      if (!matters.some((m) => m.code === activeMatterCode)) activeMatterCode = matters[0].code;
-      sel.innerHTML = matters.map((m) => `<option value="${m.code}" ${m.code === activeMatterCode ? 'selected' : ''}>#${m.code} — ${m.name}</option>`).join('');
+      if (!matters.length) {
+        if (sel) {
+          sel.innerHTML = `<option value="">No enabled matters assigned</option>`;
+          sel.disabled = true;
+        }
+        if (_mattersChecked) {
+          if (noAccess) noAccess.style.display = 'block';
+          if (bodyWrap) bodyWrap.style.display = 'none';
+        }
+        return false;
+      }
+      if (noAccess) noAccess.style.display = 'none';
+      if (bodyWrap) bodyWrap.style.display = 'block';
+      if (sel) {
+        sel.disabled = false;
+        if (!matters.some((m) => m.code === activeMatterCode)) activeMatterCode = matters[0].code;
+        sel.innerHTML = matters.map((m) => `<option value="${m.code}" ${m.code === activeMatterCode ? 'selected' : ''}>#${m.code} — ${m.name}</option>`).join('');
+      }
       if ($('nh-matter')) $('nh-matter').value = activeMatterCode;
+      return true;
     }
 
     $('matter-select')?.addEventListener('change', (e) => {
@@ -455,29 +532,6 @@
       selectedHoldId = null;
       if ($('nh-matter')) $('nh-matter').value = activeMatterCode;
       render();
-    });
-    $('btn-add-matter')?.addEventListener('click', () => {
-      const wrap = document.createElement('div');
-      wrap.className = 'backdrop';
-      wrap.innerHTML = `<div class="modal" style="max-width:420px;"><div class="modal-hdr"><h3>Create New Matter</h3><button type="button" class="btn btn-sm" id="cm-x">&times;</button></div><form id="cm-form" style="display:flex;flex-direction:column;gap:12px;"><div class="field"><label>Matter Name *</label><input id="cm-inp" type="text" placeholder="e.g., Acme Corp v. Globex" required /></div><div style="display:flex;justify-content:flex-end;gap:8px;"><button type="button" class="btn" id="cm-c">Cancel</button><button type="submit" class="btn btn-primary">Create Matter</button></div></form></div>`;
-      document.body.appendChild(wrap);
-      const close = () => wrap.remove();
-      wrap.querySelector('#cm-x').addEventListener('click', close);
-      wrap.querySelector('#cm-c').addEventListener('click', close);
-      wrap.querySelector('#cm-form').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const name = wrap.querySelector('#cm-inp').value.trim();
-        if (!name) return;
-        const matters = loadMatters();
-        const nextCode = String(1001 + matters.length);
-        matters.push({ code: nextCode, name });
-        saveMatters(matters);
-        activeMatterCode = nextCode;
-        selectedHoldId = null;
-        close();
-        renderMatterSelect();
-        render();
-      });
     });
 
     function loadHolds() {
@@ -701,7 +755,7 @@
           $('hold-login-gate').style.display = 'none';
           $('hold-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
           $('hold-top-role').textContent = u.role || 'Authorized';
-          syncLiveMatters(u.token);
+          syncLiveMatters(u.token || localStorage.getItem('tracer_discovery_token') || '', u);
           return true;
         }
         const ssoToken = localStorage.getItem('tracer_discovery_token');
@@ -714,7 +768,7 @@
             $('hold-login-gate').style.display = 'none';
             $('hold-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
             $('hold-top-role').textContent = u.role;
-            syncLiveMatters(ssoToken);
+            syncLiveMatters(ssoToken, u);
             return true;
           }
         }
@@ -756,6 +810,7 @@
       const openDrawer = () => { drawer?.classList.add('open'); backdrop?.classList.add('open'); };
       const closeDrawer = () => { drawer?.classList.remove('open'); backdrop?.classList.remove('open'); };
       $('hold-drawer-btn')?.addEventListener('click', openDrawer);
+      $('hold-popout-edge-tab')?.addEventListener('click', openDrawer);
       $('hold-drawer-close')?.addEventListener('click', closeDrawer);
       backdrop?.addEventListener('click', closeDrawer);
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });

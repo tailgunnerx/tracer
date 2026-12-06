@@ -5403,7 +5403,92 @@ function syncAdminHighlightsToggle() {
     badge.className = cfg.enabled ? (cfg.executedAt ? 'badge badge-ok' : 'badge badge-open') : 'badge badge-warn';
   }
   refreshViewerHighlightsUI();
+  if (typeof syncAdminCompanionModulesUI === 'function') syncAdminCompanionModulesUI();
 }
+
+function getCompanionModuleState(moduleKey, matterCode = state.activeMatterCode) {
+  const code = String(matterCode || '1004');
+  try {
+    const raw = localStorage.getItem(`tracer_${moduleKey}_enabled_${code}`);
+    const enabled = raw !== 'false';
+    const userMap = JSON.parse(localStorage.getItem(`tracer_${moduleKey}_users_${code}`) || '{}');
+    return { enabled, userMap };
+  } catch {
+    return { enabled: true, userMap: {} };
+  }
+}
+
+function setCompanionModuleEnabled(moduleKey, enabled, matterCode = state.activeMatterCode) {
+  const code = String(matterCode || '1004');
+  try { localStorage.setItem(`tracer_${moduleKey}_enabled_${code}`, String(Boolean(enabled))); } catch {}
+}
+
+function setCompanionUserAccess(moduleKey, email, allowed, matterCode = state.activeMatterCode) {
+  const code = String(matterCode || '1004');
+  const key = `tracer_${moduleKey}_users_${code}`;
+  try {
+    const map = JSON.parse(localStorage.getItem(key) || '{}');
+    map[String(email || '').toLowerCase()] = Boolean(allowed);
+    localStorage.setItem(key, JSON.stringify(map));
+  } catch {}
+}
+
+function syncAdminCompanionModulesUI() {
+  const code = state.activeMatterCode;
+  if (!code) return;
+  const holdCfg = getCompanionModuleState('hold', code);
+  const tlCfg = getCompanionModuleState('timeline', code);
+  if ($('admin-hold-toggle')) $('admin-hold-toggle').checked = holdCfg.enabled;
+  if ($('admin-tl-toggle')) $('admin-tl-toggle').checked = tlCfg.enabled;
+  if ($('admin-hold-status-badge')) {
+    $('admin-hold-status-badge').textContent = holdCfg.enabled ? 'Hold: Enabled' : 'Hold: Disabled';
+    $('admin-hold-status-badge').className = `badge ${holdCfg.enabled ? 'badge-ok' : 'badge-warn'}`;
+  }
+  if ($('admin-tl-status-badge')) {
+    $('admin-tl-status-badge').textContent = tlCfg.enabled ? 'Timeline: Enabled' : 'Timeline: Disabled';
+    $('admin-tl-status-badge').className = `badge ${tlCfg.enabled ? 'badge-ok' : 'badge-warn'}`;
+  }
+  const wrap = $('admin-companion-users-wrap');
+  if (!wrap) return;
+  const members = Array.isArray(state.matterMembers) ? state.matterMembers : [];
+  if (!members.length) {
+    wrap.innerHTML = `<span class="muted">No matter members assigned yet. Add users in <strong>Matter Users &amp; Permissions</strong> to configure per-user Hold and Timeline access.</span>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <div class="muted" style="font-size:11.5px;margin-bottom:6px;"><strong>Per-User Module Permissions for Matter #${code}:</strong></div>
+    <table class="data-table compact-table" style="background:#fff;">
+      <thead><tr><th>User</th><th>Role</th><th>tracer Hold</th><th>tracer Timeline</th></tr></thead>
+      <tbody>
+        ${members.map((m) => {
+          const em = String(m.email || '').toLowerCase();
+          const hAllowed = holdCfg.userMap[em] !== undefined ? Boolean(holdCfg.userMap[em]) : Boolean(m.can_view !== false);
+          const tAllowed = tlCfg.userMap[em] !== undefined ? Boolean(tlCfg.userMap[em]) : Boolean(m.can_view !== false);
+          return `<tr>
+            <td><strong>${(m.display_name || m.email || '').replace(/</g, '&lt;')}</strong> <span class="muted">${(m.email || '').replace(/</g, '&lt;')}</span></td>
+            <td>${(m.role_label || 'Member').replace(/</g, '&lt;')}</td>
+            <td><label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;"><input type="checkbox" class="comp-user-chk" data-mod="hold" data-email="${em.replace(/"/g, '&quot;')}" ${hAllowed ? 'checked' : ''} /> <span>Allow</span></label></td>
+            <td><label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;"><input type="checkbox" class="comp-user-chk" data-mod="timeline" data-email="${em.replace(/"/g, '&quot;')}" ${tAllowed ? 'checked' : ''} /> <span>Allow</span></label></td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+  wrap.querySelectorAll('.comp-user-chk').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      setCompanionUserAccess(chk.dataset.mod, chk.dataset.email, chk.checked, code);
+    });
+  });
+}
+
+$('admin-hold-toggle')?.addEventListener('change', (e) => {
+  setCompanionModuleEnabled('hold', e.target.checked);
+  syncAdminCompanionModulesUI();
+});
+$('admin-tl-toggle')?.addEventListener('change', (e) => {
+  setCompanionModuleEnabled('timeline', e.target.checked);
+  syncAdminCompanionModulesUI();
+});
 
 $('admin-hl-toggle')?.addEventListener('change', (e) => {
   const cfg = getMatterHighlightConfig();
