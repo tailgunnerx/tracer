@@ -609,7 +609,7 @@
                 <button type="button" id="viewer-zoom-in" class="btn-tool" style="padding:3px 9px;font-size:16px;font-weight:700;line-height:1;" title="Zoom In">+</button>
                 <button type="button" id="viewer-rotate-btn" class="btn-tool" style="padding:3px 9px;font-size:16px;font-weight:700;line-height:1;" title="Rotate 90°">&#8635;</button>
               </div>
-              <button type="button" id="btn-viewer-redact-bar" class="btn-tool" title="Toggle Redaction &amp; Markup Set Tools">Redact</button>
+              <button type="button" id="btn-viewer-redact-bar" class="btn-tool" title="Redact Document (Native Cell Redactions for Spreadsheets; Image Tab for Documents)">Redact</button>
               <button type="button" id="btn-export-pdf" class="btn-tool" title="Download Bates-stamped PDF">Download PDF</button>
               <button type="button" id="btn-ocr" class="btn-tool" title="Run OCR text extraction">OCR File</button>
               <button type="button" id="btn-popout" class="btn-tool btn-tool-accent" title="Pop out document preview into a separate window">Pop Out ↗</button>
@@ -628,7 +628,7 @@
           </div>
           <div id="preview-action-banner" class="preview-banner hidden"></div>
           <div id="viewer-redact-toolbar" class="hidden" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;background:#fef2f2;border-bottom:1px solid #fecaca;font-size:12px;">
-            <strong style="color:#991b1b;font-size:11.5px;text-transform:uppercase;">Markup Set:</strong>
+            <strong style="color:#991b1b;font-size:11.5px;text-transform:uppercase;">Image Markup Set:</strong>
             <select id="redact-markup-set" style="width:auto;padding:3px 6px;font-size:11.5px;">
               <option value="Primary">Primary</option>
               <option value="Secondary">Secondary</option>
@@ -647,7 +647,6 @@
             </select>
             <button type="button" id="redact-draw-toggle" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">Draw Redaction: OFF</button>
             <button type="button" id="redact-opacity-toggle" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">View: Solid</button>
-            <button type="button" id="redact-auto-pii" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">Auto-Redact PII</button>
             <button type="button" id="redact-add-note" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">+ Sticky Note</button>
             <button type="button" id="redact-audit-list-btn" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">Audit List</button>
             <button type="button" id="redact-clear-doc" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;color:#b91c1c;">Clear Set</button>

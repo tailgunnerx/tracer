@@ -1,3 +1,32 @@
+const SPREADSHEET_EXTS = new Set(['xlsx', 'xls', 'csv', 'tsv', 'ods']);
+const MEDIA_VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv', 'avi']);
+const MEDIA_AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac']);
+
+function isSpreadsheetDoc(d) {
+  if (!d) return false;
+  const ext = String(d.file_ext || '').toLowerCase();
+  const mime = String(d.mime_type || '').toLowerCase();
+  return (
+    SPREADSHEET_EXTS.has(ext)
+    || mime.includes('spreadsheet')
+    || mime.includes('ms-excel')
+    || mime === 'text/csv'
+    || mime === 'text/tab-separated-values'
+  );
+}
+
+function isMediaDoc(d) {
+  if (!d) return false;
+  const ext = String(d.file_ext || '').toLowerCase();
+  const mime = String(d.mime_type || '').toLowerCase();
+  return (
+    MEDIA_VIDEO_EXTS.has(ext)
+    || MEDIA_AUDIO_EXTS.has(ext)
+    || mime.startsWith('video/')
+    || mime.startsWith('audio/')
+  );
+}
+
 function renderMimeAppIcon(d) {
   const ext = (d.file_ext || '').toLowerCase();
   const magic = (d.magic_file_type || '').toLowerCase();
@@ -11,11 +40,17 @@ function renderMimeAppIcon(d) {
   if (ext === 'doc' || ext === 'docx') {
     return `<span class="mime-app-ico mime-word" title="Word Document">W</span>`;
   }
-  if (ext === 'xls' || ext === 'xlsx' || ext === 'csv') {
-    return `<span class="mime-app-ico mime-excel" title="Spreadsheet (${ext.toUpperCase()})">X</span>`;
+  if (isSpreadsheetDoc(d)) {
+    return `<span class="mime-app-ico mime-excel" title="Spreadsheet (${(ext || 'XLSX').toUpperCase()})">X</span>`;
   }
   if (ext === 'ppt' || ext === 'pptx') {
     return `<span class="mime-app-ico mime-ppt" title="Presentation">P</span>`;
+  }
+  if (MEDIA_VIDEO_EXTS.has(ext) || mime.startsWith('video/')) {
+    return `<span class="mime-app-ico" style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;font-size:9.5px;font-weight:800;padding:1px 4px;border-radius:4px;" title="Video (${d.mime_type || ext})">VID</span>`;
+  }
+  if (MEDIA_AUDIO_EXTS.has(ext) || mime.startsWith('audio/')) {
+    return `<span class="mime-app-ico" style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;font-size:9.5px;font-weight:800;padding:1px 4px;border-radius:4px;" title="Audio (${d.mime_type || ext})">AUD</span>`;
   }
   if (['png', 'jpg', 'jpeg', 'tif', 'tiff', 'gif', 'bmp'].includes(ext) || magic.includes('image')) {
     return `<span class="mime-app-ico mime-img" title="Image (${d.magic_file_type || ext})"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>`;
@@ -862,7 +897,7 @@ function showDocContextMenu(x, y, doc, colKey = null) {
   menu.innerHTML = `
     <div id="ctx-header" class="ctx-header">${doc.control_number || doc.doc_id} — ${doc.filename}</div>
     <button type="button" class="ctx-item" data-ctx="open">Open Document Preview</button>
-    <button type="button" class="ctx-item" data-ctx="render-image">Render Production Image (300 DPI TIFF)</button>
+    ${isMediaDoc(doc) ? '' : '<button type="button" class="ctx-item" data-ctx="render-image">Render Production Image (300 DPI TIFF)</button>'}
     <button type="button" class="ctx-item" data-ctx="popout">Pop Out to Second Window</button>
     <button type="button" class="ctx-item" data-ctx="family">Inspect Family Tree</button>
     <button type="button" class="ctx-item" data-ctx="metadata">View EDRM Metadata</button>
@@ -1063,6 +1098,7 @@ function renderDocumentPreview() {
   const safeText = cleanedText.replace(/</g, '&lt;');
   const safeSubject = (d.subject || d.filename || '').replace(/\uFFFD+/g, '').replace(/</g, '&lt;');
 
+  if (typeof syncRedactionToolbarState === 'function') syncRedactionToolbarState();
   if (state.viewerTab === 'metadata') {
     const isEmail = ['eml', 'msg', 'mbox', 'pst'].includes((d.file_ext || '').toLowerCase());
     const knownFields = [
@@ -1125,11 +1161,17 @@ function renderDocumentPreview() {
       <div style="font-size:12px;color:#854d0e;margin-bottom:8px;"><strong>Redaction Preview:</strong> Sensitive terms auto-masked for production QC.</div>
       <div class="doc-body">${redacted}</div>`;
   } else if (state.viewerTab === 'image') {
-    if (!state.selectedDocHasImage || !state.selectedDocImageUrl) {
+    if (isMediaDoc(d)) {
+      $('doc-viewer').innerHTML = `
+        <div class="empty-box" style="padding:36px 24px;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:620px;margin:20px auto;text-align:center;">
+          <div style="font-size:14px;font-weight:700;color:#0f172a;">Static Page Imaging &amp; Bounding-Box Redactions Unavailable for Audio/Video</div>
+          <div class="muted" style="font-size:12.5px;line-height:1.55;">Audio and video streams (<code>${(d.mime_type || d.file_ext || 'media').replace(/</g, '&lt;')}</code>) cannot be converted to 300 DPI TIFF page images or box-redacted. Review playback on the <strong>Native</strong> tab, or apply a <strong>Production Slipsheet</strong> if withholding for privilege or privacy.</div>
+        </div>`;
+    } else if (!state.selectedDocHasImage || !state.selectedDocImageUrl) {
       $('doc-viewer').innerHTML = `
         <div class="empty-box" style="padding:36px 20px;display:flex;flex-direction:column;align-items:center;gap:12px;">
           <div style="font-size:14px;font-weight:600;color:#334155;">There is no image rendered for this document.</div>
-          <div class="muted" style="font-size:12px;">Right-click any document row or click below to render a 300 DPI TIFF production image on the backend.</div>
+          <div class="muted" style="font-size:12px;">Render a 300 DPI TIFF production image below to inspect page layout or apply bounding-box redactions.</div>
           <button type="button" id="btn-render-img-inline" class="btn-discovery btn-sm">Render Production Image (300 DPI TIFF)</button>
         </div>`;
       $('btn-render-img-inline')?.addEventListener('click', () => triggerRenderDocumentImage(d.doc_id));
@@ -1143,7 +1185,7 @@ function renderDocumentPreview() {
           </div>
         </div>
         <div style="background:#e2e8f0;padding:16px;border-radius:8px;text-align:center;">
-          <img src="${state.selectedDocImageUrl}" alt="Rendered 300 DPI Production Image" style="width:100%;max-width:820px;height:auto;background:#fff;border:1px solid #94a3b8;box-shadow:0 6px 20px rgba(15,23,42,0.14);" />
+          <img src="${state.selectedDocImageUrl}" alt="Rendered 300 DPI Production Image" style="width:100%;max-width:820px;height:auto;background:#fff;border:1px solid #94a3b8;box-shadow:0 6px 20px rgba(15,23,42,0.14);pointer-events:none;user-select:none;" />
         </div>`;
       $('btn-rerender-img')?.addEventListener('click', () => triggerRenderDocumentImage(d.doc_id));
       $('btn-download-rendered-tif')?.addEventListener('click', async () => {
@@ -1156,6 +1198,7 @@ function renderDocumentPreview() {
         a.download = `${d.control_number || d.doc_id}.tif`;
         a.click();
       });
+      if (typeof renderRedactionOverlay === 'function') renderRedactionOverlay();
     }
   } else if (state.viewerTab === 'text') {
     const hl = highlightKeywords(safeText);
@@ -1166,8 +1209,8 @@ function renderDocumentPreview() {
     const ext = (d.file_ext || '').toLowerCase();
     const isNativeImage = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext);
     const isNativePdf = ext === 'pdf';
-    const isNativeExcel = ['xlsx', 'xls', 'csv'].includes(ext);
-    const isNativeVideo = ['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv'].includes(ext);
+    const isNativeExcel = isSpreadsheetDoc(d);
+    const isNativeVideo = ['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv', 'avi'].includes(ext);
     const isNativeAudio = ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'].includes(ext);
     if (isNativeImage || isNativePdf || isNativeExcel || isNativeVideo || isNativeAudio) {
       $('doc-viewer').innerHTML = `<div class="muted" style="padding:24px;text-align:center;">Loading native ${ext.toUpperCase()}...</div>`;
@@ -6299,8 +6342,87 @@ $('open-related-items-modal')?.addEventListener('click', () => { renderRelatedIt
 $('close-related-items-modal')?.addEventListener('click', () => $('related-items-modal')?.classList.add('hidden'));
 
 // ===== INTERACTIVE REDACTIONS, MARKUP SETS & TRANSPARENCY TOGGLE =====
+// Bounding-box redactions ONLY apply on the Image tab (rendered 300 DPI page image) and burn in on Production.
+// Native redactions ONLY apply to spreadsheet mimetypes (XLSX/XLS/CSV/TSV/ODS) via cell/row/column masking.
+// Audio & video files cannot be redacted or rendered to static TIFF images.
 let _redactDrawMode = false;
 let _redactViewMode = 'solid'; // 'solid' | 'transparent' | 'hidden'
+
+function setRedactDrawMode(enabled) {
+  _redactDrawMode = Boolean(enabled);
+  const btn = $('redact-draw-toggle');
+  if (btn) {
+    btn.textContent = _redactDrawMode ? 'Draw Redaction: ON' : 'Draw Redaction: OFF';
+    btn.style.background = _redactDrawMode ? '#dc2626' : '';
+    btn.style.color = _redactDrawMode ? '#ffffff' : '';
+  }
+  const viewer = $('doc-viewer');
+  if (viewer) {
+    viewer.style.cursor = _redactDrawMode ? 'crosshair' : '';
+    viewer.style.userSelect = _redactDrawMode ? 'none' : '';
+  }
+}
+
+function canUseImageBoxRedactions(d = state.selectedDoc) {
+  if (!d || isMediaDoc(d)) return false;
+  if (state.viewerTab === 'production') return true;
+  return state.viewerTab === 'image' && Boolean(state.selectedDocHasImage && state.selectedDocImageUrl);
+}
+
+function syncRedactionToolbarState() {
+  const d = state.selectedDoc;
+  const redactBtn = $('btn-viewer-redact-bar');
+  const bar = $('viewer-redact-toolbar');
+  const viewer = $('doc-viewer');
+
+  if (!d || isMediaDoc(d)) {
+    if (redactBtn) {
+      redactBtn.disabled = true;
+      redactBtn.style.opacity = '0.45';
+      redactBtn.style.cursor = 'not-allowed';
+      redactBtn.textContent = 'Redact';
+      redactBtn.title = d
+        ? 'Redactions are not supported on video or audio streams; produce natively or withhold with a Slipsheet'
+        : 'Select a document first';
+    }
+    setRedactDrawMode(false);
+    bar?.classList.add('hidden');
+    viewer?.querySelectorAll('.tracer-redact-box').forEach((el) => el.remove());
+    return;
+  }
+
+  if (isSpreadsheetDoc(d) && state.viewerTab === 'native') {
+    if (redactBtn) {
+      redactBtn.disabled = false;
+      redactBtn.style.opacity = '';
+      redactBtn.style.cursor = '';
+      redactBtn.textContent = 'Native Redact';
+      redactBtn.title = 'Native Spreadsheet Redaction (Cell / Row / Column masking on Native tab)';
+    }
+    setRedactDrawMode(false);
+    bar?.classList.add('hidden');
+    viewer?.querySelectorAll('.tracer-redact-box').forEach((el) => el.remove());
+    return;
+  }
+
+  if (redactBtn) {
+    redactBtn.disabled = false;
+    redactBtn.style.opacity = '';
+    redactBtn.style.cursor = '';
+    redactBtn.textContent = 'Redact';
+    redactBtn.title = state.viewerTab === 'image'
+      ? 'Toggle Image Bounding-Box Redaction & Markup Set Tools'
+      : 'Switch to Image tab to apply bounding-box redactions (Native redaction is restricted to Spreadsheets)';
+  }
+
+  if (state.viewerTab !== 'image' || !state.selectedDocHasImage || !state.selectedDocImageUrl) {
+    setRedactDrawMode(false);
+    bar?.classList.add('hidden');
+    if (state.viewerTab !== 'production') {
+      viewer?.querySelectorAll('.tracer-redact-box').forEach((el) => el.remove());
+    }
+  }
+}
 
 function redactStorageKey(docId, markupSet) {
   return `tracer_redactions_${docId}_${markupSet}`;
@@ -6310,6 +6432,7 @@ function loadDocRedactions(docId, markupSet) {
 }
 function saveDocRedactions(docId, markupSet, list) {
   try { localStorage.setItem(redactStorageKey(docId, markupSet), JSON.stringify(list)); } catch {}
+  if (typeof renderDocs === 'function') renderDocs();
 }
 
 function renderRedactionOverlay() {
@@ -6318,10 +6441,10 @@ function renderRedactionOverlay() {
   if (!viewer) return;
   viewer.querySelectorAll('.tracer-redact-box').forEach((el) => el.remove());
   const set = $('redact-markup-set')?.value || 'Primary';
-  const list = d ? loadDocRedactions(d.doc_id, set) : [];
+  const list = d && !isMediaDoc(d) ? loadDocRedactions(d.doc_id, set) : [];
   const pill = $('redact-count-pill');
   if (pill) pill.textContent = `${list.length} redaction${list.length === 1 ? '' : 's'} (${set})`;
-  if (!d || _redactViewMode === 'hidden') return;
+  if (!canUseImageBoxRedactions(d) || _redactViewMode === 'hidden') return;
 
   list.forEach((r, idx) => {
     const box = document.createElement('div');
@@ -6387,25 +6510,64 @@ function renderRedactionOverlay() {
 }
 
 $('btn-viewer-redact-bar')?.addEventListener('click', () => {
+  const d = state.selectedDoc;
+  const banner = $('preview-action-banner');
+  if (!d) return;
+  if (isMediaDoc(d)) {
+    if (banner) {
+      banner.classList.remove('hidden', 'err');
+      banner.textContent = 'Redactions are not supported on video or audio streams. Produce natively or withhold with a Production Slipsheet.';
+    }
+    return;
+  }
+  if (isSpreadsheetDoc(d) && state.viewerTab === 'native') {
+    if (banner) {
+      banner.classList.remove('hidden', 'err');
+      banner.textContent = 'Native Spreadsheet Redaction active — select cells in the worksheet below and use Redact Cell, Redact Row, Redact Column, or Auto-Redact PII.';
+    }
+    const xlBtn = document.getElementById('xl-redact-cell-btn');
+    if (xlBtn) {
+      xlBtn.focus();
+      xlBtn.style.boxShadow = '0 0 0 3px rgba(220, 38, 38, 0.35)';
+      setTimeout(() => { xlBtn.style.boxShadow = ''; }, 1400);
+    }
+    return;
+  }
+  if (state.viewerTab !== 'image') {
+    state.viewerTab = 'image';
+    document.querySelectorAll('.viewer-tab').forEach((b) => b.classList.toggle('active', b.dataset.vtab === 'image'));
+    renderDocumentPreview();
+    if (!state.selectedDocHasImage || !state.selectedDocImageUrl) {
+      if (banner) {
+        banner.classList.remove('hidden', 'err');
+        banner.textContent = 'Only spreadsheets support Native redaction. Render a 300 DPI TIFF page image below to apply bounding-box redactions on the Image tab.';
+      }
+      return;
+    }
+    $('viewer-redact-toolbar')?.classList.remove('hidden');
+    renderRedactionOverlay();
+    return;
+  }
+  if (!state.selectedDocHasImage || !state.selectedDocImageUrl) {
+    if (banner) {
+      banner.classList.remove('hidden', 'err');
+      banner.textContent = 'Render a 300 DPI TIFF page image below before applying bounding-box redactions.';
+    }
+    return;
+  }
   const bar = $('viewer-redact-toolbar');
   if (!bar) return;
   const hidden = bar.classList.toggle('hidden');
-  if (!hidden) renderRedactionOverlay();
+  if (hidden) setRedactDrawMode(false);
+  else renderRedactionOverlay();
 });
 $('redact-markup-set')?.addEventListener('change', renderRedactionOverlay);
 $('redact-draw-toggle')?.addEventListener('click', () => {
-  _redactDrawMode = !_redactDrawMode;
-  const btn = $('redact-draw-toggle');
-  if (btn) {
-    btn.textContent = _redactDrawMode ? 'Draw Redaction: ON' : 'Draw Redaction: OFF';
-    btn.style.background = _redactDrawMode ? '#dc2626' : '';
-    btn.style.color = _redactDrawMode ? '#ffffff' : '';
+  if (!canUseImageBoxRedactions() || state.viewerTab !== 'image') {
+    setRedactDrawMode(false);
+    return;
   }
-  const viewer = $('doc-viewer');
-  if (viewer) {
-    viewer.style.cursor = _redactDrawMode ? 'crosshair' : '';
-    viewer.style.userSelect = _redactDrawMode ? 'none' : '';
-  }
+  setRedactDrawMode(!_redactDrawMode);
 });
 $('redact-opacity-toggle')?.addEventListener('click', () => {
   _redactViewMode = _redactViewMode === 'solid' ? 'transparent' : _redactViewMode === 'transparent' ? 'hidden' : 'solid';
@@ -6422,7 +6584,7 @@ $('redact-clear-doc')?.addEventListener('click', () => {
 
 let _redactDrag = null;
 $('doc-viewer')?.addEventListener('mousedown', (e) => {
-  if (!_redactDrawMode || !state.selectedDoc) return;
+  if (!_redactDrawMode || !state.selectedDoc || state.viewerTab !== 'image' || !canUseImageBoxRedactions()) return;
   e.preventDefault();
   window.getSelection?.()?.removeAllRanges?.();
   const viewer = $('doc-viewer');
@@ -6749,13 +6911,22 @@ function renderProdHeaderMappingGrid() {
 }
 
 function isDocRedacted(d) {
+  if (!d || isMediaDoc(d)) return false;
   try {
-    if (typeof getDocRedactions === 'function') {
-      const reds = getDocRedactions(d.doc_id);
-      if (Array.isArray(reds) && reds.length > 0) return true;
+    const sets = ['Primary', 'Secondary', 'Confidentiality', 'AEO'];
+    if (typeof loadDocRedactions === 'function' && sets.some((s) => loadDocRedactions(d.doc_id, s).length > 0)) {
+      return true;
+    }
+    if (typeof getExcelRedactions === 'function' && Object.keys(getExcelRedactions(d.doc_id) || {}).length > 0) {
+      return true;
     }
   } catch {}
-  return Boolean(d.has_redactions || d.redacted || (Array.isArray(d.tags) && d.tags.some((t) => /redact/i.test(String(t)))));
+  return Boolean(
+    d.has_redactions
+    || d.redacted
+    || /redact/i.test(String(d.issue_tags || ''))
+    || (Array.isArray(d.tags) && d.tags.some((t) => /redact/i.test(String(t))))
+  );
 }
 
 function getProdRowFieldValue(r, key, withholdRedacted) {
@@ -7223,22 +7394,27 @@ function renderProductionViewerTab() {
   const stamp = matchedSet?.stamp || d.confidentiality || $('ps-stamp')?.value || 'CONFIDENTIAL';
   const isPriv = d.privilege_tag && d.privilege_tag !== 'None';
   const ext = String(d.file_ext || (d.filename || '').split('.').pop() || '').toLowerCase();
-  const isNativeSlip = !isPriv && getNativeSlipsheetExtensions().has(ext);
+  const isNativeSlip = !isPriv && (isMediaDoc(d) || isSpreadsheetDoc(d) || getNativeSlipsheetExtensions().has(ext));
   const set = $('redact-markup-set')?.value || 'Primary';
-  const redactions = loadDocRedactions(d.doc_id, set);
+  const redactions = isMediaDoc(d) ? [] : loadDocRedactions(d.doc_id, set);
+  const xlCount = isSpreadsheetDoc(d) ? Object.keys(getExcelRedactions(d.doc_id) || {}).length : 0;
 
   if (isPriv || isNativeSlip) {
+    const xlNote = !isPriv && xlCount > 0
+      ? `<div style="margin-top:8px;font-size:12px;color:#991b1b;font-weight:600;">Native Spreadsheet Produced with ${xlCount} Masked Cell Redaction${xlCount === 1 ? '' : 's'}</div>`
+      : '';
     viewer.innerHTML = `
       <div style="max-width:720px;margin:20px auto;background:#fff;border:2px solid #0f172a;padding:48px 36px;text-align:center;box-shadow:0 4px 16px rgba(15,23,42,0.08);">
         <div style="font-size:12px;font-weight:700;letter-spacing:0.12em;color:#64748b;margin-bottom:12px;">PRODUCTION SLIPSHEET PLACEHOLDER</div>
         <h2 style="margin:0 0 10px;font-size:20px;color:#0f172a;">${isPriv ? 'DOCUMENT WITHHELD ON BASIS OF PRIVILEGE' : (($('ps-ns-heading')?.value || 'DOCUMENT PRODUCED IN NATIVE FORMAT').replace(/</g, '&lt;'))}</h2>
-        <div style="font-size:13px;color:#334155;margin-bottom:24px;">${isPriv ? `Privilege Basis: <strong>${d.privilege_tag}</strong>` : `Original File: <strong>${(d.filename || '').replace(/</g, '&lt;')}</strong>`}</div>
+        <div style="font-size:13px;color:#334155;margin-bottom:24px;">${isPriv ? `Privilege Basis: <strong>${d.privilege_tag}</strong>` : `Original File: <strong>${(d.filename || '').replace(/</g, '&lt;')}</strong>`}${xlNote}</div>
         <div style="display:flex;justify-content:space-between;border-top:1px solid #cbd5e1;padding-top:14px;font-family:ui-monospace,monospace;font-size:12px;color:#0f172a;">
           <span>${stamp}</span>
           <strong>${bates}</strong>
         </div>
       </div>
     `;
+    syncRedactionToolbarState();
     return;
   }
 
@@ -7257,6 +7433,7 @@ function renderProductionViewerTab() {
     </div>
   `;
   _redactViewMode = 'solid';
+  syncRedactionToolbarState();
   renderRedactionOverlay();
 }
 
@@ -7348,28 +7525,48 @@ function renderRedactionAuditModal() {
   }
   const sets = ['Primary', 'Secondary', 'Confidentiality', 'AEO'];
   const all = [];
-  sets.forEach((s) => {
-    loadDocRedactions(d.doc_id, s).forEach((r, idx) => all.push({ ...r, markupSet: s, idx }));
-  });
-  if (sum) sum.textContent = `${all.length} drawn redaction(s) across all Markup Sets on ${d.control_number || d.doc_id}.`;
+  if (!isMediaDoc(d)) {
+    sets.forEach((s) => {
+      loadDocRedactions(d.doc_id, s).forEach((r, idx) => all.push({ ...r, markupSet: s, idx, kind: 'image' }));
+    });
+    const xlMap = getExcelRedactions(d.doc_id) || {};
+    Object.entries(xlMap).forEach(([cellKey, info]) => {
+      all.push({
+        markupSet: 'Native Excel',
+        style: `Cell ${cellKey}`,
+        author: info?.author || 'Reviewer',
+        created_at: info?.created_at || '',
+        cellKey,
+        kind: 'excel',
+      });
+    });
+  }
+  if (sum) sum.textContent = `${all.length} redaction(s) recorded on ${d.control_number || d.doc_id}.`;
   body.innerHTML = all.length
-    ? `<table class="data-table compact-table"><thead><tr><th>Markup Set</th><th>Style</th><th>Author</th><th>Created (UTC)</th><th>Action</th></tr></thead><tbody>
+    ? `<table class="data-table compact-table"><thead><tr><th>Markup Set</th><th>Scope / Style</th><th>Author</th><th>Created (UTC)</th><th>Action</th></tr></thead><tbody>
         ${all.map((r) => `<tr>
           <td><span class="badge badge-open">${r.markupSet}</span></td>
           <td>${r.style}</td>
           <td>${r.author || 'Reviewer'}</td>
-          <td><code>${(r.created_at || '').slice(0, 19).replace('T', ' ')}</code></td>
-          <td><button type="button" class="btn-secondary btn-sm ra-del-btn" data-ra-set="${r.markupSet}" data-ra-idx="${r.idx}" style="color:#b91c1c;padding:2px 8px;font-size:11px;">Delete</button></td>
+          <td><code>${(r.created_at || '—').slice(0, 19).replace('T', ' ')}</code></td>
+          <td><button type="button" class="btn-secondary btn-sm ra-del-btn" data-ra-kind="${r.kind}" data-ra-cell="${r.cellKey || ''}" data-ra-set="${r.markupSet}" data-ra-idx="${r.idx ?? ''}" style="color:#b91c1c;padding:2px 8px;font-size:11px;">Delete</button></td>
         </tr>`).join('')}
       </tbody></table>`
-    : `<div class="empty-box" style="margin:12px;">No drawn redactions recorded on this document yet.</div>`;
+    : `<div class="empty-box" style="margin:12px;">No redactions recorded on this document yet.</div>`;
   body.querySelectorAll('.ra-del-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const s = btn.dataset.raSet;
-      const cur = loadDocRedactions(d.doc_id, s);
-      cur.splice(Number(btn.dataset.raIdx), 1);
-      saveDocRedactions(d.doc_id, s, cur);
-      renderRedactionOverlay();
+      if (btn.dataset.raKind === 'excel') {
+        const map = getExcelRedactions(d.doc_id);
+        delete map[btn.dataset.raCell];
+        saveExcelRedactions(d.doc_id, map);
+        applyExcelCellMasks();
+      } else {
+        const s = btn.dataset.raSet;
+        const cur = loadDocRedactions(d.doc_id, s);
+        cur.splice(Number(btn.dataset.raIdx), 1);
+        saveDocRedactions(d.doc_id, s, cur);
+        renderRedactionOverlay();
+      }
       renderRedactionAuditModal();
     });
   });
@@ -7408,38 +7605,120 @@ function getExcelRedactions(docId) {
 }
 function saveExcelRedactions(docId, map) {
   try { localStorage.setItem(`tracer_xl_redactions_${docId}`, JSON.stringify(map)); } catch {}
+  if (typeof renderDocs === 'function') renderDocs();
 }
 
 function decorateExcelViewerWithRedactions() {
   const viewer = $('doc-viewer');
   const d = state.selectedDoc;
-  if (!viewer || !d) return;
+  if (!viewer || !d || !isSpreadsheetDoc(d)) return;
   const toolbar = viewer.querySelector('.xl-toolbar');
   if (!toolbar) return;
 
   if (!toolbar.querySelector('#xl-redact-cell-btn')) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.id = 'xl-redact-cell-btn';
-    btn.className = 'btn-secondary btn-sm';
-    btn.style.cssText = 'padding:3px 8px;font-size:11.5px;color:#991b1b;border-color:#fca5a5;background:#fef2f2;';
-    btn.textContent = 'Redact Selected Cell';
-    btn.addEventListener('click', () => {
+    const group = document.createElement('div');
+    group.style.cssText = 'display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;';
+    group.innerHTML = `
+      <button type="button" id="xl-redact-cell-btn" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;color:#991b1b;border-color:#fca5a5;background:#fef2f2;">Redact Cell</button>
+      <button type="button" id="xl-redact-row-btn" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;color:#991b1b;border-color:#fca5a5;background:#fef2f2;">Redact Row</button>
+      <button type="button" id="xl-redact-col-btn" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;color:#991b1b;border-color:#fca5a5;background:#fef2f2;">Redact Col</button>
+      <button type="button" id="xl-redact-pii-btn" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;color:#991b1b;border-color:#fca5a5;background:#fef2f2;">Auto-Redact PII</button>
+      <button type="button" id="xl-redact-clear-btn" class="btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;">Clear Sheet</button>
+    `;
+    toolbar.appendChild(group);
+
+    const colLetterOf = (zeroIdx) => {
+      let s = '';
+      let n = zeroIdx + 1;
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        s = String.fromCharCode(65 + rem) + s;
+        n = Math.floor((n - 1) / 26);
+      }
+      return s;
+    };
+
+    group.querySelector('#xl-redact-cell-btn')?.addEventListener('click', () => {
       const sel = viewer.querySelector('.xlsx-table td.xl-selected');
       if (!sel) return;
-      const cellRef = viewer.querySelector('.xl-cell-ref')?.textContent?.trim() || `${sel.parentElement.rowIndex}:${sel.cellIndex}`;
+      const cellRef = sel.dataset.xlAddr || $('xl-cell-ref')?.textContent?.trim() || `${colLetterOf(sel.cellIndex - 1)}${sel.parentElement.rowIndex}`;
       const activeSheet = viewer.querySelector('.xlsx-sheet-tab.active')?.textContent?.trim() || 'Sheet1';
       const key = `${activeSheet}!${cellRef}`;
       const map = getExcelRedactions(d.doc_id);
-      if (map[key]) {
-        delete map[key];
-      } else {
-        map[key] = { orig: sel.dataset.xlOrig || sel.textContent || '', author: state.user?.email || 'Reviewer' };
-      }
+      if (map[key]) delete map[key];
+      else map[key] = { orig: sel.dataset.xlOrig || sel.textContent || '', author: state.user?.email || 'Reviewer', created_at: new Date().toISOString() };
       saveExcelRedactions(d.doc_id, map);
       applyExcelCellMasks();
     });
-    toolbar.appendChild(btn);
+
+    group.querySelector('#xl-redact-row-btn')?.addEventListener('click', () => {
+      const sel = viewer.querySelector('.xlsx-table td.xl-selected');
+      if (!sel || !sel.parentElement) return;
+      const activeSheet = viewer.querySelector('.xlsx-sheet-tab.active')?.textContent?.trim() || 'Sheet1';
+      const map = getExcelRedactions(d.doc_id);
+      const cells = Array.from(sel.parentElement.querySelectorAll('td[data-xl-addr]'));
+      const allRedacted = cells.length > 0 && cells.every((td) => Boolean(map[`${activeSheet}!${td.dataset.xlAddr}`]));
+      cells.forEach((td) => {
+        const key = `${activeSheet}!${td.dataset.xlAddr}`;
+        if (allRedacted) delete map[key];
+        else map[key] = { orig: td.dataset.xlOrig || td.textContent || '', author: state.user?.email || 'Reviewer', created_at: new Date().toISOString() };
+      });
+      saveExcelRedactions(d.doc_id, map);
+      applyExcelCellMasks();
+    });
+
+    group.querySelector('#xl-redact-col-btn')?.addEventListener('click', () => {
+      const sel = viewer.querySelector('.xlsx-table td.xl-selected');
+      if (!sel) return;
+      const colMatch = (sel.dataset.xlAddr || '').match(/^[A-Z]+/);
+      if (!colMatch) return;
+      const colPrefix = colMatch[0];
+      const activeSheet = viewer.querySelector('.xlsx-sheet-tab.active')?.textContent?.trim() || 'Sheet1';
+      const map = getExcelRedactions(d.doc_id);
+      const cells = Array.from(viewer.querySelectorAll('td[data-xl-addr]')).filter((td) => (td.dataset.xlAddr || '').replace(/[0-9]+$/, '') === colPrefix);
+      const allRedacted = cells.length > 0 && cells.every((td) => Boolean(map[`${activeSheet}!${td.dataset.xlAddr}`]));
+      cells.forEach((td) => {
+        const key = `${activeSheet}!${td.dataset.xlAddr}`;
+        if (allRedacted) delete map[key];
+        else map[key] = { orig: td.dataset.xlOrig || td.textContent || '', author: state.user?.email || 'Reviewer', created_at: new Date().toISOString() };
+      });
+      saveExcelRedactions(d.doc_id, map);
+      applyExcelCellMasks();
+    });
+
+    group.querySelector('#xl-redact-pii-btn')?.addEventListener('click', () => {
+      const activeSheet = viewer.querySelector('.xlsx-sheet-tab.active')?.textContent?.trim() || 'Sheet1';
+      const piiRe = /(\b\d{3}-\d{2}-\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b|\(\d{3}\)\s*\d{3}-\d{4}|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|\b(?:\d{4}[-\s]?){3}\d{4}\b)/;
+      const map = getExcelRedactions(d.doc_id);
+      let hits = 0;
+      viewer.querySelectorAll('td[data-xl-addr]').forEach((td) => {
+        const raw = td.dataset.xlOrig ?? td.textContent ?? '';
+        if (piiRe.test(raw)) {
+          const key = `${activeSheet}!${td.dataset.xlAddr}`;
+          if (!map[key]) {
+            map[key] = { orig: raw, author: state.user?.email || 'Reviewer', created_at: new Date().toISOString() };
+            hits++;
+          }
+        }
+      });
+      saveExcelRedactions(d.doc_id, map);
+      applyExcelCellMasks();
+      const banner = $('preview-action-banner');
+      if (banner) {
+        banner.classList.remove('hidden', 'err');
+        banner.textContent = `Native Excel Auto-Redact PII masked ${hits} new cell(s) on sheet "${activeSheet}".`;
+      }
+    });
+
+    group.querySelector('#xl-redact-clear-btn')?.addEventListener('click', () => {
+      const activeSheet = viewer.querySelector('.xlsx-sheet-tab.active')?.textContent?.trim() || 'Sheet1';
+      const map = getExcelRedactions(d.doc_id);
+      Object.keys(map).forEach((k) => {
+        if (k.startsWith(`${activeSheet}!`)) delete map[k];
+      });
+      saveExcelRedactions(d.doc_id, map);
+      applyExcelCellMasks();
+    });
   }
   applyExcelCellMasks();
 }
@@ -7450,27 +7729,22 @@ function applyExcelCellMasks() {
   if (!viewer || !d) return;
   const activeSheet = viewer.querySelector('.xlsx-sheet-tab.active')?.textContent?.trim() || 'Sheet1';
   const map = getExcelRedactions(d.doc_id);
-  const cols = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  viewer.querySelectorAll('.xlsx-table tbody tr').forEach((tr, rIdx) => {
-    Array.from(tr.children).forEach((td, cIdx) => {
-      if (cIdx === 0 || td.classList.contains('xlsx-row-num')) return;
-      const colLetter = cols[cIdx - 1] || `C${cIdx}`;
-      const key = `${activeSheet}!${colLetter}${rIdx + 1}`;
-      if (!td.dataset.xlOrig) td.dataset.xlOrig = td.textContent || '';
-      if (map[key]) {
-        td.textContent = '[REDACTED]';
-        td.style.background = '#0f172a';
-        td.style.color = '#ffffff';
-        td.style.fontWeight = '700';
-        td.title = `Native Excel Redaction (${key}) — select and click Redact Selected Cell to unredact`;
-      } else if (td.textContent === '[REDACTED]') {
-        td.textContent = td.dataset.xlOrig;
-        td.style.background = '';
-        td.style.color = '';
-        td.style.fontWeight = '';
-        td.title = '';
-      }
-    });
+  viewer.querySelectorAll('.xlsx-table td[data-xl-addr]').forEach((td) => {
+    const key = `${activeSheet}!${td.dataset.xlAddr}`;
+    if (!td.dataset.xlOrig) td.dataset.xlOrig = td.textContent || '';
+    if (map[key]) {
+      td.textContent = '[REDACTED]';
+      td.style.background = '#0f172a';
+      td.style.color = '#ffffff';
+      td.style.fontWeight = '700';
+      td.title = `Native Excel Redaction (${key}) — select and click Redact Cell to unredact`;
+    } else if (td.textContent === '[REDACTED]') {
+      td.textContent = td.dataset.xlOrig;
+      td.style.background = '';
+      td.style.color = '';
+      td.style.fontWeight = '';
+      td.title = '';
+    }
   });
 }
 

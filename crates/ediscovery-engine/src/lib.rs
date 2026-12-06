@@ -3165,6 +3165,16 @@ impl VaultEngine {
         let Some((doc, text)) = self.get_document(doc_id)? else {
             return Ok(None);
         };
+        let ext_lower = doc.file_ext.trim().to_lowercase();
+        let mime_lower = doc.mime_type.trim().to_lowercase();
+        if Self::is_supported_media(&ext_lower)
+            || mime_lower.starts_with("video/")
+            || mime_lower.starts_with("audio/")
+        {
+            anyhow::bail!(
+                "Audio and video files cannot be converted to static 300 DPI TIFF images; review natively or withhold via a Production Slipsheet."
+            );
+        }
         let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
         fs::create_dir_all(&img_dir)?;
         let (tiff_bytes, bmp_bytes) = tiff_render::build_document_tiff_and_preview(&doc, &text);
@@ -4627,6 +4637,8 @@ mod tests {
             })
             .unwrap();
         assert_eq!(media_hits.len(), 6);
+        // Audio/video files must never render static 300 DPI TIFF page images
+        assert!(engine.render_document_image(&media_hits[0].doc_id).is_err());
 
         // Verify per-matter sequence isolation with same prefix "MEDIA" in a second matter
         let opts_b = IngestionOptions {
