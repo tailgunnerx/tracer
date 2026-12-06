@@ -330,7 +330,7 @@ pub fn write_audit_event(
 
 impl VaultEngine {
     pub fn list_coding_layouts(&self, workspace_id: Option<&str>) -> Result<Vec<CodingLayout>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             "SELECT layout_id, workspace_id, name, schema_json, created_at
              FROM coding_layouts
@@ -352,7 +352,7 @@ impl VaultEngine {
     }
 
     pub fn record_review_audit(&self, user_id: &str, input: AuditEventInput) -> Result<String> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let sess = input
             .session_id
             .filter(|s| !s.trim().is_empty())
@@ -378,7 +378,7 @@ impl VaultEngine {
 
     /// Phase 2.1 & 2.2: Create BATCHED or LINEAR queue with family-aware batching.
     pub fn create_review_queue(&self, user_id: &str, input: CreateQueueInput) -> Result<ReviewQueue> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let qtype = match input.queue_type.to_uppercase().as_str() {
             "LINEAR" => "LINEAR",
             _ => "BATCHED",
@@ -522,7 +522,7 @@ impl VaultEngine {
     }
 
     pub fn list_review_queues(&self, workspace_id: &str) -> Result<Vec<ReviewQueue>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             "SELECT q.queue_id, q.workspace_id, q.name, q.queue_type, q.saved_search_id,
                     q.layout_id, q.batch_size, q.status, q.total_docs, q.created_by, q.created_at,
@@ -560,7 +560,7 @@ impl VaultEngine {
             "ACTIVE" | "PAUSED" | "COMPLETED" => status.to_uppercase(),
             _ => return Err(anyhow!("Invalid queue status")),
         };
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "UPDATE review_queues SET status = ?1 WHERE queue_id = ?2",
             params![clean, queue_id],
@@ -569,7 +569,7 @@ impl VaultEngine {
     }
 
     pub fn list_review_batches(&self, queue_id: &str) -> Result<Vec<ReviewBatch>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             "SELECT b.batch_id, b.queue_id, b.workspace_id, b.batch_number, b.status,
                     b.assigned_to, b.checked_out_at, b.checked_in_at, b.total_docs,
@@ -611,7 +611,7 @@ impl VaultEngine {
     }
 
     pub fn checkout_review_batch(&self, batch_id: &str, user_id: &str) -> Result<ReviewBatch> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let current: Option<(String, Option<String>, String)> = conn
             .query_row(
                 "SELECT status, assigned_to, queue_id FROM review_batches WHERE batch_id = ?1",
@@ -654,7 +654,7 @@ impl VaultEngine {
             "UNASSIGNED" => "UNASSIGNED",
             _ => "PENDING",
         };
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let queue_id: Option<String> = conn
             .query_row(
                 "SELECT queue_id FROM review_batches WHERE batch_id = ?1",
@@ -692,7 +692,7 @@ impl VaultEngine {
 
     /// Phase 2.3: For LINEAR queues, atomically acquire a 15-min TTL lock on the next uncoded doc.
     pub fn next_linear_queue_doc(&self, queue_id: &str, user_id: &str) -> Result<Option<String>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let now = Utc::now();
         let now_str = now.to_rfc3339();
         let expires_str = (now + Duration::minutes(15)).to_rfc3339();
@@ -743,7 +743,7 @@ impl VaultEngine {
         user_id: &str,
         input: CodeDocumentInput,
     ) -> Result<CodeDocumentResult> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let layout_id = input
             .layout_id
             .clone()
@@ -851,19 +851,24 @@ impl VaultEngine {
             }
 
             // Mirror standard fields onto documents table so Review Grid & Filters stay in sync
-            let resp = input.decisions.get("responsiveness").cloned().unwrap_or_else(|| "Responsive".to_string());
-            let priv_tag = input.decisions.get("privilege_tag").cloned().unwrap_or_else(|| "None".to_string());
+            let has_resp = if input.decisions.contains_key("responsiveness") { 1 } else { 0 };
+            let resp = input.decisions.get("responsiveness").cloned().unwrap_or_default();
+            let has_priv = if input.decisions.contains_key("privilege_tag") { 1 } else { 0 };
+            let priv_tag = input.decisions.get("privilege_tag").cloned().unwrap_or_default();
+            let has_tags = if input.decisions.contains_key("issue_tags") { 1 } else { 0 };
             let issue_tags = input.decisions.get("issue_tags").cloned().unwrap_or_default();
+            let has_notes = if input.decisions.contains_key("reviewer_notes") { 1 } else { 0 };
             let notes = input.decisions.get("reviewer_notes").cloned().unwrap_or_default();
+            let ws_filter = input.workspace_id.trim();
             conn.execute(
                 "UPDATE documents
                  SET review_status = 'Reviewed',
-                     responsiveness = ?1,
-                     privilege_tag = ?2,
-                     issue_tags = CASE WHEN ?3 != '' THEN ?3 ELSE issue_tags END,
-                     reviewer_notes = CASE WHEN ?4 != '' THEN ?4 ELSE reviewer_notes END
-                 WHERE doc_id = ?5",
-                params![resp, priv_tag, issue_tags, notes, target_doc],
+                     responsiveness = CASE WHEN ?1 = 1 THEN ?2 ELSE responsiveness END,
+                     privilege_tag = CASE WHEN ?3 = 1 THEN ?4 ELSE privilege_tag END,
+                     issue_tags = CASE WHEN ?5 = 1 THEN ?6 ELSE issue_tags END,
+                     reviewer_notes = CASE WHEN ?7 = 1 THEN ?8 ELSE reviewer_notes END
+                 WHERE doc_id = ?9 AND (?10 = '' OR matter_code = ?10)",
+                params![has_resp, resp, has_priv, priv_tag, has_tags, issue_tags, has_notes, notes, target_doc, ws_filter],
             )?;
             Ok(())
         };
@@ -873,19 +878,20 @@ impl VaultEngine {
         // Optional family propagation
         let mut propagated_count = 0usize;
         if input.propagate_family.unwrap_or(false) {
+            let ws_filter = input.workspace_id.trim();
             let fam_id: Option<String> = conn
                 .query_row(
-                    "SELECT family_id FROM documents WHERE doc_id = ?1",
-                    params![doc_id],
+                    "SELECT family_id FROM documents WHERE doc_id = ?1 AND (?2 = '' OR matter_code = ?2)",
+                    params![doc_id, ws_filter],
                     |r| r.get(0),
                 )
                 .optional()?;
             if let Some(fam) = fam_id.filter(|s| !s.trim().is_empty()) {
                 let mut fstmt = conn.prepare(
-                    "SELECT doc_id FROM documents WHERE family_id = ?1 AND doc_id != ?2",
+                    "SELECT doc_id FROM documents WHERE family_id = ?1 AND doc_id != ?2 AND (?3 = '' OR matter_code = ?3)",
                 )?;
                 let siblings: Vec<String> = fstmt
-                    .query_map(params![fam, doc_id], |r| r.get(0))?
+                    .query_map(params![fam, doc_id, ws_filter], |r| r.get(0))?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 for sib in siblings {
                     apply_to_doc(&sib, "PROPAGATE")?;
@@ -942,7 +948,7 @@ impl VaultEngine {
         let threshold_secs = threshold_mins * 60;
         let queues = self.list_review_queues(workspace_id)?;
 
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut sql = String::from(
             "SELECT user_id, session_id, document_id, event_type, field_id, new_value, reviewer_group, created_at
              FROM review_audit_events

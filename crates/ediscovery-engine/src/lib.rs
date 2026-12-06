@@ -18,7 +18,7 @@ use shared_models::{OperationalReceiptPayload, ReceiptKind, ReceiptStatus};
 use tantivy::collector::TopDocs;
 use tantivy::query::QueryParser;
 use tantivy::schema::{Field, Schema, Value, FAST, STORED, STRING, TEXT};
-use tantivy::{doc, Index, IndexWriter, ReloadPolicy, TantivyDocument};
+use tantivy::{doc, Index, IndexWriter, ReloadPolicy, TantivyDocument, Term};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
@@ -125,6 +125,24 @@ pub struct DocumentRecord {
     pub byte_size: i64,
     pub text_preview: String,
     pub ingested_at: String,
+    #[serde(default)]
+    pub unique_id: i64,
+    #[serde(default)]
+    pub published_to_review: bool,
+    #[serde(default)]
+    pub production_tag: String,
+    #[serde(default)]
+    pub issue_tags: String,
+    #[serde(default)]
+    pub reviewer_notes: String,
+    #[serde(default)]
+    pub beg_bates: Option<String>,
+    #[serde(default)]
+    pub end_bates: Option<String>,
+    #[serde(default)]
+    pub production_set: Option<String>,
+    #[serde(default)]
+    pub confidentiality: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -316,6 +334,8 @@ pub struct CreateProductionInput {
     pub stamp_font_size: i64,
     pub slipsheet_extensions: String,
     pub slipsheet_text: String,
+    #[serde(default)]
+    pub doc_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -419,6 +439,10 @@ const ALLOWED_OVERLAY_FIELDS: &[&str] = &[
     "review_status",
     "privilege_tag",
     "responsiveness",
+    "issue_tags",
+    "reviewer_notes",
+    "filename",
+    "production_tag",
 ];
 
 /// Sample NIST NSRL benign system file SHA-256 hashes (including standard Windows/macOS noise files
@@ -522,7 +546,12 @@ impl VaultEngine {
                 ocr_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED',
                 byte_size INTEGER NOT NULL,
                 text_body TEXT NOT NULL,
-                ingested_at TEXT NOT NULL
+                ingested_at TEXT NOT NULL,
+                unique_id INTEGER NOT NULL DEFAULT 0,
+                published_to_review INTEGER NOT NULL DEFAULT 0,
+                production_tag TEXT NOT NULL DEFAULT '',
+                issue_tags TEXT NOT NULL DEFAULT '',
+                reviewer_notes TEXT NOT NULL DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS quarantine_exceptions (
@@ -636,6 +665,10 @@ impl VaultEngine {
             "ALTER TABLE documents ADD COLUMN ocr_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED'",
             "ALTER TABLE documents ADD COLUMN published_to_review INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE documents ADD COLUMN production_tag TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE documents ADD COLUMN unique_id INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE documents ADD COLUMN issue_tags TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE documents ADD COLUMN reviewer_notes TEXT NOT NULL DEFAULT ''",
+            "WITH ranked AS (SELECT doc_id, ROW_NUMBER() OVER (PARTITION BY matter_code ORDER BY ingested_at ASC, doc_id ASC) AS rn FROM documents) UPDATE documents SET unique_id = (SELECT rn FROM ranked WHERE ranked.doc_id = documents.doc_id) WHERE unique_id = 0",
             "ALTER TABLE ingestion_batches ADD COLUMN denist_enabled INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE ingestion_batches ADD COLUMN dedupe_scope TEXT NOT NULL DEFAULT 'GLOBAL'",
             "ALTER TABLE ingestion_batches ADD COLUMN control_prefix TEXT NOT NULL DEFAULT 'CUST01'",
@@ -717,7 +750,7 @@ impl VaultEngine {
     }
 
     fn next_doc_id(&self) -> Result<String> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO control_sequences (prefix, last_seq) VALUES ('__DOC_ID__', 0) ON CONFLICT(prefix) DO NOTHING",
             [],
@@ -734,24 +767,70 @@ impl VaultEngine {
         Ok(seq.to_string())
     }
 
-    fn next_control_number(&self, prefix: &str) -> Result<String> {
+    fn next_matter_unique_id(&self, matter_code: &str) -> Result<i64> {
+        let seq_key = format!("{}::__UNIQUE_ID__", matter_code.trim());
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let seed: i64 = conn
+            .query_row(
+                "SELECT COALESCE(MAX(unique_id), COUNT(*), 0) FROM documents WHERE matter_code = ?1",
+                params![matter_code.trim()],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        conn.execute(
+            "INSERT INTO control_sequences (prefix, last_seq) VALUES (?1, ?2) ON CONFLICT(prefix) DO NOTHING",
+            params![seq_key, seed],
+        )?;
+        conn.execute(
+            "UPDATE control_sequences SET last_seq = last_seq + 1 WHERE prefix = ?1",
+            params![seq_key],
+        )?;
+        let seq: i64 = conn.query_row(
+            "SELECT last_seq FROM control_sequences WHERE prefix = ?1",
+            params![seq_key],
+            |r| r.get(0),
+        )?;
+        Ok(seq)
+    }
+
+    fn next_control_number(&self, matter_code: &str, prefix: &str) -> Result<String> {
         let clean = if prefix.trim().is_empty() {
             "CUST01"
         } else {
             prefix.trim()
         };
-        let conn = self.db.lock().unwrap();
+        let seq_key = format!("{}::{}", matter_code.trim(), clean);
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let existing_legacy: i64 = conn
+            .query_row(
+                "SELECT COALESCE((SELECT last_seq FROM control_sequences WHERE prefix = ?1), 0)",
+                params![clean],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let matter_has_docs: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM documents WHERE matter_code = ?1 AND control_number LIKE ?2",
+                params![matter_code.trim(), format!("{clean}_%")],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let seed = if matter_has_docs > 0 {
+            existing_legacy.max(matter_has_docs)
+        } else {
+            0
+        };
         conn.execute(
-            "INSERT INTO control_sequences (prefix, last_seq) VALUES (?1, 0) ON CONFLICT(prefix) DO NOTHING",
-            params![clean],
+            "INSERT INTO control_sequences (prefix, last_seq) VALUES (?1, ?2) ON CONFLICT(prefix) DO NOTHING",
+            params![seq_key, seed],
         )?;
         conn.execute(
             "UPDATE control_sequences SET last_seq = last_seq + 1 WHERE prefix = ?1",
-            params![clean],
+            params![seq_key],
         )?;
         let seq: i64 = conn.query_row(
             "SELECT last_seq FROM control_sequences WHERE prefix = ?1",
-            params![clean],
+            params![seq_key],
             |r| r.get(0),
         )?;
         Ok(format!("{clean}_{seq:08}"))
@@ -768,7 +847,7 @@ impl VaultEngine {
             input.client.trim()
         };
         let created_at = Utc::now().format("%Y-%m-%d").to_string();
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let temp_code = format!("TMP-{}", &Uuid::new_v4().to_string()[..8]);
         conn.execute(
             r#"INSERT INTO matters
@@ -808,7 +887,7 @@ impl VaultEngine {
     }
 
     pub fn list_matters(&self) -> Result<Vec<MatterRecord>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             r#"SELECT m.matter_id, m.matter_code, m.name, m.client, m.matter_type, m.status,
                       m.archived, m.lead_counsel, m.docket_ref, m.bates_prefix, m.dedupe_scope,
@@ -856,7 +935,7 @@ impl VaultEngine {
     }
 
     pub fn update_matter_archive(&self, matter_id: i64, archived: bool) -> Result<MatterRecord> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let changed = conn.execute(
             "UPDATE matters SET archived = ?1 WHERE matter_id = ?2",
             params![if archived { 1 } else { 0 }, matter_id],
@@ -870,7 +949,7 @@ impl VaultEngine {
     }
 
     pub fn next_matter_id_preview(&self) -> Result<i64> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let seq: i64 = conn
             .query_row(
                 "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'matters'), 1000)",
@@ -900,20 +979,20 @@ impl VaultEngine {
             message: "Queued for 9-stage Rust ingestion pipeline".into(),
             receipt: None,
         };
-        self.jobs.lock().unwrap().insert(job_id, status.clone());
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(job_id, status.clone());
         status
     }
 
     pub fn update_job(&self, job: JobStatus) {
-        self.jobs.lock().unwrap().insert(job.job_id.clone(), job);
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(job.job_id.clone(), job);
     }
 
     pub fn get_job(&self, job_id: &str) -> Option<JobStatus> {
-        self.jobs.lock().unwrap().get(job_id).cloned()
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner()).get(job_id).cloned()
     }
 
     pub fn list_jobs(&self) -> Vec<JobStatus> {
-        let map = self.jobs.lock().unwrap();
+        let map = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         let mut items: Vec<_> = map.values().cloned().collect();
         items.sort_by(|a, b| b.job_id.cmp(&a.job_id));
         items
@@ -949,9 +1028,24 @@ impl VaultEngine {
         let started_at = Utc::now();
         let timer = Instant::now();
         let next_seq: i64 = {
-            let conn = self.db.lock().unwrap();
-            conn.query_row("SELECT COUNT(*) + 1 FROM ingestion_batches", [], |r| r.get(0))
-                .unwrap_or(1)
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+            let seed: i64 = conn
+                .query_row("SELECT COUNT(*) FROM ingestion_batches", [], |r| r.get(0))
+                .unwrap_or(0);
+            let _ = conn.execute(
+                "INSERT INTO control_sequences (prefix, last_seq) VALUES ('__BATCH_SEQ__', ?1) ON CONFLICT(prefix) DO NOTHING",
+                params![seed],
+            );
+            let _ = conn.execute(
+                "UPDATE control_sequences SET last_seq = MAX(last_seq, ?1) + 1 WHERE prefix = '__BATCH_SEQ__'",
+                params![seed],
+            );
+            conn.query_row(
+                "SELECT last_seq FROM control_sequences WHERE prefix = '__BATCH_SEQ__'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(seed + 1)
         };
         let batch_id = format!("JOB-{next_seq:04}");
 
@@ -991,7 +1085,7 @@ impl VaultEngine {
         }
 
         {
-            let mut writer = self.writer.lock().unwrap();
+            let mut writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
             writer.commit()?;
         }
 
@@ -1035,7 +1129,7 @@ impl VaultEngine {
         };
 
         {
-            let conn = self.db.lock().unwrap();
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
             conn.execute(
                 r#"INSERT INTO ingestion_batches
                    (batch_id, ticket_id, matter_code, operator_email, status, denist_enabled, dedupe_scope,
@@ -1289,19 +1383,50 @@ impl VaultEngine {
         // Check if image-only file (queue for OCR instead of rejecting!)
         let is_image = matches!(
             magic_type,
-            "PNG Image" | "JPEG Image" | "TIFF Image" | "GIF Image" | "BMP Image"
+            "PNG Image"
+                | "JPEG Image"
+                | "TIFF Image"
+                | "GIF Image"
+                | "BMP Image"
+                | "WebP Image"
+                | "HEIC/HEIF Image"
+        ) || matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "tif" | "tiff" | "gif" | "bmp" | "webp" | "heic" | "heif" | "svg"
         );
         let is_supported_text = matches!(
             ext.as_str(),
-            "eml" | "txt" | "md" | "csv" | "json" | "log" | "html" | "htm" | "xml" | "rtf"
-        ) || magic_type == "RFC822 Email"
-            || magic_type == "Plain Text";
+            "eml" | "txt" | "md" | "csv" | "tsv" | "json" | "log" | "html" | "htm" | "xml" | "rtf" | "vcf" | "ics" | "yaml" | "yml" | "dat" | "opt" | "lfp"
+        ) || matches!(
+            magic_type,
+            "RFC822 Email" | "Plain Text" | "Rich Text Format (RTF)" | "vCard Contact (VCF)" | "iCalendar Invite (ICS)"
+        );
         let is_supported_office_or_pdf = matches!(
             ext.as_str(),
             "xlsx" | "xlsm" | "xls" | "docx" | "docm" | "doc" | "pptx" | "pptm" | "ppt" | "pdf" | "odt" | "ods" | "odp"
-        ) || magic_type == "PDF Document";
+        ) || matches!(magic_type, "PDF Document" | "OLE2 Compound (MSG/DOC/XLS)");
+        let is_supported_media = matches!(
+            ext.as_str(),
+            "mp4" | "m4v" | "webm" | "mov" | "avi" | "mkv" | "wmv" | "ogv" | "mp3" | "wav" | "ogg" | "oga" | "m4a" | "flac" | "aac" | "wma" | "amr" | "opus"
+        ) || matches!(
+            magic_type,
+            "MP4 Video"
+                | "QuickTime Video (MOV)"
+                | "WebM Video"
+                | "Matroska Video (MKV)"
+                | "AVI Video"
+                | "OGG Video"
+                | "Windows Media Video (WMV)"
+                | "MP3 Audio"
+                | "WAV Audio"
+                | "OGG Audio"
+                | "MPEG-4 Audio (M4A)"
+                | "FLAC Audio"
+                | "Windows Media Audio (WMA)"
+                | "AMR Mobile Audio"
+        );
 
-        if !is_supported_text && !is_image && !is_supported_office_or_pdf {
+        if !is_supported_text && !is_image && !is_supported_office_or_pdf && !is_supported_media {
             counters.quarantined += 1;
             self.emit_log(
                 job_id,
@@ -1327,7 +1452,7 @@ impl VaultEngine {
         let is_child_attachment = parent_doc_id.is_some();
         if !is_child_attachment && opts.dedupe_scope != DedupeScope::None {
             let dup = {
-                let conn = self.db.lock().unwrap();
+                let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
                 match opts.dedupe_scope {
                     DedupeScope::Global => conn
                         .query_row(
@@ -1362,7 +1487,8 @@ impl VaultEngine {
 
         // Stage 7: Sequential Control / Bates Numbering
         let doc_id = self.next_doc_id()?;
-        let control_number = self.next_control_number(&opts.control_prefix)?;
+        let unique_id = self.next_matter_unique_id(&opts.matter_code)?;
+        let control_number = self.next_control_number(&opts.matter_code, &opts.control_prefix)?;
         let family_id = family_override
             .unwrap_or_else(|| format!("FAM-{}", &Uuid::new_v4().to_string()[..8].to_uppercase()));
 
@@ -1389,7 +1515,9 @@ impl VaultEngine {
                 "JPEG Image" => "image/jpeg",
                 "TIFF Image" => "image/tiff",
                 "GIF Image" => "image/gif",
-                _ => "image/bmp",
+                "WebP Image" => "image/webp",
+                "HEIC/HEIF Image" => "image/heic",
+                _ => mime_for_ext(&ext),
             }
             .into();
             body_text = format!("[Image file '{filename}' ({magic_type}, {} bytes) — queued for OCR extraction]", bytes.len());
@@ -1400,6 +1528,11 @@ impl VaultEngine {
                 "INFO",
                 Some(filename),
                 format!("Queued image-only document {control_number} for OCR."),
+            );
+        } else if is_supported_media {
+            body_text = format!(
+                "[Media file '{filename}' ({magic_type}, {} bytes) — playable in Native Media Player]",
+                bytes.len()
             );
         } else if ext == "eml" || magic_type == "RFC822 Email" {
             mime_type = "message/rfc822".into();
@@ -1417,21 +1550,34 @@ impl VaultEngine {
             } else {
                 body_text = String::from_utf8_lossy(bytes).to_string();
             }
+        } else if is_supported_office_or_pdf && std::str::from_utf8(bytes).is_err() {
+            let ascii_runs: String = bytes
+                .split(|b| !(*b == b'\n' || *b == b'\r' || *b == b'\t' || (*b >= 32 && *b <= 126)))
+                .filter(|seg| seg.len() >= 5)
+                .take(400)
+                .map(|seg| String::from_utf8_lossy(seg).into_owned())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if ascii_runs.trim().is_empty() {
+                body_text = format!("[{magic_type} '{filename}' ({} bytes) — open Native tab to inspect]", bytes.len());
+            } else {
+                body_text = format!("[{magic_type} '{filename}' ({} bytes)]\n\n{}", bytes.len(), ascii_runs);
+            }
         } else {
             body_text = String::from_utf8_lossy(bytes).to_string();
         }
 
         let ingested_at = Utc::now().to_rfc3339();
         {
-            let conn = self.db.lock().unwrap();
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
             conn.execute(
                 r#"INSERT INTO documents
                    (doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
                     md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
                     subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
-                    byte_size, text_body, ingested_at)
+                    byte_size, text_body, ingested_at, unique_id)
                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                           ?16, ?17, 'Unreviewed', 'None', 'Pending', ?18, ?19, ?20, ?21)"#,
+                           ?16, ?17, 'Unreviewed', 'None', 'Pending', ?18, ?19, ?20, ?21, ?22)"#,
                 params![
                     doc_id,
                     control_number,
@@ -1453,14 +1599,15 @@ impl VaultEngine {
                     ocr_status,
                     bytes.len() as i64,
                     body_text,
-                    ingested_at
+                    ingested_at,
+                    unique_id
                 ],
             )?;
         }
 
         // Index in Tantivy
         {
-            let writer = self.writer.lock().unwrap();
+            let writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
             writer.add_document(doc!(
                 self.fields.doc_id => doc_id.clone(),
                 self.fields.matter_code => opts.matter_code.clone(),
@@ -2077,7 +2224,7 @@ impl VaultEngine {
         stack_trace: &str,
     ) -> Result<()> {
         let exception_id = format!("EXC-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             r#"INSERT INTO quarantine_exceptions
                (exception_id, batch_id, ticket_id, matter_code, source_name, error_code, detail, stack_trace, remediation_status, retry_count, created_at)
@@ -2102,7 +2249,7 @@ impl VaultEngine {
         exception_id: &str,
         password: Option<&str>,
     ) -> Result<ExceptionRecord> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let note = match password {
             Some(p) if !p.is_empty() => "Retry queued with supplied decryption password",
             _ => "Retry queued without password",
@@ -2139,8 +2286,9 @@ impl VaultEngine {
     }
 
     pub fn search_documents(&self, query: &SearchQuery) -> Result<Vec<DocumentRecord>> {
-        let limit = query.limit.unwrap_or(200).min(1000);
-        let mut candidate_ids: Option<Vec<String>> = None;
+        let limit = query.limit.unwrap_or(500).min(50_000);
+        let matter_filter = query.matter_code.as_deref().unwrap_or("").trim();
+        let mut candidate_ids: Option<HashSet<String>> = None;
 
         if let Some(q) = query.q.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
             let reader = self
@@ -2160,13 +2308,23 @@ impl VaultEngine {
                 ],
             );
             if let Ok(parsed_q) = parser.parse_query(q) {
-                let top_docs = searcher.search(&parsed_q, &TopDocs::with_limit(limit))?;
-                let mut ids = Vec::with_capacity(top_docs.len());
+                let top_docs = searcher.search(&parsed_q, &TopDocs::with_limit(50_000))?;
+                let mut ids = HashSet::with_capacity(top_docs.len());
                 for (_score, addr) in top_docs {
                     let retrieved: TantivyDocument = searcher.doc(addr)?;
+                    if !matter_filter.is_empty() {
+                        let m_ok = retrieved
+                            .get_first(self.fields.matter_code)
+                            .and_then(|v| v.as_str())
+                            .map(|m| m == matter_filter)
+                            .unwrap_or(false);
+                        if !m_ok {
+                            continue;
+                        }
+                    }
                     if let Some(val) = retrieved.get_first(self.fields.doc_id) {
                         if let Some(s) = val.as_str() {
-                            ids.push(s.to_string());
+                            ids.insert(s.to_string());
                         }
                     }
                 }
@@ -2174,35 +2332,41 @@ impl VaultEngine {
             }
         }
 
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let sql = if query.published_only == Some(true) {
-            r#"SELECT doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
-                      md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
-                      subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
-                      byte_size, text_body, ingested_at
-               FROM documents
-               WHERE published_to_review = 1
-               ORDER BY ingested_at DESC"#
+            r#"SELECT d.doc_id, d.control_number, d.matter_code, d.batch_id, d.ticket_id, d.family_id, d.parent_doc_id,
+                      d.md5, d.sha256, d.filename, d.file_ext, d.magic_file_type, d.mime_type, d.custodian, d.author,
+                      d.subject, d.sent_date, d.review_status, d.privilege_tag, d.responsiveness, d.ocr_status,
+                      d.byte_size, d.text_body, d.ingested_at,
+                      COALESCE(d.unique_id, 0), COALESCE(d.published_to_review, 0),
+                      COALESCE(d.production_tag, ''), COALESCE(d.issue_tags, ''), COALESCE(d.reviewer_notes, ''),
+                      (SELECT pi.bates_number FROM production_items pi WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      (SELECT ps.prod_name FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1)
+               FROM documents d
+               WHERE d.published_to_review = 1 AND (?1 = '' OR d.matter_code = ?1)
+               ORDER BY d.ingested_at DESC"#
         } else {
-            r#"SELECT doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
-                      md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
-                      subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
-                      byte_size, text_body, ingested_at
-               FROM documents
-               ORDER BY ingested_at DESC"#
+            r#"SELECT d.doc_id, d.control_number, d.matter_code, d.batch_id, d.ticket_id, d.family_id, d.parent_doc_id,
+                      d.md5, d.sha256, d.filename, d.file_ext, d.magic_file_type, d.mime_type, d.custodian, d.author,
+                      d.subject, d.sent_date, d.review_status, d.privilege_tag, d.responsiveness, d.ocr_status,
+                      d.byte_size, d.text_body, d.ingested_at,
+                      COALESCE(d.unique_id, 0), COALESCE(d.published_to_review, 0),
+                      COALESCE(d.production_tag, ''), COALESCE(d.issue_tags, ''), COALESCE(d.reviewer_notes, ''),
+                      (SELECT pi.bates_number FROM production_items pi WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      (SELECT ps.prod_name FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1)
+               FROM documents d
+               WHERE (?1 = '' OR d.matter_code = ?1)
+               ORDER BY d.ingested_at DESC"#
         };
         let mut stmt = conn.prepare(sql)?;
-        let rows = stmt.query_map([], map_document_row)?;
+        let rows = stmt.query_map(params![matter_filter], map_document_row)?;
         let mut docs = Vec::new();
         for row in rows {
             let doc = row?;
             if let Some(ref ids) = candidate_ids {
                 if !ids.contains(&doc.doc_id) {
-                    continue;
-                }
-            }
-            if let Some(ref m) = query.matter_code {
-                if !m.is_empty() && doc.matter_code != *m {
                     continue;
                 }
             }
@@ -2235,13 +2399,18 @@ impl VaultEngine {
     }
 
     pub fn get_document(&self, doc_id: &str) -> Result<Option<(DocumentRecord, String)>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
-            r#"SELECT doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
-                      md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
-                      subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
-                      byte_size, text_body, ingested_at
-               FROM documents WHERE doc_id = ?1"#,
+            r#"SELECT d.doc_id, d.control_number, d.matter_code, d.batch_id, d.ticket_id, d.family_id, d.parent_doc_id,
+                      d.md5, d.sha256, d.filename, d.file_ext, d.magic_file_type, d.mime_type, d.custodian, d.author,
+                      d.subject, d.sent_date, d.review_status, d.privilege_tag, d.responsiveness, d.ocr_status,
+                      d.byte_size, d.text_body, d.ingested_at,
+                      COALESCE(d.unique_id, 0), COALESCE(d.published_to_review, 0),
+                      COALESCE(d.production_tag, ''), COALESCE(d.issue_tags, ''), COALESCE(d.reviewer_notes, ''),
+                      (SELECT pi.bates_number FROM production_items pi WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      (SELECT ps.prod_name FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1)
+               FROM documents d WHERE d.doc_id = ?1"#,
             params![doc_id],
             |row| {
                 let full_text: String = row.get(22)?;
@@ -2254,7 +2423,7 @@ impl VaultEngine {
     }
 
     pub fn get_family_tree(&self, doc_id: &str) -> Result<Vec<FamilyNode>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let family_id: Option<String> = conn
             .query_row(
                 "SELECT family_id FROM documents WHERE doc_id = ?1",
@@ -2293,7 +2462,7 @@ impl VaultEngine {
             review_status: None,
             privilege_tag: None,
             published_only: None,
-            limit: Some(1000),
+            limit: Some(50_000),
         })?;
         let batches = self.list_batches(matter_code)?;
         let exceptions = self.list_exceptions(matter_code)?;
@@ -2349,7 +2518,7 @@ impl VaultEngine {
             review_status: None,
             privilege_tag: None,
             published_only: None,
-            limit: Some(1000),
+            limit: Some(50_000),
         })?;
         let q = '\u{00FE}'; // thorn
         let sep = '\u{0014}'; // DC4
@@ -2424,7 +2593,7 @@ impl VaultEngine {
             review_status: None,
             privilege_tag: None,
             published_only: None,
-            limit: Some(1000),
+            limit: Some(50_000),
         })?;
 
         let mut matters = HashMap::new();
@@ -2452,7 +2621,7 @@ impl VaultEngine {
     }
 
     pub fn list_batches(&self, matter_code: Option<&str>) -> Result<Vec<IngestionBatch>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             r#"SELECT batch_id, ticket_id, matter_code, operator_email, status, denist_enabled,
                       dedupe_scope, control_prefix, total_items, documents_processed,
@@ -2493,7 +2662,7 @@ impl VaultEngine {
     }
 
     pub fn publish_batch_to_review(&self, batch_id: &str, operator_email: &str) -> Result<u64> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let now = Utc::now().to_rfc3339();
         let docs_updated = conn.execute(
             "UPDATE documents SET published_to_review = 1 WHERE batch_id = ?1",
@@ -2507,7 +2676,7 @@ impl VaultEngine {
     }
 
     pub fn list_exceptions(&self, matter_code: Option<&str>) -> Result<Vec<ExceptionRecord>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             r#"SELECT exception_id, batch_id, ticket_id, matter_code, source_name, error_code,
                       detail, stack_trace, remediation_status, retry_count, created_at
@@ -2555,7 +2724,7 @@ impl VaultEngine {
         let started_at = Utc::now();
         let overlay_id = format!("OVL-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
 
-        let mut conn = self.db.lock().unwrap();
+        let mut conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let tx = conn.transaction()?;
 
         tx.execute(
@@ -2573,25 +2742,33 @@ impl VaultEngine {
         )?;
 
         let mut diffs = Vec::new();
+        let mut touched_docs = HashSet::new();
         for row in &rows {
-            let select_sql = format!("SELECT {} FROM documents WHERE doc_id = ?1", row.field);
-            let old_val: String = tx
-                .query_row(&select_sql, params![row.doc_id], |r| r.get(0))
-                .with_context(|| format!("document '{}' not found", row.doc_id))?;
+            let key = row.doc_id.trim();
+            let select_sql = format!(
+                "SELECT doc_id, COALESCE({}, '') FROM documents WHERE (?1 = '' OR matter_code = ?1) AND (doc_id = ?2 OR LOWER(control_number) = LOWER(?2) OR CAST(unique_id AS TEXT) = ?2) LIMIT 1",
+                row.field
+            );
+            let (resolved_doc_id, old_val): (String, String) = tx
+                .query_row(&select_sql, params![matter_code.trim(), key], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .with_context(|| format!("document '{}' not found in matter '{}'", key, matter_code))?;
 
             let update_sql = format!("UPDATE documents SET {} = ?1 WHERE doc_id = ?2", row.field);
-            tx.execute(&update_sql, params![row.new_value, row.doc_id])?;
+            tx.execute(&update_sql, params![row.new_value, resolved_doc_id])?;
 
             tx.execute(
                 r#"INSERT INTO overlay_diffs (overlay_id, doc_id, field_name, old_value, new_value)
                    VALUES (?1, ?2, ?3, ?4, ?5)"#,
-                params![overlay_id, row.doc_id, row.field, old_val, row.new_value],
+                params![overlay_id, resolved_doc_id, row.field, old_val, row.new_value],
             )?;
             let diff_id = tx.last_insert_rowid();
+            touched_docs.insert(resolved_doc_id.clone());
             diffs.push(OverlayDiff {
                 diff_id,
                 overlay_id: overlay_id.clone(),
-                doc_id: row.doc_id.clone(),
+                doc_id: resolved_doc_id,
                 field_name: row.field.clone(),
                 old_value: old_val,
                 new_value: row.new_value.clone(),
@@ -2604,6 +2781,11 @@ impl VaultEngine {
             params![mutated as i64, overlay_id],
         )?;
         tx.commit()?;
+        drop(conn);
+
+        if !touched_docs.is_empty() {
+            let _ = self.reindex_documents(&touched_docs);
+        }
 
         let completed_at = Utc::now();
         let overlay = OverlayRecord {
@@ -2652,7 +2834,7 @@ impl VaultEngine {
         let started_at = Utc::now();
         let rollback_id = format!("RBK-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
 
-        let mut conn = self.db.lock().unwrap();
+        let mut conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let tx = conn.transaction()?;
 
         let (orig_ticket, matter_code, already_rolled_back): (String, String, i64) = tx
@@ -2677,12 +2859,14 @@ impl VaultEngine {
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
 
+        let mut touched_docs = HashSet::new();
         for (doc_id, field_name, old_value) in &diffs {
             if !ALLOWED_OVERLAY_FIELDS.contains(&field_name.as_str()) {
                 return Err(anyhow!("invalid field '{field_name}' in diff log"));
             }
-            let sql = format!("UPDATE documents SET {} = ?1 WHERE doc_id = ?2", field_name);
-            tx.execute(&sql, params![old_value, doc_id])?;
+            let sql = format!("UPDATE documents SET {} = ?1 WHERE doc_id = ?2 AND (?3 = '' OR matter_code = ?3)", field_name);
+            tx.execute(&sql, params![old_value, doc_id, matter_code])?;
+            touched_docs.insert(doc_id.clone());
         }
 
         tx.execute(
@@ -2690,6 +2874,11 @@ impl VaultEngine {
             params![rollback_id, remediation_ticket_id, overlay_id],
         )?;
         tx.commit()?;
+        drop(conn);
+
+        if !touched_docs.is_empty() {
+            let _ = self.reindex_documents(&touched_docs);
+        }
 
         let completed_at = Utc::now();
         let reverted = diffs.len() as u64;
@@ -2724,7 +2913,7 @@ impl VaultEngine {
     }
 
     pub fn list_overlays(&self, matter_code: Option<&str>) -> Result<Vec<OverlayRecord>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             r#"SELECT overlay_id, ticket_id, matter_code, operator_email, description,
                       fields_mutated, rolled_back, rollback_id, rollback_ticket_id, created_at
@@ -2771,7 +2960,7 @@ impl VaultEngine {
     }
 
     pub fn list_matter_members(&self, matter_code: &str) -> Result<Vec<MatterMember>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             r#"SELECT member_id, matter_code, email, display_name, organization, role_label,
                       can_view, can_code, can_redact, can_export_pdf, can_manage_users,
@@ -2805,7 +2994,7 @@ impl VaultEngine {
         operator_email: &str,
         input: UpsertMatterMemberInput,
     ) -> Result<MatterMember> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let now = Utc::now().to_rfc3339();
         conn.execute(
             r#"INSERT INTO matter_members
@@ -2870,7 +3059,7 @@ impl VaultEngine {
     }
 
     pub fn delete_matter_member(&self, matter_code: &str, member_id: i64) -> Result<bool> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let n = conn.execute(
             "DELETE FROM matter_members WHERE matter_code = ?1 AND member_id = ?2",
             params![matter_code, member_id],
@@ -2878,8 +3067,61 @@ impl VaultEngine {
         Ok(n > 0)
     }
 
+    fn reindex_documents(&self, doc_ids: &HashSet<String>) -> Result<()> {
+        let mut to_index = Vec::with_capacity(doc_ids.len());
+        {
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+            for did in doc_ids {
+                if let Some(row) = conn
+                    .query_row(
+                        "SELECT doc_id, matter_code, custodian, filename, subject, text_body FROM documents WHERE doc_id = ?1",
+                        params![did],
+                        |r| {
+                            Ok((
+                                r.get::<_, String>(0)?,
+                                r.get::<_, String>(1)?,
+                                r.get::<_, String>(2)?,
+                                r.get::<_, String>(3)?,
+                                r.get::<_, String>(4)?,
+                                r.get::<_, String>(5)?,
+                            ))
+                        },
+                    )
+                    .optional()?
+                {
+                    to_index.push(row);
+                }
+            }
+        }
+        let mut writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        for (doc_id, matter_code, custodian, filename, subject, body_text) in to_index {
+            writer.delete_term(Term::from_field_text(self.fields.doc_id, &doc_id));
+            writer.add_document(doc!(
+                self.fields.doc_id => doc_id,
+                self.fields.matter_code => matter_code,
+                self.fields.custodian => custodian,
+                self.fields.filename => filename,
+                self.fields.subject => subject,
+                self.fields.body => body_text,
+            ))?;
+        }
+        writer.commit()?;
+        Ok(())
+    }
+
+    fn is_safe_doc_id(doc_id: &str) -> bool {
+        !doc_id.is_empty()
+            && doc_id.len() <= 64
+            && doc_id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    }
+
     /// Renders a real 300 DPI TIFF (stored for production prep) + exact-match BMP preview for a document.
     pub fn render_document_image(&self, doc_id: &str) -> Result<Option<(String, usize)>> {
+        if !Self::is_safe_doc_id(doc_id) {
+            return Ok(None);
+        }
         let Some((doc, text)) = self.get_document(doc_id)? else {
             return Ok(None);
         };
@@ -2898,16 +3140,25 @@ impl VaultEngine {
     }
 
     pub fn has_rendered_image(&self, doc_id: &str) -> bool {
+        if !Self::is_safe_doc_id(doc_id) {
+            return false;
+        }
         let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
         img_dir.join(format!("{}.tif", doc_id)).exists()
     }
 
     pub fn get_rendered_image_preview(&self, doc_id: &str) -> Option<Vec<u8>> {
+        if !Self::is_safe_doc_id(doc_id) {
+            return None;
+        }
         let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
         fs::read(img_dir.join(format!("{}.bmp", doc_id))).ok()
     }
 
     pub fn get_rendered_image_tiff(&self, doc_id: &str) -> Option<Vec<u8>> {
+        if !Self::is_safe_doc_id(doc_id) {
+            return None;
+        }
         let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
         fs::read(img_dir.join(format!("{}.tif", doc_id))).ok()
     }
@@ -3014,7 +3265,7 @@ impl VaultEngine {
     }
 
     pub fn list_productions(&self, matter_code: Option<&str>) -> Result<Vec<ProductionSet>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let (sql, param) = if let Some(m) = matter_code.filter(|s| !s.trim().is_empty()) {
             (
                 r#"SELECT prod_id, ticket_id, matter_code, prod_name, bates_prefix, confidentiality_stamp,
@@ -3079,30 +3330,57 @@ impl VaultEngine {
         operator_email: &str,
         input: CreateProductionInput,
     ) -> Result<ProductionSet> {
-        let conn = self.db.lock().unwrap();
-        let count: i64 = conn
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let seed: i64 = conn
             .query_row("SELECT COUNT(*) FROM production_sets", [], |r| r.get(0))
             .unwrap_or(0);
-        let prod_id = format!("PROD-2026-{:03}", count + 1);
+        let _ = conn.execute(
+            "INSERT INTO control_sequences (prefix, last_seq) VALUES ('__PROD_SEQ__', ?1) ON CONFLICT(prefix) DO NOTHING",
+            params![seed],
+        );
+        let _ = conn.execute(
+            "UPDATE control_sequences SET last_seq = MAX(last_seq, ?1) + 1 WHERE prefix = '__PROD_SEQ__'",
+            params![seed],
+        );
+        let prod_seq: i64 = conn
+            .query_row(
+                "SELECT last_seq FROM control_sequences WHERE prefix = '__PROD_SEQ__'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(seed + 1);
+        let prod_id = format!("PROD-2026-{:03}", prod_seq);
         let now = Utc::now().to_rfc3339();
 
-        let mut docs: Vec<(String, String, String, String)> = {
+        let docs: Vec<(String, String, String, String)> = if !input.doc_ids.is_empty() {
+            let mut out = Vec::new();
+            for did in &input.doc_ids {
+                if let Some(row) = conn
+                    .query_row(
+                        "SELECT doc_id, control_number, filename, file_ext FROM documents WHERE matter_code = ?1 AND doc_id = ?2 AND COALESCE(privilege_tag, 'None') IN ('None', '')",
+                        params![input.matter_code.trim(), did.trim()],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    )
+                    .optional()?
+                {
+                    out.push(row);
+                }
+            }
+            out
+        } else {
             let mut stmt = conn.prepare(
-                "SELECT doc_id, control_number, filename, file_ext FROM documents WHERE matter_code = ?1 AND COALESCE(production_tag, '') != '' ORDER BY ingested_at ASC",
+                "SELECT doc_id, control_number, filename, file_ext FROM documents WHERE matter_code = ?1 AND COALESCE(production_tag, '') != '' AND COALESCE(privilege_tag, 'None') IN ('None', '') ORDER BY ingested_at ASC",
             )?;
-            let mapped = stmt.query_map(params![input.matter_code], |r| {
+            let mapped = stmt.query_map(params![input.matter_code.trim()], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?;
             mapped.collect::<std::result::Result<Vec<_>, _>>()?
         };
         if docs.is_empty() {
-            let mut stmt = conn.prepare(
-                "SELECT doc_id, control_number, filename, file_ext FROM documents WHERE matter_code = ?1 ORDER BY ingested_at ASC",
-            )?;
-            let mapped = stmt.query_map(params![input.matter_code], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-            })?;
-            docs = mapped.collect::<std::result::Result<Vec<_>, _>>()?;
+            return Err(anyhow!(
+                "No non-privileged documents are tagged for production in matter #{}. Tag responsive documents first before creating a production set.",
+                input.matter_code.trim()
+            ));
         }
 
         let prefix = if input.bates_prefix.trim().is_empty() {
@@ -3164,7 +3442,7 @@ impl VaultEngine {
         prod_id: &str,
         operator_email: &str,
     ) -> Result<ProductionSet> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let (matter_code, slip_exts, slip_text): (String, String, String) = conn.query_row(
             "SELECT matter_code, slipsheet_extensions, slipsheet_text FROM production_sets WHERE prod_id = ?1",
             params![prod_id],
@@ -3223,7 +3501,7 @@ impl VaultEngine {
         prod_id: &str,
         approver_label: &str,
     ) -> Result<ProductionSet> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let matter_code: String = conn.query_row(
             "SELECT matter_code FROM production_sets WHERE prod_id = ?1",
             params![prod_id],
@@ -3248,7 +3526,7 @@ impl VaultEngine {
         operator_email: &str,
     ) -> Result<ProductionRunOutcome> {
         let started_at = Utc::now();
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let (ticket_id, matter_code, status, counsel_qc, total_docs): (String, String, String, String, i64) =
             conn.query_row(
                 "SELECT ticket_id, matter_code, status, counsel_qc_status, total_docs FROM production_sets WHERE prod_id = ?1",
@@ -3308,7 +3586,7 @@ impl VaultEngine {
         } else {
             "tif"
         };
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             "SELECT bates_number, render_mode, page_count FROM production_items WHERE prod_id = ?1 ORDER BY item_id ASC",
         )?;
@@ -3326,7 +3604,7 @@ impl VaultEngine {
     }
 
     pub fn set_document_production_tag(&self, doc_id: &str, production_tag: &str) -> Result<bool> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let n = conn.execute(
             "UPDATE documents SET production_tag = ?1 WHERE doc_id = ?2",
             params![production_tag.trim(), doc_id],
@@ -3335,7 +3613,7 @@ impl VaultEngine {
     }
 
     pub fn list_production_tagged(&self, matter_code: &str) -> Result<Vec<serde_json::Value>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             r#"SELECT doc_id, control_number, subject, custodian, filename, COALESCE(production_tag, '')
                FROM documents
@@ -3382,13 +3660,13 @@ impl VaultEngine {
         };
         let stamp_pt = stamp_font_size.clamp(8, 30) as f32;
 
-        let mut body_lines: Vec<String> = vec![
-            format!("Subject:   {}", doc.subject),
-            format!("From:      {}   |   Custodian: {}", doc.author, doc.custodian),
-            format!("Date:      {}   |   Filename:  {}", doc.sent_date, doc.filename),
-            format!("Matter:    #{}  |   MD5: {}", doc.matter_code, doc.md5),
-            "------------------------------------------------------------------------------------".into(),
-        ];
+        let mut body_lines: Vec<String> = Vec::new();
+        if !doc.subject.trim().is_empty() && doc.subject != doc.filename {
+            body_lines.push(format!("Subject:   {}", doc.subject));
+            body_lines.push(format!("From:      {}", doc.author));
+            body_lines.push(format!("Date:      {}", doc.sent_date));
+            body_lines.push("------------------------------------------------------------------------------------".into());
+        }
         if !slipsheet_reason.is_empty() {
             body_lines.push(String::new());
             body_lines.push(format!("SLIPSHEET PLACEHOLDER: {}", slipsheet_reason));
@@ -3514,7 +3792,7 @@ impl VaultEngine {
             "tif"
         };
         let (conf_stamp, items): (String, Vec<(String, String, String, String)>) = {
-            let conn = self.db.lock().unwrap();
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
             let conf: String = conn.query_row(
                 "SELECT confidentiality_stamp FROM production_sets WHERE prod_id = ?1",
                 params![prod_id],
@@ -3587,7 +3865,7 @@ impl VaultEngine {
             Option<String>,
             Vec<(String, String, String, String, String)>,
         ) = {
-            let conn = self.db.lock().unwrap();
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
             let (tkt, mc, pname, conf, sfont, ssize, qc): (String, String, String, String, String, i64, Option<String>) = conn.query_row(
                 "SELECT ticket_id, matter_code, prod_name, confidentiality_stamp, COALESCE(stamp_font, 'Arial'), COALESCE(stamp_font_size, 10), counsel_qc_by FROM production_sets WHERE prod_id = ?1",
                 params![prod_id],
@@ -3633,7 +3911,7 @@ impl VaultEngine {
                 prod_name,
                 matter_code,
                 ticket_id,
-                if use_pdf { "Stamped PDF (.pdf)" } else { "Single-Page 150 DPI TIFF (.tif)" },
+                if use_pdf { "Stamped PDF (.pdf)" } else { "Single-Page 300 DPI TIFF (.tif)" },
                 conf_stamp,
                 counsel_qc_by.as_deref().unwrap_or("Pending"),
                 Utc::now().to_rfc3339(),
@@ -3738,7 +4016,7 @@ impl VaultEngine {
         outcome: &str,
         reason: &str,
     ) -> Result<()> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             r#"CREATE TABLE IF NOT EXISTS login_audit_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3761,7 +4039,7 @@ impl VaultEngine {
     }
 
     pub fn count_recent_failed_logins(&self, email: &str, client_ip: &str, window_secs: i64) -> Result<i64> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             r#"CREATE TABLE IF NOT EXISTS login_audit_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3788,7 +4066,7 @@ impl VaultEngine {
     }
 
     pub fn list_login_events(&self, limit: i64) -> Result<Vec<serde_json::Value>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             r#"CREATE TABLE IF NOT EXISTS login_audit_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3822,7 +4100,7 @@ impl VaultEngine {
     }
 
     pub fn list_grid_views(&self, user_email: &str) -> Result<Vec<GridView>> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             r#"SELECT view_id, name, columns_json, is_global, owner_email, created_at
                FROM grid_views
@@ -3847,7 +4125,7 @@ impl VaultEngine {
         owner_email: &str,
         input: CreateGridViewInput,
     ) -> Result<GridView> {
-        let conn = self.db.lock().unwrap();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let view_id = format!("VIEW-{}", &Uuid::new_v4().to_string()[..8].to_uppercase());
         let now = Utc::now().to_rfc3339();
         conn.execute(
@@ -3871,9 +4149,16 @@ impl VaultEngine {
         })
     }
 
-    pub fn delete_grid_view(&self, view_id: &str) -> Result<bool> {
-        let conn = self.db.lock().unwrap();
-        let n = conn.execute("DELETE FROM grid_views WHERE view_id = ?1", params![view_id])?;
+    pub fn delete_grid_view(&self, view_id: &str, requester_email: &str, is_admin: bool) -> Result<bool> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let n = if is_admin {
+            conn.execute("DELETE FROM grid_views WHERE view_id = ?1", params![view_id])?
+        } else {
+            conn.execute(
+                "DELETE FROM grid_views WHERE view_id = ?1 AND lower(owner_email) = lower(?2)",
+                params![view_id, requester_email],
+            )?
+        };
         Ok(n > 0)
     }
 }
@@ -3893,6 +4178,7 @@ struct BatchCounters {
 fn map_document_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentRecord> {
     let full_text: String = row.get(22)?;
     let preview: String = full_text.chars().take(180).collect();
+    let beg_bates: Option<String> = row.get(29).ok().flatten();
     Ok(DocumentRecord {
         doc_id: row.get(0)?,
         control_number: row.get(1)?,
@@ -3918,6 +4204,15 @@ fn map_document_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentRecord>
         byte_size: row.get(21)?,
         text_preview: preview,
         ingested_at: row.get(23)?,
+        unique_id: row.get(24).unwrap_or(0),
+        published_to_review: row.get::<_, i64>(25).unwrap_or(0) != 0,
+        production_tag: row.get(26).unwrap_or_default(),
+        issue_tags: row.get(27).unwrap_or_default(),
+        reviewer_notes: row.get(28).unwrap_or_default(),
+        beg_bates: beg_bates.clone(),
+        end_bates: beg_bates,
+        production_set: row.get(30).ok().flatten(),
+        confidentiality: row.get(31).ok().flatten(),
     })
 }
 
@@ -4069,11 +4364,42 @@ fn file_extension(name: &str) -> String {
 fn mime_for_ext(ext: &str) -> &'static str {
     match ext {
         "eml" => "message/rfc822",
-        "txt" | "log" | "md" => "text/plain",
+        "txt" | "log" | "md" | "dat" | "opt" | "lfp" | "yaml" | "yml" => "text/plain",
         "csv" => "text/csv",
+        "tsv" => "text/tab-separated-values",
         "json" => "application/json",
-        "html" => "text/html",
+        "html" | "htm" => "text/html",
         "xml" => "application/xml",
+        "rtf" => "application/rtf",
+        "vcf" => "text/vcard",
+        "ics" => "text/calendar",
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "tif" | "tiff" => "image/tiff",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "webp" => "image/webp",
+        "heic" | "heif" => "image/heic",
+        "svg" => "image/svg+xml",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "avi" => "video/x-msvideo",
+        "mkv" => "video/x-matroska",
+        "wmv" => "video/x-ms-wmv",
+        "ogv" => "video/ogg",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "m4a" => "audio/mp4",
+        "flac" => "audio/flac",
+        "aac" => "audio/aac",
+        "wma" => "audio/x-ms-wma",
+        "amr" => "audio/amr",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         _ => "application/octet-stream",
     }
 }
@@ -4204,5 +4530,101 @@ mod tests {
             .unwrap();
         assert_eq!(rbk.original_ticket_id, "TKT-2002");
         assert_eq!(engine.get_document(&doc_id).unwrap().unwrap().0.custodian, "Alice");
+    }
+
+    #[test]
+    fn media_formats_ingested_without_quarantine_and_matter_sequences_isolated() {
+        let engine = temp_engine();
+        let mut mp4 = vec![0x00, 0x00, 0x00, 0x18];
+        mp4.extend_from_slice(b"ftypmp42");
+        mp4.extend_from_slice(&[0u8; 16]);
+        let mp3 = b"ID3\x04\x00\x00\x00\x00\x00\x00audio".to_vec();
+        let mut wav = b"RIFF\x24\x00\x00\x00WAVEfmt ".to_vec();
+        wav.extend_from_slice(&[0u8; 16]);
+        let ogg = b"OggS\x00\x02\x00\x00\x00\x00\x00\x00".to_vec();
+        let webm = vec![0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01];
+        let mut mov = vec![0x00, 0x00, 0x00, 0x14];
+        mov.extend_from_slice(b"ftypqt  ");
+        mov.extend_from_slice(&[0u8; 8]);
+
+        let opts_a = IngestionOptions {
+            ticket_id: "TKT-3001".into(),
+            matter_code: "1004".into(),
+            operator_email: "admin@tracer.local".into(),
+            custodian: "Media QA".into(),
+            denist_enabled: true,
+            dedupe_scope: DedupeScope::Global,
+            control_prefix: "MEDIA".into(),
+        };
+        let out_a = engine
+            .ingest_files_with_options(
+                "JOB-MEDIA",
+                &opts_a,
+                vec![
+                    ("clip.mp4".into(), mp4),
+                    ("cam.webm".into(), webm),
+                    ("walk.mov".into(), mov),
+                    ("vm.mp3".into(), mp3),
+                    ("call.wav".into(), wav),
+                    ("memo.ogg".into(), ogg),
+                ],
+            )
+            .unwrap();
+        assert_eq!(out_a.batch.documents_processed, 6);
+        assert_eq!(out_a.batch.exceptions_quarantined, 0);
+
+        // Verify per-matter sequence isolation with same prefix "MEDIA" in a second matter
+        let opts_b = IngestionOptions {
+            matter_code: "1005".into(),
+            ..opts_a.clone()
+        };
+        let out_b = engine
+            .ingest_files_with_options(
+                "JOB-M2",
+                &opts_b,
+                vec![("note.txt".into(), b"Separate matter doc".to_vec())],
+            )
+            .unwrap();
+        assert_eq!(out_b.batch.documents_processed, 1);
+        let docs_b = engine
+            .search_documents(&SearchQuery {
+                q: None,
+                matter_code: Some("1005".into()),
+                custodian: None,
+                file_ext: None,
+                review_status: None,
+                privilege_tag: None,
+                published_only: None,
+                limit: Some(10),
+            })
+            .unwrap();
+        assert_eq!(docs_b[0].control_number, "MEDIA_00000001");
+        assert_eq!(docs_b[0].unique_id, 1);
+
+        // Verify issue_tags persistence in code_document_workflow
+        let mut decisions = HashMap::new();
+        decisions.insert("responsiveness".to_string(), "Responsive".to_string());
+        decisions.insert("privilege_tag".to_string(), "None".to_string());
+        decisions.insert("issue_tags".to_string(), "Hot Docs; Depo Prep".to_string());
+        engine
+            .code_document_workflow(
+                &docs_b[0].doc_id,
+                "admin@tracer.local",
+                review_workflow::CodeDocumentInput {
+                    workspace_id: "1005".into(),
+                    queue_id: None,
+                    batch_id: None,
+                    layout_id: None,
+                    session_id: None,
+                    reviewer_group: None,
+                    decisions,
+                    propagate_family: Some(false),
+                    is_mass_edit: Some(false),
+                },
+            )
+            .unwrap();
+        let reloaded = engine.get_document(&docs_b[0].doc_id).unwrap().unwrap().0;
+        assert_eq!(reloaded.review_status, "Reviewed");
+        assert_eq!(reloaded.issue_tags, "Hot Docs; Depo Prep");
     }
 }

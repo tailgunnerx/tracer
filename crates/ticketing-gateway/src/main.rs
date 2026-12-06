@@ -747,7 +747,7 @@ fn find_staff_user(conn: &Connection, email: &str, password: &str) -> Option<sha
 
 async fn login(State(state): State<DeskState>, Json(req): Json<LoginRequest>) -> Response {
     let user = {
-        let conn = state.db.lock().unwrap();
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         find_staff_user(&conn, &req.email, &req.password)
     };
 
@@ -802,7 +802,7 @@ async fn list_matters(State(state): State<DeskState>, headers: HeaderMap) -> Res
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         "SELECT matter_code, name, client, status, created_at FROM matters ORDER BY created_at DESC",
     ) {
@@ -904,7 +904,7 @@ async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Res
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         r#"SELECT t.ticket_id, t.matter_code, t.title, t.category, t.description, t.status,
                   t.priority, t.due_date, t.requester_email, t.assignee_email,
@@ -944,7 +944,10 @@ async fn create_ticket(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let conn = state.db.lock().unwrap();
+    if !claims.has_scope(shared_models::Scope::TicketsWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing tickets:write scope to create tickets.");
+    }
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
         .unwrap_or(0);
@@ -1102,7 +1105,10 @@ async fn update_ticket(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let conn = state.db.lock().unwrap();
+    if !claims.has_scope(shared_models::Scope::TicketsWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing tickets:write scope to update tickets.");
+    }
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
 
     let meta: Option<(String, String, Option<String>, Option<String>)> = conn
@@ -1324,7 +1330,7 @@ async fn export_ticket_audit(
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let ticket = conn
         .query_row(
             r#"SELECT t.ticket_id, t.matter_code, t.title, t.category, t.description, t.status,
@@ -1384,25 +1390,42 @@ async fn export_ticket_audit(
         })
         .unwrap_or_default();
 
-    let payload = serde_json::json!({
-        "export_type": "TRACER_DESK_COC_AUDIT",
-        "exported_at_utc": Utc::now().to_rfc3339(),
-        "zero_pii_guarantee": true,
-        "ticket": ticket,
-        "verified_receipts": receipts,
-        "activity_log": comments
-    });
+    let mut report = format!(
+        "TRACER DESK -- CHAIN OF CUSTODY AUDIT REPORT\r\nExported UTC: {}\r\nZero-PII Guarantee: true\r\nTicket ID: {}\r\nMatter: #{}\r\nCategory: {}\r\nStatus: {} (Priority: {})\r\nTitle: {}\r\nApproval: {}\r\n\r\nVERIFIED RECEIPTS ({}):\r\n",
+        Utc::now().to_rfc3339(),
+        ticket.ticket_id,
+        ticket.matter_code,
+        ticket.category,
+        ticket.status,
+        ticket.priority,
+        ticket.title,
+        ticket.approval_status,
+        receipts.len()
+    );
+    for r in &receipts {
+        report.push_str(&format!(
+            "- {} | {} | Status: {} | Operator: {} | Docs: {} | Mutated: {} | Completed: {}\r\n",
+            r.receipt_id, r.kind, r.status, r.operator_email, r.documents_processed, r.fields_mutated, r.completed_at
+        ));
+    }
+    report.push_str(&format!("\r\nACTIVITY LOG ({}):\r\n", comments.len()));
+    for c in &comments {
+        report.push_str(&format!(
+            "- [{}] {} ({}): {}\r\n",
+            c.created_at, c.author_name, c.author_email, c.body
+        ));
+    }
 
     (
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
             (
                 header::CONTENT_DISPOSITION,
-                "attachment; filename=\"tracer_coc_audit.json\"",
+                "attachment; filename=\"tracer_coc_audit.txt\"",
             ),
         ],
-        serde_json::to_string_pretty(&payload).unwrap_or_default(),
+        report,
     )
         .into_response()
 }
@@ -1415,7 +1438,7 @@ async fn list_comments(
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         "SELECT comment_id, ticket_id, author_email, author_name, body, created_at FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC",
     ) {
@@ -1451,7 +1474,7 @@ async fn create_comment(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
     match conn.execute(
         "INSERT INTO ticket_comments (ticket_id, author_email, author_name, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -1503,7 +1526,7 @@ async fn list_receipts(State(state): State<DeskState>, headers: HeaderMap) -> Re
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         r#"SELECT receipt_id, kind, ticket_id, reference_ticket_id, reference_operation_id,
                   matter_code, operator_email, status, documents_processed, documents_deduplicated,
@@ -1528,7 +1551,7 @@ async fn billing_summary(State(state): State<DeskState>, headers: HeaderMap) -> 
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         r#"SELECT m.matter_code, m.name, m.client,
                   (SELECT COUNT(*) FROM tickets t WHERE t.matter_code = m.matter_code),
@@ -1573,7 +1596,7 @@ async fn list_sows(State(state): State<DeskState>, headers: HeaderMap) -> Respon
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         r#"SELECT sow_id, client_name, matter_code, billing_contact, status,
                   ingestion_rate_per_gb, hosting_rate_per_gb_mo, scan_rate_per_page,
@@ -1619,10 +1642,13 @@ async fn create_sow(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(shared_models::Scope::TicketsWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing tickets:write scope to create SOWs.");
+    }
     if req.client_name.trim().is_empty() || req.matter_code.trim().is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "client_name and matter_code are required");
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM client_sows", [], |r| r.get(0))
         .unwrap_or(0);
@@ -1705,7 +1731,10 @@ async fn update_sow(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let conn = state.db.lock().unwrap();
+    if !claims.has_scope(shared_models::Scope::TicketsWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing tickets:write scope to update SOWs.");
+    }
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
     if let Some(ref bc) = req.billing_contact {
         let _ = conn.execute("UPDATE client_sows SET billing_contact = ?1, updated_at = ?2 WHERE sow_id = ?3", params![bc, now, sow_id]);
@@ -1748,7 +1777,7 @@ async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
 
     let total_tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0)).unwrap_or(0);
     let open_tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE status = 'Open'", [], |r| r.get(0)).unwrap_or(0);
@@ -1931,7 +1960,7 @@ async fn list_templates(State(state): State<DeskState>, headers: HeaderMap) -> R
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         "SELECT template_id, name, category, description, stages_json, created_by, created_at FROM workflow_templates ORDER BY created_at DESC",
     ) {
@@ -1969,7 +1998,7 @@ async fn create_template(
     if req.name.trim().is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "Template name is required");
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM workflow_templates", [], |r| r.get(0))
         .unwrap_or(0);
@@ -2003,10 +2032,14 @@ async fn delete_template(
     headers: HeaderMap,
     AxumPath(template_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
-        return resp;
+    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if !claims.has_scope(shared_models::Scope::TicketsWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing tickets:write scope to delete templates.");
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let _ = conn.execute("DELETE FROM workflow_templates WHERE template_id = ?1", params![template_id]);
     Json(serde_json::json!({ "deleted": true })).into_response()
 }
@@ -2015,7 +2048,7 @@ async fn list_clients(State(state): State<DeskState>, headers: HeaderMap) -> Res
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         "SELECT client_id, name, firm_domain, primary_contact, contact_email, contact_phone, billing_address, created_by, created_at FROM clients ORDER BY created_at DESC",
     ) {
@@ -2055,7 +2088,7 @@ async fn create_client(
     if req.name.trim().is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "Client name is required");
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM clients", [], |r| r.get(0)).unwrap_or(0);
     let client_id = format!("CLI-{:03}", count + 1);
     let now = Utc::now().to_rfc3339();
@@ -2101,7 +2134,7 @@ async fn list_it_tickets(State(state): State<DeskState>, headers: HeaderMap) -> 
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
         "SELECT it_ticket_id, title, category, priority, status, description, requester_email, assignee_email, resolution_notes, created_at, updated_at FROM it_tickets ORDER BY it_ticket_id DESC",
     ) {
@@ -2143,7 +2176,7 @@ async fn create_it_ticket(
     if req.title.trim().is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "IT ticket title is required");
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM it_tickets", [], |r| r.get(0)).unwrap_or(0);
     let it_ticket_id = format!("IT-{}", 1001 + count);
     let now = Utc::now().to_rfc3339();
@@ -2197,7 +2230,7 @@ async fn update_it_ticket(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
     if let Some(ref st) = req.status {
         let _ = conn.execute("UPDATE it_tickets SET status = ?1, updated_at = ?2 WHERE it_ticket_id = ?3", params![st, now, it_ticket_id]);
@@ -2230,6 +2263,12 @@ async fn create_staff_user(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(shared_models::Scope::AdminAll) {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "Administrator privileges (admin:all) are required to provision or modify staff accounts.",
+        );
+    }
     if req.email.trim().is_empty() || req.display_name.trim().is_empty() || req.password.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "email, display_name, and password are required");
     }
@@ -2248,7 +2287,7 @@ async fn create_staff_user(
         }
     }
     let scopes_json = serde_json::to_string(&scopes).unwrap_or_else(|_| "[]".into());
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
     let res = conn.execute(
         r#"INSERT INTO staff_users (email, display_name, role, password, scopes_json, created_by, created_at)
@@ -2296,7 +2335,7 @@ async fn internal_verify_staff(
     if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     match find_staff_user(&conn, &req.email, &req.password) {
         Some(u) => Json(u).into_response(),
         None => json_error(StatusCode::UNAUTHORIZED, "Invalid credentials"),
@@ -2307,7 +2346,7 @@ async fn list_directory(State(state): State<DeskState>, headers: HeaderMap) -> R
     if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let entries: Vec<DirectoryEntry> = conn
         .prepare("SELECT email, display_name, role, scopes_json FROM staff_users ORDER BY created_at ASC")
         .and_then(|mut s| {
@@ -2336,7 +2375,7 @@ async fn internal_drop_ticket(
     if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
     // Ensure matter exists in Desk if dropped against a matter code
     let _ = conn.execute(
@@ -2401,12 +2440,15 @@ async fn internal_sync_matter(
     if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
     let _ = conn.execute(
         "INSERT OR IGNORE INTO matters (matter_code, name, client, status, created_at) VALUES (?1, ?2, ?3, 'Active', ?4)",
         params![req.matter_code, req.name, req.client, now],
     );
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
+        .unwrap_or(0);
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
         .unwrap_or(0);
@@ -2440,7 +2482,7 @@ async fn internal_validate_ticket(
     if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let row: Option<(String, String, String)> = conn
         .query_row(
             "SELECT matter_code, status, approval_status FROM tickets WHERE ticket_id = ?1",
@@ -2498,7 +2540,7 @@ async fn internal_ingest_receipt(
     if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let kind_str = serde_json::to_string(&payload.kind)
         .unwrap_or_default()
         .trim_matches('"')

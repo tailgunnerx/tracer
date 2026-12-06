@@ -28,8 +28,11 @@ function ico(name) {
 }
 
 function updateLiveFtpPreview() {
+  if ($('live-sftp-host')) {
+    $('live-sftp-host').textContent = `sftp://${window.location.hostname || 'drop.tracerlegal.local'}`;
+  }
   const firmSlug = slugify($('d-firm')?.value || $('d-sender-email')?.value.split('@')[1], 'client-firm');
-  const matter = ($('d-matter')?.value || '1001').trim() || '1001';
+  const matter = ($('d-matter')?.value || '').trim() || 'ID';
   if ($('live-ftp-path')) {
     $('live-ftp-path').textContent = `/tracer-ftp/clients/${firmSlug}/Matter_${matter}/incoming/`;
   }
@@ -383,10 +386,12 @@ if (ftpDz) {
 
 document.querySelectorAll('.mode-tab').forEach((btn) => {
   btn.addEventListener('click', () => {
+    $('drop-landing-screen')?.classList.add('hidden');
+    $('drop-path-back-bar')?.classList.remove('hidden');
     document.querySelectorAll('.mode-tab').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
-    $(`tab-${btn.dataset.tab}`).classList.remove('hidden');
+    $(`tab-${btn.dataset.tab}`)?.classList.remove('hidden');
     if (btn.dataset.tab === 'queue') loadDrops();
   });
 });
@@ -482,7 +487,7 @@ $('drop-form').addEventListener('submit', async (e) => {
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <strong>FTP Transfer Sealed: ${data.drop_id}</strong>
-        <button type="button" id="download-coc-receipt" class="btn-secondary" style="padding:5px 10px;font-size:12px;">Download CoC Receipt (JSON)</button>
+        <button type="button" id="download-coc-receipt" class="btn-secondary" style="padding:5px 10px;font-size:12px;">Download CoC Receipt (.TXT)</button>
       </div>
       <div style="margin-top:6px;">Directory: <code>${$('live-ftp-path').textContent}${data.drop_id}/</code> · <strong>${data.file_count}</strong> file(s) · ${formatBytes(data.total_bytes)}</div>
       <div style="word-break:break-all;">Manifest SHA-256: <code>${data.manifest_sha256}</code></div>
@@ -490,10 +495,23 @@ $('drop-form').addEventListener('submit', async (e) => {
       <div style="margin-top:6px;">Status: <strong>Awaiting Intake Review</strong> (no ticket auto-created).</div>
     `;
     $('download-coc-receipt').addEventListener('click', () => {
-      const blob = new Blob([JSON.stringify(lastReceipt, null, 2)], { type: 'application/json' });
+      const txtLines = [
+        'TRACER DROP -- CHAIN OF CUSTODY TRANSFER RECEIPT',
+        `Drop ID: ${lastReceipt.drop_id}`,
+        `Matter ID: #${lastReceipt.matter_code}`,
+        `Sender: ${lastReceipt.sender_name} <${lastReceipt.sender_email}>`,
+        `Custodian / Source: ${lastReceipt.custodian_label}`,
+        `Created UTC: ${lastReceipt.created_at}`,
+        `File Count: ${lastReceipt.file_count} (${formatBytes(lastReceipt.total_bytes)})`,
+        `Manifest SHA-256: ${lastReceipt.manifest_sha256}`,
+        '',
+        'SEALED FILES:',
+        ...(lastReceipt.files || []).map((f) => `- ${f.filename} (${f.byte_size} bytes) | MD5: ${f.md5} | SHA-256: ${f.sha256}`),
+      ];
+      const blob = new Blob([txtLines.join('\r\n')], { type: 'text/plain;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `${lastReceipt.drop_id}_coc_receipt.json`;
+      a.download = `${lastReceipt.drop_id}_coc_receipt.txt`;
       a.click();
     });
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });

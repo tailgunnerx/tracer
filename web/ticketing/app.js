@@ -899,9 +899,12 @@ async function renderTicketDetail() {
     $('ticket-props-menu')?.classList.add('hidden');
   });
   $('ticket-props-menu')?.addEventListener('click', (e) => e.stopPropagation());
-  document.addEventListener('click', () => {
-    $('ticket-props-menu')?.classList.add('hidden');
-  }, { once: false });
+  if (!window._deskPropsOutsideBound) {
+    window._deskPropsOutsideBound = true;
+    document.addEventListener('click', () => {
+      $('ticket-props-menu')?.classList.add('hidden');
+    });
+  }
   panel.querySelectorAll('.issue-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeIssueTab = btn.dataset.itab;
@@ -957,16 +960,6 @@ async function renderTicketDetail() {
   $('approve-ticket-btn')?.addEventListener('click', async () => {
     await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ approve: true }) });
     await refreshData();
-  });
-  $('export-audit-btn')?.addEventListener('click', async () => {
-    const res = await fetch(`/api/tickets/${t.ticket_id}/audit`, {
-      headers: { Authorization: `Bearer ${state.token}` },
-    });
-    const blob = await res.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${t.ticket_id}_coc_audit.json`;
-    a.click();
   });
   panel.querySelectorAll('input[data-chk-idx]').forEach((cb) => {
     cb.addEventListener('change', async () => {
@@ -1781,6 +1774,12 @@ $('open-discovery-btn').addEventListener('click', () => {
 $('open-drop-btn')?.addEventListener('click', () => {
   window.open(siblingUrl('drop'), 'tracer_drop');
 });
+$('open-hold-btn')?.addEventListener('click', () => {
+  window.open(`${siblingUrl('discovery')}/hold.html`, 'tracer_hold');
+});
+$('open-timeline-btn')?.addEventListener('click', () => {
+  window.open(`${siblingUrl('discovery')}/timeline.html`, 'tracer_timeline');
+});
 $('open-new-ticket').addEventListener('click', () => {
   $('coc-section').classList.toggle('hidden', $('nt-category').value !== 'Ingestion');
   $('ticket-modal').classList.remove('hidden');
@@ -1791,14 +1790,6 @@ $('refresh-receipts').addEventListener('click', refreshData);
 $('refresh-billing').addEventListener('click', refreshData);
 $('refresh-sows')?.addEventListener('click', refreshData);
 $('refresh-reports')?.addEventListener('click', refreshData);
-$('export-ceo-report')?.addEventListener('click', () => {
-  if (!state.opsReport) return;
-  const blob = new Blob([JSON.stringify(state.opsReport, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `tracer_pm_operations_report_${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-});
 
 $('export-pm-pdf')?.addEventListener('click', () => {
   const report = state.opsReport || {};

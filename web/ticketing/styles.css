@@ -969,7 +969,7 @@ input:focus, select:focus, textarea:focus {
 .builder-grid {
   grid-template-columns: 230px minmax(420px, 1fr) 260px;
 }
-@media (max-width: 1180px) {
+@media (hover: none) and (pointer: coarse) and (max-width: 1180px) {
   .builder-grid {
     grid-template-columns: 230px minmax(0, 1fr);
   }

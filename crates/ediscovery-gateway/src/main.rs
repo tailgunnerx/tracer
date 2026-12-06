@@ -13,10 +13,9 @@ use ediscovery_engine::{
     CreateGridViewInput, CreateMatterInput, CreateProductionInput, DedupeScope, IngestionOptions,
     OverlayRowInput, SearchQuery, UpsertMatterMemberInput, VaultEngine,
 };
-use futures_util::SinkExt;
 use serde::{Deserialize, Serialize};
 use shared_models::{
-    demo_users, sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload,
+    demo_users, sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload, Scope,
     TicketValidationResponse, INTERNAL_SERVICE_KEY_HEADER,
 };
 use tower_http::cors::CorsLayer;
@@ -391,12 +390,50 @@ async fn ai_ask_local(
     }
 }
 
+fn sanitize_header_filename(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_control() && *c != '"' && *c != '\\' && *c != '/')
+        .collect::<String>()
+}
+
+fn resolve_matter_code_from_ticket(
+    req_matter: &str,
+    validated: &TicketValidationResponse,
+) -> Result<String, Response> {
+    let req_mc = req_matter.trim();
+    let val_mc = validated.matter_code.as_deref().unwrap_or("").trim();
+    if !req_mc.is_empty() && !val_mc.is_empty() && req_mc != val_mc {
+        return Err(json_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!(
+                "Ticket {} is bound to Matter #{}, not Matter #{}.",
+                validated.ticket_id, val_mc, req_mc
+            ),
+        ));
+    }
+    let resolved = if !req_mc.is_empty() { req_mc } else { val_mc };
+    if resolved.is_empty() {
+        return Err(json_error(
+            StatusCode::BAD_REQUEST,
+            "Target matter_code is required.",
+        ));
+    }
+    Ok(resolved.to_string())
+}
+
 async fn list_login_history(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if !claims.has_scope(Scope::AdminAll) {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "Administrator privileges required to view login audit history.",
+        );
     }
     match state.engine.list_login_events(250) {
         Ok(items) => Json(items).into_response(),
@@ -571,6 +608,9 @@ async fn create_matter(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to create matters.");
+    }
     let matter = match state.engine.create_matter(req) {
         Ok(m) => m,
         Err(e) => return json_error(StatusCode::BAD_REQUEST, e.to_string()),
@@ -619,8 +659,12 @@ async fn update_matter_archive(
     AxumPath(matter_id): AxumPath<i64>,
     Json(req): Json<UpdateMatterArchiveRequest>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to archive matters.");
     }
     match state.engine.update_matter_archive(matter_id, req.archived) {
         Ok(m) => Json(m).into_response(),
@@ -677,6 +721,7 @@ async fn render_document_image(
         Ok(Some((control_number, tiff_bytes))) => Json(serde_json::json!({
             "doc_id": doc_id,
             "control_number": control_number,
+            "filename": control_number,
             "has_rendered_image": true,
             "tiff_bytes": tiff_bytes,
             "dpi": 300,
@@ -809,7 +854,8 @@ async fn get_document_native(
     }
     match state.engine.get_native_blob(&doc_id) {
         Ok(Some((filename, mime, bytes))) => {
-            let disp = format!("inline; filename=\"{}\"", filename);
+            let safe_name = sanitize_header_filename(&filename);
+            let disp = format!("inline; filename=\"{}\"", safe_name);
             (
                 StatusCode::OK,
                 [
@@ -836,7 +882,8 @@ async fn export_document_pdf(
     }
     match state.engine.generate_document_pdf(&doc_id) {
         Ok(Some((filename, bytes))) => {
-            let disp = format!("attachment; filename=\"{}\"", filename);
+            let safe_name = sanitize_header_filename(&filename);
+            let disp = format!("attachment; filename=\"{}\"", safe_name);
             (
                 StatusCode::OK,
                 [
@@ -876,10 +923,11 @@ async fn upsert_matter_member(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    if !req.ticket_id.trim().is_empty() {
-        if let Err(resp) = validate_open_ticket(&state, &req.ticket_id).await {
-            return resp;
-        }
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to manage matter members.");
+    }
+    if let Err(resp) = validate_open_ticket(&state, &req.ticket_id).await {
+        return resp;
     }
     match state
         .engine
@@ -895,8 +943,12 @@ async fn delete_matter_member(
     headers: HeaderMap,
     AxumPath((matter_code, member_id)): AxumPath<(String, i64)>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to remove matter members.");
     }
     match state.engine.delete_matter_member(&matter_code, member_id) {
         Ok(true) => Json(serde_json::json!({ "deleted": true })).into_response(),
@@ -933,7 +985,14 @@ async fn create_production(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    if let Err(resp) = validate_open_ticket(&state, &req.ticket_id).await {
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to create productions.");
+    }
+    let validated = match validate_open_ticket(&state, &req.ticket_id).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = resolve_matter_code_from_ticket(&req.matter_code, &validated) {
         return resp;
     }
     match state.engine.create_production_set(&claims.email, req) {
@@ -951,6 +1010,9 @@ async fn image_production(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to image productions.");
+    }
     match state.engine.image_and_slipsheet_production(&prod_id, &claims.email) {
         Ok(p) => Json(p).into_response(),
         Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
@@ -967,6 +1029,9 @@ async fn approve_production_qc(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to approve production QC.");
+    }
     let label = req
         .approver_label
         .filter(|s| !s.trim().is_empty())
@@ -986,6 +1051,9 @@ async fn run_production(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to execute production run.");
+    }
     match state.engine.execute_production_run(&prod_id, &claims.email) {
         Ok(outcome) => {
             push_receipt_to_desk(&state, &outcome.receipt).await;
@@ -1038,8 +1106,12 @@ async fn set_doc_production_tag(
     AxumPath(doc_id): AxumPath<String>,
     Json(req): Json<ProductionTagRequest>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to tag documents for production.");
     }
     match state
         .engine
@@ -1158,14 +1230,17 @@ async fn delete_view(
     headers: HeaderMap,
     AxumPath(view_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
-    match state.engine.delete_grid_view(&view_id) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let is_admin = claims.has_scope(Scope::AdminAll);
+    match state.engine.delete_grid_view(&view_id, &claims.email, is_admin) {
         Ok(true) => Json(serde_json::json!({ "deleted": true })).into_response(),
-        Ok(false) => json_error(StatusCode::NOT_FOUND, "View not found"),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "View not found or not owned by user"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
+}
 }
 
 async fn list_batches(
@@ -1191,6 +1266,9 @@ async fn publish_batch(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to publish batches.");
+    }
     match state.engine.publish_batch_to_review(&batch_id, &claims.email) {
         Ok(docs_published) => Json(serde_json::json!({
             "batch_id": batch_id,
@@ -1264,6 +1342,9 @@ async fn ingest_multipart(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope for ingestion.");
+    }
 
     let mut ticket_id = String::new();
     let mut matter_code = String::new();
@@ -1327,11 +1408,10 @@ async fn ingest_multipart(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    if matter_code.is_empty() {
-        matter_code = validated
-            .matter_code
-            .unwrap_or_else(|| "MAT-2026-ALPHA".into());
-    }
+    matter_code = match resolve_matter_code_from_ticket(&matter_code, &validated) {
+        Ok(mc) => mc,
+        Err(resp) => return resp,
+    };
 
     let job = state
         .engine
@@ -1415,6 +1495,9 @@ async fn ingest_from_drop(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope for Drop ingestion.");
+    }
     let validated = match validate_open_ticket(&state, &req.ticket_id).await {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -1424,7 +1507,7 @@ async fn ingest_from_drop(
         return json_error(StatusCode::BAD_REQUEST, "Invalid Drop ID format (expected DROP-2026-XXXX).");
     }
     let staging_root = std::env::var("TRANSFER_DATA_DIR")
-        .unwrap_or_else(|_| "/data/transfer_staging".into());
+        .unwrap_or_else(|_| "./data/transfer_staging".into());
     let prep_dir = PathBuf::from(&staging_root)
         .join(clean_drop)
         .join("01_PREP_WORKSPACE");
@@ -1450,10 +1533,9 @@ async fn ingest_from_drop(
         return json_error(StatusCode::BAD_REQUEST, format!("No files found in {clean_drop}/01_PREP_WORKSPACE."));
     }
 
-    let matter_code = if req.matter_code.trim().is_empty() {
-        validated.matter_code.unwrap_or_else(|| "1001".into())
-    } else {
-        req.matter_code.clone()
+    let matter_code = match resolve_matter_code_from_ticket(&req.matter_code, &validated) {
+        Ok(mc) => mc,
+        Err(resp) => return resp,
     };
     let opts = IngestionOptions {
         ticket_id: req.ticket_id.clone(),
@@ -1490,16 +1572,16 @@ async fn ingest_json(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope for JSON ingestion.");
+    }
     let validated = match validate_open_ticket(&state, &req.ticket_id).await {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let matter_code = if req.matter_code.trim().is_empty() {
-        validated
-            .matter_code
-            .unwrap_or_else(|| "MAT-2026-ALPHA".into())
-    } else {
-        req.matter_code
+    let matter_code = match resolve_matter_code_from_ticket(&req.matter_code, &validated) {
+        Ok(mc) => mc,
+        Err(resp) => return resp,
     };
     let files: Vec<(String, Vec<u8>)> = req
         .files
@@ -1551,16 +1633,16 @@ async fn apply_overlay(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataOverlay) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:overlay scope to apply metadata overlays.");
+    }
     let validated = match validate_open_ticket(&state, &req.ticket_id).await {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let matter_code = if req.matter_code.trim().is_empty() {
-        validated
-            .matter_code
-            .unwrap_or_else(|| "MAT-2026-ALPHA".into())
-    } else {
-        req.matter_code
+    let matter_code = match resolve_matter_code_from_ticket(&req.matter_code, &validated) {
+        Ok(mc) => mc,
+        Err(resp) => return resp,
     };
 
     match state.engine.apply_overlay(
@@ -1588,6 +1670,9 @@ async fn rollback_overlay(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataOverlay) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:overlay scope to roll back overlays.");
+    }
     if let Err(resp) = validate_open_ticket(&state, &req.remediation_ticket_id).await {
         return resp;
     }
@@ -1864,6 +1949,9 @@ async fn code_document_workflow(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to code documents.");
+    }
     match state.engine.code_document_workflow(&doc_id, &claims.email, input) {
         Ok(res) => Json(res).into_response(),
         Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),

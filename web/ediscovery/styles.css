@@ -1760,7 +1760,7 @@ kbd {
   gap: 18px;
   align-items: start;
 }
-@media (max-width: 820px) {
+@media (hover: none) and (pointer: coarse) and (max-width: 820px) {
   .prod-create-split { grid-template-columns: 1fr; }
 }
 .stamp-preview-panel {
@@ -2103,7 +2103,7 @@ kbd {
   display: grid;
   grid-template-columns: 268px minmax(0, 1fr);
 }
-@media (max-width: 820px) {
+@media (hover: none) and (pointer: coarse) and (max-width: 820px) {
   .adv-builder-body { grid-template-columns: 1fr; }
 }
 .adv-field-palette {

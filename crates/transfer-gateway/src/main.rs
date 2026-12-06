@@ -185,7 +185,15 @@ fn extract_staff_claims(headers: &HeaderMap, secret: &str) -> Result<Claims, Res
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Internal staff authentication required to view Incoming Drops Queue."))?;
-    verify_jwt(secret, auth).map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired staff JWT"))
+    let claims = verify_jwt(secret, auth)
+        .map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired staff JWT"))?;
+    if !claims.has_desk_access() {
+        return Err(json_error(
+            StatusCode::FORBIDDEN,
+            "Access denied: Staff ticketing access is required to manage Incoming Drops Queue.",
+        ));
+    }
+    Ok(claims)
 }
 
 fn sanitize_filename(name: &str) -> String {
@@ -218,12 +226,40 @@ async fn health() -> Json<serde_json::Value> {
 }
 
 async fn staff_login(State(state): State<DropState>, Json(req): Json<LoginRequest>) -> Response {
-    let user = demo_users()
+    let mut matched = demo_users()
         .into_iter()
         .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
-    let Some(user) = user else {
+
+    if matched.is_none() {
+        let url = format!(
+            "{}/internal/auth/verify",
+            state.desk_internal_url.trim_end_matches('/')
+        );
+        if let Ok(resp) = state
+            .http
+            .post(&url)
+            .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
+            .json(&serde_json::json!({ "email": req.email.trim(), "password": req.password }))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(u) = resp.json::<shared_models::DemoUser>().await {
+                    matched = Some(u);
+                }
+            }
+        }
+    }
+
+    let Some(user) = matched else {
         return json_error(StatusCode::UNAUTHORIZED, "Invalid staff credentials");
     };
+    if !user.scopes.iter().any(|s| s.is_ticketing_scope()) {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "Account lacks Desk intake privileges to access Incoming Drops Queue.",
+        );
+    }
     match sign_jwt(
         &state.jwt_secret,
         &user.email,
@@ -243,7 +279,7 @@ async fn staff_login(State(state): State<DropState>, Json(req): Json<LoginReques
 }
 
 async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -> Response {
-    let mut matter_code = String::from("1001");
+    let mut matter_code = String::new();
     let mut sender_name = String::new();
     let mut sender_email = String::new();
     let mut custodian_label = String::new();
@@ -306,6 +342,9 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
         }
     }
 
+    if matter_code.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "Target Matter ID is required.");
+    }
     if sender_name.is_empty() || sender_email.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "Sender name and work email are required.");
     }
@@ -317,7 +356,7 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
     }
 
     let drop_num: i64 = {
-        let conn = state.db.lock().unwrap();
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row("SELECT COUNT(*) FROM data_drops", [], |r| r.get(0))
             .unwrap_or(0)
             + 1
@@ -395,7 +434,7 @@ async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -
     );
 
     {
-        let conn = state.db.lock().unwrap();
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         let res = conn.execute(
             r#"INSERT INTO data_drops
                (drop_id, matter_code, sender_name, sender_email, custodian_label, collection_source,
@@ -513,7 +552,7 @@ async fn list_drops(State(state): State<DropState>, headers: HeaderMap) -> Respo
     if let Err(resp) = extract_staff_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(&format!("{SELECT_DROPS_SQL} ORDER BY created_at DESC")) {
         Ok(s) => s,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -540,7 +579,7 @@ async fn get_drop(
     if let Err(resp) = extract_staff_claims(&headers, &state.jwt_secret) {
         return resp;
     }
-    let conn = state.db.lock().unwrap();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let rec = conn
         .query_row(
             &format!("{SELECT_DROPS_SQL} WHERE drop_id = ?1"),
@@ -570,7 +609,7 @@ async fn convert_to_ticket(
         Err(resp) => return resp,
     };
     let drop_rec = {
-        let conn = state.db.lock().unwrap();
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             &format!("{SELECT_DROPS_SQL} WHERE drop_id = ?1"),
             params![drop_id],
@@ -639,7 +678,7 @@ async fn convert_to_ticket(
         .to_string();
 
     {
-        let conn = state.db.lock().unwrap();
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute(
             "UPDATE data_drops SET status = 'TICKET_CREATED', linked_ticket_id = ?1 WHERE drop_id = ?2",
             params![ticket_id, drop_id],

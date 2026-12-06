@@ -1092,7 +1092,7 @@ function renderDocumentPreview() {
       ['Desk Task ID', `<code>${String(d.ticket_id || '—').replace(/^TKT-/i, '')}</code>`],
       ['Published to Review', d.published_to_review === false ? 'No' : 'Yes'],
       ['Rendered Production Image', state.selectedDocHasImage ? 'Yes (300 DPI TIFF)' : 'No'],
-      ['Ingested At', d.created_at || '—'],
+      ['Ingested At', d.ingested_at || d.created_at || '—'],
     ];
     const covered = new Set([
       'doc_id', 'control_number', 'matter_code', 'filename', 'file_ext', 'magic_file_type',
@@ -1113,6 +1113,9 @@ function renderDocumentPreview() {
           ${knownFields.map(([lbl, val]) => `<tr><th style="width:210px;">${lbl}</th><td>${val}</td></tr>`).join('')}
         </tbody>
       </table>`;
+  } else if (state.viewerTab === 'production') {
+    renderProductionViewerTab();
+    return;
   } else if (state.viewerTab === 'redact') {
     const redacted = safeText.replace(
       /(privilege|royalty|settlement|confidential|meridian|acme-corp\.example)/gi,
@@ -1397,7 +1400,7 @@ async function loadFamilyTree(docId) {
       .map(
         (n) => `
         <div class="family-node ${n.parent_doc_id ? 'child' : ''} ${n.doc_id === docId ? 'current' : ''}" data-fdoc="${n.doc_id}">
-          <div style="font-weight:600;">${n.parent_doc_id ? '↳ Attachment' : '✉ Parent'} · ${n.control_number || n.doc_id}</div>
+          <div style="font-weight:600;">${n.parent_doc_id ? 'Attachment' : 'Parent'} · ${n.control_number || n.doc_id}</div>
           <div style="font-size:11.5px;color:#374151;">${n.subject || n.filename}</div>
           <div class="muted" style="font-size:11px;">${n.magic_file_type} · ${n.byte_size.toLocaleString()} B</div>
         </div>`
@@ -1473,7 +1476,24 @@ async function openDocument(docId) {
   $('code-priv').value = d.privilege_tag || 'None';
   $('coding-status-msg').classList.add('hidden');
 
-  const savedTags = new Set(state.docTags[d.doc_id] || []);
+  if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
+  const dbTags = String(d.issue_tags || '')
+    .split(/[;,]/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const mergedTags = dbTags.length ? dbTags : (state.docTags[d.doc_id] || []);
+  const savedTags = new Set(mergedTags);
+  const existingBoxes = new Set(
+    Array.from(document.querySelectorAll('#issue-tags-list input[type="checkbox"]')).map((cb) => cb.value)
+  );
+  mergedTags.forEach((tg) => {
+    if (!existingBoxes.has(tg) && $('issue-tags-list')) {
+      const lbl = document.createElement('label');
+      lbl.className = 'tag-check';
+      lbl.innerHTML = `<input type="checkbox" value="${tg.replace(/"/g, '&quot;')}" /> <span>${tg.replace(/</g, '&lt;')}</span>`;
+      $('issue-tags-list').appendChild(lbl);
+    }
+  });
   document.querySelectorAll('#issue-tags-list input[type="checkbox"]').forEach((cb) => {
     cb.checked = savedTags.has(cb.value);
   });
@@ -1768,6 +1788,32 @@ async function loadEca() {
   renderBars('eca-priv-bars', data.by_privilege);
 }
 
+function hydratePersistedProductionMetadata(docs) {
+  if (!Array.isArray(docs) || !docs.length) return;
+  let sets = [];
+  try { sets = JSON.parse(localStorage.getItem('tracer_prod_sets') || '[]'); } catch {}
+  const matterSets = sets.filter((s) => !s.matter_code || String(s.matter_code) === String(state.activeMatterCode));
+  if (!matterSets.length) return;
+  const batesMap = new Map();
+  matterSets.forEach((ps) => {
+    if (ps.bates_by_doc && typeof ps.bates_by_doc === 'object') {
+      Object.entries(ps.bates_by_doc).forEach(([did, bates]) => {
+        if (!batesMap.has(did)) batesMap.set(did, { bates, set: ps.name, stamp: ps.stamp });
+      });
+    }
+  });
+  docs.forEach((d) => {
+    const hit = batesMap.get(d.doc_id);
+    if (hit) {
+      d.beg_bates = d.beg_bates || hit.bates;
+      d.end_bates = d.end_bates || hit.bates;
+      d.bates_number = d.bates_number || hit.bates;
+      d.production_set = d.production_set || hit.set;
+      d.confidentiality = d.confidentiality || hit.stamp;
+    }
+  });
+}
+
 async function loadDocuments() {
   const params = new URLSearchParams();
   const q = ($('left-search-q')?.value || '').trim();
@@ -1778,7 +1824,20 @@ async function loadDocuments() {
   if (state.activeReviewStatus) params.set('review_status', state.activeReviewStatus);
   if (state.activePrivilege) params.set('privilege_tag', state.activePrivilege);
   params.set('published_only', 'true');
+  params.set('limit', '10000');
   let fetched = await api(`/api/documents?${params.toString()}`);
+  hydratePersistedProductionMetadata(fetched);
+  const isUnfilteredServerFetch = !q && !state.activeCustodian && !state.activeFileExt && !state.activeReviewStatus && !state.activePrivilege;
+  if (isUnfilteredServerFetch) {
+    state.allDocs = [...fetched];
+  } else if (!state.allDocs || !state.allDocs.length || (state.activeMatterCode && state.allDocs[0]?.matter_code !== state.activeMatterCode)) {
+    const baseParams = new URLSearchParams({ published_only: 'true', limit: '10000' });
+    if (state.activeMatterCode) baseParams.set('matter_code', state.activeMatterCode);
+    api(`/api/documents?${baseParams.toString()}`).then((all) => {
+      hydratePersistedProductionMetadata(all);
+      state.allDocs = all;
+    }).catch(() => {});
+  }
   const af = state.advFilters || {};
   if (af.author) {
     const t = af.author.toLowerCase();
@@ -2080,7 +2139,7 @@ function isMatterEcaEnabled(matterCode) {
   const map = getMatterEcaMap();
   const key = String(matterCode || '');
   if (Object.prototype.hasOwnProperty.call(map, key)) return Boolean(map[key]);
-  return key === '1003';
+  return false;
 }
 
 function setMatterEcaEnabled(matterCode, enabled) {
@@ -2126,6 +2185,8 @@ function switchMatterApp(tabName) {
 async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab = 'search') {
   state.activeMatterCode = matterCode || '';
   state.activeMatterName = matterName || 'All Matters';
+  state.allDocs = [];
+  state.selectedDoc = null;
   $('active-matter-name').textContent = state.activeMatterCode
     ? `#${state.activeMatterCode} — ${state.activeMatterName}`
     : 'All Matters';
@@ -2136,6 +2197,7 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
     $('ing-prefix').value = batesPrefix.replace(/[-_]\d+$/, '').trim() || 'CUST01';
   }
   await refreshAll();
+  if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
   syncAdminEcaToggle();
   showWorkspace();
   switchMatterApp(startTab);
@@ -2441,7 +2503,7 @@ async function showNewMatterPage() {
     const res = await api('/api/matters/next-id');
     $('nm-code').value = String(res.next_matter_id);
   } catch {
-    $('nm-code').value = '1001';
+    $('nm-code').value = String(1001 + (state.matters?.length || 0));
   }
 }
 
@@ -3151,9 +3213,9 @@ document.querySelectorAll('.left-tab').forEach((btn) => {
     document.querySelectorAll('.left-tab').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     const mode = btn.dataset.left;
-    $('left-pane-metadata').classList.toggle('hidden', mode !== 'metadata');
-    $('left-pane-saved').classList.toggle('hidden', mode !== 'saved');
-    $('left-pane-family').classList.toggle('hidden', mode !== 'family');
+    $('left-pane-metadata')?.classList.toggle('hidden', mode !== 'metadata');
+    $('left-pane-saved')?.classList.toggle('hidden', mode !== 'saved');
+    $('left-pane-family')?.classList.toggle('hidden', mode !== 'family');
     if (mode === 'saved') renderSavedSearches();
   });
 });
@@ -3178,14 +3240,10 @@ function applyHotkey(key) {
   if (k === 'H') { $('code-resp').value = 'Hot Doc'; $('code-status').value = 'Reviewed'; }
 }
 document.querySelectorAll('.btn-hotkey').forEach((btn) => {
-  btn.addEventListener('click', () => applyHotkey(btn.dataset.hk));
-});
-window.addEventListener('keydown', (e) => {
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-  if ($('tab-search').classList.contains('hidden')) return;
-  if (['r', 'n', 'p', 'h'].includes(e.key.toLowerCase())) {
-    applyHotkey(e.key);
-  }
+  btn.addEventListener('click', () => {
+    applyHotkey(btn.dataset.hk);
+    if (typeof validateAndApplyTagLogicRules === 'function') validateAndApplyTagLogicRules();
+  });
 });
 
 $('refresh-eca-btn')?.addEventListener('click', loadEca);
@@ -3501,15 +3559,22 @@ $('btn-popout').addEventListener('click', () => {
   renderPopoutWindow();
 });
 
-// Right panel custom tag & atomic coding save
+// Right panel custom tag & atomic coding save (synced with Matter Admin Tag Tree & Conditional Logic)
 $('add-custom-tag-btn').addEventListener('click', () => {
   const val = $('custom-tag-input').value.trim();
   if (!val) return;
-  const lbl = document.createElement('label');
-  lbl.className = 'tag-check';
-  lbl.innerHTML = `<input type="checkbox" value="${val.replace(/"/g, '&quot;')}" checked /> <span>${val.replace(/</g, '&lt;')}</span>`;
-  $('issue-tags-list').appendChild(lbl);
+  const tags = typeof getMatterTagObjects === 'function' ? getMatterTagObjects() : [];
+  if (!tags.some((t) => t.label.toLowerCase() === val.toLowerCase())) {
+    tags.push({ group: 'Issue Codes', label: val });
+    localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+    if (typeof renderMatterTagTree === 'function') renderMatterTagTree();
+  }
+  if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
+  document.querySelectorAll('#issue-tags-list input[type="checkbox"]').forEach((cb) => {
+    if (cb.value.toLowerCase() === val.toLowerCase()) cb.checked = true;
+  });
   $('custom-tag-input').value = '';
+  if (typeof validateAndApplyTagLogicRules === 'function') validateAndApplyTagLogicRules();
 });
 
 $('save-coding-btn').addEventListener('click', async () => {
@@ -3520,6 +3585,15 @@ $('save-coding-btn').addEventListener('click', async () => {
     msg.classList.add('err');
     return;
   }
+  if (typeof validateAndApplyTagLogicRules === 'function') {
+    const ruleErr = validateAndApplyTagLogicRules();
+    if (ruleErr) {
+      msg.textContent = ruleErr;
+      msg.classList.remove('hidden');
+      msg.classList.add('err');
+      return;
+    }
+  }
   const d = state.selectedDoc;
   const checkedTags = Array.from(document.querySelectorAll('#issue-tags-list input[type="checkbox"]:checked')).map(
     (cb) => cb.value
@@ -3527,36 +3601,53 @@ $('save-coding-btn').addEventListener('click', async () => {
   state.docTags[d.doc_id] = checkedTags;
   localStorage.setItem('tracer_doc_tags', JSON.stringify(state.docTags));
 
-  const rows = [];
-  if ($('code-status').value !== d.review_status) {
-    rows.push({ doc_id: d.doc_id, field: 'review_status', new_value: $('code-status').value });
-  }
-  if ($('code-resp').value !== d.responsiveness) {
-    rows.push({ doc_id: d.doc_id, field: 'responsiveness', new_value: $('code-resp').value });
-  }
-  if ($('code-priv').value !== d.privilege_tag) {
-    rows.push({ doc_id: d.doc_id, field: 'privilege_tag', new_value: $('code-priv').value });
-  }
+  const statusVal = $('code-status').value || 'Reviewed';
+  const respVal = $('code-resp').value || 'Pending';
+  const privVal = $('code-priv').value || 'None';
+  const propagate = Boolean($('coding-propagate-family')?.checked);
+  const tagsJoined = checkedTags.join('; ');
 
   msg.classList.remove('hidden', 'err');
-  if (!rows.length) {
-    msg.textContent = `Saved ${checkedTags.length} issue tag(s) for ${d.doc_id}.`;
-    return;
-  }
-
   try {
-    const res = await api('/api/overlays', {
+    const res = await api(`/api/review/documents/${encodeURIComponent(d.doc_id)}/code`, {
       method: 'POST',
       body: JSON.stringify({
-        ticket_id: $('code-ticket').value.trim() || 'TKT-1002',
-        matter_code: d.matter_code,
-        description: `Review coding update for ${d.doc_id}`,
-        rows,
+        workspace_id: d.matter_code || state.activeMatterCode,
+        queue_id: reviewWf?.activeQueue?.queue_id || null,
+        batch_id: reviewWf?.activeBatch?.batch_id || null,
+        session_id: reviewWf?.sessionId || null,
+        decisions: {
+          responsiveness: respVal,
+          privilege_tag: privVal,
+          issue_tags: tagsJoined,
+        },
+        propagate_family: propagate,
+        is_mass_edit: false,
       }),
     });
-    msg.textContent = `Saved coding (${res.overlay.overlay_id}) & ${checkedTags.length} tag(s). Receipt pushed to Desk.`;
-    await refreshAll();
-    await openDocument(d.doc_id);
+    const applyLocal = (target) => {
+      if (!target) return;
+      target.review_status = statusVal === 'Unreviewed' ? 'Reviewed' : statusVal;
+      target.responsiveness = respVal;
+      target.privilege_tag = privVal;
+      target.issue_tags = tagsJoined;
+    };
+    applyLocal(d);
+    applyLocal((state.docs || []).find((x) => x.doc_id === d.doc_id));
+    applyLocal((state.allDocs || []).find((x) => x.doc_id === d.doc_id));
+    if (propagate && d.family_id) {
+      [...(state.docs || []), ...(state.allDocs || [])].forEach((sib) => {
+        if (sib.family_id === d.family_id && sib.doc_id !== d.doc_id) {
+          applyLocal(sib);
+          state.docTags[sib.doc_id] = [...checkedTags];
+        }
+      });
+      localStorage.setItem('tracer_doc_tags', JSON.stringify(state.docTags));
+    }
+    const propNote = res?.propagated_count ? ` + propagated to ${res.propagated_count} family member(s)` : '';
+    msg.textContent = `Saved coding & ${checkedTags.length} tag(s) for ${d.control_number || d.doc_id}${propNote}.`;
+    renderDocs();
+    renderSmartFilters();
   } catch (err) {
     msg.classList.add('err');
     msg.textContent = err.message;
@@ -4310,7 +4401,7 @@ $('overlay-form').addEventListener('submit', async (e) => {
       method: 'POST',
       body: JSON.stringify({
         ticket_id: $('ov-ticket').value.trim(),
-        matter_code: 'MAT-2026-ALPHA',
+        matter_code: state.activeMatterCode,
         description: $('ov-desc').value.trim(),
         rows: [
           {
@@ -4336,15 +4427,48 @@ function matterAdminKey(suffix) {
   return `tracer_madmin_${state.activeMatterCode || 'default'}_${suffix}`;
 }
 
+const DEFAULT_MATTER_TAGS = [
+  { group: 'Issue Codes', label: 'Issue #1 — Contract Breach' },
+  { group: 'Issue Codes', label: 'Issue #2 — Valuation / Pricing' },
+  { group: 'Issue Codes', label: 'Depo Prep' },
+  { group: 'Issue Codes', label: 'Hot Docs' },
+  { group: 'Issue Codes', label: 'Needs Redaction' },
+  { group: 'Privilege Basis', label: 'Attorney-Client Communication' },
+  { group: 'Confidentiality', label: 'Highly Confidential — AEO' },
+];
+
+function getMatterTagObjects() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(matterAdminKey('tags')) || 'null');
+    if (Array.isArray(raw)) return raw;
+  } catch {}
+  return JSON.parse(JSON.stringify(DEFAULT_MATTER_TAGS));
+}
+
+function syncReviewIssueTagsForMatter() {
+  const listEl = $('issue-tags-list');
+  if (!listEl) return;
+  const currentlyChecked = new Set(
+    Array.from(listEl.querySelectorAll('input[type="checkbox"]:checked')).map((cb) => cb.value)
+  );
+  const tags = getMatterTagObjects();
+  listEl.innerHTML = tags
+    .map(
+      (t) => `<label class="tag-check" title="${(t.group || '').replace(/"/g, '&quot;')}"><input type="checkbox" value="${t.label.replace(/"/g, '&quot;')}" ${currentlyChecked.has(t.label) ? 'checked' : ''} /> <span>${t.label.replace(/</g, '&lt;')}</span></label>`
+    )
+    .join('');
+  const q = String($('coding-tag-search')?.value || '').trim().toLowerCase();
+  if (q) {
+    listEl.querySelectorAll('.tag-check').forEach((lbl) => {
+      lbl.style.display = (lbl.textContent || '').toLowerCase().includes(q) ? '' : 'none';
+    });
+  }
+}
+
 function renderMatterTagTree() {
   const box = $('admin-tag-tree-list');
   if (!box) return;
-  const tags = JSON.parse(localStorage.getItem(matterAdminKey('tags')) || 'null') || [
-    { group: 'Issue Codes', label: 'Issue #1 — Contract Breach' },
-    { group: 'Issue Codes', label: 'Issue #2 — Valuation / Pricing' },
-    { group: 'Privilege Basis', label: 'Attorney-Client Communication' },
-    { group: 'Confidentiality', label: 'Highly Confidential — AEO' },
-  ];
+  const tags = getMatterTagObjects();
   box.innerHTML = tags
     .map(
       (t, idx) => `<div class="col-cfg-row">
@@ -4358,6 +4482,7 @@ function renderMatterTagTree() {
       tags.splice(Number(btn.dataset.rmMtag), 1);
       localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
       renderMatterTagTree();
+      syncReviewIssueTagsForMatter();
     });
   });
 }
@@ -4376,11 +4501,14 @@ $('admin-add-tag-btn')?.addEventListener('click', () => {
   const lbl = $('admin-tag-name').value.trim();
   if (!lbl) return;
   const grp = $('admin-tag-group').value;
-  const tags = JSON.parse(localStorage.getItem(matterAdminKey('tags')) || '[]');
-  tags.push({ group: grp, label: lbl });
-  localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+  const tags = getMatterTagObjects();
+  if (!tags.some((t) => t.label.toLowerCase() === lbl.toLowerCase())) {
+    tags.push({ group: grp, label: lbl });
+    localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+  }
   $('admin-tag-name').value = '';
   renderMatterTagTree();
+  syncReviewIssueTagsForMatter();
 });
 
 $('save-excl-btn')?.addEventListener('click', () => {
@@ -4886,16 +5014,6 @@ function getMatterHighlightConfig(matterCode) {
     const raw = localStorage.getItem(`tracer_highlights_${code}`);
     if (raw) return JSON.parse(raw);
   } catch {}
-  if (String(code) === '1001') {
-    return {
-      enabled: true,
-      executedAt: '2026-12-02T13:37:00.000Z',
-      lastRunSummary: 'Executed 4 Client Keyword Highlight Sets (100 terms) per Desk Ticket — active in Text & Native views.',
-      applyInText: true,
-      applyInNative: true,
-      sets: JSON.parse(JSON.stringify(CLIENT_100_KEYWORD_SETS_1001)),
-    };
-  }
   return {
     enabled: false,
     executedAt: null,
@@ -5015,7 +5133,7 @@ $('hl-run-btn')?.addEventListener('click', () => {
   let matchedDocs = 0;
   let totalHits = 0;
   for (const d of docs) {
-    const haystack = `${d.subject || ''} ${d.file_name || ''} ${d.extracted_text || ''} ${d.body_preview || ''}`;
+    const haystack = `${d.subject || ''} ${d.filename || d.file_name || ''} ${d.text_preview || d.extracted_text || ''}`;
     let docHits = 0;
     for (const s of activeSets) {
       for (const term of s.terms) {
@@ -5377,19 +5495,24 @@ $('apply-mass-edit-btn')?.addEventListener('click', async () => {
   const ticketId = $('code-ticket')?.value.trim() || 'TKT-1002';
   let done = 0;
   for (const d of docs) {
-    const existingTags = Array.isArray(d.issue_tags) ? [...d.issue_tags] : [];
+    const existingTags = typeof d.issue_tags === 'string'
+      ? d.issue_tags.split(/[;,]/).map((s) => s.trim()).filter(Boolean)
+      : (Array.isArray(d.issue_tags) ? [...d.issue_tags] : []);
     if (addTag && !existingTags.includes(addTag)) existingTags.push(addTag);
-    const payload = {
-      review_status: stVal || d.review_status || 'Reviewed',
-      responsiveness: respVal || d.responsiveness || 'Pending',
-      privilege_tag: privVal || d.privilege_tag || 'None',
-      issue_tags: existingTags,
-      ticket_id: ticketId,
-    };
     try {
-      await api(`/api/documents/${encodeURIComponent(d.doc_id)}/coding`, {
+      await api(`/api/review/documents/${encodeURIComponent(d.doc_id)}/code`, {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          workspace_id: d.matter_code || state.activeMatterCode,
+          session_id: reviewWf?.sessionId || null,
+          decisions: {
+            responsiveness: respVal || d.responsiveness || 'Pending',
+            privilege_tag: privVal || d.privilege_tag || 'None',
+            issue_tags: existingTags.join('; '),
+          },
+          propagate_family: false,
+          is_mass_edit: true,
+        }),
       });
     } catch {}
     done++;
@@ -5406,15 +5529,17 @@ $('btn-export-grid-csv')?.addEventListener('click', () => {
   const { docs } = getTargetDocsForBulk();
   if (!docs.length) return;
   const cols = [
-    ['DocID', (d) => d.doc_num ?? ''],
+    ['DocID', (d) => d.doc_id ?? ''],
+    ['UniqueID', (d) => d.unique_id ?? ''],
     ['ControlNumber', (d) => d.control_number || d.doc_id || ''],
     ['EmailSubject', (d) => d.subject || ''],
-    ['FileName', (d) => d.file_name || ''],
+    ['FileName', (d) => d.filename || d.file_name || ''],
     ['Custodian', (d) => d.custodian || ''],
-    ['FileType', (d) => d.magic_type || d.file_ext || ''],
+    ['FileType', (d) => d.magic_file_type || d.file_ext || ''],
     ['ReviewStatus', (d) => d.review_status || 'Unreviewed'],
     ['Responsiveness', (d) => d.responsiveness || 'Pending'],
     ['PrivilegeTag', (d) => d.privilege_tag || 'None'],
+    ['IssueTags', (d) => d.issue_tags || ''],
     ['MD5', (d) => d.md5 || ''],
   ];
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -5581,10 +5706,10 @@ function renderPrivilegeLogModal() {
             return `<tr>
               <td><strong>PRIV-${String(i + 1).padStart(4, '0')}</strong></td>
               <td><code>${d.control_number || d.doc_id}</code></td>
-              <td>${(d.date_sent || d.created_at || '').slice(0, 10) || '—'}</td>
+              <td>${(d.sent_date || d.ingested_at || '').slice(0, 10) || '—'}</td>
               <td>${d.custodian || '—'}</td>
-              <td>${d.email_from || d.author || '—'}</td>
-              <td>${(d.subject || d.file_name || '—').replace(/</g, '&lt;')}</td>
+              <td>${d.author || '—'}</td>
+              <td>${(d.subject || d.filename || '—').replace(/</g, '&lt;')}</td>
               <td><span class="badge badge-warn">${basis}</span></td>
               <td class="muted">${desc}</td>
             </tr>`;
@@ -5602,7 +5727,7 @@ $('export-priv-log-csv-btn')?.addEventListener('click', () => {
   const privDocs = getPrivilegedDocs();
   if (!privDocs.length) return;
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['PrivID', 'ControlNumber', 'DocID', 'Date', 'Custodian', 'From', 'To', 'Subject_File', 'PrivilegeBasis', 'PrivilegeDescription'].map(esc).join(',')];
+  const lines = [['PrivID', 'ControlNumber', 'DocID', 'Date', 'Custodian', 'From', 'Subject_File', 'PrivilegeBasis', 'PrivilegeDescription'].map(esc).join(',')];
   privDocs.forEach((d, i) => {
     const basis = d.privilege_tag || 'Attorney-Client Privileged';
     const desc = basis.includes('Work Product')
@@ -5611,12 +5736,11 @@ $('export-priv-log-csv-btn')?.addEventListener('click', () => {
     lines.push([
       `PRIV-${String(i + 1).padStart(4, '0')}`,
       d.control_number || d.doc_id,
-      d.doc_num ?? '',
-      (d.date_sent || d.created_at || '').slice(0, 10),
+      d.doc_id ?? '',
+      (d.sent_date || d.ingested_at || '').slice(0, 10),
       d.custodian || '',
-      d.email_from || d.author || '',
-      d.email_to || '',
-      d.subject || d.file_name || '',
+      d.author || '',
+      d.subject || d.filename || '',
       basis,
       desc,
     ].map(esc).join(','));
@@ -5669,7 +5793,7 @@ function runSearchTermReport() {
   const docMatchCounts = new Map();
 
   for (const d of docs) {
-    const hay = `${d.subject || ''} ${d.file_name || ''} ${d.extracted_text || ''} ${d.body_preview || ''} ${d.custodian || ''}`;
+    const hay = `${d.subject || ''} ${d.filename || d.file_name || ''} ${d.text_preview || d.extracted_text || ''} ${d.custodian || ''}`;
     let matchedTermsForDoc = 0;
     terms.forEach((term, idx) => {
       const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
@@ -6532,17 +6656,41 @@ $('toggle-pivot-dashboard')?.addEventListener('click', () => {
 });
 
 // ===== PRODUCTION SET, BATES STAMPING & CONCORDANCE .DAT / OPTICON .OPT EXPORT =====
+function getNativeSlipsheetExtensions() {
+  const exts = new Set();
+  document.querySelectorAll('.ps-ns-type:checked').forEach((cb) => {
+    String(cb.value || '')
+      .split(',')
+      .map((x) => x.trim().replace(/^\./, '').toLowerCase())
+      .filter(Boolean)
+      .forEach((x) => exts.add(x));
+  });
+  String($('ps-ns-custom-exts')?.value || '')
+    .split(',')
+    .map((x) => x.trim().replace(/^\./, '').toLowerCase())
+    .filter(Boolean)
+    .forEach((x) => exts.add(x));
+  return exts;
+}
+
 function buildProductionPreviewRows() {
   const { docs } = getTargetDocsForBulk();
   const prefix = ($('ps-prefix')?.value || 'SPX').trim().toUpperCase();
   let seq = Math.max(1, Number($('ps-start')?.value) || 1);
   const stamp = $('ps-stamp')?.value || '';
   const slipPriv = Boolean($('ps-slipsheet-priv')?.checked);
+  const nativeSlipExts = getNativeSlipsheetExtensions();
   return docs.map((d) => {
     const bates = `${prefix}${String(seq++).padStart(6, '0')}`;
-    const isPriv = d.privilege_tag && d.privilege_tag !== 'None';
-    const action = isPriv && slipPriv ? 'SLIPSHEET (WITHHELD)' : 'PRODUCE NATIVE + IMAGE';
-    return { d, bates, isPriv, action, stamp };
+    const isPriv = Boolean(d.privilege_tag && d.privilege_tag !== 'None');
+    const ext = String(d.file_ext || (d.filename || '').split('.').pop() || '').toLowerCase();
+    const isNativeSlip = !isPriv && nativeSlipExts.has(ext);
+    const action = isPriv && slipPriv
+      ? 'SLIPSHEET (WITHHELD)'
+      : isNativeSlip
+        ? 'NATIVE + SLIPSHEET'
+        : 'PRODUCE NATIVE + IMAGE';
+    return { d, bates, isPriv, isNativeSlip, action, stamp };
   });
 }
 
@@ -6616,16 +6764,16 @@ function getProdRowFieldValue(r, key, withholdRedacted) {
   if (withholdRedacted && redacted && def?.sensitive) return '';
   const nativePath = (r.isPriv && $('ps-slipsheet-priv')?.checked) || (withholdRedacted && redacted)
     ? ''
-    : `NATIVES\\${r.bates}_${r.d.file_name || 'doc'}`;
+    : `NATIVES\\${r.bates}_${r.d.filename || r.d.file_name || 'doc'}`;
   switch (key) {
     case 'begbates': return r.bates;
     case 'endbates': return r.bates;
     case 'control_no': return r.d.control_number || r.d.doc_id || '';
     case 'custodian': return r.d.custodian || '';
-    case 'date_created': return r.d.date_created || r.d.created_at || '';
+    case 'date_created': return r.d.sent_date || r.d.ingested_at || '';
     case 'redacted': return redacted ? 'Yes' : 'No';
     case 'subject': return r.d.subject || '';
-    case 'filename': return r.d.file_name || '';
+    case 'filename': return r.d.filename || r.d.file_name || '';
     case 'md5': return r.d.md5 || '';
     case 'confidentiality': return r.stamp || '';
     case 'output_mode': return redacted && withholdRedacted ? 'Redacted (Metadata Withheld)' : r.action;
@@ -6668,7 +6816,7 @@ function renderProductionSetModal() {
       <tbody>
         ${rows.slice(0, 60).map((r) => {
           const red = isDocRedacted(r.d);
-          const subj = red && withholdRedacted ? '<span class="muted">[Metadata Withheld]</span>' : (r.d.subject || r.d.file_name || '—').replace(/</g, '&lt;');
+          const subj = red && withholdRedacted ? '<span class="muted">[Metadata Withheld]</span>' : (r.d.subject || r.d.filename || r.d.file_name || '—').replace(/</g, '&lt;');
           const modeLabel = red && withholdRedacted ? 'Redacted (Meta Withheld)' : r.action;
           return `<tr>
             <td><strong><code>${r.bates}</code></strong></td>
@@ -6737,7 +6885,7 @@ function renderNativeSlipsheetPreview() {
   prev.style.border = border;
   prev.innerHTML = `
     <div style="font-size:10px;letter-spacing:0.1em;color:#64748b;font-weight:700;">NATIVE PRODUCTION PLACEHOLDER</div>
-    <div style="my:auto;padding:12px 0;">
+    <div style="margin:auto 0;padding:12px 0;">
       <div style="font-size:${Number(fontSize) + 2}px;font-weight:800;color:#0f172a;letter-spacing:0.03em;margin-bottom:10px;">${heading}</div>
       <div style="white-space:pre-wrap;font-size:${fontSize}px;line-height:1.55;color:#1e293b;">${renderedBody}</div>
     </div>
@@ -6748,9 +6896,48 @@ function renderNativeSlipsheetPreview() {
   `;
 }
 ['ps-ns-heading', 'ps-ns-align', 'ps-ns-fontsize', 'ps-ns-border', 'ps-ns-body', 'ps-ns-custom-exts', 'ps-stamp', 'ps-prefix'].forEach((id) => {
-  $(id)?.addEventListener(id.includes('align') || id.includes('font') || id.includes('border') ? 'change' : 'input', renderNativeSlipsheetPreview);
+  $(id)?.addEventListener(id.includes('align') || id.includes('font') || id.includes('border') ? 'change' : 'input', () => {
+    renderNativeSlipsheetPreview();
+    renderProductionSetModal();
+  });
+});
+document.querySelectorAll('.ps-ns-type').forEach((cb) => {
+  cb.addEventListener('change', renderProductionSetModal);
 });
 $('close-prod-set-modal')?.addEventListener('click', () => $('prod-set-modal')?.classList.add('hidden'));
+
+function finalizeLocalProductionSet(prodName, rows) {
+  if (!rows.length) return;
+  const prefix = ($('ps-prefix')?.value || 'SPX').trim().toUpperCase();
+  const stamp = $('ps-stamp')?.value || 'CONFIDENTIAL';
+  const bates_by_doc = {};
+  rows.forEach((r) => {
+    bates_by_doc[r.d.doc_id] = r.bates;
+    [r.d, (state.docs || []).find((x) => x.doc_id === r.d.doc_id), (state.allDocs || []).find((x) => x.doc_id === r.d.doc_id)].forEach((doc) => {
+      if (!doc) return;
+      doc.beg_bates = r.bates;
+      doc.end_bates = r.bates;
+      doc.bates_number = r.bates;
+      doc.production_set = prodName;
+      doc.confidentiality = stamp;
+    });
+  });
+  try {
+    const sets = JSON.parse(localStorage.getItem('tracer_prod_sets') || '[]').filter((s) => s.name !== prodName);
+    sets.unshift({
+      name: prodName,
+      matter_code: state.activeMatterCode,
+      prefix,
+      stamp,
+      count: rows.length,
+      doc_ids: rows.map((r) => r.d.doc_id),
+      bates_by_doc,
+      created_at: new Date().toISOString(),
+    });
+    localStorage.setItem('tracer_prod_sets', JSON.stringify(sets.slice(0, 50)));
+  } catch {}
+  renderDocs();
+}
 
 $('ps-export-dat-btn')?.addEventListener('click', () => {
   const rows = buildProductionPreviewRows();
@@ -6759,6 +6946,7 @@ $('ps-export-dat-btn')?.addEventListener('click', () => {
   if (!activeFields.length) return;
   const withholdRedacted = Boolean($('ps-withhold-redacted-meta')?.checked);
   const prodName = ($('ps-name')?.value || 'PROD-001').trim();
+  finalizeLocalProductionSet(prodName, rows);
   const Q = '\u00FE'; // Concordance thorn quote
   const D = '\u0014'; // Concordance DC4 delimiter
   const rowLine = (vals) => vals.map((v) => `${Q}${String(v ?? '').replace(/[\r\n]+/g, ' ')}${Q}`).join(D);
@@ -6780,6 +6968,7 @@ $('ps-export-csv-btn')?.addEventListener('click', () => {
   if (!activeFields.length) return;
   const withholdRedacted = Boolean($('ps-withhold-redacted-meta')?.checked);
   const prodName = ($('ps-name')?.value || 'PROD-001').trim();
+  finalizeLocalProductionSet(prodName, rows);
   const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`;
   const lines = [activeFields.map((f) => csvEsc(f.customHeader || f.header)).join(',')];
   rows.forEach((r) => {
@@ -6796,7 +6985,11 @@ $('ps-export-opt-btn')?.addEventListener('click', () => {
   const rows = buildProductionPreviewRows();
   if (!rows.length) return;
   const prodName = ($('ps-name')?.value || 'PROD-001').trim();
-  const lines = rows.map((r) => `${r.bates},${prodName},IMAGES\\001\\${r.bates}.tif,Y,,,1`);
+  finalizeLocalProductionSet(prodName, rows);
+  const lines = rows.map((r) => {
+    const dir = r.isPriv || r.isNativeSlip ? 'SLIPSHEETS' : 'IMAGES';
+    return `${r.bates},${prodName},${dir}\\001\\${r.bates}.tif,Y,,,1`;
+  });
   const blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -6936,7 +7129,7 @@ function renderAnalyticsModal() {
     if (sum) sum.textContent = `Identified ${threads.length} email thread(s) (${multiCount} multi-message chains). Inclusive emails marked for priority review.`;
     const rows = [];
     threads.slice(0, 40).forEach(([norm, members]) => {
-      const sorted = [...members].sort((a, b) => (b.extracted_text || b.body_preview || '').length - (a.extracted_text || a.body_preview || '').length);
+      const sorted = [...members].sort((a, b) => (b.text_preview || b.extracted_text || '').length - (a.text_preview || a.extracted_text || '').length);
       sorted.forEach((m, i) => {
         rows.push(`<tr>
           <td><span class="badge ${i === 0 ? 'badge-ok' : 'badge-open'}">${i === 0 ? 'Inclusive' : 'Non-Inclusive'}</span></td>
@@ -6953,7 +7146,7 @@ function renderAnalyticsModal() {
       : `<div class="empty-box" style="margin:12px;">No email subjects found in the current view for threading.</div>`;
   } else {
     const tokenSets = docs.slice(0, 150).map((d) => {
-      const words = `${d.subject || ''} ${d.file_name || ''} ${d.extracted_text || d.body_preview || ''}`
+      const words = `${d.subject || ''} ${d.filename || d.file_name || ''} ${d.text_preview || d.extracted_text || ''}`
         .toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 3);
       return { d, set: new Set(words) };
     });
@@ -6975,8 +7168,8 @@ function renderAnalyticsModal() {
       ? `<table class="data-table compact-table"><thead><tr><th>Similarity</th><th>Principal Doc</th><th>Near-Duplicate</th><th>Action</th></tr></thead><tbody>
           ${pairs.slice(0, 50).map((p) => `<tr>
             <td><span class="badge badge-warn">${p.pct}%</span></td>
-            <td><code>${p.a.control_number || p.a.doc_id}</code> · ${(p.a.subject || p.a.file_name || '').slice(0, 42).replace(/</g, '&lt;')}</td>
-            <td><code>${p.b.control_number || p.b.doc_id}</code> · ${(p.b.subject || p.b.file_name || '').slice(0, 42).replace(/</g, '&lt;')}</td>
+            <td><code>${p.a.control_number || p.a.doc_id}</code> · ${(p.a.subject || p.a.filename || '').slice(0, 42).replace(/</g, '&lt;')}</td>
+            <td><code>${p.b.control_number || p.b.doc_id}</code> · ${(p.b.subject || p.b.filename || '').slice(0, 42).replace(/</g, '&lt;')}</td>
             <td><button type="button" class="btn-secondary btn-sm an-open-btn" data-an-doc="${p.a.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button> <button type="button" class="btn-secondary btn-sm an-diff-btn" data-diff-a="${p.a.doc_id}" data-diff-b="${p.b.doc_id}" style="padding:2px 8px;font-size:11px;">Compare</button></td>
           </tr>`).join('')}
         </tbody></table>`
@@ -7013,7 +7206,7 @@ function renderProductionViewerTab() {
     try { return JSON.parse(localStorage.getItem('tracer_prod_sets') || '[]'); } catch { return []; }
   })();
   const matchedSet = prodSets.find((ps) => Array.isArray(ps.doc_ids) && ps.doc_ids.includes(d.doc_id));
-  const isProduced = Boolean(d.bates_number || d.production_set || matchedSet);
+  const isProduced = Boolean(d.beg_bates || d.bates_number || d.production_set || matchedSet);
   if (!isProduced) {
     viewer.innerHTML = `
       <div class="empty-box" style="padding:40px 24px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;">
@@ -7026,18 +7219,20 @@ function renderProductionViewerTab() {
     return;
   }
   const prefix = (matchedSet?.prefix || $('ps-prefix')?.value || 'SPX').trim().toUpperCase();
-  const bates = d.bates_number || `${prefix}${String(d.doc_num || 1).padStart(6, '0')}`;
-  const stamp = matchedSet?.stamp || $('ps-stamp')?.value || 'CONFIDENTIAL';
+  const bates = matchedSet?.bates_by_doc?.[d.doc_id] || d.beg_bates || d.bates_number || `${prefix}${String(d.unique_id || 1).padStart(6, '0')}`;
+  const stamp = matchedSet?.stamp || d.confidentiality || $('ps-stamp')?.value || 'CONFIDENTIAL';
   const isPriv = d.privilege_tag && d.privilege_tag !== 'None';
+  const ext = String(d.file_ext || (d.filename || '').split('.').pop() || '').toLowerCase();
+  const isNativeSlip = !isPriv && getNativeSlipsheetExtensions().has(ext);
   const set = $('redact-markup-set')?.value || 'Primary';
   const redactions = loadDocRedactions(d.doc_id, set);
 
-  if (isPriv) {
+  if (isPriv || isNativeSlip) {
     viewer.innerHTML = `
       <div style="max-width:720px;margin:20px auto;background:#fff;border:2px solid #0f172a;padding:48px 36px;text-align:center;box-shadow:0 4px 16px rgba(15,23,42,0.08);">
         <div style="font-size:12px;font-weight:700;letter-spacing:0.12em;color:#64748b;margin-bottom:12px;">PRODUCTION SLIPSHEET PLACEHOLDER</div>
-        <h2 style="margin:0 0 10px;font-size:20px;color:#0f172a;">DOCUMENT WITHHELD ON BASIS OF PRIVILEGE</h2>
-        <div style="font-size:13px;color:#334155;margin-bottom:24px;">Privilege Basis: <strong>${d.privilege_tag}</strong></div>
+        <h2 style="margin:0 0 10px;font-size:20px;color:#0f172a;">${isPriv ? 'DOCUMENT WITHHELD ON BASIS OF PRIVILEGE' : (($('ps-ns-heading')?.value || 'DOCUMENT PRODUCED IN NATIVE FORMAT').replace(/</g, '&lt;'))}</h2>
+        <div style="font-size:13px;color:#334155;margin-bottom:24px;">${isPriv ? `Privilege Basis: <strong>${d.privilege_tag}</strong>` : `Original File: <strong>${(d.filename || '').replace(/</g, '&lt;')}</strong>`}</div>
         <div style="display:flex;justify-content:space-between;border-top:1px solid #cbd5e1;padding-top:14px;font-family:ui-monospace,monospace;font-size:12px;color:#0f172a;">
           <span>${stamp}</span>
           <strong>${bates}</strong>
@@ -7047,7 +7242,7 @@ function renderProductionViewerTab() {
     return;
   }
 
-  const bodyText = (d.extracted_text || d.body_preview || '(No extracted text available)').replace(/</g, '&lt;');
+  const bodyText = (state.selectedDocText || d.text_preview || d.extracted_text || '(No extracted text available)').replace(/</g, '&lt;');
   viewer.innerHTML = `
     <div style="max-width:820px;margin:12px auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:24px 28px;box-shadow:0 4px 14px rgba(15,23,42,0.06);position:relative;">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:14px;font-size:11.5px;">
@@ -8016,19 +8211,23 @@ $('apply-uc-btn')?.addEventListener('click', async () => {
   const newCust = ($('uc-new-custodian')?.value || '').trim();
   const st = $('uc-status');
   if (!newCust || !_ucTargetBatchId) return;
-  const docs = (state.allDocs || state.docs || []).filter((d) => d.batch_id === _ucTargetBatchId);
+  const pool = state.allDocs?.length ? state.allDocs : (state.docs || []);
+  const docs = pool.filter((d) => d.batch_id === _ucTargetBatchId);
+  const batchObj = (state.batches || []).find((b) => b.batch_id === _ucTargetBatchId);
+  const ticketId = batchObj?.ticket_id || $('ov-ticket')?.value?.trim() || 'TKT-1002';
   if (st) { st.textContent = `Updating custodian to "${newCust}" across ${docs.length} document(s)...`; st.classList.remove('hidden'); }
   try {
-    const csvRows = ['control_number,custodian', ...docs.map((d) => `"${d.control_number || d.doc_id}","${newCust.replace(/"/g, '""')}"`)];
-    await api('/api/overlays/apply', {
-      method: 'POST',
-      body: JSON.stringify({
-        matter_code: state.activeMatterCode,
-        ticket_id: 'TKT-1003',
-        csv_content: csvRows.join('\n'),
-        notes: `Batch ${_ucTargetBatchId} custodian updated to ${newCust}`,
-      }),
-    }).catch(() => {});
+    if (docs.length) {
+      await api('/api/overlays', {
+        method: 'POST',
+        body: JSON.stringify({
+          matter_code: state.activeMatterCode,
+          ticket_id: ticketId,
+          description: `Batch ${_ucTargetBatchId} custodian updated to ${newCust}`,
+          rows: docs.map((d) => ({ doc_id: d.doc_id, field: 'custodian', new_value: newCust })),
+        }),
+      }).catch(() => {});
+    }
     docs.forEach((d) => { d.custodian = newCust; });
     if (st) st.textContent = `Updated custodian to "${newCust}" for Batch ${_ucTargetBatchId} (${docs.length} docs).`;
     if (typeof loadDocuments === 'function') await loadDocuments();
@@ -8039,12 +8238,12 @@ $('apply-uc-btn')?.addEventListener('click', async () => {
 });
 
 // Automatically attach "Update Custodian" button to every batch row in Ingest Holding
-const _ingestBatchesEl = $('ingest-batches-tbody') || document.querySelector('#tab-ingest tbody');
+const _ingestBatchesEl = $('ingest-jobs-list') || $('ingest-batches-tbody') || document.querySelector('#tab-ingest tbody');
 if (_ingestBatchesEl && typeof MutationObserver !== 'undefined') {
   new MutationObserver(() => {
-    _ingestBatchesEl.querySelectorAll('tr').forEach((tr) => {
+    _ingestBatchesEl.querySelectorAll('tr, .ingest-job-item').forEach((tr) => {
       if (tr.querySelector('.btn-upd-custodian')) return;
-      const bid = (tr.textContent || '').match(/BAT-[A-Z0-9]+/)?.[0];
+      const bid = (tr.textContent || '').match(/(?:JOB|BAT)-[A-Z0-9-]+/)?.[0];
       if (!bid) return;
       const lastTd = tr.lastElementChild;
       if (!lastTd) return;
@@ -8525,10 +8724,16 @@ function renderImageQcModal() {
   const isLandscape = st.fix === 'landscape';
   const customImg = st.customImageUrl;
   const imgBoxId = `iqc-img-box-${r.d.doc_id}`;
-  const bodyText = (r.d.extracted_text || r.d.body_preview || r.d.subject || 'Rendered production image preview').slice(0, 2600).replace(/</g, '&lt;');
-  const contentHtml = customImg
-    ? `<div style="text-align:center;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;"><div class="badge badge-ok" style="margin-bottom:8px;font-size:11px;">Custom Replacement Image: ${(st.customImageName || 'Uploaded').replace(/</g, '&lt;')}</div><img src="${customImg}" alt="Replacement Production Image" style="max-width:100%;max-height:100%;object-fit:contain;border:1px solid #e2e8f0;border-radius:4px;" /></div>`
-    : `<div id="${imgBoxId}" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;"><div class="muted" style="font-size:12px;">Loading rendered 300 DPI production image...</div></div>`;
+  const bodyText = (r.d.text_preview || r.d.extracted_text || r.d.subject || 'Rendered production image preview').slice(0, 2600).replace(/</g, '&lt;');
+  const contentHtml = r.isPriv || r.isNativeSlip
+    ? `<div style="text-align:center;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1.5px solid #0f172a;margin:8px 0;padding:18px;">
+        <div style="font-size:10px;font-weight:700;letter-spacing:0.1em;color:#64748b;margin-bottom:8px;">SLIPSHEET PLACEHOLDER</div>
+        <div style="font-size:15px;font-weight:800;color:#0f172a;margin-bottom:6px;">${r.isPriv ? 'DOCUMENT WITHHELD — PRIVILEGED' : 'PRODUCED IN NATIVE FORMAT'}</div>
+        <div class="muted" style="font-size:12px;">${(r.d.filename || r.d.subject || '').replace(/</g, '&lt;')}</div>
+      </div>`
+    : customImg
+      ? `<div style="text-align:center;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;"><div class="badge badge-ok" style="margin-bottom:8px;font-size:11px;">Custom Replacement Image: ${(st.customImageName || 'Uploaded').replace(/</g, '&lt;')}</div><img src="${customImg}" alt="Replacement Production Image" style="max-width:100%;max-height:100%;object-fit:contain;border:1px solid #e2e8f0;border-radius:4px;" /></div>`
+      : `<div id="${imgBoxId}" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;"><div class="muted" style="font-size:12px;">Loading rendered 300 DPI production image...</div></div>`;
   stage.innerHTML = `
     <div style="position:relative;width:${isLandscape ? '680px' : '520px'};max-width:95%;aspect-ratio:${isLandscape ? '11 / 8.5' : '8.5 / 11'};background:#ffffff;box-shadow:0 10px 28px rgba(15,23,42,0.18);padding:24px 28px 40px;border:1px solid #cbd5e1;display:flex;flex-direction:column;box-sizing:border-box;transition:width 0.15s ease;">
       ${showGuide ? '<div style="position:absolute;inset:14px;border:1.5px dashed rgba(239,68,68,0.55);pointer-events:none;" title="Printable Safe-Zone Margin Guide"></div>' : ''}
@@ -8674,15 +8879,17 @@ $('admin-purge-exec-btn')?.addEventListener('click', () => {
   let affected = 0;
   if (scope === 'all') {
     const before = (state.docs || []).length;
-    state.docs = (state.docs || []).filter((d) => !targetSet.has(String(d.control_number || '').toLowerCase()) && !targetSet.has(String(d.doc_id || '').toLowerCase()));
+    const keepFn = (d) => !targetSet.has(String(d.control_number || '').toLowerCase()) && !targetSet.has(String(d.doc_id || '').toLowerCase());
+    state.docs = (state.docs || []).filter(keepFn);
+    if (Array.isArray(state.allDocs)) state.allDocs = state.allDocs.filter(keepFn);
     affected = before - state.docs.length;
   } else {
     (state.docs || []).forEach((d) => {
       if (targetSet.has(String(d.control_number || '').toLowerCase()) || targetSet.has(String(d.doc_id || '').toLowerCase())) {
         affected++;
         if (scope === 'text' || scope === 'text+image') {
+          d.text_preview = '';
           d.extracted_text = '';
-          d.body_preview = '';
         }
         if (scope === 'image' || scope === 'text+image') {
           d.rendered_image_purged = true;
@@ -8723,7 +8930,7 @@ $('admin-purge-exec-btn')?.addEventListener('click', () => {
   if ($('admin-purge-ctrl-input')) $('admin-purge-ctrl-input').value = '';
   if (st) st.textContent = `Purged [${scopeLabel}] on ${affected} matching document(s) under ${ticketId} — logged to immutable Deletion Audit Trail.`;
   renderPurgeAuditTable();
-  if (typeof renderDocGrid === 'function') renderDocGrid();
+  renderDocs();
 });
 
 $('admin-purge-export-audit')?.addEventListener('click', () => {
@@ -9015,7 +9222,7 @@ document.addEventListener('click', (e) => {
   const consoleDrawer = $('live-console-drawer');
   if (!tabBar || !newBtn || !panel) return;
 
-  const DRAFT_FIELDS = ['ing-format-mode', 'ing-ticket', 'ing-custodian', 'ing-prefix', 'ing-dedupe', 'ing-threads', 'ing-pw-bank', 'ing-drop-id'];
+  const DRAFT_FIELDS = ['ing-format-mode', 'ing-ticket', 'ing-custodian', 'ing-prefix', 'ing-dedupe', 'ing-threading-mode', 'ing-denist', 'ing-pw-bank', 'ing-drop-id'];
   const drafts = []; // [{ id, title, values }]
   let activeTab = 'jobs';
   let draftSeq = 0;
@@ -9026,7 +9233,6 @@ document.addEventListener('click', (e) => {
       const el = $(id);
       if (el) vals[id] = el.value;
     });
-    vals['ing-denist'] = Boolean($('ing-denist')?.checked);
     return vals;
   }
 
@@ -9035,13 +9241,12 @@ document.addEventListener('click', (e) => {
       const el = $(id);
       if (el && vals[id] !== undefined) el.value = vals[id];
     });
-    if ($('ing-denist') && vals['ing-denist'] !== undefined) $('ing-denist').checked = vals['ing-denist'];
     $('ing-format-mode')?.dispatchEvent(new Event('change'));
     if (typeof syncPasswordBankCount === 'function') syncPasswordBankCount();
   }
 
   function saveActiveDraft() {
-    if (activeTab === 'jobs') return;
+    if (activeTab === 'jobs' || activeTab === 'cloud' || activeTab === 'extload') return;
     const d = drafts.find((x) => x.id === activeTab);
     if (d) d.values = captureCurrentForm();
   }
@@ -9051,12 +9256,15 @@ document.addEventListener('click', (e) => {
     activeTab = tabId;
     const isJobs = tabId === 'jobs';
     const isCloud = tabId === 'cloud';
+    const isExtLoad = tabId === 'extload';
     const cloudPanel = $('cloud-connectors-panel');
-    panel.classList.toggle('hidden', isJobs || isCloud);
+    const extPanel = $('ext-load-panel');
+    panel.classList.toggle('hidden', isJobs || isCloud || isExtLoad);
     if (cloudPanel) cloudPanel.classList.toggle('hidden', !isCloud);
+    if (extPanel) extPanel.classList.toggle('hidden', !isExtLoad);
     if (dualPane) dualPane.classList.toggle('hidden', !isJobs);
     if (!isJobs && consoleDrawer) consoleDrawer.classList.add('hidden');
-    if (!isJobs && !isCloud) {
+    if (!isJobs && !isCloud && !isExtLoad) {
       const d = drafts.find((x) => x.id === tabId);
       if (d) restoreForm(d.values);
     }
@@ -9065,17 +9273,22 @@ document.addEventListener('click', (e) => {
 
   function renderIngestTabs() {
     tabBar.innerHTML = `
-      <button type="button" class="${activeTab === 'jobs' ? 'btn-discovery' : 'btn-secondary'} btn-sm" data-ing-tab="jobs">Ingest Jobs &amp; Holding</button>
-      <button type="button" class="${activeTab === 'cloud' ? 'btn-discovery' : 'btn-secondary'} btn-sm" data-ing-tab="cloud">Cloud Connectors (M365 / Google / Slack)</button>
+      <button type="button" class="${activeTab === 'jobs' ? 'btn-discovery' : 'btn-secondary'} btn-sm ing-ws-tab" data-ing-tab="jobs">Ingest Jobs &amp; Holding</button>
+      <button type="button" id="open-ext-load-tab-btn" class="${activeTab === 'extload' ? 'btn-discovery' : 'btn-secondary'} btn-sm ing-ws-tab" data-ing-tab="extload">External Load (.DAT / .OPT)</button>
+      <button type="button" class="${activeTab === 'cloud' ? 'btn-discovery' : 'btn-secondary'} btn-sm ing-ws-tab" data-ing-tab="cloud">Cloud Connectors (M365 / Google / Slack)</button>
       ${drafts.map((d) => `
         <div style="display:inline-flex;align-items:center;border-radius:6px;overflow:hidden;border:1px solid ${activeTab === d.id ? '#0f766e' : '#cbd5e1'};">
           <button type="button" class="${activeTab === d.id ? 'btn-discovery' : 'btn-secondary'} btn-sm" data-ing-tab="${d.id}" style="border:none;border-radius:0;">${d.title}</button>
           <button type="button" class="btn-secondary btn-sm ing-close-draft" data-close-draft="${d.id}" style="border:none;border-left:1px solid #cbd5e1;border-radius:0;padding:4px 7px;" title="Close draft tab">&times;</button>
         </div>
       `).join('')}
+      <button type="button" id="open-csv-overlay-studio-btn" class="btn-secondary btn-sm" style="margin-left:auto;">CSV Metadata Overlay Studio...</button>
     `;
     tabBar.querySelectorAll('[data-ing-tab]').forEach((b) => {
       b.addEventListener('click', () => switchIngestTab(b.dataset.ingTab));
+    });
+    tabBar.querySelector('#open-csv-overlay-studio-btn')?.addEventListener('click', () => {
+      if (typeof openCsvOverlayStudioModal === 'function') openCsvOverlayStudioModal();
     });
     tabBar.querySelectorAll('.ing-close-draft').forEach((b) => {
       b.addEventListener('click', (e) => {
@@ -9107,11 +9320,11 @@ document.addEventListener('click', (e) => {
         'ing-ticket': $('ing-ticket')?.value || '',
         'ing-custodian': '',
         'ing-prefix': `CUST${String(draftSeq).padStart(2, '0')}`,
-        'ing-dedupe': 'global',
-        'ing-threads': 'multi',
+        'ing-dedupe': 'GLOBAL',
+        'ing-threading-mode': 'parallel',
+        'ing-denist': 'true',
         'ing-pw-bank': '',
         'ing-drop-id': '',
-        'ing-denist': true,
       },
     });
     switchIngestTab(id);
@@ -9309,21 +9522,22 @@ async function runTracerAiPrompt(promptText, forceRefresh = false) {
   let ctx = '';
   if (scope === 'matter') {
     const terms = promptText.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
-    const ranked = (state.docs || [])
+    const pool = state.allDocs?.length ? state.allDocs : (state.docs || []);
+    const ranked = pool
       .map((doc) => {
-        const hay = `${doc.subject || ''} ${doc.file_name || ''} ${doc.custodian || ''} ${doc.extracted_text || ''} ${doc.body_preview || ''}`.toLowerCase();
+        const hay = `${doc.subject || ''} ${doc.filename || doc.file_name || ''} ${doc.custodian || ''} ${doc.text_preview || doc.extracted_text || ''}`.toLowerCase();
         const score = terms.reduce((acc, t) => acc + (hay.includes(t) ? 1 : 0), 0);
         return { doc, score };
       })
       .sort((a, b) => b.score - a.score)
       .slice(0, 12);
     ctx = ranked
-      .map(({ doc }) => `[${doc.control_number || doc.doc_id}] Custodian: ${doc.custodian || '—'} | Subject: ${doc.subject || doc.file_name || '—'}\n${(doc.extracted_text || doc.body_preview || '').slice(0, 420)}`)
+      .map(({ doc }) => `[${doc.control_number || doc.doc_id}] Custodian: ${doc.custodian || '—'} | Subject: ${doc.subject || doc.filename || '—'}\n${(doc.text_preview || doc.extracted_text || '').slice(0, 420)}`)
       .join('\n\n');
   } else {
     const d = state.selectedDoc;
     ctx = d
-      ? `Control #: ${d.control_number || d.doc_id}\nFile: ${d.file_name || ''}\nCustodian: ${d.custodian || ''}\nSubject: ${d.subject || ''}\n\n${d.extracted_text || d.body_preview || ''}`
+      ? `Control #: ${d.control_number || d.doc_id}\nFile: ${d.filename || d.file_name || ''}\nCustodian: ${d.custodian || ''}\nSubject: ${d.subject || ''}\n\n${state.selectedDocText || d.text_preview || d.extracted_text || ''}`
       : '';
   }
   const t0 = performance.now();
@@ -9374,7 +9588,7 @@ $('open-tracer-ai-btn')?.addEventListener('click', () => {
   const ctxEl = $('tai-doc-ctx');
   if (ctxEl) {
     ctxEl.textContent = d
-      ? `Active Document: ${d.control_number || d.doc_id} — ${d.subject || d.file_name || 'Untitled'}`
+      ? `Active Document: ${d.control_number || d.doc_id} — ${d.subject || d.filename || d.file_name || 'Untitled'}`
       : 'No document selected — select a document in the grid for document-scoped Q&A.';
   }
   $('tracer-ai-modal')?.classList.remove('hidden');
@@ -9400,11 +9614,18 @@ const EXT_TARGET_FIELDS = [
   ['beg_bates', 'BegBates (Start Bates)'],
   ['end_bates', 'EndBates (End Bates)'],
   ['control_number', 'Control Number'],
+  ['doc_id', 'Document ID'],
+  ['unique_id', 'UniqueID'],
   ['custodian', 'Custodian'],
   ['filename', 'File Name'],
   ['subject', 'Email Subject'],
   ['author', 'Author / From'],
   ['sent_date', 'Sent / Created Date'],
+  ['review_status', 'Review Status'],
+  ['responsiveness', 'Responsiveness'],
+  ['privilege_tag', 'Privilege Tag'],
+  ['issue_tags', 'Issue Tags'],
+  ['reviewer_notes', 'Reviewer Notes'],
   ['native_path', 'Native File Path (NATIVES/)'],
   ['text_path', 'Extracted Text Path (TEXT/)'],
   ['image_path', 'Image Path (IMAGES/)'],
@@ -9420,12 +9641,19 @@ function autoMapExtHeader(h) {
   const n = String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (/^(begbates|begdoc|batesbeg|prod_beg)/.test(n)) return 'beg_bates';
   if (/^(endbates|enddoc|batesend|prod_end)/.test(n)) return 'end_bates';
-  if (/^(control|docid)/.test(n)) return 'control_number';
+  if (/^(control)/.test(n)) return 'control_number';
+  if (/^(docid)$/.test(n)) return 'doc_id';
+  if (/^(uniqueid)$/.test(n)) return 'unique_id';
   if (/custodian/.test(n)) return 'custodian';
   if (/^(filename|file_name|docname)/.test(n)) return 'filename';
   if (/subject/.test(n)) return 'subject';
   if (/^(author|from)/.test(n)) return 'author';
   if (/^(sent|date)/.test(n)) return 'sent_date';
+  if (/reviewstatus/.test(n)) return 'review_status';
+  if (/responsiveness/.test(n)) return 'responsiveness';
+  if (/privilege/.test(n)) return 'privilege_tag';
+  if (/issuetag|tags/.test(n)) return 'issue_tags';
+  if (/note/.test(n)) return 'reviewer_notes';
   if (/native/.test(n)) return 'native_path';
   if (/text|ocr/.test(n)) return 'text_path';
   if (/image|tiff/.test(n)) return 'image_path';
@@ -9595,23 +9823,6 @@ $('ext-scan-verify-btn')?.addEventListener('click', () => {
   }
 });
 
-$('open-ext-load-tab-btn')?.addEventListener('click', () => {
-  document.querySelectorAll('#ingest-workspace-tabs .ing-ws-tab').forEach((b) => {
-    b.classList.remove('active', 'btn-discovery');
-    b.classList.add('btn-secondary');
-  });
-  $('open-ext-load-tab-btn')?.classList.add('active', 'btn-discovery');
-  $('open-ext-load-tab-btn')?.classList.remove('btn-secondary');
-  $('cloud-connectors-panel')?.classList.add('hidden');
-  $('new-ingest-panel')?.classList.add('hidden');
-  $('ingest-jobs-grid')?.classList.add('hidden');
-  $('ext-load-panel')?.classList.remove('hidden');
-});
-document.querySelector('#ingest-workspace-tabs .ing-ws-tab[data-ing-tab="jobs"]')?.addEventListener('click', () => {
-  $('ext-load-panel')?.classList.add('hidden');
-  $('ingest-jobs-grid')?.classList.remove('hidden');
-});
-
 $('ext-delim-select')?.addEventListener('change', (e) => {
   const isCustom = e.target.value === 'custom';
   $('ext-custom-col-delim')?.classList.toggle('hidden', !isCustom);
@@ -9687,8 +9898,8 @@ $('ext-run-import-btn')?.addEventListener('click', async () => {
         ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
       },
       body: JSON.stringify({
-        ticket_id: (state.batches?.[0]?.ticket_id) || 'TKT-1003',
-        matter_code: state.activeMatterCode || '1004',
+        ticket_id: (state.batches?.[0]?.ticket_id) || $('ing-ticket')?.value?.trim() || 'TKT-1001',
+        matter_code: state.activeMatterCode,
         custodian: volName,
         control_prefix: volName,
         files,
@@ -9696,7 +9907,7 @@ $('ext-run-import-btn')?.addEventListener('click', async () => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    const batchId = data.receipt?.batch_id || data.batch_id;
+    const batchId = data.batch?.batch_id || data.receipt?.receipt_id || data.receipt?.batch_id || data.batch_id;
     if (batchId) {
       await fetch(`/api/batches/${encodeURIComponent(batchId)}/publish`, {
         method: 'POST',
@@ -9747,7 +9958,7 @@ function renderOvlHistory() {
     : '<div class="muted" style="padding:16px;text-align:center;font-size:12px;">No overlay jobs run for this matter yet.</div>';
 }
 
-$('open-csv-overlay-studio-btn')?.addEventListener('click', () => {
+function openCsvOverlayStudioModal() {
   const mkSel = $('ovl-match-key');
   if (mkSel) {
     mkSel.innerHTML = ALL_METADATA_COLS
@@ -9755,11 +9966,15 @@ $('open-csv-overlay-studio-btn')?.addEventListener('click', () => {
       .map((c) => `<option value="${c.key}" ${c.key === 'control_number' ? 'selected' : ''}>${c.label}</option>`)
       .join('');
   }
+  if ($('ovl-ticket-id') && state.batches?.[0]?.ticket_id) {
+    $('ovl-ticket-id').value = state.batches[0].ticket_id;
+  }
   renderOvlHistory();
   $('ovl-config-pane')?.classList.remove('hidden');
   $('ovl-history-pane')?.classList.add('hidden');
   $('csv-overlay-studio-modal')?.classList.remove('hidden');
-});
+}
+$('open-csv-overlay-studio-btn')?.addEventListener('click', openCsvOverlayStudioModal);
 $('close-csv-overlay-studio-modal')?.addEventListener('click', () => $('csv-overlay-studio-modal')?.classList.add('hidden'));
 $('ovl-tab-config-btn')?.addEventListener('click', () => {
   $('ovl-config-pane')?.classList.remove('hidden');
@@ -9793,18 +10008,37 @@ $('ovl-csv-file')?.addEventListener('change', async (e) => {
   if ($('ovl-run-job-btn')) $('ovl-run-job-btn').disabled = true;
 });
 
+function getOvlColumnMappings() {
+  const mappings = [];
+  document.querySelectorAll('#ovl-mapping-wrap .ovl-col-sel').forEach((sel) => {
+    const colIdx = Number(sel.dataset.idx);
+    if (sel.value) mappings.push({ colIdx, field: sel.value });
+  });
+  return mappings;
+}
+
+function resolveOvlKeyColIndex(matchKey, mappings) {
+  const explicit = mappings.find((m) => m.field === matchKey);
+  if (explicit) return explicit.colIdx;
+  const headerIdx = _ovlHeaders.findIndex((h) => autoMapExtHeader(h) === matchKey || String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '') === matchKey.replace(/[^a-z0-9]/g, ''));
+  return headerIdx >= 0 ? headerIdx : 0;
+}
+
 $('ovl-check-btn')?.addEventListener('click', () => {
   if (!_ovlRows.length) return;
   const matchKey = $('ovl-match-key')?.value || 'control_number';
+  const mappings = getOvlColumnMappings();
+  const keyColIdx = resolveOvlKeyColIndex(matchKey, mappings);
   const docsByKey = new Map();
-  (state.allDocs || state.docs || []).forEach((d) => {
-    const k = String(d[matchKey] || d.control_number || d.doc_id || '').trim().toLowerCase();
+  const pool = state.allDocs?.length ? state.allDocs : (state.docs || []);
+  pool.forEach((d) => {
+    const k = String(d[matchKey] ?? d.control_number ?? d.doc_id ?? '').trim().toLowerCase();
     if (k) docsByKey.set(k, d);
   });
   let matched = 0;
   const exceptions = [];
   _ovlRows.forEach((r, i) => {
-    const kv = String(r[0] || '').trim();
+    const kv = String(r[keyColIdx] || '').trim();
     if (!kv || !docsByKey.has(kv.toLowerCase())) exceptions.push(`Row ${i + 2}: Unmatched ${matchKey} "${kv || '(blank)'}"`);
     else matched += 1;
   });
@@ -9826,16 +10060,21 @@ $('ovl-check-btn')?.addEventListener('click', () => {
     excBox?.classList.add('hidden');
   }
   if ($('ovl-dryrun-summary')) $('ovl-dryrun-summary').textContent = `Pending check complete: ${matched} matched, ${exceptions.length} exception(s). Review above, then click Commit & Publish.`;
-  if ($('ovl-run-job-btn')) $('ovl-run-job-btn').disabled = false;
+  if ($('ovl-run-job-btn')) $('ovl-run-job-btn').disabled = matched === 0;
 });
 
 $('ovl-run-job-btn')?.addEventListener('click', async () => {
   if (!_ovlRows.length) return;
   const prefix = ($('ovl-job-prefix')?.value || 'OVL').trim().toUpperCase();
+  const ticketId = ($('ovl-ticket-id')?.value || $('ov-ticket')?.value || 'TKT-1002').trim();
   const hist = loadOvlHistory();
   const jobId = `${prefix}-${String(hist.length + 1).padStart(4, '0')}`;
   const matchKey = $('ovl-match-key')?.value || 'control_number';
   const mode = $('ovl-mode-select')?.value || 'overwrite';
+  const mappings = getOvlColumnMappings();
+  const keyColIdx = resolveOvlKeyColIndex(matchKey, mappings);
+  const mutationCols = mappings.filter((m) => m.colIdx !== keyColIdx && m.field && m.field !== matchKey);
+
   const win = $('ovl-status-window');
   const bar = $('ovl-progress-bar');
   const title = $('ovl-status-title');
@@ -9845,32 +10084,98 @@ $('ovl-run-job-btn')?.addEventListener('click', async () => {
   win?.classList.remove('hidden');
   excBox?.classList.add('hidden');
   if (title) title.textContent = `Running Overlay Job ${jobId}...`;
+
   const docsByKey = new Map();
-  (state.allDocs || state.docs || []).forEach((d) => {
-    const k = String(d[matchKey] || d.control_number || d.doc_id || '').trim().toLowerCase();
+  const pool = state.allDocs?.length ? state.allDocs : (state.docs || []);
+  pool.forEach((d) => {
+    const k = String(d[matchKey] ?? d.control_number ?? d.doc_id ?? '').trim().toLowerCase();
     if (k) docsByKey.set(k, d);
   });
+
+  const backendAllowed = new Set([
+    'custodian', 'author', 'subject', 'sent_date', 'review_status',
+    'privilege_tag', 'responsiveness', 'issue_tags', 'reviewer_notes', 'filename', 'production_tag',
+  ]);
+  const backendRows = [];
   const exceptions = [];
   let matched = 0;
+  let fieldsMutated = 0;
   const t0 = performance.now();
+
   for (let i = 0; i < _ovlRows.length; i++) {
-    const keyVal = String(_ovlRows[i][0] || '').trim();
-    if (!keyVal || !docsByKey.has(keyVal.toLowerCase())) {
+    const r = _ovlRows[i];
+    const keyVal = String(r[keyColIdx] || '').trim();
+    const targetDoc = keyVal ? docsByKey.get(keyVal.toLowerCase()) : null;
+    if (!targetDoc) {
       exceptions.push(`Row ${i + 2}: Unmatched ${matchKey} "${keyVal || '(blank)'}"`);
     } else {
       matched += 1;
+      for (const { colIdx, field } of mutationCols) {
+        const incoming = String(r[colIdx] ?? '').trim();
+        const current = String(targetDoc[field] ?? '').trim();
+        let finalVal = incoming;
+        if (mode === 'fill_blank') {
+          if (current !== '' && current !== 'Pending' && current !== 'None' && current !== 'Unreviewed') continue;
+        } else if (mode === 'append') {
+          if (!incoming) continue;
+          const parts = current ? current.split(/[;,]/).map((s) => s.trim()).filter(Boolean) : [];
+          if (!parts.includes(incoming)) parts.push(incoming);
+          finalVal = parts.join('; ');
+        }
+        targetDoc[field] = finalVal;
+        const gridCopy = (state.docs || []).find((x) => x.doc_id === targetDoc.doc_id);
+        if (gridCopy) gridCopy[field] = finalVal;
+        fieldsMutated += 1;
+        if (backendAllowed.has(field)) {
+          backendRows.push({ doc_id: targetDoc.doc_id, field, new_value: finalVal });
+        }
+      }
     }
     const pct = Math.round(((i + 1) / _ovlRows.length) * 100);
     if (bar) bar.style.width = `${pct}%`;
     const elapsed = (performance.now() - t0) / 1000;
     const rate = (i + 1) / Math.max(0.05, elapsed);
     const rem = Math.max(0, (_ovlRows.length - (i + 1)) / rate);
-    if (eta) eta.textContent = pct < 100 ? `ETA: ${rem.toFixed(1)}s (${Math.round(rate)} rows/s)` : `Completed in ${elapsed.toFixed(2)}s`;
-    if (metrics) metrics.textContent = `Job ${jobId} · ${i + 1}/${_ovlRows.length} processed · ${matched} matched · ${exceptions.length} exception(s)`;
-    if (i % 25 === 0) await new Promise((r) => setTimeout(r, 15));
+    if (eta) eta.textContent = pct < 100 ? `ETA: ${rem.toFixed(1)}s (${Math.round(rate)} rows/s)` : `Persisting ${fieldsMutated} mutation(s)...`;
+    if (metrics) metrics.textContent = `Job ${jobId} · ${i + 1}/${_ovlRows.length} processed · ${matched} matched · ${fieldsMutated} field(s) staged · ${exceptions.length} exception(s)`;
+    if (i % 25 === 0) await new Promise((res) => setTimeout(res, 10));
   }
+
+  let backendNote = '';
+  if (backendRows.length) {
+    try {
+      const ovRes = await api('/api/overlays', {
+        method: 'POST',
+        body: JSON.stringify({
+          ticket_id: ticketId,
+          matter_code: state.activeMatterCode,
+          description: `CSV Metadata Overlay Studio ${jobId} (${mode})`,
+          rows: backendRows,
+        }),
+      });
+      backendNote = ` · Committed ${ovRes.overlay.overlay_id}`;
+    } catch (err) {
+      // Fallback: persist coding fields via review workflow if Desk ticket validation isn't open
+      const byDoc = new Map();
+      backendRows.forEach((br) => {
+        if (['responsiveness', 'privilege_tag', 'issue_tags', 'reviewer_notes'].includes(br.field)) {
+          if (!byDoc.has(br.doc_id)) byDoc.set(br.doc_id, {});
+          byDoc.get(br.doc_id)[br.field] = br.new_value;
+        }
+      });
+      for (const [did, decs] of byDoc.entries()) {
+        await api(`/api/review/documents/${encodeURIComponent(did)}/code`, {
+          method: 'POST',
+          body: JSON.stringify({ workspace_id: state.activeMatterCode, decisions: decs }),
+        }).catch(() => {});
+      }
+      backendNote = ` · Applied (${err.message})`;
+    }
+  }
+
   const dur = `${((performance.now() - t0) / 1000).toFixed(2)}s`;
-  if (title) title.textContent = `Overlay Job ${jobId} Finished`;
+  if (title) title.textContent = `Overlay Job ${jobId} Finished${backendNote}`;
+  if (eta) eta.textContent = `Completed in ${dur}`;
   if (exceptions.length && excBox) {
     excBox.innerHTML = `<strong>${exceptions.length} Exception(s):</strong><br/>` + exceptions.slice(0, 30).map((x) => x.replace(/</g, '&lt;')).join('<br/>');
     excBox.classList.remove('hidden');
@@ -9878,6 +10183,8 @@ $('ovl-run-job-btn')?.addEventListener('click', async () => {
   hist.unshift({ job_id: jobId, ts: new Date().toLocaleString(), matched, exceptions: exceptions.length, duration: dur, mode });
   saveOvlHistory(hist);
   renderOvlHistory();
+  renderDocs();
+  renderSmartFilters();
 });
 
 // ===== TAG TREE & CONDITIONAL LOGIC STUDIO =====
@@ -9947,6 +10254,61 @@ $('ts-load-std-rules-btn')?.addEventListener('click', () => {
   renderTagLogicRules();
 });
 
+function validateAndApplyTagLogicRules() {
+  const rules = loadTagLogicRules();
+  if (!rules.length) return '';
+  const activeTokens = new Set();
+  const respVal = ($('code-resp')?.value || '').trim();
+  const privVal = ($('code-priv')?.value || '').trim();
+  if (respVal && respVal !== 'Pending') activeTokens.add(respVal.toLowerCase());
+  if (privVal && privVal !== 'None') activeTokens.add(privVal.toLowerCase());
+  document.querySelectorAll('#issue-tags-list input[type="checkbox"]:checked').forEach((cb) => {
+    activeTokens.add(cb.value.trim().toLowerCase());
+  });
+
+  for (const r of rules) {
+    const ifL = String(r.ifTag || '').trim().toLowerCase();
+    const thenL = String(r.thenTag || '').trim().toLowerCase();
+    if (!ifL || !thenL || !activeTokens.has(ifL)) continue;
+    if (r.op === 'AUTO_APPLIES') {
+      if (['responsive', 'non-responsive', 'hot doc'].includes(thenL) && $('code-resp')) {
+        $('code-resp').value = r.thenTag;
+        activeTokens.add(thenL);
+      } else {
+        document.querySelectorAll('#issue-tags-list input[type="checkbox"]').forEach((cb) => {
+          if (cb.value.trim().toLowerCase() === thenL) {
+            cb.checked = true;
+            activeTokens.add(thenL);
+          }
+        });
+      }
+    } else if (r.op === 'EXCLUDES' && activeTokens.has(thenL)) {
+      return `Rule Conflict: "${r.ifTag}" excludes "${r.thenTag}".`;
+    } else if (r.op === 'REQUIRES' && !activeTokens.has(thenL)) {
+      // Also allow group-level match (e.g., REQUIRES "Privilege Basis" satisfied by any checked tag in Privilege Basis group)
+      const tagObjs = getMatterTagObjects();
+      const groupSatisfied = tagObjs.some(
+        (t) => t.group.toLowerCase() === thenL && activeTokens.has(t.label.toLowerCase())
+      );
+      if (!groupSatisfied) {
+        return `Rule Requirement: "${r.ifTag}" requires "${r.thenTag}" to be selected.`;
+      }
+    }
+  }
+  return '';
+}
+
+['code-resp', 'code-priv'].forEach((id) => {
+  $(id)?.addEventListener('change', () => {
+    const err = validateAndApplyTagLogicRules();
+    if (err) tracerInAppAlert(err);
+  });
+});
+$('issue-tags-list')?.addEventListener('change', () => {
+  const err = validateAndApplyTagLogicRules();
+  if (err) tracerInAppAlert(err);
+});
+
 // ===== REVIEW CODING: TAG SEARCH FILTER, FAMILY PROPAGATION & HIGH-SPEED HOTKEYS =====
 $('coding-tag-search')?.addEventListener('input', (e) => {
   const q = String(e.target.value || '').trim().toLowerCase();
@@ -9956,25 +10318,8 @@ $('coding-tag-search')?.addEventListener('input', (e) => {
   });
 });
 
-$('save-coding-btn')?.addEventListener('click', () => {
-  if (!$('coding-propagate-family')?.checked || !state.selectedDoc) return;
-  const fid = state.selectedDoc.family_id || state.selectedDoc.parent_doc_id;
-  if (!fid) return;
-  const famDocs = (state.allDocs || state.docs || []).filter(
-    (x) => x.doc_id !== state.selectedDoc.doc_id && (x.family_id === fid || x.parent_doc_id === fid)
-  );
-  if (!famDocs.length) return;
-  const curTags = [...document.querySelectorAll('#issue-tags-list input[type="checkbox"]:checked')].map((c) => c.value);
-  famDocs.forEach((fd) => {
-    fd.review_status = $('code-status')?.value || fd.review_status;
-    fd.responsiveness = $('code-resp')?.value || fd.responsiveness;
-    fd.privilege_tag = $('code-priv')?.value || fd.privilege_tag;
-    state.docTags[fd.doc_id] = [...curTags];
-  });
-  tracerInAppAlert(`Propagated coding to ${famDocs.length} family/thread member(s).`);
-});
-
 window.addEventListener('keydown', (e) => {
+  if ($('tab-search')?.classList.contains('hidden')) return;
   if (!$('coding-hotkeys-toggle')?.checked || !state.selectedDoc) return;
   const tag = (e.target?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
@@ -9999,20 +10344,11 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// ===== TOP BAR TRIPLE-BAR MENU & MATTER VOLUME INVENTORY POPUP =====
-$('matter-tools-menu-btn')?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  $('matter-tools-dropdown')?.classList.toggle('hidden');
-});
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('#matter-tools-menu-btn') && !e.target.closest('#matter-tools-dropdown')) {
-    $('matter-tools-dropdown')?.classList.add('hidden');
-  }
-});
+// ===== MATTER VOLUME & INVENTORY POPUP (IN GRID ACTIONS DROPDOWN) =====
 $('close-matter-inventory-modal')?.addEventListener('click', () => $('matter-inventory-modal')?.classList.add('hidden'));
 $('open-matter-inventory-btn')?.addEventListener('click', () => {
-  $('matter-tools-dropdown')?.classList.add('hidden');
-  const docs = state.allDocs || state.docs || [];
+  $('grid-actions-popover')?.classList.add('hidden');
+  const docs = (state.allDocs && state.allDocs.length >= (state.docs || []).length) ? state.allDocs : (state.docs || []);
   const totalBytes = docs.reduce((s, d) => s + (Number(d.byte_size) || 0), 0);
   const textCount = docs.filter((d) => (d.text_preview || d.extracted_text || '').trim().length > 0).length;
   const imgCount = docs.filter((d) => ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'heic', 'tif', 'tiff'].includes((d.file_ext || '').toLowerCase())).length;

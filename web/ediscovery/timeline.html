@@ -242,16 +242,38 @@
     const KEY = 'tracer_timeline_events_v1';
     const MATTERS_KEY = 'tracer_shared_matters_v1';
     const $ = (id) => document.getElementById(id);
-    let activeMatterCode = '1001';
+    let activeMatterCode = '1004';
+    let _apiMatters = null;
 
     function loadMatters() {
+      if (Array.isArray(_apiMatters) && _apiMatters.length) return _apiMatters;
       try {
         const raw = localStorage.getItem(MATTERS_KEY);
         if (raw) { const arr = JSON.parse(raw); if (arr.length) return arr; }
       } catch {}
-      return [{ code: '1001', name: 'File Type & Ingestion QA Lab' }];
+      return [{ code: '1004', name: 'File Type & Ingestion QA Lab' }];
     }
-    function saveMatters(m) { try { localStorage.setItem(MATTERS_KEY, JSON.stringify(m)); } catch {} }
+    function saveMatters(m) {
+      _apiMatters = m;
+      try { localStorage.setItem(MATTERS_KEY, JSON.stringify(m)); } catch {}
+    }
+
+    async function syncLiveMatters(token) {
+      if (!token) return;
+      try {
+        const res = await fetch('/api/matters', { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list) && list.length) {
+            _apiMatters = list.filter((m) => !m.archived).map((m) => ({ code: String(m.matter_code), name: m.name }));
+            if (_apiMatters.length) {
+              localStorage.setItem(MATTERS_KEY, JSON.stringify(_apiMatters));
+              render();
+            }
+          }
+        }
+      } catch {}
+    }
 
     function renderMatterSelect() {
       const sel = $('matter-select');
@@ -435,7 +457,7 @@
       a.click();
     });
 
-    function checkTlAuth() {
+    async function checkTlAuth() {
       try {
         const raw = sessionStorage.getItem('tracer_timeline_user');
         if (raw) {
@@ -443,7 +465,22 @@
           $('tl-login-gate').style.display = 'none';
           $('tl-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
           $('tl-top-role').textContent = u.role || 'Authorized';
+          syncLiveMatters(u.token);
           return true;
+        }
+        const ssoToken = localStorage.getItem('tracer_discovery_token');
+        if (ssoToken) {
+          const meRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${ssoToken}` } });
+          if (meRes.ok) {
+            const me = await meRes.json();
+            const u = { email: me.email, name: me.display_name || '', role: me.role || 'Authorized', token: ssoToken };
+            sessionStorage.setItem('tracer_timeline_user', JSON.stringify(u));
+            $('tl-login-gate').style.display = 'none';
+            $('tl-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
+            $('tl-top-role').textContent = u.role;
+            syncLiveMatters(ssoToken);
+            return true;
+          }
         }
       } catch {}
       $('tl-login-gate').style.display = 'flex';

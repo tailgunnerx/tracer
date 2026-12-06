@@ -296,16 +296,38 @@
     const MATTERS_KEY = 'tracer_shared_matters_v1';
     const $ = (id) => document.getElementById(id);
     let selectedHoldId = null;
-    let activeMatterCode = '1001';
+    let activeMatterCode = '1004';
+    let _apiMatters = null;
 
     function loadMatters() {
+      if (Array.isArray(_apiMatters) && _apiMatters.length) return _apiMatters;
       try {
         const raw = localStorage.getItem(MATTERS_KEY);
         if (raw) { const arr = JSON.parse(raw); if (arr.length) return arr; }
       } catch {}
-      return [{ code: '1001', name: 'File Type & Ingestion QA Lab' }];
+      return [{ code: '1004', name: 'File Type & Ingestion QA Lab' }];
     }
-    function saveMatters(m) { try { localStorage.setItem(MATTERS_KEY, JSON.stringify(m)); } catch {} }
+    function saveMatters(m) {
+      _apiMatters = m;
+      try { localStorage.setItem(MATTERS_KEY, JSON.stringify(m)); } catch {}
+    }
+
+    async function syncLiveMatters(token) {
+      if (!token) return;
+      try {
+        const res = await fetch('/api/matters', { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list) && list.length) {
+            _apiMatters = list.filter((m) => !m.archived).map((m) => ({ code: String(m.matter_code), name: m.name }));
+            if (_apiMatters.length) {
+              localStorage.setItem(MATTERS_KEY, JSON.stringify(_apiMatters));
+              render();
+            }
+          }
+        }
+      } catch {}
+    }
 
     function renderMatterSelect() {
       const sel = $('matter-select');
@@ -437,7 +459,7 @@
             c.status = 'Acknowledged';
             c.ackAt = new Date().toLocaleString();
             c.ip = window.location.hostname || '127.0.0.1';
-            saveHolds(holds); render();
+            saveHolds(allHolds); render();
           });
         });
         $('sel-custodians-tbody').querySelectorAll('.btn-rem-one').forEach((b) => {
@@ -445,7 +467,7 @@
             const c = sel.custodians[Number(b.dataset.idx)];
             c.reminders = (c.reminders || 0) + 1;
             if (c.reminders >= 2 && c.status !== 'Acknowledged') c.status = 'Escalated';
-            saveHolds(holds); render();
+            saveHolds(allHolds); render();
           });
         });
         $('sel-custodians-tbody').querySelectorAll('.btn-copy-ack').forEach((b) => {
@@ -540,7 +562,26 @@
       a.click();
     });
 
-    function checkHoldAuth() {
+    // Handle external custodian acknowledgement link (?ack=HOLD-...&email=...)
+    (function handleAckQuery() {
+      const qs = new URLSearchParams(window.location.search);
+      const ackId = qs.get('ack');
+      const ackEmail = (qs.get('email') || '').trim().toLowerCase();
+      if (!ackId || !ackEmail) return;
+      const all = loadHolds();
+      const targetHold = all.find((h) => h.id === ackId);
+      const cust = targetHold?.custodians?.find((c) => (c.email || '').toLowerCase() === ackEmail);
+      if (targetHold && cust) {
+        cust.status = 'Acknowledged';
+        cust.ackAt = new Date().toLocaleString();
+        cust.ip = window.location.hostname || '127.0.0.1';
+        saveHolds(all);
+        activeMatterCode = String(targetHold.matter || activeMatterCode);
+        selectedHoldId = targetHold.id;
+      }
+    })();
+
+    async function checkHoldAuth() {
       try {
         const raw = sessionStorage.getItem('tracer_hold_user');
         if (raw) {
@@ -548,7 +589,22 @@
           $('hold-login-gate').style.display = 'none';
           $('hold-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
           $('hold-top-role').textContent = u.role || 'Authorized';
+          syncLiveMatters(u.token);
           return true;
+        }
+        const ssoToken = localStorage.getItem('tracer_discovery_token');
+        if (ssoToken) {
+          const meRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${ssoToken}` } });
+          if (meRes.ok) {
+            const me = await meRes.json();
+            const u = { email: me.email, name: me.display_name || '', role: me.role || 'Authorized', token: ssoToken };
+            sessionStorage.setItem('tracer_hold_user', JSON.stringify(u));
+            $('hold-login-gate').style.display = 'none';
+            $('hold-top-user').textContent = u.name ? `${u.name} (${u.email})` : u.email;
+            $('hold-top-role').textContent = u.role;
+            syncLiveMatters(ssoToken);
+            return true;
+          }
         }
       } catch {}
       $('hold-login-gate').style.display = 'flex';

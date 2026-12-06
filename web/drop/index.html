@@ -21,7 +21,7 @@
   <!-- Clean Connection Status Strip -->
   <div class="ftp-conn-bar">
     <div class="ftp-conn-inner">
-      <span><span class="conn-dot"></span> <strong>Server:</strong> <code>sftp://drop.129.80.155.55.nip.io</code></span>
+      <span><span class="conn-dot"></span> <strong>Server:</strong> <code id="live-sftp-host">sftp://drop.tracerlegal.local</code></span>
       <span><strong>Staging Root:</strong> <code>/tracer-ftp/clients/</code></span>
     </div>
   </div>
@@ -66,11 +66,11 @@
         <!-- Left Pane: Isolated Firm Directory Preview -->
         <aside class="ftp-sidebar card">
           <div class="ftp-pane-title">Remote Directory Target (Chroot)</div>
-          <div class="ftp-path-preview" id="live-ftp-path">/tracer-ftp/clients/client-firm/Matter_1001/incoming/</div>
+          <div class="ftp-path-preview" id="live-ftp-path">/tracer-ftp/clients/client-firm/Matter_ID/incoming/</div>
           <div class="folder-tree">
             <div class="tree-node root"><img src="/assets/icons/folder.png" class="ui-ico" alt="" /> /tracer-ftp/clients/</div>
             <div class="tree-node lvl-1 active" id="tree-firm-node"><img src="/assets/icons/firm.png" class="ui-ico" alt="" /> /client-firm/</div>
-            <div class="tree-node lvl-2 active" id="tree-matter-node"><img src="/assets/icons/folder.png" class="ui-ico" alt="" /> Matter_1001/</div>
+            <div class="tree-node lvl-2 active" id="tree-matter-node"><img src="/assets/icons/folder.png" class="ui-ico" alt="" /> Matter_ID/</div>
             <div class="tree-node lvl-3"><img src="/assets/icons/folder.png" class="ui-ico" alt="" /> [DROP-AUTO-ID]/</div>
             <div class="tree-node lvl-4 locked"><img src="/assets/icons/lock.png" class="ui-ico" alt="" /> 00_RAW_IMMUTABLE/ <small>read-only</small></div>
             <div class="tree-node lvl-4 prep"><img src="/assets/icons/edit.png" class="ui-ico" alt="" /> 01_PREP_WORKSPACE/ <small>eDisco prep</small></div>
@@ -98,7 +98,7 @@
             </label>
             <label>
               <span>Matter ID *</span>
-              <input id="d-matter" type="text" value="1001" required />
+              <input id="d-matter" type="text" placeholder="e.g., 1004" required />
             </label>
             <label>
               <span>Submitting Counsel / Sender Name *</span>
@@ -304,6 +304,6 @@
     </section>
   </main>
 
-  <script src="/app.js?v=20261201a"></script>
+  <script src="/app.js?v=20261205-qc2"></script>
 </body>
 </html>
