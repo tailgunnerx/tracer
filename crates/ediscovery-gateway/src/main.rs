@@ -137,6 +137,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/documents/:doc_id/pdf", get(export_document_pdf))
         .route("/api/documents/:doc_id/native", get(get_document_native))
         .route("/api/documents/:doc_id/render-image", post(render_document_image))
+        .route("/api/documents/:doc_id/ocr", post(ocr_document))
         .route("/api/documents/:doc_id/image-preview", get(get_document_image_preview))
         .route("/api/documents/:doc_id/image-tiff", get(get_document_image_tiff))
         .route("/api/documents/:doc_id/production-tag", post(set_doc_production_tag))
@@ -705,7 +706,7 @@ async fn get_document(
             .into_response()
         }
         Ok(None) => json_error(StatusCode::NOT_FOUND, "Document not found"),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
 
@@ -729,7 +730,33 @@ async fn render_document_image(
         }))
         .into_response(),
         Ok(None) => json_error(StatusCode::NOT_FOUND, "Document not found"),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn ocr_document(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(doc_id): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to run OCR.");
+    }
+    match state.engine.ocr_document(&doc_id) {
+        Ok(Some((control_number, ocr_status, chars, extracted_text))) => Json(serde_json::json!({
+            "doc_id": doc_id,
+            "control_number": control_number,
+            "ocr_status": ocr_status,
+            "characters": chars,
+            "extracted_text": extracted_text,
+        }))
+        .into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Document not found"),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
 
@@ -895,7 +922,7 @@ async fn export_document_pdf(
                 .into_response()
         }
         Ok(None) => json_error(StatusCode::NOT_FOUND, "Document not found"),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
 

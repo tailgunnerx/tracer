@@ -1376,10 +1376,19 @@ function renderDocumentPreview() {
       if (typeof renderRedactionOverlay === 'function') renderRedactionOverlay();
     }
   } else if (state.viewerTab === 'text') {
-    const hl = highlightKeywords(safeText);
-    $('doc-viewer').innerHTML = `
-      ${hl.count > 0 ? `<div style="margin-bottom:8px;"><span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${hl.count} hit${hl.count === 1 ? '' : 's'} highlighted</span></div>` : ''}
-      <div class="doc-body" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${hl.html || '(No extracted text available)'}</div>`;
+    const cleanExtracted = (state.selectedDocText || '')
+      .replace(/^\[(Image|Media) file '[^']*' \([^\n]*\)\]\s*/i, '')
+      .replace(/^\[[^\]]+'[^']*' \(\d+ bytes\)(?: — open Native tab to inspect)?\]\s*/i, '')
+      .replace(/\uFFFD+/g, '')
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+    if (!cleanExtracted.trim()) {
+      $('doc-viewer').innerHTML = `<div class="empty-box" style="padding:28px 20px;color:#64748b;font-size:12.5px;">No extracted or OCR text available for this document.${['pdf', 'tif', 'tiff', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp'].includes((d.file_ext || '').toLowerCase()) ? ' Click <strong>OCR File</strong> in the toolbar above to run OCR extraction.' : ''}</div>`;
+    } else {
+      const hl = highlightKeywords(cleanExtracted.replace(/</g, '&lt;'));
+      $('doc-viewer').innerHTML = `
+        ${hl.count > 0 ? `<div style="margin-bottom:8px;"><span class="badge badge-ok" style="background:#fef08a;color:#854d0e;border:1px solid #facc15;">${hl.count} hit${hl.count === 1 ? '' : 's'} highlighted</span></div>` : ''}
+        <div class="doc-body" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${hl.html}</div>`;
+    }
   } else {
     const ext = (d.file_ext || '').toLowerCase();
     const isNativeImage = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext);
@@ -3538,7 +3547,7 @@ $('save-current-from-saved').addEventListener('click', saveCurrentSearch);
 })();
 
 // Preview action buttons (OCR, Pop Out)
-$('btn-ocr').addEventListener('click', () => {
+$('btn-ocr').addEventListener('click', async () => {
   if (!state.selectedDoc) return;
   const d = state.selectedDoc;
   const b = $('preview-action-banner');
@@ -3549,23 +3558,35 @@ $('btn-ocr').addEventListener('click', () => {
     b.style.background = '#fef2f2';
     b.style.color = '#991b1b';
     b.style.borderColor = '#fecaca';
-    b.textContent = `OCR Error for ${ctrl}: File has a .pdf extension but is detected as "${d.magic_file_type || 'Plain Text'}" (corrupt or error stub) — no valid PDF or image pages available to OCR.`;
+    b.textContent = `OCR Error for ${ctrl}: File has a .pdf extension but is detected as "${d.magic_file_type || 'Plain Text'}" — no valid PDF or image pages available to OCR.`;
     b.classList.remove('hidden');
     return;
   }
-  if (!['pdf', 'tif', 'tiff', 'png', 'jpg', 'jpeg', 'bmp', 'gif'].includes(ext)) {
+  if (!['pdf', 'tif', 'tiff', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp'].includes(ext)) {
     b.style.background = '#fffbeb';
     b.style.color = '#92400e';
     b.style.borderColor = '#fde68a';
-    b.textContent = `OCR Not Applicable for ${ctrl}: Detected as ${d.magic_file_type || ext.toUpperCase()} — native text is already extracted without OCR.`;
+    b.textContent = `OCR Not Applicable for ${ctrl}: Detected as ${d.magic_file_type || ext.toUpperCase()} — native text is extracted directly without OCR.`;
     b.classList.remove('hidden');
     return;
   }
   b.style.background = '';
   b.style.color = '';
   b.style.borderColor = '';
-  b.textContent = `OCR Verification Complete for ${ctrl}: ${(state.selectedDocText || '').length} searchable characters indexed in Tantivy.`;
-  b.classList.remove('hidden');
+  b.textContent = `Running OCR extraction on ${ctrl}...`;
+  b.classList.remove('hidden', 'err');
+  try {
+    const out = await api(`/api/documents/${encodeURIComponent(d.doc_id)}/ocr`, { method: 'POST' });
+    state.selectedDocText = out.extracted_text || '';
+    d.ocr_status = out.ocr_status || d.ocr_status;
+    renderDocs();
+    renderDocumentPreview();
+    if (popoutWin && !popoutWin.closed) renderPopoutWindow();
+    b.textContent = `OCR Complete for ${ctrl} (${out.ocr_status}): ${(out.characters || 0).toLocaleString()} searchable character(s) extracted and indexed.`;
+  } catch (err) {
+    b.classList.add('err');
+    b.textContent = `OCR failed for ${ctrl}: ${err.message}`;
+  }
 });
 
 let popoutWin = null;

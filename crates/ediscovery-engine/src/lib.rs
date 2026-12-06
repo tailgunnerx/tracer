@@ -683,6 +683,7 @@ impl VaultEngine {
             "ALTER TABLE quarantine_exceptions ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE production_sets ADD COLUMN stamp_font TEXT NOT NULL DEFAULT 'Arial'",
             "ALTER TABLE production_sets ADD COLUMN stamp_font_size INTEGER NOT NULL DEFAULT 10",
+            "UPDATE documents SET text_body = '' WHERE text_body LIKE '[Image file %' OR text_body LIKE '[Media file %' OR text_body LIKE '[%bytes) — open Native tab%'",
         ];
         for sql in migrations {
             let _ = conn.execute(sql, []);
@@ -1508,7 +1509,6 @@ impl VaultEngine {
         let body_text: String;
 
         if is_image {
-            ocr_status = "QUEUED".into();
             counters.ocr_queued += 1;
             mime_type = match magic_type {
                 "PNG Image" => "image/png",
@@ -1520,20 +1520,20 @@ impl VaultEngine {
                 _ => mime_for_ext(&ext),
             }
             .into();
-            body_text = format!("[Image file '{filename}' ({magic_type}, {} bytes) — queued for OCR extraction]", bytes.len());
+            let (ocr_txt, status_lbl) = run_image_ocr_bytes(&ext, bytes);
+            body_text = ocr_txt;
+            ocr_status = status_lbl.to_string();
             self.emit_log(
                 job_id,
                 batch_id,
                 "STAGE_5_OCR_QUEUE",
                 "INFO",
                 Some(filename),
-                format!("Queued image-only document {control_number} for OCR."),
+                format!("Image OCR status for {control_number}: {ocr_status} ({} chars).", body_text.len()),
             );
         } else if is_supported_media {
-            body_text = format!(
-                "[Media file '{filename}' ({magic_type}, {} bytes) — playable in Native Media Player]",
-                bytes.len()
-            );
+            // Audio/video files have no page text unless transcribed; never inject internal filenames into text_body
+            body_text = String::new();
         } else if ext == "eml" || magic_type == "RFC822 Email" {
             mime_type = "message/rfc822".into();
             if let Ok(parsed) = mailparse::parse_mail(bytes) {
@@ -1550,19 +1550,12 @@ impl VaultEngine {
             } else {
                 body_text = String::from_utf8_lossy(bytes).to_string();
             }
-        } else if is_supported_office_or_pdf && std::str::from_utf8(bytes).is_err() {
-            let ascii_runs: String = bytes
-                .split(|b| !(*b == b'\n' || *b == b'\r' || *b == b'\t' || (*b >= 32 && *b <= 126)))
-                .filter(|seg| seg.len() >= 5)
-                .take(400)
-                .map(|seg| String::from_utf8_lossy(seg).into_owned())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if ascii_runs.trim().is_empty() {
-                body_text = format!("[{magic_type} '{filename}' ({} bytes) — open Native tab to inspect]", bytes.len());
-            } else {
-                body_text = format!("[{magic_type} '{filename}' ({} bytes)]\n\n{}", bytes.len(), ascii_runs);
-            }
+        } else if ext == "rtf" || bytes.starts_with(b"{\\rtf") {
+            body_text = strip_rtf_to_plain_text(&String::from_utf8_lossy(bytes));
+        } else if is_supported_office_or_pdf {
+            let (extracted, status_lbl) = extract_office_or_pdf_text(&ext, magic_type, bytes);
+            body_text = extracted;
+            ocr_status = status_lbl.to_string();
         } else {
             body_text = String::from_utf8_lossy(bytes).to_string();
         }
@@ -3192,6 +3185,54 @@ impl VaultEngine {
         Ok(Some((format!("{}.tif", bates), tiff_len)))
     }
 
+    /// Runs OCR / native text extraction on an existing document blob and updates `text_body` + Tantivy.
+    pub fn ocr_document(&self, doc_id: &str) -> Result<Option<(String, String, usize, String)>> {
+        if !Self::is_safe_doc_id(doc_id) {
+            return Ok(None);
+        }
+        let Some((doc, existing_text)) = self.get_document(doc_id)? else {
+            return Ok(None);
+        };
+        let ext = doc.file_ext.trim().to_lowercase();
+        let blob_path = self.blobs_dir.join(&doc.sha256);
+        let bytes = fs::read(&blob_path)
+            .with_context(|| format!("Native blob unavailable for document {}", doc.doc_id))?;
+
+        let is_img = matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "tif" | "tiff" | "gif" | "bmp" | "webp" | "heic" | "heif"
+        ) || doc.mime_type.starts_with("image/");
+
+        let (extracted, new_status) = if is_img {
+            run_image_ocr_bytes(&ext, &bytes)
+        } else if ext == "pdf" || doc.magic_file_type == "PDF Document" || bytes.starts_with(b"%PDF-") {
+            extract_office_or_pdf_text(&ext, &doc.magic_file_type, &bytes)
+        } else if ext == "rtf" || bytes.starts_with(b"{\\rtf") {
+            (strip_rtf_to_plain_text(&String::from_utf8_lossy(&bytes)), "NOT_REQUIRED")
+        } else {
+            (existing_text, "NOT_REQUIRED")
+        };
+
+        {
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+            conn.execute(
+                "UPDATE documents SET text_body = ?1, ocr_status = ?2 WHERE doc_id = ?3",
+                params![extracted, new_status, doc.doc_id],
+            )?;
+        }
+        let mut touched = HashSet::new();
+        touched.insert(doc.doc_id.clone());
+        let _ = self.reindex_documents(&touched);
+
+        let ctrl = if doc.control_number.is_empty() {
+            doc.doc_id
+        } else {
+            doc.control_number
+        };
+        let chars = extracted.chars().count();
+        Ok(Some((ctrl, new_status.to_string(), chars, extracted)))
+    }
+
     pub fn has_rendered_image(&self, doc_id: &str) -> bool {
         if !Self::is_safe_doc_id(doc_id) {
             return false;
@@ -4414,6 +4455,330 @@ fn file_extension(name: &str) -> String {
         .to_ascii_lowercase()
 }
 
+fn run_image_ocr_bytes(ext: &str, bytes: &[u8]) -> (String, &'static str) {
+    let safe_ext = if ext.is_empty() { "img" } else { ext };
+    let tmp_path = std::env::temp_dir().join(format!("tracer_ocr_{}.{}", Uuid::new_v4(), safe_ext));
+    if fs::write(&tmp_path, bytes).is_err() {
+        return (String::new(), "QUEUED");
+    }
+    let out = std::process::Command::new("tesseract")
+        .arg(&tmp_path)
+        .arg("stdout")
+        .arg("-l")
+        .arg("eng")
+        .output();
+    let _ = fs::remove_file(&tmp_path);
+    match out {
+        Ok(o) if o.status.success() => {
+            let txt = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if txt.is_empty() {
+                (String::new(), "OCR_EMPTY")
+            } else {
+                (txt, "OCR_COMPLETED")
+            }
+        }
+        _ => (String::new(), "QUEUED"),
+    }
+}
+
+fn strip_xml_to_text(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len() / 2);
+    let mut in_tag = false;
+    let mut tag_buf = String::new();
+    for ch in xml.chars() {
+        if ch == '<' {
+            in_tag = true;
+            tag_buf.clear();
+        } else if ch == '>' {
+            in_tag = false;
+            let t = tag_buf.trim().to_ascii_lowercase();
+            if t.starts_with("/w:p")
+                || t.starts_with("w:br")
+                || t.starts_with("/row")
+                || t.starts_with("/a:p")
+                || t.starts_with("/text:p")
+            {
+                out.push('\n');
+            } else if t.starts_with("w:tab") || t.starts_with("/c") {
+                out.push('\t');
+            }
+        } else if in_tag {
+            if tag_buf.len() < 24 {
+                tag_buf.push(ch);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .lines()
+        .map(|l| l.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+fn strip_rtf_to_plain_text(rtf: &str) -> String {
+    let chars: Vec<char> = rtf.chars().collect();
+    let n = chars.len();
+    let mut out = String::new();
+    let mut i = 0usize;
+    let mut depth = 0i32;
+    let mut ignore_depth = -1i32;
+    let skip_dests = [
+        "fonttbl", "colortbl", "stylesheet", "info", "pict", "object",
+        "header", "footer", "fldinst", "xmlnstbl", "listtable", "rsidtbl", "generator",
+    ];
+    while i < n {
+        let ch = chars[i];
+        if ch == '{' {
+            depth += 1;
+            if ignore_depth < 0 {
+                let ahead: String = chars[i + 1..(i + 32).min(n)].iter().collect();
+                if ahead.starts_with("\\*\\") {
+                    ignore_depth = depth;
+                } else if let Some(rest) = ahead.strip_prefix('\\') {
+                    let word: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+                    let wl = word.to_ascii_lowercase();
+                    if skip_dests.contains(&wl.as_str()) {
+                        ignore_depth = depth;
+                    }
+                }
+            }
+            i += 1;
+        } else if ch == '}' {
+            if depth == ignore_depth {
+                ignore_depth = -1;
+            }
+            depth = (depth - 1).max(0);
+            i += 1;
+        } else if ch == '\\' {
+            i += 1;
+            if i >= n {
+                break;
+            }
+            let next = chars[i];
+            if next == '\\' || next == '{' || next == '}' {
+                if ignore_depth < 0 {
+                    out.push(next);
+                }
+                i += 1;
+            } else if next == '\'' && i + 2 < n {
+                let hex: String = chars[i + 1..i + 3].iter().collect();
+                if ignore_depth < 0 {
+                    if let Ok(b) = u8::from_str_radix(&hex, 16) {
+                        out.push(b as char);
+                    }
+                }
+                i += 3;
+            } else if next == '~' {
+                if ignore_depth < 0 {
+                    out.push(' ');
+                }
+                i += 1;
+            } else if next == '\n' || next == '\r' {
+                if ignore_depth < 0 {
+                    out.push('\n');
+                }
+                i += 1;
+            } else if next.is_ascii_alphabetic() {
+                let mut word = String::new();
+                while i < n && chars[i].is_ascii_alphabetic() {
+                    word.push(chars[i]);
+                    i += 1;
+                }
+                let mut num = String::new();
+                if i < n && (chars[i] == '-' || chars[i].is_ascii_digit()) {
+                    num.push(chars[i]);
+                    i += 1;
+                    while i < n && chars[i].is_ascii_digit() {
+                        num.push(chars[i]);
+                        i += 1;
+                    }
+                }
+                if i < n && chars[i] == ' ' {
+                    i += 1;
+                }
+                if ignore_depth < 0 {
+                    let wl = word.to_ascii_lowercase();
+                    if matches!(wl.as_str(), "par" | "line" | "row" | "page" | "sect") {
+                        out.push('\n');
+                    } else if matches!(wl.as_str(), "tab" | "cell") {
+                        out.push('\t');
+                    } else if wl == "u" {
+                        if let Ok(mut cp) = num.parse::<i32>() {
+                            if cp < 0 {
+                                cp += 65536;
+                            }
+                            if let Some(uch) = char::from_u32(cp as u32) {
+                                if cp >= 32 {
+                                    out.push(uch);
+                                }
+                            }
+                            if i < n && chars[i] == '?' {
+                                i += 1;
+                            }
+                        }
+                    }
+                }
+            } else {
+                i += 1;
+            }
+        } else if ch == '\r' || ch == '\n' {
+            i += 1;
+        } else {
+            if ignore_depth < 0 {
+                out.push(ch);
+            }
+            i += 1;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn extract_office_or_pdf_text(ext: &str, magic_type: &str, bytes: &[u8]) -> (String, &'static str) {
+    // 1. PDF: run pdftotext, falling back to pdftoppm + tesseract for image-only scanned PDFs
+    if ext == "pdf" || magic_type == "PDF Document" || bytes.starts_with(b"%PDF-") {
+        if !bytes.starts_with(b"%PDF-") {
+            if let Ok(utf8) = std::str::from_utf8(bytes) {
+                return (utf8.trim().to_string(), "NOT_REQUIRED");
+            }
+            return (String::new(), "QUEUED");
+        }
+        let tmp_dir = std::env::temp_dir().join(format!("tracer_pdf_{}", Uuid::new_v4()));
+        let _ = fs::create_dir_all(&tmp_dir);
+        let pdf_path = tmp_dir.join("doc.pdf");
+        if fs::write(&pdf_path, bytes).is_ok() {
+            if let Ok(o) = std::process::Command::new("pdftotext")
+                .arg("-layout")
+                .arg(&pdf_path)
+                .arg("-")
+                .output()
+            {
+                if o.status.success() {
+                    let txt = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                    if !txt.is_empty() {
+                        let _ = fs::remove_dir_all(&tmp_dir);
+                        return (txt, "NOT_REQUIRED");
+                    }
+                }
+            }
+            // Image-only PDF fallback: rasterize pages via pdftoppm and OCR via tesseract
+            let page_prefix = tmp_dir.join("page");
+            if let Ok(o) = std::process::Command::new("pdftoppm")
+                .arg("-png")
+                .arg("-r")
+                .arg("200")
+                .arg(&pdf_path)
+                .arg(&page_prefix)
+                .output()
+            {
+                if o.status.success() {
+                    if let Ok(rd) = fs::read_dir(&tmp_dir) {
+                        let mut pages: Vec<_> = rd
+                            .flatten()
+                            .map(|e| e.path())
+                            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("png"))
+                            .collect();
+                        pages.sort();
+                        let mut ocr_buf = Vec::new();
+                        for p in pages.into_iter().take(25) {
+                            if let Ok(po) = std::process::Command::new("tesseract")
+                                .arg(&p)
+                                .arg("stdout")
+                                .arg("-l")
+                                .arg("eng")
+                                .output()
+                            {
+                                if po.status.success() {
+                                    let t = String::from_utf8_lossy(&po.stdout).trim().to_string();
+                                    if !t.is_empty() {
+                                        ocr_buf.push(t);
+                                    }
+                                }
+                            }
+                        }
+                        let _ = fs::remove_dir_all(&tmp_dir);
+                        if !ocr_buf.is_empty() {
+                            return (ocr_buf.join("\n\n"), "OCR_COMPLETED");
+                        }
+                        return (String::new(), "OCR_EMPTY");
+                    }
+                }
+            }
+        }
+        let _ = fs::remove_dir_all(&tmp_dir);
+        return (String::new(), "QUEUED");
+    }
+
+    // 2. OpenXML / OpenDocument ZIP containers (.docx, .xlsx, .pptx, .odt, .ods, .odp)
+    if bytes.starts_with(b"PK\x03\x04") {
+        if let Ok(mut z) = zip::ZipArchive::new(Cursor::new(bytes)) {
+            let mut parts = Vec::new();
+            for i in 0..z.len() {
+                if let Ok(mut f) = z.by_index(i) {
+                    let name = f.name().to_string();
+                    if name == "word/document.xml"
+                        || name == "xl/sharedStrings.xml"
+                        || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"))
+                        || name == "content.xml"
+                    {
+                        let mut xml = String::new();
+                        if f.read_to_string(&mut xml).is_ok() {
+                            let cleaned = strip_xml_to_text(&xml);
+                            if !cleaned.is_empty() {
+                                parts.push(cleaned);
+                            }
+                        }
+                    }
+                }
+            }
+            return (parts.join("\n\n"), "NOT_REQUIRED");
+        }
+    }
+
+    // 3. Plain UTF-8 text (e.g. text-based .xls/.doc templates)
+    if let Ok(utf8) = std::str::from_utf8(bytes) {
+        return (utf8.trim().to_string(), "NOT_REQUIRED");
+    }
+
+    // 4. Legacy OLE2 Office binaries (.doc, .xls, .ppt): use catdoc / xls2csv / catppt when installed
+    let tool = match ext {
+        "xls" => "xls2csv",
+        "ppt" => "catppt",
+        _ => "catdoc",
+    };
+    let tmp_path = std::env::temp_dir().join(format!("tracer_ole_{}.{}", Uuid::new_v4(), ext));
+    if fs::write(&tmp_path, bytes).is_ok() {
+        if let Ok(o) = std::process::Command::new(tool).arg(&tmp_path).output() {
+            let _ = fs::remove_file(&tmp_path);
+            if o.status.success() {
+                let txt = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                if !txt.is_empty() {
+                    return (txt, "NOT_REQUIRED");
+                }
+            }
+        } else {
+            let _ = fs::remove_file(&tmp_path);
+        }
+    }
+
+    // 5. Fallback printable ASCII extraction (never prepending internal filenames or paths)
+    let ascii_runs: String = bytes
+        .split(|b| !(*b == b'\n' || *b == b'\r' || *b == b'\t' || (*b >= 32 && *b <= 126)))
+        .map(|seg| String::from_utf8_lossy(seg).trim().to_string())
+        .filter(|s| s.len() >= 6 && s.chars().filter(|c| c.is_ascii_alphabetic()).count() >= 3)
+        .take(400)
+        .collect::<Vec<_>>()
+        .join("\n");
+    (ascii_runs, "NOT_REQUIRED")
+}
+
 fn mime_for_ext(ext: &str) -> &'static str {
     match ext {
         "eml" => "message/rfc822",
@@ -4640,6 +5005,8 @@ mod tests {
             })
             .unwrap();
         assert_eq!(media_hits.len(), 6);
+        // Audio/video files must have clean empty text_body (never synthetic internal path strings)
+        assert!(engine.get_document(&media_hits[0].doc_id).unwrap().unwrap().1.is_empty());
         // Audio/video files must never render static 300 DPI TIFF page images
         assert!(engine.render_document_image(&media_hits[0].doc_id).is_err());
 
