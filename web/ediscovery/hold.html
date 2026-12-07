@@ -16,19 +16,22 @@
       --muted: #6b7280;
       --accent: #059669;
       --accent-soft: #ecfdf5;
-      --indigo: #1e40af;
+      --blue: #1e40af;
+      --blue-soft: #eef2ff;
       --warn: #d97706;
       --warn-soft: #fffbeb;
       --danger: #dc2626;
       --danger-soft: #fef2f2;
+      --purple: #6d28d9;
+      --purple-soft: #f5f3ff;
       --radius: 12px;
-      --shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      --shadow: 0 4px 16px rgba(15,23,42,0.04);
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; height: 100%; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
     .app-frame { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
 
-    /* Unified Single-Row White Topbar (matches tracer Desk / Drop) */
+    /* Unified Single-Row White Topbar (matches tracer Desk) */
     .app-topbar {
       height: 54px;
       flex: 0 0 54px;
@@ -94,14 +97,15 @@
       display: flex;
       flex-direction: column;
       padding: 10px 6px;
-      gap: 6px;
+      gap: 4px;
       z-index: 25;
+      overflow-y: auto;
     }
     .rail-btn {
       border: none;
       background: transparent;
       border-radius: 10px;
-      padding: 10px 4px;
+      padding: 9px 4px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -109,23 +113,23 @@
       cursor: pointer;
       color: #475569;
       font: inherit;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 500;
       transition: all 0.14s ease;
       position: relative;
     }
-    .rail-btn svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .rail-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .rail-btn:hover { background: #f1f5f9; color: #0f172a; }
     .rail-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
     .rail-badge {
-      position: absolute; top: 4px; right: 6px;
-      font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px;
-      background: #e2e8f0; color: #334155; line-height: 16px;
+      position: absolute; top: 3px; right: 5px;
+      font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 999px;
+      background: #e2e8f0; color: #334155; line-height: 15px;
     }
-    .rail-btn.active .rail-badge { background: #bbf7d0; color: #047857; }
+    .rail-btn.active .rail-badge { background: #a7f3d0; color: #065f46; }
 
     .flyout-menu {
-      position: absolute; left: 78px; top: 0; bottom: 0; width: 260px;
+      position: absolute; left: 78px; top: 0; bottom: 0; width: 265px;
       background: var(--surface); border-right: 1px solid var(--border);
       box-shadow: 12px 0 32px rgba(15, 23, 42, 0.10);
       padding: 18px 16px; display: flex; flex-direction: column; gap: 6px;
@@ -141,70 +145,113 @@
       padding: 9px 10px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500;
       color: #334155; cursor: pointer; text-decoration: none; display: flex; align-items: center; justify-content: space-between;
     }
-    .flyout-link:hover { background: var(--accent-soft); color: #047857; }
+    .flyout-link:hover { background: var(--accent-soft); color: var(--accent); }
 
     /* Centered Scrollable Canvas */
-    .main-canvas { flex: 1; min-width: 0; overflow-y: auto; padding: 26px 28px 56px; }
-    .main { max-width: 1060px; width: 100%; margin: 0 auto; }
+    .main-canvas { flex: 1; min-width: 0; overflow-y: auto; padding: 24px 28px 56px; }
+    .main { max-width: 1140px; width: 100%; margin: 0 auto; }
     .topbar {
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 20px 24px; box-shadow: var(--shadow);
-      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px;
+      padding: 18px 22px; box-shadow: var(--shadow);
+      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
     }
-    .topbar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
-    .topbar p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
-    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
-    .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 9px 14px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 6px; }
+    .topbar h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
+    .topbar p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 8px 13px; border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.14s ease; }
     .btn:hover { border-color: #cbd5e1; background: #f8fafc; }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: #ffffff; box-shadow: 0 2px 8px rgba(5, 150, 105, 0.25); }
-    .btn-primary:hover { background: #047857; border-color: #047857; }
-    .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 6px; }
-    .btn-danger { color: var(--danger); border-color: #fecaca; background: #fff; }
-    .btn-danger:hover { background: var(--danger-soft); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(5,150,105,0.24); }
+    .btn-primary:hover { background: #047857; }
+    .btn-warn { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
+    .btn-warn:hover { background: #fef3c7; }
+    .btn-danger { border-color: #fecaca; color: #dc2626; background: #fff; }
+    .btn-danger:hover { background: #fef2f2; }
+    .btn-sm { padding: 5px 9px; font-size: 11.5px; border-radius: 6px; }
+    .btn-xs { padding: 3px 7px; font-size: 11px; border-radius: 6px; }
 
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 24px; }
-    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
-    .kpi-label { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-    .kpi-val { font-size: 28px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; }
-    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
-    .prog-track { height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 8px; }
-    .prog-fill { height: 100%; background: linear-gradient(90deg, #10b981, #059669); border-radius: 999px; transition: width 0.3s ease; }
+    /* KPI Strip */
+    .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; box-shadow: var(--shadow); }
+    .kpi-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .kpi-val { font-size: 23px; font-weight: 700; margin-top: 3px; color: var(--text); }
+    .kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+    .prog-track { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .prog-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.25s ease; }
 
+    /* Departure Alert Banner */
+    .alert-banner {
+      background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 10px;
+      padding: 12px 16px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12.5px;
+    }
+
+    /* Filter Bar */
+    .filter-bar { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; box-shadow: var(--shadow); }
+    .filter-bar input, .filter-bar select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 12px; background: #fff; color: var(--text); }
+    .filter-bar input { flex: 1; min-width: 190px; }
+
+    /* Cards & Tables */
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 18px; }
-    .card-hdr { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .card-hdr h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    .card-hdr { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .card-hdr h2 { margin: 0; font-size: 15px; font-weight: 700; }
     .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: #f8fafc; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-    td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); background: #f8fafc; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+    td { padding: 11px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
     tr:last-child td { border-bottom: none; }
-    tr:hover td { background: #f8fafc; }
+    .muted { color: var(--muted); }
 
-    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
-    .badge-ok { background: var(--accent-soft); color: #047857; }
-    .badge-warn { background: var(--warn-soft); color: #b45309; }
-    .badge-err { background: var(--danger-soft); color: #b91c1c; }
-    .badge-muted { background: #f1f5f9; color: #475569; }
+    /* Badges */
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
+    .badge-ok { background: var(--accent-soft); color: #047857; border-color: #a7f3d0; }
+    .badge-warn { background: var(--warn-soft); color: #b45309; border-color: #fde68a; }
+    .badge-err { background: var(--danger-soft); color: #b91c1c; border-color: #fecaca; }
+    .badge-blue { background: var(--blue-soft); color: #1d4ed8; border-color: #c7d2fe; }
+    .badge-purple { background: var(--purple-soft); color: #6d28d9; border-color: #ddd6fe; }
+    .badge-muted { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
     .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
-    .backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+    /* Template Cards */
+    .tpl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .tpl-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
+    .tpl-preview-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; font-size: 12px; color: #334155; line-height: 1.5; max-height: 96px; overflow: hidden; white-space: pre-wrap; }
+
+    /* Chip Toggle */
+    .chip-picker { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; }
+    .chip-toggle { border: 1px solid #cbd5e1; background: #fff; color: #334155; padding: 4px 10px; border-radius: 999px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+    .chip-toggle.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* Toast */
+    .toast-bar {
+      position: fixed; bottom: 22px; right: 24px; background: #0f172a; color: #ffffff;
+      padding: 10px 16px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+      box-shadow: 0 10px 26px rgba(15,23,42,0.24); z-index: 300; display: none;
+    }
+    .toast-bar.show { display: block; }
+
+    /* Modals */
+    .backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 120; padding: 16px; }
     .backdrop.hidden { display: none; }
-    .modal { background: #fff; border-radius: 14px; width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 48px rgba(15, 23, 42, 0.25); padding: 22px 24px; }
-    .modal-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-    .modal-hdr h3 { margin: 0; font-size: 17px; }
+    .modal { background: #fff; border-radius: 14px; width: 100%; max-width: 700px; max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 48px rgba(15,23,42,0.25); padding: 22px 24px; }
+    .modal.modal-lg { max-width: 820px; }
+    .modal-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9; }
+    .modal-hdr h3 { margin: 0; font-size: 16.5px; }
     .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .field { display: flex; flex-direction: column; gap: 5px; }
     .field.full { grid-column: 1 / -1; }
     .field label { font-size: 12px; font-weight: 600; color: #334155; }
-    .field input, .field select, .field textarea { width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 13px; }
-    .field input:focus, .field select:focus, .field textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12); }
+    .field input, .field select, .field textarea { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 12.5px; }
+    .portal-letter { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 18px; font-size: 13px; line-height: 1.6; color: #1e293b; white-space: pre-wrap; margin-bottom: 16px; }
 
-    @media (hover: none) and (pointer: coarse) {
-      .app-topbar { padding: 10px 14px; }
-      .topbar-sub { display: none; }
-      .context-strip { padding: 8px 14px; }
-      .main { padding: 16px 12px 32px; }
+    @media print {
+      .app-topbar, .icon-rail, .flyout-menu, .filter-bar, .actions, .btn, #hold-login-gate, .toast-bar { display: none !important; }
+      .app-frame, .app-body, .main-canvas { height: auto !important; overflow: visible !important; display: block !important; padding: 0 !important; }
+      .main { max-width: 100% !important; }
+      .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+    }
+    @media (max-width: 960px) {
       .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tpl-grid { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
     }
   </style>
@@ -224,6 +271,7 @@
       </form>
     </div>
   </div>
+
   <div class="app-frame">
     <!-- UNIFIED TOPBAR (matches tracer Desk) -->
     <header class="app-topbar">
@@ -254,7 +302,7 @@
     </header>
 
     <div class="app-body">
-      <!-- Slim 78px Left Icon Rail (matches tracer Desk) -->
+      <!-- Slim 78px Left Icon Rail (isolated hub; no Suite cross-links) -->
       <aside class="icon-rail" aria-label="tracer Hold Navigation">
         <button type="button" class="rail-btn nav-btn active" data-view="holds">
           <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -266,6 +314,21 @@
           <span>Custodians</span>
           <span id="nav-cust-cnt" class="rail-badge">0</span>
         </button>
+        <button type="button" class="rail-btn nav-btn" data-view="templates">
+          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Templates</span>
+          <span id="nav-tpl-cnt" class="rail-badge">0</span>
+        </button>
+        <button type="button" class="rail-btn nav-btn" data-view="surveys">
+          <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Surveys</span>
+          <span id="nav-surv-cnt" class="rail-badge">0</span>
+        </button>
+        <button type="button" class="rail-btn nav-btn" data-view="audit">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Audit Log</span>
+          <span id="nav-audit-cnt" class="rail-badge">0</span>
+        </button>
         <button type="button" class="rail-btn" data-flyout="hold-flyout-actions">
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
           <span>Actions</span>
@@ -275,186 +338,677 @@
       <!-- Flyout Panel: Actions -->
       <div id="hold-flyout-actions" class="flyout-menu hidden">
         <div class="flyout-heading">Preservation Actions</div>
-        <button type="button" class="flyout-link" onclick="document.getElementById('hold-flyout-actions').classList.add('hidden'); document.getElementById('btn-new-hold')?.click();"><span>+ Issue Legal Hold</span></button>
-        <button type="button" class="flyout-link" onclick="document.getElementById('hold-flyout-actions').classList.add('hidden'); document.getElementById('btn-export-hold-csv')?.click();"><span>Export Compliance CSV</span></button>
-        <button type="button" class="flyout-link" onclick="document.getElementById('hold-flyout-actions').classList.add('hidden'); document.getElementById('btn-remind-all')?.click();"><span>Remind All Pending</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); openNewHoldModal();"><span>+ Issue Legal Hold</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); openTemplateModal();"><span>+ New Notice Template</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); remindAllPending();"><span>Remind All Pending</span></button>
+        <div class="flyout-heading" style="margin-top:8px;">FRCP 37(e) Reports</div>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); exportComplianceCsv();"><span>Export Compliance CSV</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); exportAuditCsv();"><span>Export Audit Trail CSV</span></button>
+        <button type="button" class="flyout-link" onclick="closeFlyouts(); window.print();"><span>Print / Save Compliance PDF</span></button>
       </div>
 
       <div class="main-canvas">
-      <main class="main">
-      <section id="hold-no-access-card" class="card" style="display:none;max-width:620px;margin:48px auto;text-align:center;padding:36px 28px;">
-        <div style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:18px;margin-bottom:12px;">!</div>
-        <h2 style="margin:0 0 8px;font-size:19px;color:#0f172a;">No Active Matters Enabled for Your Account</h2>
-        <p class="muted" style="margin:0 0 20px;font-size:13.5px;line-height:1.55;">
-          Your account is not currently assigned to any active matters with <strong>tracer Hold</strong> enabled. Ask a Matter Administrator in <strong>tracer Discovery → Matter Admin</strong> to enable tracer Hold for your matter and grant your account access.
-        </p>
-        <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
-          <a href="/" class="btn btn-primary" style="text-decoration:none;">← Return to tracer Discovery</a>
-          <button type="button" class="btn" onclick="document.getElementById('hold-signout-btn')?.click();">Sign Out</button>
-        </div>
-      </section>
-
-      <div id="hold-workspace-body">
-      <div class="topbar">
-        <div>
-          <h1>Legal Hold Command Center</h1>
-          <p>Issue defensible preservation notices, track custodian acknowledgments, automate reminders, and export court-ready audit logs.</p>
-        </div>
-        <div class="actions">
-          <button type="button" id="btn-export-hold-csv" class="btn">Export Compliance CSV</button>
-          <button type="button" id="btn-new-hold" class="btn btn-primary">+ Issue Legal Hold</button>
-        </div>
-      </div>
-
-      <section class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">Active Legal Holds</div>
-          <div id="kpi-active" class="kpi-val">0</div>
-          <div class="kpi-sub">Defensible preservation active</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Custodians on Hold</div>
-          <div id="kpi-custodians" class="kpi-val">0</div>
-          <div class="kpi-sub">Across all active notices</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Acknowledgment Rate</div>
-          <div id="kpi-rate" class="kpi-val">0%</div>
-          <div class="prog-track"><div id="kpi-bar" class="prog-fill" style="width:0%;"></div></div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Pending / Escalated</div>
-          <div id="kpi-pending" class="kpi-val" style="color:var(--warn);">0</div>
-          <div class="kpi-sub">Awaiting custodian confirmation</div>
-        </div>
-      </section>
-
-      <div id="view-holds">
-        <section class="card">
-          <div class="card-hdr">
-            <h2>Active &amp; Released Legal Holds</h2>
-            <span class="muted" style="font-size:12px;">Click any hold to inspect custodian acknowledgments &amp; send reminders</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Hold Name &amp; Matter</th>
-                  <th>Status</th>
-                  <th>Acknowledgment Progress</th>
-                  <th>Reminder Cadence</th>
-                  <th>Issued</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="holds-tbody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section id="selected-hold-card" class="card" style="display:none;">
-          <div class="card-hdr">
-            <div>
-              <h2 id="sel-hold-title">Hold Details</h2>
-              <div id="sel-hold-sub" class="muted" style="font-size:12px;margin-top:2px;"></div>
+        <main class="main">
+          <!-- Restricted Access Disclaimer -->
+          <section id="hold-no-access-card" class="card" style="display:none;max-width:620px;margin:48px auto;text-align:center;padding:36px 28px;">
+            <div style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:18px;margin-bottom:12px;">!</div>
+            <h2 style="margin:0 0 8px;font-size:19px;color:#0f172a;">No Active Matters Enabled for Your Account</h2>
+            <p class="muted" style="margin:0 0 20px;font-size:13.5px;line-height:1.55;">
+              Your account is not currently assigned to any active matters with <strong>tracer Hold</strong> enabled. Ask a Matter Administrator to enable tracer Hold for your matter and grant your account access.
+            </p>
+            <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+              <button type="button" class="btn" onclick="document.getElementById('hold-signout-btn')?.click();">Sign Out</button>
             </div>
-            <div class="actions">
-              <button type="button" id="btn-remind-all" class="btn btn-sm">Remind Pending</button>
-              <button type="button" id="btn-release-hold" class="btn btn-sm btn-danger">Release Hold</button>
+          </section>
+
+          <div id="hold-workspace-body">
+            <!-- Top Header Card -->
+            <div class="topbar">
+              <div>
+                <h1 id="view-heading">Legal Hold Command Center</h1>
+                <p id="view-subtitle">Defensible FRCP 37(e) preservation notices, silent IT holds, custodian questionnaires, manager escalations, and immutable audit trails.</p>
+              </div>
+              <div class="actions">
+                <button type="button" id="btn-export-hold-csv" class="btn">Export Compliance CSV</button>
+                <button type="button" onclick="window.print()" class="btn">Print / PDF</button>
+                <button type="button" id="btn-new-hold" class="btn btn-primary">+ Issue Legal Hold</button>
+              </div>
+            </div>
+
+            <!-- Departing Custodian Offboarding Alert Banner -->
+            <div id="departure-alert-banner" class="alert-banner" style="display:none;">
+              <div id="departure-alert-text"></div>
+              <button type="button" class="btn btn-sm btn-danger" onclick="switchView('custodians'); $('cust-emp-filter').value='Departing / Terminated'; render();">Review Departing Custodians</button>
+            </div>
+
+            <!-- 5-Card KPI Strip -->
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">Active Holds</div>
+                <div id="kpi-active" class="kpi-val">0</div>
+                <div id="kpi-silent-sub" class="kpi-sub">0 Silent IT Holds</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Custodians on Hold</div>
+                <div id="kpi-custodians" class="kpi-val">0</div>
+                <div class="kpi-sub">Across active matter</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Acknowledgment Rate</div>
+                <div id="kpi-rate" class="kpi-val" style="color:var(--accent);">0%</div>
+                <div class="prog-track"><div id="kpi-bar" class="prog-fill" style="width:0%;"></div></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Pending / Escalated</div>
+                <div id="kpi-pending" class="kpi-val" style="color:var(--warn);">0</div>
+                <div class="kpi-sub">Awaiting confirmation</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Offboarding Alerts</div>
+                <div id="kpi-departing" class="kpi-val" style="color:var(--danger);">0</div>
+                <div class="kpi-sub">Departing custodians on hold</div>
+              </div>
+            </section>
+
+            <!-- VIEW 1: LEGAL HOLDS & SELECTED HOLD INSPECTOR -->
+            <div id="view-holds">
+              <section class="card">
+                <div class="card-hdr">
+                  <h2>Active &amp; Released Legal Holds</h2>
+                  <span class="muted" style="font-size:12px;">Select any hold to manage custodians, escalations, questionnaires, and IT preservation orders</span>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Hold Name &amp; Mode</th>
+                        <th>Status</th>
+                        <th>Acknowledgment Progress</th>
+                        <th>Reminders &amp; Escalation</th>
+                        <th>Issued</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="holds-tbody"></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section id="selected-hold-card" class="card" style="display:none;">
+                <div class="card-hdr">
+                  <div>
+                    <h2 id="sel-hold-title">Selected Hold</h2>
+                    <div id="sel-hold-sub" class="muted" style="font-size:12px;margin-top:2px;"></div>
+                  </div>
+                  <div class="actions">
+                    <button type="button" id="btn-add-custodian" class="btn btn-sm">+ Add Custodian</button>
+                    <button type="button" id="btn-remind-all" class="btn btn-sm">Remind All Pending</button>
+                    <button type="button" id="btn-release-hold" class="btn btn-sm btn-danger">Release Hold</button>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Custodian &amp; Manager</th>
+                        <th>HR Status</th>
+                        <th>Hold / Ack Status</th>
+                        <th>Questionnaire</th>
+                        <th>IT Data Sources</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="sel-custodians-tbody"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <!-- VIEW 2: CUSTODIANS DIRECTORY & OFFBOARDING MONITOR -->
+            <div id="view-custodians" style="display:none;">
+              <div class="filter-bar">
+                <input id="cust-search" type="text" placeholder="Search custodian name, email, department, or manager..." />
+                <select id="cust-emp-filter">
+                  <option value="all">All Employment Statuses</option>
+                  <option value="Active">Active</option>
+                  <option value="On Leave">On Leave</option>
+                  <option value="Departing / Terminated">Departing / Terminated</option>
+                </select>
+                <select id="cust-ack-filter">
+                  <option value="all">All Ack Statuses</option>
+                  <option value="Acknowledged">Acknowledged</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Escalated">Escalated</option>
+                  <option value="Silent IT Hold">Silent IT Hold</option>
+                </select>
+              </div>
+              <section class="card">
+                <div class="card-hdr">
+                  <h2>Custodian Directory &amp; Offboarding Monitor</h2>
+                  <span class="muted" style="font-size:12px;">Change HR status to flag departing custodians before laptops or mailboxes are recycled</span>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Custodian</th>
+                        <th>Department &amp; Manager</th>
+                        <th>HR Status</th>
+                        <th>Assigned Hold</th>
+                        <th>Ack &amp; Survey</th>
+                        <th>IT Preservation</th>
+                      </tr>
+                    </thead>
+                    <tbody id="all-custodians-tbody"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <!-- VIEW 3: REUSABLE NOTICE & RELEASE TEMPLATE LIBRARY -->
+            <div id="view-templates" style="display:none;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+                <div style="font-size:13px;color:#475569;">Manage reusable Initial Hold, Reminder, Escalation, Silent IT Order, and Release templates with merge fields.</div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="openTemplateModal()">+ New Template</button>
+              </div>
+              <div id="templates-grid" class="tpl-grid"></div>
+            </div>
+
+            <!-- VIEW 4: CUSTODIAN QUESTIONNAIRES & DATA SOURCE INTERVIEWS -->
+            <div id="view-surveys" style="display:none;">
+              <section class="card">
+                <div class="card-hdr">
+                  <h2>Custodian Preservation Questionnaires &amp; Data Interviews</h2>
+                  <span id="survey-summary-badge" class="badge badge-ok">0 Completed</span>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Custodian &amp; Hold</th>
+                        <th>Submitted</th>
+                        <th>Reported Data Locations</th>
+                        <th>Personal Devices / Messaging</th>
+                        <th>Additional Custodians / Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody id="surveys-tbody"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <!-- VIEW 5: IMMUTABLE FRCP 37(e) AUDIT LOG -->
+            <div id="view-audit" style="display:none;">
+              <div class="filter-bar">
+                <input id="audit-search" type="text" placeholder="Filter audit log by action, custodian, hold ID, or actor..." />
+                <select id="audit-action-filter">
+                  <option value="all">All Event Types</option>
+                  <option value="HOLD_ISSUED">Hold Issued</option>
+                  <option value="ACKNOWLEDGED">Acknowledged</option>
+                  <option value="QUESTIONNAIRE_SUBMITTED">Questionnaire Submitted</option>
+                  <option value="REMINDER_SENT">Reminder Sent</option>
+                  <option value="ESCALATED_TO_MANAGER">Escalated to Manager</option>
+                  <option value="IT_PRESERVATION_UPDATED">IT Preservation Updated</option>
+                  <option value="DEPARTURE_FLAGGED">Departure Flagged</option>
+                  <option value="HOLD_RELEASED">Hold Released</option>
+                </select>
+                <button type="button" class="btn btn-sm" onclick="exportAuditCsv()">Export Audit CSV</button>
+              </div>
+              <section class="card">
+                <div class="card-hdr">
+                  <h2>FRCP 37(e) Defensible Preservation Audit Trail</h2>
+                  <span id="audit-total-badge" class="badge badge-blue">0 Events</span>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>Timestamp</th><th>Event Type</th><th>Hold ID</th><th>Custodian</th><th>Actor</th><th>Details</th></tr>
+                    </thead>
+                    <tbody id="audit-tbody"></tbody>
+                  </table>
+                </div>
+              </section>
             </div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Custodian</th>
-                  <th>Department</th>
-                  <th>Status</th>
-                  <th>Acknowledged At / IP</th>
-                  <th>Reminders</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="sel-custodians-tbody"></tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-
-      <div id="view-custodians" style="display:none;">
-        <section class="card">
-          <div class="card-hdr">
-            <h2>360° Custodian Preservation Directory</h2>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Custodian</th><th>Email</th><th>Department</th><th>Active Hold</th><th>Status</th><th>Last Action</th></tr>
-              </thead>
-              <tbody id="all-custodians-tbody"></tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-      </div>
-    </main>
+        </main>
       </div>
     </div>
   </div>
 
-  <!-- ISSUE NEW LEGAL HOLD MODAL -->
+  <!-- MODAL 1: ISSUE NEW LEGAL HOLD -->
   <div id="new-hold-modal" class="backdrop hidden">
     <div class="modal">
       <div class="modal-hdr">
         <h3>Issue New Legal Hold Notice</h3>
-        <button type="button" id="close-new-hold" class="btn btn-sm">&times;</button>
+        <button type="button" class="btn btn-sm" onclick="closeModal('new-hold-modal')">&times;</button>
       </div>
       <form id="new-hold-form" class="form-grid">
         <div class="field full">
-          <label>Hold Title *</label>
-          <input id="nh-title" type="text" placeholder="e.g., Enron Energy Trading Preservation Hold" required />
+          <label>Hold Name / Matter Preservation Title *</label>
+          <input id="nh-title" type="text" placeholder="e.g., SEC Inquiry — Q3 Financial Controls Preservation" required />
         </div>
         <div class="field">
-          <label>Linked Matter #</label>
-          <input id="nh-matter" type="text" value="1001" placeholder="e.g., 1001" />
+          <label>Hold Mode</label>
+          <select id="nh-mode">
+            <option value="Standard">Standard Custodian Notice</option>
+            <option value="Silent">Silent Hold (IT-Only Preservation)</option>
+          </select>
         </div>
         <div class="field">
-          <label>Auto-Reminder Cadence</label>
+          <label>Notice Template</label>
+          <select id="nh-template"></select>
+        </div>
+        <div class="field">
+          <label>Automated Reminder Cadence</label>
           <select id="nh-cadence">
-            <option value="Every 7 Days">Every 7 Days (Recommended)</option>
-            <option value="Every 3 Days">Every 3 Days (Urgent)</option>
+            <option value="Every 7 Days">Every 7 Days</option>
             <option value="Every 14 Days">Every 14 Days</option>
-            <option value="Manual Only">Manual Only</option>
+            <option value="Monthly">Monthly</option>
+            <option value="None (Silent Hold)">None (Silent Hold)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Manager Escalation Threshold</label>
+          <select id="nh-escalate-after">
+            <option value="2">Escalate after 2 missed reminders</option>
+            <option value="3">Escalate after 3 missed reminders</option>
+            <option value="1">Escalate after 1 missed reminder</option>
           </select>
         </div>
         <div class="field full">
-          <label>Custodians (one per line: Name, Email, Department) *</label>
-          <textarea id="nh-custodians" rows="3" placeholder="Jeff Skilling, j.skilling@enron.com, Executive&#10;Ken Lay, k.lay@enron.com, Board" required></textarea>
+          <label>Include Custodian Preservation Questionnaire?</label>
+          <select id="nh-survey">
+            <option value="yes">Yes — Require data source &amp; personal device questionnaire on acknowledgment</option>
+            <option value="no">No — Simple notice acknowledgment only</option>
+          </select>
         </div>
         <div class="field full">
-          <label>Preservation Notice Body</label>
-          <textarea id="nh-body" rows="4">CONFIDENTIAL LEGAL HOLD NOTICE: You are required to immediately preserve all electronic and physical records, emails, Slack/Teams messages, spreadsheets, and documents related to this matter. Suspend all auto-deletion or routine purging until notified of formal release.</textarea>
+          <label>Custodians (one per line: Name, Email, Department, Direct Manager)</label>
+          <textarea id="nh-custodians" rows="4" placeholder="Jane Doe, jane.doe@company.com, Finance, VP Controller&#10;John Smith, john.smith@company.com, IT Ops, CIO" required></textarea>
         </div>
-        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;margin-top:6px;">
-          <button type="button" id="cancel-new-hold" class="btn">Cancel</button>
-          <button type="submit" class="btn btn-primary">Issue Legal Hold Notice</button>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;margin-top:4px;">
+          <button type="button" class="btn" onclick="closeModal('new-hold-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Issue Legal Hold</button>
         </div>
       </form>
     </div>
   </div>
 
+  <!-- MODAL 2: ADD CUSTODIAN TO EXISTING HOLD -->
+  <div id="add-cust-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3>Add Custodian to Hold</h3>
+        <button type="button" class="btn btn-sm" onclick="closeModal('add-cust-modal')">&times;</button>
+      </div>
+      <form id="add-cust-form" class="form-grid">
+        <div class="field"><label>Custodian Name *</label><input id="ac-name" type="text" required /></div>
+        <div class="field"><label>Work Email *</label><input id="ac-email" type="email" required /></div>
+        <div class="field"><label>Department</label><input id="ac-dept" type="text" placeholder="e.g., Finance" /></div>
+        <div class="field"><label>Direct Manager / Escalation Contact</label><input id="ac-mgr" type="text" placeholder="e.g., Chief Financial Officer" /></div>
+        <div class="field">
+          <label>Employment Status</label>
+          <select id="ac-emp">
+            <option value="Active">Active</option>
+            <option value="On Leave">On Leave</option>
+            <option value="Departing / Terminated">Departing / Terminated</option>
+          </select>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal('add-cust-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Custodian</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: CUSTODIAN PORTAL PREVIEW & ONE-CLICK ACKNOWLEDGMENT + QUESTIONNAIRE -->
+  <div id="portal-modal" class="backdrop hidden">
+    <div class="modal modal-lg">
+      <div class="modal-hdr">
+        <div>
+          <h3 id="portal-title">Custodian Portal Preview</h3>
+          <div id="portal-sub" class="muted" style="font-size:12px;margin-top:2px;"></div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="closeModal('portal-modal')">&times;</button>
+      </div>
+      <div id="portal-letter" class="portal-letter"></div>
+      <form id="portal-ack-form" class="form-grid">
+        <div id="portal-survey-section" class="field full" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;">
+          <div style="font-weight:700;font-size:13px;margin-bottom:10px;color:#0f172a;">Custodian Data Source Questionnaire</div>
+          <div class="form-grid">
+            <div class="field full">
+              <label>Where do you store documents or communications related to this matter?</label>
+              <div id="portal-sources-picker" class="chip-picker"></div>
+            </div>
+            <div class="field">
+              <label>Personal Devices / Non-Corporate Messaging Used?</label>
+              <select id="ps-personal">
+                <option value="No — Corporate systems only">No — Corporate systems only</option>
+                <option value="Yes — Personal phone / SMS / WhatsApp">Yes — Personal phone / SMS / WhatsApp</option>
+                <option value="Yes — Personal email or cloud drive">Yes — Personal email or cloud drive</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Other Potential Custodians Identified</label>
+              <input id="ps-others" type="text" placeholder="e.g., Regional Controller, External Auditor" />
+            </div>
+            <div class="field full">
+              <label>Custodian Notes / Preservation Questions</label>
+              <textarea id="ps-notes" rows="2" placeholder="Optional details about local archives, shared drives, or legacy laptops..."></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;">
+          <span class="muted" style="font-size:11.5px;">Submitting records a timestamped FRCP 37(e) acknowledgment &amp; audit trail entry.</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn" onclick="closeModal('portal-modal')">Close</button>
+            <button type="submit" class="btn btn-primary">Submit Formal Acknowledgment</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: IT PRESERVATION & DATA SOURCES -->
+  <div id="it-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <div>
+          <h3 id="it-modal-title">IT In-Place Preservation &amp; Data Sources</h3>
+          <div id="it-modal-sub" class="muted" style="font-size:12px;margin-top:2px;"></div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="closeModal('it-modal')">&times;</button>
+      </div>
+      <form id="it-form" class="form-grid">
+        <div class="field full">
+          <label>Preserved Data Sources</label>
+          <div id="it-sources-picker" class="chip-picker"></div>
+        </div>
+        <div class="field">
+          <label>IT Preservation Status</label>
+          <select id="it-status">
+            <option value="Pending">Pending IT Action</option>
+            <option value="In-Place Active">In-Place Hold Active</option>
+            <option value="Collected">Forensically Collected</option>
+            <option value="Released">Hold Released by IT</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>IT Ticket / Reference ID</label>
+          <input id="it-ticket" type="text" placeholder="e.g., IT-HOLD-4092" />
+        </div>
+        <div class="field full">
+          <label>IT Preservation Notes</label>
+          <textarea id="it-notes" rows="2" placeholder="e.g., M365 Litigation Hold applied; laptop image scheduled before offboarding."></textarea>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal('it-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save IT Preservation Status</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: CREATE / EDIT NOTICE TEMPLATE -->
+  <div id="tpl-modal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3 id="tpl-modal-title">Create Notice Template</h3>
+        <button type="button" class="btn btn-sm" onclick="closeModal('tpl-modal')">&times;</button>
+      </div>
+      <form id="tpl-form" class="form-grid">
+        <input id="tpl-id" type="hidden" />
+        <div class="field"><label>Template Name *</label><input id="tpl-name" type="text" placeholder="e.g., SEC Inquiry — Initial Notice" required /></div>
+        <div class="field">
+          <label>Template Type</label>
+          <select id="tpl-type">
+            <option value="Initial Notice">Initial Hold Notice</option>
+            <option value="Reminder">Reminder Notice</option>
+            <option value="Escalation">Manager Escalation</option>
+            <option value="Silent IT Order">Silent Hold (IT Order)</option>
+            <option value="Release Letter">Formal Release Letter</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label>Subject Line *</label>
+          <input id="tpl-subject" type="text" placeholder="MANDATORY LEGAL HOLD NOTICE — {{HoldTitle}}" required />
+        </div>
+        <div class="field full">
+          <label>Notice Body * (Tokens: {{CustodianName}}, {{MatterName}}, {{MatterCode}}, {{HoldTitle}}, {{IssuingCounsel}}, {{EffectiveDate}})</label>
+          <textarea id="tpl-body" rows="8" required></textarea>
+        </div>
+        <div class="field full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal('tpl-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Template</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-bar" class="toast-bar"></div>
+
   <script>
-    const KEY = 'tracer_legal_holds_v1';
-    const MATTERS_KEY = 'tracer_shared_matters_v1';
+    const HOLDS_KEY = 'tracer_legal_holds_v2';
+    const LEGACY_KEY = 'tracer_legal_holds_v1';
+    const TPL_KEY = 'tracer_hold_templates_v1';
+    const AUDIT_KEY = 'tracer_hold_audit_v1';
+    const DATA_SOURCES = ['Email / M365', 'Laptop / Endpoint', 'Mobile / SMS', 'Slack / Teams', 'Cloud Drive', 'Paper / Physical'];
+
     const $ = (id) => document.getElementById(id);
+    const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
     let selectedHoldId = null;
     let activeMatterCode = '1004';
     let _apiMatters = [];
     let _mattersChecked = false;
+    let _activeView = 'holds';
+    let _currentUser = { email: 'admin@tracer.local', name: 'System Administrator', role: 'Admin' };
+    let _portalCtx = null; // { holdId, custIdx }
+    let _itCtx = null; // { holdId, custIdx }
+    let _portalSelectedSources = new Set();
+    let _itSelectedSources = new Set();
 
-    function loadMatters() {
-      return Array.isArray(_apiMatters) ? _apiMatters : [];
+    function showToast(msg) {
+      const el = $('toast-bar');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2800);
     }
+    function closeModal(id) { $(id)?.classList.add('hidden'); }
+    function closeFlyouts() { document.querySelectorAll('.flyout-menu').forEach((f) => f.classList.add('hidden')); }
+
+    // -------------------------------------------------------------------------
+    // Default Notice Templates & Audit Log Helpers
+    // -------------------------------------------------------------------------
+    const DEFAULT_TEMPLATES = [
+      {
+        id: 'TPL-SEC',
+        name: 'SEC / Regulatory Inquiry — Initial Hold',
+        type: 'Initial Notice',
+        subject: 'PRIVILEGED & CONFIDENTIAL: Legal Hold Notice — {{HoldTitle}}',
+        body: 'Dear {{CustodianName}},\n\nYou are receiving this mandatory Legal Hold Notice in connection with Matter #{{MatterCode}} ({{MatterName}}). Effective {{EffectiveDate}}, you must immediately suspend all routine deletion, archiving, or modification of electronic and physical records related to {{HoldTitle}}.\n\nThis obligation applies to corporate email, laptops, shared drives, Slack/Teams messages, cloud storage, and any personal devices used for work. Please complete the preservation questionnaire and submit your formal acknowledgment below.\n\nRegards,\n{{IssuingCounsel}}',
+      },
+      {
+        id: 'TPL-LIT',
+        name: 'General Commercial Litigation — Initial Hold',
+        type: 'Initial Notice',
+        subject: 'ACTION REQUIRED: Litigation Preservation Notice — {{HoldTitle}}',
+        body: 'Dear {{CustodianName}},\n\nLegal Counsel has issued a formal litigation hold for Matter #{{MatterCode}} ({{MatterName}}). Please preserve all documents, spreadsheets, emails, chat threads, and notes relating to {{HoldTitle}} created or received on or before {{EffectiveDate}}.\n\nDo not delete, overwrite, or dispose of any potentially relevant records until you receive a written Legal Hold Release from Legal.\n\nSincerely,\n{{IssuingCounsel}}',
+      },
+      {
+        id: 'TPL-SILENT',
+        name: 'Silent Hold — IT Preservation Order',
+        type: 'Silent IT Order',
+        subject: 'CONFIDENTIAL IT DIRECTIVE: Silent In-Place Hold — {{HoldTitle}}',
+        body: 'CONFIDENTIAL — DO NOT NOTIFY CUSTODIAN\n\nIT Security / Administrators: Effective {{EffectiveDate}}, apply an immediate silent in-place litigation hold on all mailboxes, OneDrive/Google Drive accounts, Slack/Teams archives, and endpoint backups for {{CustodianName}} under Matter #{{MatterCode}} ({{MatterName}}).\n\nConfirm completion in tracer Hold IT Preservation Tracking.\n\nAuthorized by: {{IssuingCounsel}}',
+      },
+      {
+        id: 'TPL-ESC',
+        name: 'Manager Escalation Notice',
+        type: 'Escalation',
+        subject: 'ESCALATION REQUIRED: Unacknowledged Legal Hold — {{CustodianName}}',
+        body: 'Dear Manager,\n\n{{CustodianName}} has not yet acknowledged the mandatory Legal Hold Notice issued for Matter #{{MatterCode}} ({{HoldTitle}}) despite multiple automated reminders. Under FRCP 37(e), prompt custodian confirmation is required to maintain defensible preservation.\n\nPlease instruct {{CustodianName}} to complete acknowledgment immediately.\n\nThank you,\n{{IssuingCounsel}}',
+      },
+      {
+        id: 'TPL-REL',
+        name: 'Formal Legal Hold Release Letter',
+        type: 'Release Letter',
+        subject: 'LEGAL HOLD RELEASED — {{HoldTitle}}',
+        body: 'Dear {{CustodianName}},\n\nEffective {{EffectiveDate}}, the Legal Hold previously issued for Matter #{{MatterCode}} ({{HoldTitle}}) has been formally released. Unless you are subject to another active legal hold, you may resume standard records retention practices for materials solely covered by this matter.\n\nRegards,\n{{IssuingCounsel}}',
+      },
+    ];
+
+    function loadTemplates() {
+      try {
+        const raw = localStorage.getItem(TPL_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length) return parsed;
+        }
+      } catch {}
+      return DEFAULT_TEMPLATES.map((t) => ({ ...t }));
+    }
+    function saveTemplates(list) { try { localStorage.setItem(TPL_KEY, JSON.stringify(list)); } catch {} }
+
+    function loadAuditLog() {
+      try {
+        const raw = localStorage.getItem(AUDIT_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return [
+        {
+          id: 'AUD-1',
+          matter: activeMatterCode || '1004',
+          ts: new Date(Date.now() - 86400000 * 2).toISOString(),
+          action: 'HOLD_ISSUED',
+          holdId: 'HOLD-1001',
+          custodian: '3 Custodians',
+          actor: 'admin@tracer.local',
+          details: 'Issued initial SEC / Regulatory preservation notice with 7-day reminder cadence.',
+        },
+        {
+          id: 'AUD-2',
+          matter: activeMatterCode || '1004',
+          ts: new Date(Date.now() - 86400000).toISOString(),
+          action: 'ACKNOWLEDGED',
+          holdId: 'HOLD-1001',
+          custodian: 'Jeff Skilling',
+          actor: 'j.skilling@enron.com',
+          details: 'Custodian formally acknowledged hold and submitted data source questionnaire.',
+        },
+      ];
+    }
+    function recordAudit(action, holdId, custodian, details) {
+      const list = loadAuditLog();
+      list.unshift({
+        id: `AUD-${Date.now()}`,
+        matter: String(activeMatterCode),
+        ts: new Date().toISOString(),
+        action,
+        holdId: holdId || '—',
+        custodian: custodian || '—',
+        actor: _currentUser?.email || 'admin@tracer.local',
+        details,
+      });
+      try { localStorage.setItem(AUDIT_KEY, JSON.stringify(list)); } catch {}
+    }
+
+    function loadHolds() {
+      try {
+        const raw = localStorage.getItem(HOLDS_KEY);
+        if (raw) return JSON.parse(raw);
+        const legacy = localStorage.getItem(LEGACY_KEY);
+        if (legacy) {
+          const parsed = JSON.parse(legacy);
+          if (Array.isArray(parsed) && parsed.some((h) => String(h.matter) === String(activeMatterCode))) {
+            return parsed.map((h) => ({
+              ...h,
+              mode: h.mode || 'Standard',
+              templateId: h.templateId || 'TPL-SEC',
+              escalateAfter: h.escalateAfter || 2,
+              requireSurvey: h.requireSurvey !== false,
+              custodians: (h.custodians || []).map((c) => ({
+                ...c,
+                manager: c.manager || 'General Counsel',
+                empStatus: c.empStatus || 'Active',
+                itStatus: c.itStatus || 'In-Place Active',
+                itSources: Array.isArray(c.itSources) ? c.itSources : ['Email / M365', 'Laptop / Endpoint'],
+                itTicket: c.itTicket || '',
+                itNotes: c.itNotes || '',
+                survey: c.survey || null,
+                escalatedAt: c.escalatedAt || '',
+              })),
+            }));
+          }
+        }
+      } catch {}
+      const seedMatter = activeMatterCode || '1004';
+      return [
+        {
+          id: 'HOLD-1001',
+          title: 'SEC Inquiry — Off-Balance-Sheet & Financial Controls Preservation',
+          matter: seedMatter,
+          mode: 'Standard',
+          templateId: 'TPL-SEC',
+          status: 'Active',
+          cadence: 'Every 7 Days',
+          escalateAfter: 2,
+          requireSurvey: true,
+          issuedAt: new Date(Date.now() - 86400000 * 2).toLocaleDateString(),
+          custodians: [
+            {
+              name: 'Jeff Skilling', email: 'j.skilling@enron.com', dept: 'Executive', manager: 'Board of Directors',
+              empStatus: 'Active', status: 'Acknowledged', ackAt: new Date(Date.now() - 86400000).toLocaleString(),
+              ip: '10.24.8.14', reminders: 0, escalatedAt: '',
+              itStatus: 'In-Place Active', itSources: ['Email / M365', 'Laptop / Endpoint', 'Mobile / SMS'], itTicket: 'IT-4012', itNotes: 'M365 litigation hold enabled.',
+              survey: { submittedAt: new Date(Date.now() - 86400000).toLocaleString(), sources: ['Email / M365', 'Laptop / Endpoint'], personal: 'No — Corporate systems only', others: 'Andy Fastow, Rick Causey', notes: 'Executive assistant also maintains calendar archives.' },
+            },
+            {
+              name: 'Ken Lay', email: 'k.lay@enron.com', dept: 'Board', manager: 'Audit Committee Chair',
+              empStatus: 'Active', status: 'Pending', ackAt: '', ip: '', reminders: 1, escalatedAt: '',
+              itStatus: 'In-Place Active', itSources: ['Email / M365', 'Cloud Drive'], itTicket: 'IT-4013', itNotes: '',
+              survey: null,
+            },
+            {
+              name: 'Andy Fastow', email: 'a.fastow@enron.com', dept: 'Finance', manager: 'Ken Lay (CEO)',
+              empStatus: 'Departing / Terminated', status: 'Escalated', ackAt: '', ip: '', reminders: 2, escalatedAt: new Date().toLocaleDateString(),
+              itStatus: 'Pending', itSources: ['Email / M365', 'Laptop / Endpoint', 'Slack / Teams'], itTicket: 'IT-4014', itNotes: 'Priority offboarding image required before laptop wipe.',
+              survey: null,
+            },
+          ],
+        },
+        {
+          id: 'HOLD-1002',
+          title: 'Silent IT Hold — LJM2 Treasury & Trading Desk Archives',
+          matter: seedMatter,
+          mode: 'Silent',
+          templateId: 'TPL-SILENT',
+          status: 'Active',
+          cadence: 'None (Silent Hold)',
+          escalateAfter: 2,
+          requireSurvey: false,
+          issuedAt: new Date().toLocaleDateString(),
+          custodians: [
+            {
+              name: 'Ben Glisan', email: 'b.glisan@enron.com', dept: 'Treasury', manager: 'Andy Fastow',
+              empStatus: 'Active', status: 'Silent IT Hold', ackAt: '', ip: '', reminders: 0, escalatedAt: '',
+              itStatus: 'In-Place Active', itSources: ['Email / M365', 'Laptop / Endpoint', 'Cloud Drive'], itTicket: 'IT-4050', itNotes: 'Silent M365 & vault hold active.',
+              survey: null,
+            },
+          ],
+        },
+      ];
+    }
+    function saveHolds(h) { try { localStorage.setItem(HOLDS_KEY, JSON.stringify(h)); } catch {} }
+
+    // -------------------------------------------------------------------------
+    // Matter Sync & Strict Per-Matter / Per-User Access Control
+    // -------------------------------------------------------------------------
+    function loadMatters() { return Array.isArray(_apiMatters) ? _apiMatters : []; }
 
     async function syncLiveMatters(token, userObj) {
       if (!token) return;
@@ -463,12 +1017,7 @@
       const isPlatformAdmin = role.includes('admin') || role.includes('system');
       try {
         const res = await fetch('/api/matters', { headers: { Authorization: `Bearer ${token}` } });
-        if (!res.ok) {
-          _apiMatters = [];
-          _mattersChecked = true;
-          render();
-          return;
-        }
+        if (!res.ok) { _apiMatters = []; _mattersChecked = true; render(); return; }
         const list = await res.json();
         const activeList = Array.isArray(list) ? list.filter((m) => !m.archived) : [];
         const allowed = [];
@@ -496,6 +1045,7 @@
         }
         _apiMatters = allowed;
         _mattersChecked = true;
+        if (allowed.length && !allowed.some((m) => m.code === activeMatterCode)) activeMatterCode = allowed[0].code;
         render();
       } catch {
         _apiMatters = [];
@@ -510,10 +1060,7 @@
       const bodyWrap = $('hold-workspace-body');
       const matters = loadMatters();
       if (!matters.length) {
-        if (sel) {
-          sel.innerHTML = `<option value="">No enabled matters assigned</option>`;
-          sel.disabled = true;
-        }
+        if (sel) { sel.innerHTML = `<option value="">No enabled matters assigned</option>`; sel.disabled = true; }
         if (_mattersChecked) {
           if (noAccess) noAccess.style.display = 'block';
           if (bodyWrap) bodyWrap.style.display = 'none';
@@ -525,233 +1072,678 @@
       if (sel) {
         sel.disabled = false;
         if (!matters.some((m) => m.code === activeMatterCode)) activeMatterCode = matters[0].code;
-        sel.innerHTML = matters.map((m) => `<option value="${m.code}" ${m.code === activeMatterCode ? 'selected' : ''}>#${m.code} — ${m.name}</option>`).join('');
+        sel.innerHTML = matters.map((m) => `<option value="${escHtml(m.code)}" ${m.code === activeMatterCode ? 'selected' : ''}>#${escHtml(m.code)} — ${escHtml(m.name)}</option>`).join('');
       }
-      if ($('nh-matter')) $('nh-matter').value = activeMatterCode;
       return true;
     }
 
     $('matter-select')?.addEventListener('change', (e) => {
       activeMatterCode = e.target.value;
       selectedHoldId = null;
-      if ($('nh-matter')) $('nh-matter').value = activeMatterCode;
       render();
     });
 
-    function loadHolds() {
-      try {
-        const raw = localStorage.getItem(KEY);
-        if (raw) return JSON.parse(raw);
-      } catch {}
-      return [{
-        id: 'HOLD-1001',
-        title: 'Matter #1001 — File Type & Ingestion QA Preservation',
-        matter: '1001',
-        status: 'Active',
-        cadence: 'Every 7 Days',
-        issuedAt: new Date().toLocaleDateString(),
-        custodians: [
-          { name: 'Jeff Skilling', email: 'j.skilling@enron.com', dept: 'Executive', status: 'Acknowledged', ackAt: new Date().toLocaleString(), ip: '10.24.8.14', reminders: 0 },
-          { name: 'Ken Lay', email: 'k.lay@enron.com', dept: 'Board', status: 'Pending', ackAt: '', ip: '', reminders: 1 },
-          { name: 'Andy Fastow', email: 'a.fastow@enron.com', dept: 'Finance', status: 'Escalated', ackAt: '', ip: '', reminders: 2 },
-        ],
-      }];
+    function activeMatterName() {
+      return loadMatters().find((m) => m.code === activeMatterCode)?.name || `Matter #${activeMatterCode}`;
     }
-    function saveHolds(h) { try { localStorage.setItem(KEY, JSON.stringify(h)); } catch {} }
+
+    // -------------------------------------------------------------------------
+    // Master Render
+    // -------------------------------------------------------------------------
+    function ackBadgeCls(st) {
+      if (st === 'Acknowledged') return 'badge-ok';
+      if (st === 'Escalated') return 'badge-err';
+      if (st === 'Silent IT Hold') return 'badge-purple';
+      return 'badge-warn';
+    }
+    function empBadgeCls(st) {
+      if (st === 'Departing / Terminated') return 'badge-err';
+      if (st === 'On Leave') return 'badge-warn';
+      return 'badge-ok';
+    }
+    function itBadgeCls(st) {
+      if (st === 'In-Place Active' || st === 'Collected') return 'badge-ok';
+      if (st === 'Released') return 'badge-muted';
+      return 'badge-warn';
+    }
 
     function render() {
       renderMatterSelect();
       const allHolds = loadHolds();
-      const holds = allHolds.filter((h) => String(h.matter || '1001') === String(activeMatterCode));
+      const holds = allHolds.filter((h) => String(h.matter || activeMatterCode) === String(activeMatterCode));
       const activeHolds = holds.filter((h) => h.status === 'Active');
-      const allCust = holds.flatMap((h) => h.custodians.map((c) => ({ ...c, holdTitle: h.title, holdId: h.id, holdStatus: h.status })));
-      const ackCnt = allCust.filter((c) => c.status === 'Acknowledged').length;
-      const pendCnt = allCust.filter((c) => c.status !== 'Acknowledged' && c.holdStatus === 'Active').length;
-      const pct = allCust.length ? Math.round((ackCnt / allCust.length) * 100) : 0;
+      const silentCount = activeHolds.filter((h) => h.mode === 'Silent').length;
+      const allCust = holds.flatMap((h) => (h.custodians || []).map((c, idx) => ({ ...c, _idx: idx, holdTitle: h.title, holdId: h.id, holdStatus: h.status, holdMode: h.mode || 'Standard' })));
+      const nonSilent = allCust.filter((c) => c.holdMode !== 'Silent');
+      const ackCnt = nonSilent.filter((c) => c.status === 'Acknowledged').length;
+      const pendCnt = nonSilent.filter((c) => c.status !== 'Acknowledged' && c.holdStatus === 'Active').length;
+      const pct = nonSilent.length ? Math.round((ackCnt / nonSilent.length) * 100) : 100;
+      const departing = allCust.filter((c) => c.empStatus === 'Departing / Terminated' && c.holdStatus === 'Active');
+      const templates = loadTemplates();
+      const surveysCompleted = allCust.filter((c) => c.survey).length;
+      const auditLogs = loadAuditLog().filter((a) => String(a.matter || activeMatterCode) === String(activeMatterCode));
 
+      // KPIs & Rail Badges
       $('kpi-active').textContent = activeHolds.length;
+      $('kpi-silent-sub').textContent = `${silentCount} Silent IT Hold${silentCount === 1 ? '' : 's'}`;
       $('kpi-custodians').textContent = allCust.length;
       $('kpi-rate').textContent = `${pct}%`;
       $('kpi-bar').style.width = `${pct}%`;
       $('kpi-pending').textContent = pendCnt;
+      $('kpi-departing').textContent = departing.length;
+
       $('nav-holds-cnt').textContent = holds.length;
       $('nav-cust-cnt').textContent = allCust.length;
+      $('nav-tpl-cnt').textContent = templates.length;
+      $('nav-surv-cnt').textContent = surveysCompleted;
+      $('nav-audit-cnt').textContent = auditLogs.length;
+
+      // Offboarding Alert Banner
+      const depBanner = $('departure-alert-banner');
+      if (departing.length > 0) {
+        depBanner.style.display = 'flex';
+        $('departure-alert-text').innerHTML = `<strong>Offboarding Preservation Alert:</strong> ${departing.length} custodian(s) on active legal holds (${departing.map((d) => escHtml(d.name)).join(', ')}) are flagged <strong>Departing / Terminated</strong>. Verify IT in-place hold and endpoint collection before device recycle.`;
+      } else {
+        depBanner.style.display = 'none';
+      }
 
       if (!selectedHoldId && holds.length) selectedHoldId = holds[0].id;
+      if (selectedHoldId && !holds.some((h) => h.id === selectedHoldId)) selectedHoldId = holds[0]?.id || null;
 
-      $('holds-tbody').innerHTML = holds.map((h) => {
-        const a = h.custodians.filter((c) => c.status === 'Acknowledged').length;
-        const t = h.custodians.length || 1;
-        const p = Math.round((a / t) * 100);
+      renderHoldsTable(holds);
+      renderSelectedHold(holds.find((h) => h.id === selectedHoldId));
+      renderCustodiansDirectory(allCust);
+      renderTemplatesGrid(templates);
+      renderSurveysTable(allCust);
+      renderAuditTable(auditLogs);
+    }
+
+    function renderHoldsTable(holds) {
+      const tbody = $('holds-tbody');
+      if (!holds.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:26px;">No legal holds issued for Matter #${escHtml(activeMatterCode)} yet. Click <strong>+ Issue Legal Hold</strong> to create one.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = holds.map((h) => {
+        const custs = h.custodians || [];
+        const isSilent = h.mode === 'Silent';
+        const acked = custs.filter((c) => c.status === 'Acknowledged').length;
+        const p = isSilent ? 100 : (custs.length ? Math.round((acked / custs.length) * 100) : 0);
         return `
-          <tr style="cursor:pointer;${h.id === selectedHoldId ? 'background:#f0fdf4;' : ''}" data-select-hold="${h.id}">
-            <td><strong>${h.title}</strong><div class="muted" style="font-size:11.5px;">${h.id} · Matter #${h.matter || '—'}</div></td>
-            <td><span class="badge ${h.status === 'Active' ? 'badge-ok' : 'badge-muted'}"><span class="dot"></span>${h.status}</span></td>
-            <td style="min-width:160px;">
-              <div style="font-size:12px;font-weight:600;">${a} / ${h.custodians.length} (${p}%)</div>
-              <div class="prog-track"><div class="prog-fill" style="width:${p}%;"></div></div>
+          <tr style="cursor:pointer;${h.id === selectedHoldId ? 'background:#f0fdf4;' : ''}" onclick="selectHold('${escHtml(h.id)}')">
+            <td>
+              <strong>${escHtml(h.title)}</strong>
+              <div style="margin-top:3px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="muted" style="font-size:11.5px;">${escHtml(h.id)}</span>
+                <span class="badge ${isSilent ? 'badge-purple' : 'badge-blue'}" style="font-size:10px;padding:1px 7px;">${isSilent ? 'Silent IT Hold' : 'Standard Notice'}</span>
+                ${h.requireSurvey && !isSilent ? '<span class="badge badge-muted" style="font-size:10px;padding:1px 7px;">Questionnaire On</span>' : ''}
+              </div>
             </td>
-            <td>${h.cadence}</td>
-            <td>${h.issuedAt}</td>
-            <td><button type="button" class="btn btn-sm" data-select-hold="${h.id}">Inspect</button></td>
+            <td><span class="badge ${h.status === 'Active' ? 'badge-ok' : 'badge-muted'}"><span class="dot"></span>${escHtml(h.status)}</span></td>
+            <td style="min-width:160px;">
+              <div style="font-size:12px;font-weight:600;">${isSilent ? `${custs.length} IT-Preserved` : `${acked} / ${custs.length} (${p}%)`}</div>
+              <div class="prog-track"><div class="prog-fill" style="width:${p}%;${isSilent ? 'background:#6d28d9;' : ''}"></div></div>
+            </td>
+            <td style="font-size:12px;">
+              <div>${escHtml(h.cadence)}</div>
+              ${!isSilent ? `<div class="muted" style="font-size:11px;">Escalate after ${escHtml(h.escalateAfter || 2)} reminders</div>` : ''}
+            </td>
+            <td style="white-space:nowrap;">${escHtml(h.issuedAt)}</td>
+            <td><button type="button" class="btn btn-xs" onclick="event.stopPropagation(); selectHold('${escHtml(h.id)}')">Inspect</button></td>
           </tr>
         `;
       }).join('');
+    }
 
-      document.querySelectorAll('[data-select-hold]').forEach((el) => {
-        el.addEventListener('click', () => { selectedHoldId = el.dataset.selectHold; render(); });
-      });
+    function selectHold(id) { selectedHoldId = id; render(); }
 
-      const sel = holds.find((h) => h.id === selectedHoldId);
-      const selCard = $('selected-hold-card');
-      if (sel && selCard) {
-        selCard.style.display = 'block';
-        $('sel-hold-title').textContent = `${sel.id} — ${sel.title}`;
-        $('sel-hold-sub').textContent = `Matter #${sel.matter || '—'} · Status: ${sel.status} · Reminder Cadence: ${sel.cadence}`;
-        $('sel-custodians-tbody').innerHTML = sel.custodians.map((c, idx) => `
-          <tr>
-            <td><strong>${c.name}</strong><div class="muted" style="font-size:11.5px;">${c.email}</div></td>
-            <td>${c.dept || '—'}</td>
-            <td><span class="badge ${c.status === 'Acknowledged' ? 'badge-ok' : c.status === 'Escalated' ? 'badge-err' : 'badge-warn'}"><span class="dot"></span>${c.status}</span></td>
-            <td style="font-size:12px;">${c.ackAt ? `${c.ackAt}<div class="muted" style="font-size:11px;">IP: ${c.ip}</div>` : '<span class="muted">Awaiting signature</span>'}</td>
-            <td>${c.reminders || 0} sent</td>
-            <td style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${c.status !== 'Acknowledged' ? `<button type="button" class="btn btn-sm btn-ack-sim" data-idx="${idx}">Record Confirmation</button>` : ''}
-              <button type="button" class="btn btn-sm btn-copy-ack" data-idx="${idx}">Copy Notice Link</button>
-              ${c.status !== 'Acknowledged' ? `<button type="button" class="btn btn-sm btn-rem-one" data-idx="${idx}">Remind</button>` : ''}
-            </td>
-          </tr>
-        `).join('');
+    function renderSelectedHold(sel) {
+      const card = $('selected-hold-card');
+      if (!sel) { card.style.display = 'none'; return; }
+      card.style.display = 'block';
+      const isSilent = sel.mode === 'Silent';
+      $('sel-hold-title').textContent = `${sel.id} — ${sel.title}`;
+      $('sel-hold-sub').textContent = `Matter #${sel.matter} · ${isSilent ? 'Silent IT-Only Hold' : 'Standard Custodian Hold'} · Status: ${sel.status} · Cadence: ${sel.cadence}`;
+      $('btn-remind-all').style.display = (isSilent || sel.status !== 'Active') ? 'none' : 'inline-flex';
+      $('btn-release-hold').disabled = sel.status === 'Released';
 
-        $('sel-custodians-tbody').querySelectorAll('.btn-ack-sim').forEach((b) => {
-          b.addEventListener('click', () => {
-            const c = sel.custodians[Number(b.dataset.idx)];
-            c.status = 'Acknowledged';
-            c.ackAt = new Date().toLocaleString();
-            c.ip = window.location.hostname || '127.0.0.1';
-            saveHolds(allHolds); render();
-          });
-        });
-        $('sel-custodians-tbody').querySelectorAll('.btn-rem-one').forEach((b) => {
-          b.addEventListener('click', () => {
-            const c = sel.custodians[Number(b.dataset.idx)];
-            c.reminders = (c.reminders || 0) + 1;
-            if (c.reminders >= 2 && c.status !== 'Acknowledged') c.status = 'Escalated';
-            saveHolds(allHolds); render();
-          });
-        });
-        $('sel-custodians-tbody').querySelectorAll('.btn-copy-ack').forEach((b) => {
-          b.addEventListener('click', () => {
-            const c = sel.custodians[Number(b.dataset.idx)];
-            const url = `${window.location.origin}/hold.html?ack=${encodeURIComponent(sel.id)}&email=${encodeURIComponent(c.email)}`;
-            navigator.clipboard?.writeText(url).catch(() => {});
-            b.textContent = 'Copied!';
-            setTimeout(() => { b.textContent = 'Copy Notice Link'; }, 1500);
-          });
-        });
-      }
-
-      $('all-custodians-tbody').innerHTML = allCust.map((c) => `
+      $('sel-custodians-tbody').innerHTML = (sel.custodians || []).map((c, idx) => `
         <tr>
-          <td><strong>${c.name}</strong></td>
-          <td>${c.email}</td>
-          <td>${c.dept || '—'}</td>
-          <td>${c.holdTitle}</td>
-          <td><span class="badge ${c.status === 'Acknowledged' ? 'badge-ok' : c.status === 'Escalated' ? 'badge-err' : 'badge-warn'}">${c.status}</span></td>
-          <td class="muted" style="font-size:12px;">${c.ackAt || `${c.reminders || 0} reminder(s) sent`}</td>
+          <td>
+            <strong>${escHtml(c.name)}</strong>
+            <div class="muted" style="font-size:11.5px;">${escHtml(c.email)} · ${escHtml(c.dept || 'General')}</div>
+            <div style="font-size:11px;color:#475569;margin-top:2px;">Manager: <strong>${escHtml(c.manager || 'Unassigned')}</strong></div>
+          </td>
+          <td>
+            <span class="badge ${empBadgeCls(c.empStatus || 'Active')}">${escHtml(c.empStatus || 'Active')}</span>
+          </td>
+          <td>
+            <span class="badge ${ackBadgeCls(c.status)}"><span class="dot"></span>${escHtml(c.status)}</span>
+            <div class="muted" style="font-size:11px;margin-top:3px;">
+              ${c.ackAt ? `Ack: ${escHtml(c.ackAt)}` : `${c.reminders || 0} reminder(s)${c.escalatedAt ? ` · Escalated ${escHtml(c.escalatedAt)}` : ''}`}
+            </div>
+          </td>
+          <td>
+            ${isSilent ? '<span class="badge badge-muted">N/A (Silent)</span>' : (c.survey ? `<span class="badge badge-ok">Submitted</span><div class="muted" style="font-size:11px;margin-top:2px;">${escHtml((c.survey.sources || []).length)} source(s)</div>` : '<span class="badge badge-warn">Pending</span>')}
+          </td>
+          <td>
+            <span class="badge ${itBadgeCls(c.itStatus || 'Pending')}">${escHtml(c.itStatus || 'Pending')}</span>
+            <div class="muted" style="font-size:11px;margin-top:3px;">${escHtml((c.itSources || []).slice(0, 3).join(', ') || 'None')}</div>
+          </td>
+          <td>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              ${!isSilent ? `<button type="button" class="btn btn-xs" onclick="openPortalModal('${escHtml(sel.id)}', ${idx})">Portal / Ack</button>` : ''}
+              ${!isSilent && c.status !== 'Acknowledged' && sel.status === 'Active' ? `<button type="button" class="btn btn-xs" onclick="remindOne('${escHtml(sel.id)}', ${idx})">Remind</button>` : ''}
+              ${!isSilent && c.status !== 'Acknowledged' && sel.status === 'Active' ? `<button type="button" class="btn btn-xs btn-warn" onclick="escalateCustodian('${escHtml(sel.id)}', ${idx})">Escalate</button>` : ''}
+              <button type="button" class="btn btn-xs" onclick="openItModal('${escHtml(sel.id)}', ${idx})">IT Sources</button>
+            </div>
+          </td>
         </tr>
       `).join('');
     }
 
-    document.querySelectorAll('.nav-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        document.querySelectorAll('.nav-btn').forEach((x) => x.classList.remove('active'));
-        b.classList.add('active');
-        $('view-holds').style.display = b.dataset.view === 'holds' ? 'block' : 'none';
-        $('view-custodians').style.display = b.dataset.view === 'custodians' ? 'block' : 'none';
+    function renderCustodiansDirectory(allCust) {
+      const q = ($('cust-search')?.value || '').trim().toLowerCase();
+      const empF = $('cust-emp-filter')?.value || 'all';
+      const ackF = $('cust-ack-filter')?.value || 'all';
+      const filtered = allCust.filter((c) => {
+        if (empF !== 'all' && (c.empStatus || 'Active') !== empF) return false;
+        if (ackF !== 'all' && c.status !== ackF) return false;
+        if (!q) return true;
+        return `${c.name} ${c.email} ${c.dept} ${c.manager} ${c.holdTitle}`.toLowerCase().includes(q);
       });
+      $('all-custodians-tbody').innerHTML = filtered.map((c) => `
+        <tr>
+          <td><strong>${escHtml(c.name)}</strong><div class="muted" style="font-size:11.5px;">${escHtml(c.email)}</div></td>
+          <td><div>${escHtml(c.dept || 'General')}</div><div class="muted" style="font-size:11.5px;">Mgr: ${escHtml(c.manager || 'Unassigned')}</div></td>
+          <td>
+            <select class="btn btn-xs" style="padding:4px 6px;" onchange="updateEmploymentStatus('${escHtml(c.holdId)}', ${c._idx}, this.value)">
+              <option value="Active" ${(c.empStatus || 'Active') === 'Active' ? 'selected' : ''}>Active</option>
+              <option value="On Leave" ${c.empStatus === 'On Leave' ? 'selected' : ''}>On Leave</option>
+              <option value="Departing / Terminated" ${c.empStatus === 'Departing / Terminated' ? 'selected' : ''}>Departing / Terminated</option>
+            </select>
+          </td>
+          <td><div style="font-weight:600;">${escHtml(c.holdTitle)}</div><div class="muted" style="font-size:11px;">${escHtml(c.holdId)}</div></td>
+          <td>
+            <span class="badge ${ackBadgeCls(c.status)}">${escHtml(c.status)}</span>
+            ${c.survey ? '<span class="badge badge-ok" style="margin-left:4px;">Survey Done</span>' : ''}
+          </td>
+          <td>
+            <span class="badge ${itBadgeCls(c.itStatus || 'Pending')}">${escHtml(c.itStatus || 'Pending')}</span>
+            <button type="button" class="btn btn-xs" style="margin-left:4px;" onclick="openItModal('${escHtml(c.holdId)}', ${c._idx})">Edit IT</button>
+          </td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">No custodians match the current filter.</td></tr>';
+    }
+
+    function renderTemplatesGrid(templates) {
+      $('templates-grid').innerHTML = templates.map((t) => `
+        <div class="tpl-card">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div>
+              <div style="font-weight:700;font-size:14.5px;color:#0f172a;">${escHtml(t.name)}</div>
+              <div class="muted" style="font-size:11.5px;margin-top:2px;">Subject: ${escHtml(t.subject)}</div>
+            </div>
+            <span class="badge badge-blue">${escHtml(t.type)}</span>
+          </div>
+          <div class="tpl-preview-box">${escHtml(t.body)}</div>
+          <div style="display:flex;gap:6px;margin-top:auto;padding-top:6px;">
+            <button type="button" class="btn btn-xs" onclick="openTemplateModal('${escHtml(t.id)}')">Edit Template</button>
+            <button type="button" class="btn btn-xs btn-danger" onclick="deleteTemplate('${escHtml(t.id)}')">Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderSurveysTable(allCust) {
+      const done = allCust.filter((c) => c.survey);
+      $('survey-summary-badge').textContent = `${done.length} Completed`;
+      $('surveys-tbody').innerHTML = done.map((c) => `
+        <tr>
+          <td><strong>${escHtml(c.name)}</strong><div class="muted" style="font-size:11.5px;">${escHtml(c.holdId)} · ${escHtml(c.dept)}</div></td>
+          <td style="white-space:nowrap;font-size:12px;">${escHtml(c.survey.submittedAt || '—')}</td>
+          <td>${(c.survey.sources || []).map((s) => `<span class="badge badge-blue" style="margin:0 4px 4px 0;">${escHtml(s)}</span>`).join('') || '—'}</td>
+          <td style="font-size:12px;">${escHtml(c.survey.personal || '—')}</td>
+          <td style="font-size:12px;">
+            ${c.survey.others ? `<div><strong>Others:</strong> ${escHtml(c.survey.others)}</div>` : ''}
+            ${c.survey.notes ? `<div class="muted" style="margin-top:2px;">${escHtml(c.survey.notes)}</div>` : ''}
+          </td>
+        </tr>
+      `).join('') || '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:26px;">No custodian questionnaires submitted yet. Open any custodian\'s <strong>Portal / Ack</strong> view to preview and submit a survey.</td></tr>';
+    }
+
+    function renderAuditTable(auditLogs) {
+      const q = ($('audit-search')?.value || '').trim().toLowerCase();
+      const actF = $('audit-action-filter')?.value || 'all';
+      const filtered = auditLogs.filter((a) => {
+        if (actF !== 'all' && a.action !== actF) return false;
+        if (!q) return true;
+        return `${a.action} ${a.holdId} ${a.custodian} ${a.actor} ${a.details}`.toLowerCase().includes(q);
+      });
+      $('audit-total-badge').textContent = `${filtered.length} Event${filtered.length === 1 ? '' : 's'}`;
+      $('audit-tbody').innerHTML = filtered.map((a) => `
+        <tr>
+          <td style="white-space:nowrap;font-size:11.5px;color:#475569;">${escHtml(new Date(a.ts).toLocaleString())}</td>
+          <td><span class="badge ${a.action.includes('ESCALATED') || a.action.includes('DEPARTURE') ? 'badge-err' : (a.action === 'ACKNOWLEDGED' || a.action === 'QUESTIONNAIRE_SUBMITTED' ? 'badge-ok' : 'badge-blue')}">${escHtml(a.action)}</span></td>
+          <td style="font-family:ui-monospace,Consolas,monospace;font-size:11.5px;">${escHtml(a.holdId)}</td>
+          <td><strong>${escHtml(a.custodian)}</strong></td>
+          <td class="muted" style="font-size:12px;">${escHtml(a.actor)}</td>
+          <td style="font-size:12px;">${escHtml(a.details)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">No audit events match the current filter.</td></tr>';
+    }
+
+    // -------------------------------------------------------------------------
+    // Actions: Reminders, Escalations, Offboarding, Release, Modals
+    // -------------------------------------------------------------------------
+    function remindOne(holdId, custIdx) {
+      const all = loadHolds();
+      const h = all.find((x) => x.id === holdId);
+      const c = h?.custodians?.[custIdx];
+      if (!c) return;
+      c.reminders = (c.reminders || 0) + 1;
+      const thresh = Number(h.escalateAfter || 2);
+      if (c.reminders >= thresh && c.status !== 'Acknowledged') {
+        c.status = 'Escalated';
+        c.escalatedAt = new Date().toLocaleDateString();
+        recordAudit('ESCALATED_TO_MANAGER', h.id, c.name, `Auto-escalated to ${c.manager || 'Manager'} after ${c.reminders} unacknowledged reminder(s).`);
+        showToast(`Reminder #${c.reminders} sent — auto-escalated ${c.name} to ${c.manager || 'Manager'}`);
+      } else {
+        recordAudit('REMINDER_SENT', h.id, c.name, `Sent preservation reminder #${c.reminders} to ${c.email}.`);
+        showToast(`Sent reminder #${c.reminders} to ${c.name}`);
+      }
+      saveHolds(all);
+      render();
+    }
+
+    function escalateCustodian(holdId, custIdx) {
+      const all = loadHolds();
+      const h = all.find((x) => x.id === holdId);
+      const c = h?.custodians?.[custIdx];
+      if (!c) return;
+      c.status = 'Escalated';
+      c.escalatedAt = new Date().toLocaleDateString();
+      saveHolds(all);
+      recordAudit('ESCALATED_TO_MANAGER', h.id, c.name, `Manually escalated non-compliance to direct manager: ${c.manager || 'Supervisor'}.`);
+      render();
+      showToast(`Escalated ${c.name} to ${c.manager || 'Direct Manager'}`);
+    }
+
+    function remindAllPending() {
+      const all = loadHolds();
+      const h = all.find((x) => x.id === selectedHoldId);
+      if (!h || h.mode === 'Silent' || h.status !== 'Active') return;
+      let count = 0;
+      const thresh = Number(h.escalateAfter || 2);
+      h.custodians.forEach((c) => {
+        if (c.status !== 'Acknowledged') {
+          c.reminders = (c.reminders || 0) + 1;
+          count++;
+          if (c.reminders >= thresh) {
+            c.status = 'Escalated';
+            c.escalatedAt = new Date().toLocaleDateString();
+            recordAudit('ESCALATED_TO_MANAGER', h.id, c.name, `Batch reminder triggered manager escalation (${c.manager || 'Manager'}).`);
+          } else {
+            recordAudit('REMINDER_SENT', h.id, c.name, `Batch preservation reminder #${c.reminders} sent.`);
+          }
+        }
+      });
+      saveHolds(all);
+      render();
+      showToast(count ? `Sent reminders to ${count} pending custodian(s)` : 'All custodians on this hold have already acknowledged');
+    }
+
+    function updateEmploymentStatus(holdId, custIdx, nextStatus) {
+      const all = loadHolds();
+      const h = all.find((x) => x.id === holdId);
+      const c = h?.custodians?.[custIdx];
+      if (!c) return;
+      c.empStatus = nextStatus;
+      saveHolds(all);
+      if (nextStatus === 'Departing / Terminated') {
+        recordAudit('DEPARTURE_FLAGGED', h.id, c.name, `Custodian marked ${nextStatus} while under active hold. IT preservation alert raised.`);
+        showToast(`Offboarding alert flagged for ${c.name}`);
+      } else {
+        recordAudit('IT_PRESERVATION_UPDATED', h.id, c.name, `Employment status updated to ${nextStatus}.`);
+        showToast(`Updated HR status for ${c.name} to ${nextStatus}`);
+      }
+      render();
+    }
+
+    function renderMergedNotice(hold, cust) {
+      const tpls = loadTemplates();
+      const tpl = tpls.find((t) => t.id === hold.templateId) || tpls[0];
+      const map = {
+        '{{CustodianName}}': cust.name,
+        '{{MatterName}}': activeMatterName(),
+        '{{MatterCode}}': activeMatterCode,
+        '{{HoldTitle}}': hold.title,
+        '{{IssuingCounsel}}': _currentUser?.name || 'Office of General Counsel',
+        '{{EffectiveDate}}': hold.issuedAt || new Date().toLocaleDateString(),
+      };
+      let txt = `Subject: ${tpl.subject}\n\n${tpl.body}`;
+      Object.entries(map).forEach(([k, v]) => { txt = txt.split(k).join(v); });
+      return txt;
+    }
+
+    function renderPortalSourceChips() {
+      $('portal-sources-picker').innerHTML = DATA_SOURCES.map((s) =>
+        `<button type="button" class="chip-toggle ${_portalSelectedSources.has(s) ? 'selected' : ''}" onclick="togglePortalSource('${escHtml(s)}')">${escHtml(s)}</button>`
+      ).join('');
+    }
+    function togglePortalSource(s) {
+      if (_portalSelectedSources.has(s)) _portalSelectedSources.delete(s);
+      else _portalSelectedSources.add(s);
+      renderPortalSourceChips();
+    }
+
+    function openPortalModal(holdId, custIdx) {
+      const all = loadHolds();
+      const h = all.find((x) => x.id === holdId);
+      const c = h?.custodians?.[custIdx];
+      if (!h || !c) return;
+      _portalCtx = { holdId, custIdx };
+      $('portal-title').textContent = `Custodian Portal — ${c.name}`;
+      $('portal-sub').textContent = `${h.id} · ${h.title} · Status: ${c.status}`;
+      $('portal-letter').textContent = renderMergedNotice(h, c);
+      $('portal-survey-section').style.display = h.requireSurvey !== false ? 'block' : 'none';
+      _portalSelectedSources = new Set(c.survey?.sources || ['Email / M365', 'Laptop / Endpoint']);
+      renderPortalSourceChips();
+      $('ps-personal').value = c.survey?.personal || 'No — Corporate systems only';
+      $('ps-others').value = c.survey?.others || '';
+      $('ps-notes').value = c.survey?.notes || '';
+      $('portal-modal').classList.remove('hidden');
+    }
+
+    $('portal-ack-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!_portalCtx) return;
+      const all = loadHolds();
+      const h = all.find((x) => x.id === _portalCtx.holdId);
+      const c = h?.custodians?.[_portalCtx.custIdx];
+      if (!h || !c) return;
+      const now = new Date().toLocaleString();
+      c.status = 'Acknowledged';
+      c.ackAt = now;
+      c.ip = window.location.hostname || '127.0.0.1';
+      if (h.requireSurvey !== false) {
+        c.survey = {
+          submittedAt: now,
+          sources: Array.from(_portalSelectedSources),
+          personal: $('ps-personal').value,
+          others: $('ps-others').value.trim(),
+          notes: $('ps-notes').value.trim(),
+        };
+        recordAudit('QUESTIONNAIRE_SUBMITTED', h.id, c.name, `Reported sources: ${c.survey.sources.join(', ') || 'None'}; Personal devices: ${c.survey.personal}.`);
+      }
+      recordAudit('ACKNOWLEDGED', h.id, c.name, `Formal preservation acknowledgment recorded via Custodian Portal.`);
+      saveHolds(all);
+      closeModal('portal-modal');
+      render();
+      showToast(`Recorded formal acknowledgment for ${c.name}`);
     });
 
-    $('btn-new-hold').addEventListener('click', () => $('new-hold-modal').classList.remove('hidden'));
-    $('close-new-hold').addEventListener('click', () => $('new-hold-modal').classList.add('hidden'));
-    $('cancel-new-hold').addEventListener('click', () => $('new-hold-modal').classList.add('hidden'));
+    function renderItSourceChips() {
+      $('it-sources-picker').innerHTML = DATA_SOURCES.map((s) =>
+        `<button type="button" class="chip-toggle ${_itSelectedSources.has(s) ? 'selected' : ''}" onclick="toggleItSource('${escHtml(s)}')">${escHtml(s)}</button>`
+      ).join('');
+    }
+    function toggleItSource(s) {
+      if (_itSelectedSources.has(s)) _itSelectedSources.delete(s);
+      else _itSelectedSources.add(s);
+      renderItSourceChips();
+    }
+
+    function openItModal(holdId, custIdx) {
+      const all = loadHolds();
+      const h = all.find((x) => x.id === holdId);
+      const c = h?.custodians?.[custIdx];
+      if (!h || !c) return;
+      _itCtx = { holdId, custIdx };
+      $('it-modal-title').textContent = `IT Preservation — ${c.name}`;
+      $('it-modal-sub').textContent = `${h.id} · ${c.email} · HR Status: ${c.empStatus || 'Active'}`;
+      _itSelectedSources = new Set(c.itSources || ['Email / M365']);
+      renderItSourceChips();
+      $('it-status').value = c.itStatus || 'Pending';
+      $('it-ticket').value = c.itTicket || '';
+      $('it-notes').value = c.itNotes || '';
+      $('it-modal').classList.remove('hidden');
+    }
+
+    $('it-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!_itCtx) return;
+      const all = loadHolds();
+      const h = all.find((x) => x.id === _itCtx.holdId);
+      const c = h?.custodians?.[_itCtx.custIdx];
+      if (!h || !c) return;
+      c.itSources = Array.from(_itSelectedSources);
+      c.itStatus = $('it-status').value;
+      c.itTicket = $('it-ticket').value.trim();
+      c.itNotes = $('it-notes').value.trim();
+      saveHolds(all);
+      recordAudit('IT_PRESERVATION_UPDATED', h.id, c.name, `IT status: ${c.itStatus}; Sources: ${c.itSources.join(', ') || 'None'}${c.itTicket ? ` (${c.itTicket})` : ''}.`);
+      closeModal('it-modal');
+      render();
+      showToast(`Saved IT preservation order for ${c.name}`);
+    });
+
+    function openNewHoldModal() {
+      $('new-hold-form').reset();
+      const tpls = loadTemplates();
+      $('nh-template').innerHTML = tpls.map((t) => `<option value="${escHtml(t.id)}">${escHtml(t.name)}</option>`).join('');
+      $('new-hold-modal').classList.remove('hidden');
+    }
 
     $('new-hold-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const holds = loadHolds();
+      const all = loadHolds();
+      const mode = $('nh-mode').value;
       const custs = $('nh-custodians').value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
-        const [name, email, dept] = l.split(',').map((x) => (x || '').trim());
-        return { name: name || email, email: email || 'custodian@company.com', dept: dept || 'General', status: 'Pending', ackAt: '', ip: '', reminders: 0 };
+        const [name, email, dept, manager] = l.split(',').map((x) => (x || '').trim());
+        return {
+          name: name || email,
+          email: email || 'custodian@company.com',
+          dept: dept || 'General',
+          manager: manager || 'Department Head',
+          empStatus: 'Active',
+          status: mode === 'Silent' ? 'Silent IT Hold' : 'Pending',
+          ackAt: '',
+          ip: '',
+          reminders: 0,
+          escalatedAt: '',
+          itStatus: mode === 'Silent' ? 'In-Place Active' : 'Pending',
+          itSources: ['Email / M365', 'Laptop / Endpoint'],
+          itTicket: '',
+          itNotes: '',
+          survey: null,
+        };
       });
-      const id = `HOLD-${1001 + holds.length}`;
-      holds.unshift({
+      const id = `HOLD-${1001 + all.length}`;
+      const newHold = {
         id,
         title: $('nh-title').value.trim(),
-        matter: $('nh-matter').value.trim() || '1001',
+        matter: activeMatterCode,
+        mode,
+        templateId: $('nh-template').value,
         status: 'Active',
-        cadence: $('nh-cadence').value,
+        cadence: mode === 'Silent' ? 'None (Silent Hold)' : $('nh-cadence').value,
+        escalateAfter: Number($('nh-escalate-after').value || 2),
+        requireSurvey: mode !== 'Silent' && $('nh-survey').value === 'yes',
         issuedAt: new Date().toLocaleDateString(),
         custodians: custs,
-      });
+      };
+      all.unshift(newHold);
       selectedHoldId = id;
-      saveHolds(holds);
-      $('new-hold-modal').classList.add('hidden');
-      $('new-hold-form').reset();
+      saveHolds(all);
+      recordAudit('HOLD_ISSUED', id, `${custs.length} Custodian(s)`, `Issued ${mode} legal hold "${newHold.title}" (${newHold.cadence}).`);
+      closeModal('new-hold-modal');
       render();
+      showToast(`Issued ${mode} Legal Hold ${id}`);
     });
 
-    $('btn-remind-all').addEventListener('click', () => {
-      const holds = loadHolds();
-      const sel = holds.find((h) => h.id === selectedHoldId);
-      if (!sel) return;
-      sel.custodians.forEach((c) => {
-        if (c.status !== 'Acknowledged') {
-          c.reminders = (c.reminders || 0) + 1;
-          if (c.reminders >= 2) c.status = 'Escalated';
-        }
-      });
-      saveHolds(holds); render();
+    $('btn-add-custodian').addEventListener('click', () => {
+      $('add-cust-form').reset();
+      $('add-cust-modal').classList.remove('hidden');
+    });
+    $('add-cust-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const all = loadHolds();
+      const h = all.find((x) => x.id === selectedHoldId);
+      if (!h) return;
+      const empStatus = $('ac-emp').value;
+      const c = {
+        name: $('ac-name').value.trim(),
+        email: $('ac-email').value.trim(),
+        dept: $('ac-dept').value.trim() || 'General',
+        manager: $('ac-mgr').value.trim() || 'Department Head',
+        empStatus,
+        status: h.mode === 'Silent' ? 'Silent IT Hold' : 'Pending',
+        ackAt: '', ip: '', reminders: 0, escalatedAt: '',
+        itStatus: h.mode === 'Silent' ? 'In-Place Active' : 'Pending',
+        itSources: ['Email / M365', 'Laptop / Endpoint'],
+        itTicket: '', itNotes: '', survey: null,
+      };
+      h.custodians.push(c);
+      saveHolds(all);
+      recordAudit(empStatus === 'Departing / Terminated' ? 'DEPARTURE_FLAGGED' : 'NOTICE_SENT', h.id, c.name, `Added custodian ${c.email} (Manager: ${c.manager}; HR: ${empStatus}).`);
+      closeModal('add-cust-modal');
+      render();
+      showToast(`Added ${c.name} to ${h.id}`);
     });
 
     $('btn-release-hold').addEventListener('click', () => {
-      const holds = loadHolds();
-      const sel = holds.find((h) => h.id === selectedHoldId);
-      if (!sel) return;
-      sel.status = 'Released';
-      saveHolds(holds); render();
+      const all = loadHolds();
+      const h = all.find((x) => x.id === selectedHoldId);
+      if (!h || h.status === 'Released') return;
+      h.status = 'Released';
+      h.custodians.forEach((c) => { if (c.itStatus === 'In-Place Active') c.itStatus = 'Released'; });
+      saveHolds(all);
+      recordAudit('HOLD_RELEASED', h.id, `${h.custodians.length} Custodian(s)`, `Formally released legal hold "${h.title}" and marked IT holds released.`);
+      render();
+      showToast(`Released Legal Hold ${h.id}`);
     });
 
-    $('btn-export-hold-csv').addEventListener('click', () => {
-      const holds = loadHolds();
+    function openTemplateModal(editId = '') {
+      $('tpl-form').reset();
+      if (editId) {
+        const t = loadTemplates().find((x) => x.id === editId);
+        if (t) {
+          $('tpl-modal-title').textContent = 'Edit Notice Template';
+          $('tpl-id').value = t.id;
+          $('tpl-name').value = t.name;
+          $('tpl-type').value = t.type;
+          $('tpl-subject').value = t.subject;
+          $('tpl-body').value = t.body;
+        }
+      } else {
+        $('tpl-modal-title').textContent = 'Create Notice Template';
+        $('tpl-id').value = '';
+      }
+      $('tpl-modal').classList.remove('hidden');
+    }
+
+    $('tpl-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const list = loadTemplates();
+      const id = $('tpl-id').value || `TPL-${Date.now()}`;
+      const rec = {
+        id,
+        name: $('tpl-name').value.trim(),
+        type: $('tpl-type').value,
+        subject: $('tpl-subject').value.trim(),
+        body: $('tpl-body').value.trim(),
+      };
+      const idx = list.findIndex((x) => x.id === id);
+      if (idx >= 0) list[idx] = rec;
+      else list.unshift(rec);
+      saveTemplates(list);
+      closeModal('tpl-modal');
+      render();
+      showToast(`Saved template "${rec.name}"`);
+    });
+
+    function deleteTemplate(id) {
+      saveTemplates(loadTemplates().filter((x) => x.id !== id));
+      render();
+      showToast('Deleted notice template');
+    }
+
+    // -------------------------------------------------------------------------
+    // CSV Exports
+    // -------------------------------------------------------------------------
+    function exportComplianceCsv() {
+      const holds = loadHolds().filter((h) => String(h.matter || activeMatterCode) === String(activeMatterCode));
       const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const lines = [['Hold ID', 'Title', 'Matter', 'Hold Status', 'Custodian', 'Email', 'Department', 'Ack Status', 'Ack Timestamp', 'IP', 'Reminders'].map(esc).join(',')];
-      holds.forEach((h) => h.custodians.forEach((c) => lines.push([h.id, h.title, h.matter, h.status, c.name, c.email, c.dept, c.status, c.ackAt, c.ip, c.reminders].map(esc).join(','))));
+      const lines = [['Hold ID', 'Title', 'Mode', 'Hold Status', 'Custodian', 'Email', 'Department', 'Manager', 'HR Status', 'Ack Status', 'Ack Timestamp', 'Survey Submitted', 'IT Status', 'IT Data Sources', 'Reminders'].map(esc).join(',')];
+      holds.forEach((h) => (h.custodians || []).forEach((c) => lines.push([
+        h.id, h.title, h.mode || 'Standard', h.status, c.name, c.email, c.dept, c.manager || '',
+        c.empStatus || 'Active', c.status, c.ackAt || '', c.survey ? 'Yes' : 'No',
+        c.itStatus || 'Pending', (c.itSources || []).join('; '), c.reminders || 0,
+      ].map(esc).join(','))));
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }));
-      a.download = `tracer_legal_hold_compliance_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `tracer_hold_compliance_matter_${activeMatterCode}_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
+      showToast('Exported FRCP 37(e) compliance CSV');
+    }
+
+    function exportAuditCsv() {
+      const logs = loadAuditLog().filter((a) => String(a.matter || activeMatterCode) === String(activeMatterCode));
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [['Timestamp', 'Action', 'Hold ID', 'Custodian', 'Actor', 'Details'].map(esc).join(',')];
+      logs.forEach((l) => lines.push([l.ts, l.action, l.holdId, l.custodian, l.actor, l.details].map(esc).join(',')));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }));
+      a.download = `tracer_hold_audit_log_matter_${activeMatterCode}_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      showToast(`Exported ${logs.length} audit event(s) to CSV`);
+    }
+
+    // -------------------------------------------------------------------------
+    // Navigation, Filters, & Auth
+    // -------------------------------------------------------------------------
+    function switchView(v) {
+      _activeView = v;
+      closeFlyouts();
+      document.querySelectorAll('.nav-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+      ['holds', 'custodians', 'templates', 'surveys', 'audit'].forEach((id) => {
+        const el = $(`view-${id}`);
+        if (el) el.style.display = id === v ? 'block' : 'none';
+      });
+      const titles = {
+        holds: ['Legal Hold Command Center', 'Defensible FRCP 37(e) preservation notices, silent IT holds, custodian questionnaires, manager escalations, and immutable audit trails.'],
+        custodians: ['Custodian Directory & Offboarding Monitor', 'Track custodian compliance, direct managers, IT preservation holds, and departing employee alerts.'],
+        templates: ['Notice & Release Template Library', 'Reusable legal hold notices, silent IT orders, escalation alerts, and formal release letters with merge tokens.'],
+        surveys: ['Custodian Questionnaires & Data Interviews', 'Review custodian-reported data locations, personal devices, and newly identified witnesses.'],
+        audit: ['FRCP 37(e) Defensible Audit Trail', 'Immutable, time-stamped ledger of every hold issuance, reminder, escalation, acknowledgment, and release.'],
+      };
+      $('view-heading').textContent = titles[v][0];
+      $('view-subtitle').textContent = titles[v][1];
+    }
+
+    document.querySelectorAll('.nav-btn[data-view]').forEach((b) => {
+      b.addEventListener('click', () => switchView(b.dataset.view));
+    });
+    document.querySelectorAll('.rail-btn[data-flyout]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = $(btn.dataset.flyout);
+        const wasOpen = target && !target.classList.contains('hidden');
+        closeFlyouts();
+        if (target && !wasOpen) target.classList.remove('hidden');
+      });
     });
 
-    // Handle external custodian acknowledgement link (?ack=HOLD-...&email=...)
-    (function handleAckQuery() {
-      const qs = new URLSearchParams(window.location.search);
-      const ackId = qs.get('ack');
-      const ackEmail = (qs.get('email') || '').trim().toLowerCase();
-      if (!ackId || !ackEmail) return;
-      const all = loadHolds();
-      const targetHold = all.find((h) => h.id === ackId);
-      const cust = targetHold?.custodians?.find((c) => (c.email || '').toLowerCase() === ackEmail);
-      if (targetHold && cust) {
-        cust.status = 'Acknowledged';
-        cust.ackAt = new Date().toLocaleString();
-        cust.ip = window.location.hostname || '127.0.0.1';
-        saveHolds(all);
-        activeMatterCode = String(targetHold.matter || activeMatterCode);
-        selectedHoldId = targetHold.id;
-      }
-    })();
+    $('btn-new-hold').addEventListener('click', openNewHoldModal);
+    $('btn-remind-all').addEventListener('click', remindAllPending);
+    $('btn-export-hold-csv').addEventListener('click', exportComplianceCsv);
+    ['cust-search', 'cust-emp-filter', 'cust-ack-filter', 'audit-search', 'audit-action-filter'].forEach((id) => {
+      $(id)?.addEventListener(id.includes('search') ? 'input' : 'change', render);
+    });
 
     function applyHoldUserBadge(u) {
+      _currentUser = u || _currentUser;
       const displayName = u.name || u.email || 'Account';
       const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'U';
       if ($('hold-avatar-initials')) $('hold-avatar-initials').textContent = initials;
@@ -766,7 +1758,15 @@
     });
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.user-menu-wrap')) $('hold-user-dropdown')?.classList.add('hidden');
+      if (!e.target.closest('.flyout-menu') && !e.target.closest('.icon-rail')) closeFlyouts();
     });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeFlyouts();
+        document.querySelectorAll('.backdrop').forEach((m) => m.classList.add('hidden'));
+      }
+    });
+
     async function checkHoldAuth() {
       try {
         const raw = sessionStorage.getItem('tracer_hold_user');
@@ -794,6 +1794,7 @@
       $('hold-login-gate').style.display = 'flex';
       return false;
     }
+
     $('hold-login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const err = $('hl-err');
@@ -818,33 +1819,12 @@
         err.style.display = 'block';
       }
     });
+
     $('hold-signout-btn').addEventListener('click', () => {
       sessionStorage.removeItem('tracer_hold_user');
       checkHoldAuth();
     });
-    (function initHoldRail() {
-      const closeFlyouts = () => document.querySelectorAll('.flyout-menu').forEach((f) => f.classList.add('hidden'));
-      document.querySelectorAll('.rail-btn[data-flyout]').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const target = $(btn.dataset.flyout);
-          const wasOpen = target && !target.classList.contains('hidden');
-          closeFlyouts();
-          if (target && !wasOpen) target.classList.remove('hidden');
-        });
-      });
-      document.querySelectorAll('.nav-btn[data-view]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          closeFlyouts();
-          const v = btn.dataset.view;
-          document.querySelectorAll('.nav-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
-        });
-      });
-      document.addEventListener('click', (e) => {
-        if (!e.target.closest('.flyout-menu') && !e.target.closest('.icon-rail')) closeFlyouts();
-      });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFlyouts(); });
-    })();
+
     checkHoldAuth();
     render();
   </script>
