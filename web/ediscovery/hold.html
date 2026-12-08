@@ -800,7 +800,7 @@
     const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
     let selectedHoldId = null;
-    let activeMatterCode = '1004';
+    let activeMatterCode = '';
     let _apiMatters = [];
     let _mattersChecked = false;
     let _activeView = 'holds';
@@ -1058,15 +1058,26 @@
       const sel = $('matter-select');
       const noAccess = $('hold-no-access-card');
       const bodyWrap = $('hold-workspace-body');
+      const rail = document.querySelector('.icon-rail');
       const matters = loadMatters();
       if (!matters.length) {
+        activeMatterCode = '';
         if (sel) { sel.innerHTML = `<option value="">No enabled matters assigned</option>`; sel.disabled = true; }
+        if (rail) rail.style.display = 'none';
+        closeFlyouts();
+        ['nav-holds-cnt', 'nav-cust-cnt', 'nav-tpl-cnt', 'nav-surv-cnt', 'nav-audit-cnt'].forEach((id) => {
+          if ($(id)) $(id).textContent = '0';
+        });
         if (_mattersChecked) {
           if (noAccess) noAccess.style.display = 'block';
+          if (bodyWrap) bodyWrap.style.display = 'none';
+        } else {
+          if (noAccess) noAccess.style.display = 'none';
           if (bodyWrap) bodyWrap.style.display = 'none';
         }
         return false;
       }
+      if (rail) rail.style.display = 'flex';
       if (noAccess) noAccess.style.display = 'none';
       if (bodyWrap) bodyWrap.style.display = 'block';
       if (sel) {
@@ -1108,7 +1119,7 @@
     }
 
     function render() {
-      renderMatterSelect();
+      if (!renderMatterSelect() || !activeMatterCode) return;
       const allHolds = loadHolds();
       const holds = allHolds.filter((h) => String(h.matter || activeMatterCode) === String(activeMatterCode));
       const activeHolds = holds.filter((h) => h.status === 'Active');
