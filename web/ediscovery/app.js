@@ -2239,6 +2239,7 @@ function renderMattersDirectory() {
   }
 
   const list = $('matters-grid');
+  const detailPane = $('matter-detail-pane');
   if (!matters.length) {
     const emptyMsg = filterText
       ? `No ${state.mattersViewMode} matters match "${filterText}".`
@@ -2246,10 +2247,20 @@ function renderMattersDirectory() {
       ? 'No active matters yet — click "+ New Matter Setup" above to create your first matter vault and start ingesting.'
       : 'No archived matters.';
     list.innerHTML = `<div style="padding:28px;text-align:center;" class="muted">${emptyMsg}</div>`;
+    state.selectedMatterCode = null;
+    if (detailPane) {
+      detailPane.classList.remove('mobile-expanded');
+      detailPane.innerHTML = `
+        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:260px;text-align:center;padding:32px 24px;">
+          <div style="font-size:16px;font-weight:700;color:#0f172a;margin-bottom:6px;">${
+            state.mattersViewMode === 'archived' ? 'No Archived Matters' : 'No Matter Selected'
+          }</div>
+          <div class="muted" style="font-size:13px;max-width:420px;line-height:1.5;">${emptyMsg}</div>
+        </div>`;
+    }
     return;
   }
 
-  const detailPane = $('matter-detail-pane');
   if (!state.selectedMatterCode || !matters.some((m) => m.matter_code === state.selectedMatterCode)) {
     state.selectedMatterCode = matters[0].matter_code;
   }
