@@ -5009,11 +5009,24 @@ function renderMatterTagTree() {
   const folders = getMatterTagFolders();
   const folderNames = new Set(folders.map((f) => f.name.toLowerCase()));
 
+  const folderSvg = (color) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+  const tagSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`;
   const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
   const upSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>`;
   const downSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`;
   const gripSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>`;
   const iconBtnStyle = 'border:none;background:transparent;color:#94a3b8;padding:4px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;';
+
+  const isDescendantFolder = (candidateId, ancestorId) => {
+    let cur = folders.find((x) => x.id === candidateId);
+    let guard = 0;
+    while (cur && cur.parentId && guard < 10) {
+      if (cur.parentId === ancestorId) return true;
+      cur = folders.find((x) => x.id === cur.parentId);
+      guard++;
+    }
+    return false;
+  };
 
   const renderMoveSelect = (currentGroup, idx) => {
     const curL = String(currentGroup || '').toLowerCase();
@@ -5024,19 +5037,20 @@ function renderMatterTagTree() {
           `<option value="${fl.name.replace(/"/g, '&quot;')}" ${fl.name.toLowerCase() === curL ? 'selected' : ''}>${getFolderPathLabel(fl, folders).replace(/</g, '&lt;')}</option>`
       ),
     ].join('');
-    return `<select data-move-mtag="${idx}" title="Move tag to folder" style="margin:0;padding:3px 6px;font-size:11px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#334155;max-width:170px;">${opts}</select>`;
+    return `<select data-move-mtag="${idx}" title="Move tag to folder" style="margin:0;padding:3px 6px;font-size:11px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#334155;max-width:165px;">${opts}</select>`;
   };
 
   const renderTagRow = (t, idx) => `
-    <div class="col-cfg-row" draggable="true" data-drag-tag="${idx}" style="margin:0;padding:6px 10px;cursor:grab;">
+    <div class="col-cfg-row tag-row-drop" draggable="true" data-drag-kind="tag" data-drag-idx="${idx}" data-tag-idx="${idx}" style="margin:0;padding:6px 10px;cursor:grab;transition:border-color 0.12s ease,background 0.12s ease;">
       <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#1e293b;min-width:0;">
-        <span style="color:#94a3b8;display:inline-flex;" title="Drag tag into any folder">${gripSvg}</span>
+        <span style="color:#94a3b8;display:inline-flex;" title="Drag tag to reorder or drop into another folder">${gripSvg}</span>
+        ${tagSvg}
         <span>${t.label.replace(/</g, '&lt;')}</span>
       </span>
       <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
         ${renderMoveSelect(t.group, idx)}
-        <button type="button" data-up-mtag="${idx}" title="Move up" aria-label="Move up" style="${iconBtnStyle}" onmouseover="this.style.color='#0f172a';this.style.background='#f1f5f9'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${upSvg}</button>
-        <button type="button" data-down-mtag="${idx}" title="Move down" aria-label="Move down" style="${iconBtnStyle}" onmouseover="this.style.color='#0f172a';this.style.background='#f1f5f9'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${downSvg}</button>
+        <button type="button" data-up-mtag="${idx}" title="Move tag up" aria-label="Move tag up" style="${iconBtnStyle}" onmouseover="this.style.color='#0f172a';this.style.background='#f1f5f9'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${upSvg}</button>
+        <button type="button" data-down-mtag="${idx}" title="Move tag down" aria-label="Move tag down" style="${iconBtnStyle}" onmouseover="this.style.color='#0f172a';this.style.background='#f1f5f9'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${downSvg}</button>
         <button type="button" data-rm-mtag="${idx}" title="Delete tag" aria-label="Delete tag" style="${iconBtnStyle}" onmouseover="this.style.color='#dc2626';this.style.background='#fef2f2'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${trashSvg}</button>
       </div>
     </div>`;
@@ -5050,13 +5064,15 @@ function renderMatterTagTree() {
           .map((t, idx) => ({ t, idx }))
           .filter(({ t }) => String(t.group || '').toLowerCase() === f.name.toLowerCase());
         const nestedHtml = renderAdminBranch(f.id, depth + 1);
+        const fColor = depth === 0 ? '#d97706' : '#2563eb';
         return `
-          <div class="tag-drop-zone" data-drop-folder="${f.name.replace(/"/g, '&quot;')}" style="margin-left:${depth * 18}px;border:1px solid #e2e8f0;border-radius:8px;background:#ffffff;overflow:hidden;transition:border-color 0.12s ease;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span style="font-size:10px;font-weight:700;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:#e0e7ff;color:#3730a3;">Folder</span>
+          <div class="tag-drop-zone" data-drop-folder-id="${f.id.replace(/"/g, '&quot;')}" data-drop-folder="${f.name.replace(/"/g, '&quot;')}" style="margin-left:${depth * 18}px;border:1.5px solid #cbd5e1;border-radius:9px;background:#ffffff;overflow:hidden;transition:border-color 0.12s ease,box-shadow 0.12s ease;">
+            <div draggable="true" data-drag-kind="folder" data-drag-folder-id="${f.id.replace(/"/g, '&quot;')}" data-drag-idx="${fIdx}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:${depth === 0 ? '#fffbeb' : '#eff6ff'};border-bottom:1px solid #e2e8f0;cursor:grab;">
+              <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+                <span style="color:#94a3b8;display:inline-flex;" title="Drag folder to reorder or nest">${gripSvg}</span>
+                ${folderSvg(fColor)}
                 <strong style="font-size:13px;color:#0f172a;">${f.name.replace(/</g, '&lt;')}</strong>
-                <span class="muted" style="font-size:11.5px;">(${directTags.length} tag${directTags.length === 1 ? '' : 's'} — drop tags here)</span>
+                <span class="muted" style="font-size:11px;">(${directTags.length} tag${directTags.length === 1 ? '' : 's'})</span>
               </div>
               <div style="display:inline-flex;align-items:center;gap:3px;">
                 <button type="button" data-up-mfolder="${fIdx}" title="Move folder up" aria-label="Move folder up" style="${iconBtnStyle}" onmouseover="this.style.color='#0f172a';this.style.background='#e2e8f0'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${upSvg}</button>
@@ -5070,9 +5086,13 @@ function renderMatterTagTree() {
                 directTags.length
                   ? directTags.map(({ t, idx }) => renderTagRow(t, idx)).join('')
                   : !nestedHtml
-                  ? `<div class="muted" style="font-size:11.5px;padding:4px;">Empty folder — drag any tag here or add child tags above.</div>`
+                  ? `<div class="muted" style="font-size:11.5px;padding:2px 4px;">Drop tags here or add a tag directly below.</div>`
                   : ''
               }
+              <div style="display:flex;gap:6px;margin-top:4px;padding-top:6px;border-top:1px dashed #e2e8f0;">
+                <input type="text" class="inline-folder-tag-input" data-inline-folder="${f.name.replace(/"/g, '&quot;')}" placeholder="+ Add tag inside ${f.name.replace(/"/g, '&quot;')}..." style="flex:1;margin:0;padding:4px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;" />
+                <button type="button" class="btn-secondary btn-sm inline-folder-tag-btn" data-inline-folder="${f.name.replace(/"/g, '&quot;')}" style="padding:4px 10px;font-size:11.5px;">+ Add Tag</button>
+              </div>
             </div>
           </div>`;
       })
@@ -5082,44 +5102,142 @@ function renderMatterTagTree() {
   const ungroupedTags = tags
     .map((t, idx) => ({ t, idx }))
     .filter(({ t }) => !folderNames.has(String(t.group || '').toLowerCase()));
-  const ungroupedHtml = ungroupedTags.length
-    ? `<div class="tag-drop-zone" data-drop-folder="" style="border:1px solid #e2e8f0;border-radius:8px;background:#ffffff;overflow:hidden;">
-        <div style="padding:7px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#475569;">Top-Level Tags (Drag into any folder or use the Move dropdown)</div>
-        <div style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;">
-          ${ungroupedTags.map(({ t, idx }) => renderTagRow(t, idx)).join('')}
-        </div>
-      </div>`
-    : '';
+  const ungroupedHtml = `
+    <div class="tag-drop-zone" data-drop-folder-id="" data-drop-folder="" style="border:1.5px dashed #cbd5e1;border-radius:9px;background:#f8fafc;overflow:hidden;transition:border-color 0.12s ease;">
+      <div style="padding:7px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#475569;">Top-Level Area (Drop folders or tags here to pull them out of a folder)</div>
+      <div style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;">
+        ${
+          ungroupedTags.length
+            ? ungroupedTags.map(({ t, idx }) => renderTagRow(t, idx)).join('')
+            : '<div class="muted" style="font-size:11.5px;padding:2px 4px;">No top-level ungrouped tags. Drag any tag or sub-folder here to move it to top level.</div>'
+        }
+      </div>
+    </div>`;
 
-  box.innerHTML =
-    renderAdminBranch('', 0) + ungroupedHtml ||
-    '<div class="muted" style="padding:12px;">No folders or tags yet — create your own parent folders or top-level tags above.</div>';
+  box.innerHTML = renderAdminBranch('', 0) + ungroupedHtml;
 
-  // Drag & Drop tags into folders (or back to Top-Level)
-  box.querySelectorAll('[data-drag-tag]').forEach((row) => {
-    row.addEventListener('dragstart', (ev) => {
-      ev.dataTransfer?.setData('text/plain', row.dataset.dragTag);
-      row.style.opacity = '0.5';
+  // Inline "+ Add Tag" directly inside each folder
+  const addTagInFolder = (folderName, inputEl) => {
+    const lbl = (inputEl?.value || '').trim();
+    if (!lbl) return;
+    if (!tags.some((t) => t.label.toLowerCase() === lbl.toLowerCase())) {
+      tags.push({ group: folderName, label: lbl });
+      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+    }
+    if (inputEl) inputEl.value = '';
+    renderMatterTagTree();
+    syncReviewIssueTagsForMatter();
+  };
+  box.querySelectorAll('.inline-folder-tag-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const inp = btn.parentElement?.querySelector('.inline-folder-tag-input');
+      addTagInFolder(btn.dataset.inlineFolder, inp);
     });
-    row.addEventListener('dragend', () => { row.style.opacity = '1'; });
   });
+  box.querySelectorAll('.inline-folder-tag-input').forEach((inp) => {
+    inp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        addTagInFolder(inp.dataset.inlineFolder, inp);
+      }
+    });
+  });
+
+  // Unified Drag & Drop for BOTH Folders and Tags
+  let _dragPayload = null;
+  box.querySelectorAll('[data-drag-kind]').forEach((el) => {
+    el.addEventListener('dragstart', (ev) => {
+      ev.stopPropagation();
+      _dragPayload = {
+        kind: el.dataset.dragKind,
+        idx: Number(el.dataset.dragIdx),
+        folderId: el.dataset.dragFolderId || '',
+      };
+      ev.dataTransfer?.setData('application/json', JSON.stringify(_dragPayload));
+      el.style.opacity = '0.5';
+    });
+    el.addEventListener('dragend', () => {
+      el.style.opacity = '1';
+      _dragPayload = null;
+    });
+  });
+
+  // Drop tag onto another tag to reorder (and move into that tag's folder!)
+  box.querySelectorAll('.tag-row-drop').forEach((row) => {
+    row.addEventListener('dragover', (ev) => {
+      if (_dragPayload?.kind !== 'tag') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      row.style.borderColor = '#2563eb';
+      row.style.background = '#eff6ff';
+    });
+    row.addEventListener('dragleave', () => {
+      row.style.borderColor = '';
+      row.style.background = '';
+    });
+    row.addEventListener('drop', (ev) => {
+      if (_dragPayload?.kind !== 'tag') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      row.style.borderColor = '';
+      row.style.background = '';
+      const fromIdx = _dragPayload.idx;
+      const toIdx = Number(row.dataset.tagIdx);
+      if (!Number.isInteger(fromIdx) || !Number.isInteger(toIdx) || fromIdx === toIdx || !tags[fromIdx] || !tags[toIdx]) return;
+      const targetGroup = tags[toIdx].group || '';
+      const [moved] = tags.splice(fromIdx, 1);
+      moved.group = targetGroup;
+      const insertAt = fromIdx < toIdx ? toIdx : toIdx;
+      tags.splice(insertAt, 0, moved);
+      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+      renderMatterTagTree();
+      syncReviewIssueTagsForMatter();
+    });
+  });
+
+  // Drop tag OR folder onto any Folder container (or Top-Level drop zone)
   box.querySelectorAll('.tag-drop-zone').forEach((zone) => {
     zone.addEventListener('dragover', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
       zone.style.borderColor = '#2563eb';
+      zone.style.boxShadow = '0 0 0 2px rgba(37,99,235,0.18)';
     });
-    zone.addEventListener('dragleave', () => { zone.style.borderColor = '#e2e8f0'; });
+    zone.addEventListener('dragleave', (ev) => {
+      if (!zone.contains(ev.relatedTarget)) {
+        zone.style.borderColor = '#cbd5e1';
+        zone.style.boxShadow = 'none';
+      }
+    });
     zone.addEventListener('drop', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      zone.style.borderColor = '#e2e8f0';
-      const idx = Number(ev.dataTransfer?.getData('text/plain'));
-      if (!Number.isInteger(idx) || !tags[idx]) return;
-      tags[idx].group = zone.dataset.dropFolder || '';
-      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
-      renderMatterTagTree();
-      syncReviewIssueTagsForMatter();
+      zone.style.borderColor = '#cbd5e1';
+      zone.style.boxShadow = 'none';
+      let payload = _dragPayload;
+      if (!payload) {
+        try { payload = JSON.parse(ev.dataTransfer?.getData('application/json') || 'null'); } catch {}
+      }
+      if (!payload) return;
+      if (payload.kind === 'tag') {
+        const idx = payload.idx;
+        if (!Number.isInteger(idx) || !tags[idx]) return;
+        tags[idx].group = zone.dataset.dropFolder || '';
+        localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+        renderMatterTagTree();
+        syncReviewIssueTagsForMatter();
+      } else if (payload.kind === 'folder') {
+        const srcId = payload.folderId;
+        const targetId = zone.dataset.dropFolderId || '';
+        if (!srcId || srcId === targetId) return;
+        if (targetId && isDescendantFolder(targetId, srcId)) return;
+        const srcFolder = folders.find((f) => f.id === srcId);
+        if (!srcFolder) return;
+        srcFolder.parentId = targetId;
+        saveMatterTagFolders(folders);
+        renderMatterTagTree();
+        syncReviewIssueTagsForMatter();
+      }
     });
   });
 
@@ -5176,7 +5294,6 @@ function renderMatterTagTree() {
       const nextFolders = folders
         .filter((f) => f.id !== fid)
         .map((f) => (f.parentId === fid ? { ...f, parentId: target.parentId || '' } : f));
-      // Move tags inside deleted folder to Top-Level rather than silently deleting them
       const nextTags = tags.map((t) =>
         String(t.group || '').toLowerCase() === target.name.toLowerCase() ? { ...t, group: '' } : t
       );
