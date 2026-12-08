@@ -5000,6 +5000,31 @@ function applyReviewTagSearchFilter(qRaw) {
   });
 }
 
+function showTagTreeFeedback(msg, isError = false) {
+  let banner = $('admin-tag-tree-msg');
+  if (!banner) {
+    const list = $('admin-tag-tree-list');
+    if (!list || !list.parentElement) return;
+    banner = document.createElement('div');
+    banner.id = 'admin-tag-tree-msg';
+    list.parentElement.insertBefore(banner, list);
+  }
+  if (!msg) {
+    banner.style.display = 'none';
+    return;
+  }
+  banner.style.display = 'block';
+  banner.style.marginBottom = '10px';
+  banner.style.padding = '8px 12px';
+  banner.style.borderRadius = '8px';
+  banner.style.fontSize = '12px';
+  banner.style.fontWeight = '600';
+  banner.style.background = isError ? '#fef2f2' : '#ecfdf5';
+  banner.style.border = isError ? '1px solid #fecaca' : '1px solid #a7f3d0';
+  banner.style.color = isError ? '#b91c1c' : '#047857';
+  banner.textContent = msg;
+}
+
 function renderMatterTagTree() {
   populateTagFolderSelects();
   if (typeof populateTagLogicDropdowns === 'function') populateTagLogicDropdowns();
@@ -5011,6 +5036,7 @@ function renderMatterTagTree() {
 
   const folderSvg = (color) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
   const tagSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`;
+  const penSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
   const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
   const upSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>`;
   const downSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`;
@@ -5045,7 +5071,8 @@ function renderMatterTagTree() {
       <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#1e293b;min-width:0;">
         <span style="color:#94a3b8;display:inline-flex;" title="Drag tag to reorder or drop into another folder">${gripSvg}</span>
         ${tagSvg}
-        <span>${t.label.replace(/</g, '&lt;')}</span>
+        <span class="tag-label-text" data-tag-label-idx="${idx}">${t.label.replace(/</g, '&lt;')}</span>
+        <button type="button" data-rename-mtag="${idx}" title="Rename tag" aria-label="Rename tag" style="${iconBtnStyle}padding:2px;" onmouseover="this.style.color='#2563eb';this.style.background='#eff6ff'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${penSvg}</button>
       </span>
       <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
         ${renderMoveSelect(t.group, idx)}
@@ -5068,10 +5095,11 @@ function renderMatterTagTree() {
         return `
           <div class="tag-drop-zone" data-drop-folder-id="${f.id.replace(/"/g, '&quot;')}" data-drop-folder="${f.name.replace(/"/g, '&quot;')}" style="margin-left:${depth * 18}px;border:1.5px solid #cbd5e1;border-radius:9px;background:#ffffff;overflow:hidden;transition:border-color 0.12s ease,box-shadow 0.12s ease;">
             <div draggable="true" data-drag-kind="folder" data-drag-folder-id="${f.id.replace(/"/g, '&quot;')}" data-drag-idx="${fIdx}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:${depth === 0 ? '#fffbeb' : '#eff6ff'};border-bottom:1px solid #e2e8f0;cursor:grab;">
-              <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+              <div style="display:flex;align-items:center;gap:6px;min-width:0;">
                 <span style="color:#94a3b8;display:inline-flex;" title="Drag folder to reorder or nest">${gripSvg}</span>
                 ${folderSvg(fColor)}
-                <strong style="font-size:13px;color:#0f172a;">${f.name.replace(/</g, '&lt;')}</strong>
+                <strong class="folder-name-text" data-folder-name-id="${f.id.replace(/"/g, '&quot;')}" style="font-size:13px;color:#0f172a;">${f.name.replace(/</g, '&lt;')}</strong>
+                <button type="button" data-rename-mfolder="${f.id.replace(/"/g, '&quot;')}" title="Rename folder" aria-label="Rename folder" style="${iconBtnStyle}padding:2px;" onmouseover="this.style.color='#2563eb';this.style.background='#dbeafe'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${penSvg}</button>
                 <span class="muted" style="font-size:11px;">(${directTags.length} tag${directTags.length === 1 ? '' : 's'})</span>
               </div>
               <div style="display:inline-flex;align-items:center;gap:3px;">
@@ -5103,8 +5131,8 @@ function renderMatterTagTree() {
     .map((t, idx) => ({ t, idx }))
     .filter(({ t }) => !folderNames.has(String(t.group || '').toLowerCase()));
   const ungroupedHtml = `
-    <div class="tag-drop-zone" data-drop-folder-id="" data-drop-folder="" style="border:1.5px dashed #cbd5e1;border-radius:9px;background:#f8fafc;overflow:hidden;transition:border-color 0.12s ease;">
-      <div style="padding:7px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#475569;">Top-Level Area (Drop folders or tags here to pull them out of a folder)</div>
+    <div id="tag-top-level-zone" class="tag-drop-zone" data-drop-folder-id="" data-drop-folder="" style="border:1.5px dashed #cbd5e1;border-radius:9px;background:#f8fafc;overflow:hidden;transition:border-color 0.12s ease;">
+      <div style="padding:7px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#475569;">Top-Level Tags (${ungroupedTags.length}) — Drop folders or tags here to pull them out of a folder</div>
       <div style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;">
         ${
           ungroupedTags.length
@@ -5116,15 +5144,25 @@ function renderMatterTagTree() {
 
   box.innerHTML = renderAdminBranch('', 0) + ungroupedHtml;
 
-  // Inline "+ Add Tag" directly inside each folder
+  // Inline "+ Add Tag" directly inside each folder (with duplicate collision warning!)
   const addTagInFolder = (folderName, inputEl) => {
     const lbl = (inputEl?.value || '').trim();
     if (!lbl) return;
-    if (!tags.some((t) => t.label.toLowerCase() === lbl.toLowerCase())) {
-      tags.push({ group: folderName, label: lbl });
-      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+    const existing = tags.find((t) => t.label.toLowerCase() === lbl.toLowerCase());
+    if (existing) {
+      const loc = existing.group ? `"${existing.group}"` : 'Top-Level';
+      showTagTreeFeedback(`Duplicate tag: "${lbl}" already exists in ${loc}. Please use a different name.`, true);
+      if (inputEl) {
+        inputEl.style.borderColor = '#dc2626';
+        inputEl.focus();
+        inputEl.select();
+      }
+      return;
     }
+    tags.push({ group: folderName, label: lbl });
+    localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
     if (inputEl) inputEl.value = '';
+    showTagTreeFeedback(`Added tag "${lbl}" inside "${folderName}".`, false);
     renderMatterTagTree();
     syncReviewIssueTagsForMatter();
   };
@@ -5140,6 +5178,93 @@ function renderMatterTagTree() {
         ev.preventDefault();
         addTagInFolder(inp.dataset.inlineFolder, inp);
       }
+    });
+  });
+
+  // Inline Rename for Tags (pen icon -> inline input, Enter saves, Esc cancels)
+  box.querySelectorAll('button[data-rename-mtag]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const idx = Number(btn.dataset.renameMtag);
+      const t = tags[idx];
+      if (!t) return;
+      const span = box.querySelector(`.tag-label-text[data-tag-label-idx="${idx}"]`);
+      if (!span) return;
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.value = t.label;
+      inp.style.cssText = 'margin:0;padding:2px 6px;font-size:12.5px;border:1.5px solid #2563eb;border-radius:5px;width:190px;';
+      span.replaceWith(inp);
+      btn.style.display = 'none';
+      inp.focus();
+      inp.select();
+      const commit = () => {
+        const nextName = inp.value.trim();
+        if (!nextName || nextName === t.label) { renderMatterTagTree(); return; }
+        const dup = tags.find((x, i) => i !== idx && x.label.toLowerCase() === nextName.toLowerCase());
+        if (dup) {
+          showTagTreeFeedback(`Duplicate tag: "${nextName}" already exists. Choose a different name.`, true);
+          inp.style.borderColor = '#dc2626';
+          inp.focus();
+          return;
+        }
+        tags[idx].label = nextName;
+        localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+        showTagTreeFeedback(`Renamed tag to "${nextName}".`, false);
+        renderMatterTagTree();
+        syncReviewIssueTagsForMatter();
+      };
+      inp.addEventListener('keydown', (ke) => {
+        if (ke.key === 'Enter') { ke.preventDefault(); commit(); }
+        if (ke.key === 'Escape') { ke.preventDefault(); renderMatterTagTree(); }
+      });
+      inp.addEventListener('blur', commit);
+    });
+  });
+
+  // Inline Rename for Folders (pen icon -> inline input, updates all child tags' group)
+  box.querySelectorAll('button[data-rename-mfolder]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const fid = btn.dataset.renameMfolder;
+      const f = folders.find((x) => x.id === fid);
+      if (!f) return;
+      const el = box.querySelector(`.folder-name-text[data-folder-name-id="${fid}"]`);
+      if (!el) return;
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.value = f.name;
+      inp.style.cssText = 'margin:0;padding:2px 6px;font-size:13px;font-weight:700;border:1.5px solid #2563eb;border-radius:5px;width:210px;';
+      el.replaceWith(inp);
+      btn.style.display = 'none';
+      inp.focus();
+      inp.select();
+      const commit = () => {
+        const nextName = inp.value.trim();
+        if (!nextName || nextName === f.name) { renderMatterTagTree(); return; }
+        const dup = folders.find((x) => x.id !== fid && x.name.toLowerCase() === nextName.toLowerCase());
+        if (dup) {
+          showTagTreeFeedback(`Duplicate folder: "${nextName}" already exists. Choose a different name.`, true);
+          inp.style.borderColor = '#dc2626';
+          inp.focus();
+          return;
+        }
+        const oldName = f.name;
+        f.name = nextName;
+        tags.forEach((t) => {
+          if (String(t.group || '').toLowerCase() === oldName.toLowerCase()) t.group = nextName;
+        });
+        saveMatterTagFolders(folders);
+        localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+        showTagTreeFeedback(`Renamed folder "${oldName}" to "${nextName}".`, false);
+        renderMatterTagTree();
+        syncReviewIssueTagsForMatter();
+      };
+      inp.addEventListener('keydown', (ke) => {
+        if (ke.key === 'Enter') { ke.preventDefault(); commit(); }
+        if (ke.key === 'Escape') { ke.preventDefault(); renderMatterTagTree(); }
+      });
+      inp.addEventListener('blur', commit);
     });
   });
 
@@ -5246,8 +5371,14 @@ function renderMatterTagTree() {
     sel.addEventListener('change', () => {
       const idx = Number(sel.dataset.moveMtag);
       if (!tags[idx]) return;
-      tags[idx].group = sel.value || '';
+      const dest = sel.value || '';
+      const tagName = tags[idx].label;
+      tags[idx].group = dest;
       localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+      showTagTreeFeedback(
+        dest ? `Moved "${tagName}" into folder "${dest}".` : `Moved "${tagName}" to Top-Level Tags (shown at bottom of list).`,
+        false
+      );
       renderMatterTagTree();
       syncReviewIssueTagsForMatter();
     });
@@ -5316,29 +5447,41 @@ $('matter-admin-tabs')?.querySelectorAll('.admin-stab').forEach((btn) => {
 });
 
 $('admin-add-folder-btn')?.addEventListener('click', () => {
-  const name = ($('admin-folder-name')?.value || '').trim();
+  const inp = $('admin-folder-name');
+  const name = (inp?.value || '').trim();
   if (!name) return;
   const parentId = $('admin-folder-parent')?.value || '';
   const folders = getMatterTagFolders();
-  if (!folders.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
-    folders.push({ id: `fld-${Date.now()}`, name, parentId });
-    saveMatterTagFolders(folders);
+  if (folders.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
+    showTagTreeFeedback(`Duplicate folder: "${name}" already exists. Please use a different name.`, true);
+    if (inp) { inp.style.borderColor = '#dc2626'; inp.focus(); inp.select(); }
+    return;
   }
-  if ($('admin-folder-name')) $('admin-folder-name').value = '';
+  folders.push({ id: `fld-${Date.now()}`, name, parentId });
+  saveMatterTagFolders(folders);
+  if (inp) { inp.value = ''; inp.style.borderColor = ''; }
+  showTagTreeFeedback(`Created folder "${name}".`, false);
   renderMatterTagTree();
   syncReviewIssueTagsForMatter();
 });
 
 $('admin-add-tag-btn')?.addEventListener('click', () => {
-  const lbl = $('admin-tag-name').value.trim();
+  const inp = $('admin-tag-name');
+  const lbl = (inp?.value || '').trim();
   if (!lbl) return;
-  const grp = $('admin-tag-group').value;
+  const grp = $('admin-tag-group').value || '';
   const tags = getMatterTagObjects();
-  if (!tags.some((t) => t.label.toLowerCase() === lbl.toLowerCase())) {
-    tags.push({ group: grp, label: lbl });
-    localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+  const existing = tags.find((t) => t.label.toLowerCase() === lbl.toLowerCase());
+  if (existing) {
+    const loc = existing.group ? `"${existing.group}"` : 'Top-Level Tags';
+    showTagTreeFeedback(`Duplicate tag: "${lbl}" already exists in ${loc}. Please use a different name.`, true);
+    if (inp) { inp.style.borderColor = '#dc2626'; inp.focus(); inp.select(); }
+    return;
   }
-  $('admin-tag-name').value = '';
+  tags.push({ group: grp, label: lbl });
+  localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+  if (inp) { inp.value = ''; inp.style.borderColor = ''; }
+  showTagTreeFeedback(grp ? `Added tag "${lbl}" inside "${grp}".` : `Added top-level tag "${lbl}".`, false);
   renderMatterTagTree();
   syncReviewIssueTagsForMatter();
 });
