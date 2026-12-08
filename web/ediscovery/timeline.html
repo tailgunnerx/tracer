@@ -1973,16 +1973,21 @@
             applyTlUserBadge(u);
             return true;
           }
-          // Strictly block login: user has zero authorized matters in tracer Timeline
+          // Strictly block access: user has zero authorized matters in tracer Timeline
+          // Keep login form clean on passive load/refresh; only show Access Denied on explicit form submit
           sessionStorage.removeItem('tracer_timeline_user');
           $('tl-login-gate').style.display = 'flex';
           if (err) {
-            err.textContent = `Access Denied: ${u.email || 'Your account'} is not assigned to any active matters in tracer Timeline.`;
-            err.style.display = 'block';
+            err.textContent = '';
+            err.style.display = 'none';
           }
           return false;
         }
       } catch {}
+      if (err) {
+        err.textContent = '';
+        err.style.display = 'none';
+      }
       $('tl-login-gate').style.display = 'flex';
       return false;
     }
@@ -2021,7 +2026,9 @@
 
     $('tl-signout-btn').addEventListener('click', () => {
       sessionStorage.removeItem('tracer_timeline_user');
-      checkTlAuth();
+      const err = $('tl-err');
+      if (err) { err.textContent = ''; err.style.display = 'none'; }
+      $('tl-login-gate').style.display = 'flex';
     });
 
     checkTlAuth();

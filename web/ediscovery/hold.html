@@ -1807,16 +1807,21 @@
             applyHoldUserBadge(u);
             return true;
           }
-          // Strictly block login: user has zero authorized matters in tracer Hold
+          // Strictly block access: user has zero authorized matters in tracer Hold
+          // Keep login form clean on passive load/refresh; only show Access Denied on explicit form submit
           sessionStorage.removeItem('tracer_hold_user');
           $('hold-login-gate').style.display = 'flex';
           if (err) {
-            err.textContent = `Access Denied: ${u.email || 'Your account'} is not assigned to any active matters in tracer Hold.`;
-            err.style.display = 'block';
+            err.textContent = '';
+            err.style.display = 'none';
           }
           return false;
         }
       } catch {}
+      if (err) {
+        err.textContent = '';
+        err.style.display = 'none';
+      }
       $('hold-login-gate').style.display = 'flex';
       return false;
     }
@@ -1855,7 +1860,9 @@
 
     $('hold-signout-btn').addEventListener('click', () => {
       sessionStorage.removeItem('tracer_hold_user');
-      checkHoldAuth();
+      const err = $('hl-err');
+      if (err) { err.textContent = ''; err.style.display = 'none'; }
+      $('hold-login-gate').style.display = 'flex';
     });
 
     checkHoldAuth();
