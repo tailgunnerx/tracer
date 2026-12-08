@@ -4801,28 +4801,12 @@ function matterAdminKey(suffix) {
   return `tracer_madmin_${state.activeMatterCode || 'default'}_${suffix}`;
 }
 
-const DEFAULT_TAG_FOLDERS = [
-  { id: 'fld-flr', name: 'FLR (First-Level Review)', parentId: '' },
-  { id: 'fld-slr', name: 'SLR (Second-Level Review)', parentId: '' },
-  { id: 'fld-issues', name: 'Issue Codes', parentId: '' },
-  { id: 'fld-priv', name: 'Privilege Basis', parentId: '' },
-  { id: 'fld-conf', name: 'Confidentiality', parentId: '' },
-  { id: 'fld-prod', name: 'Production Sets', parentId: '' },
-];
-
 const DEFAULT_MATTER_TAGS = [
-  { group: 'FLR (First-Level Review)', label: 'FLR — Responsive' },
-  { group: 'FLR (First-Level Review)', label: 'FLR — Non-Responsive' },
-  { group: 'FLR (First-Level Review)', label: 'FLR — Needs Escalation' },
-  { group: 'SLR (Second-Level Review)', label: 'SLR — Confirmed Responsive' },
-  { group: 'SLR (Second-Level Review)', label: 'SLR — Privilege QC Complete' },
-  { group: 'Issue Codes', label: 'Issue #1 — Contract Breach' },
-  { group: 'Issue Codes', label: 'Issue #2 — Valuation / Pricing' },
-  { group: 'Issue Codes', label: 'Depo Prep' },
-  { group: 'Issue Codes', label: 'Hot Docs' },
-  { group: 'Issue Codes', label: 'Needs Redaction' },
-  { group: 'Privilege Basis', label: 'Attorney-Client Communication' },
-  { group: 'Confidentiality', label: 'Highly Confidential — AEO' },
+  { group: '', label: 'Hot Document' },
+  { group: '', label: 'Key Evidence' },
+  { group: '', label: 'Damages / Financial' },
+  { group: '', label: 'Confidential — AEO' },
+  { group: '', label: 'Needs Further Review' },
 ];
 
 const _reviewCollapsedFolders = new Set();
@@ -4830,9 +4814,9 @@ const _reviewCollapsedFolders = new Set();
 function getMatterTagFolders() {
   try {
     const raw = JSON.parse(localStorage.getItem(matterAdminKey('tag_folders')) || 'null');
-    if (Array.isArray(raw) && raw.length) return raw;
+    if (Array.isArray(raw)) return raw;
   } catch {}
-  return JSON.parse(JSON.stringify(DEFAULT_TAG_FOLDERS));
+  return [];
 }
 
 function saveMatterTagFolders(folders) {
@@ -4855,24 +4839,8 @@ function getFolderPathLabel(folder, folders) {
   return parts.join(' › ');
 }
 
-function ensureTagFoldersSynced(tags) {
-  const folders = getMatterTagFolders();
-  let changed = false;
-  tags.forEach((t) => {
-    const g = String(t.group || '').trim();
-    if (!g) return;
-    if (!folders.some((f) => f.name.toLowerCase() === g.toLowerCase())) {
-      folders.push({ id: `fld-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: g, parentId: '' });
-      changed = true;
-    }
-  });
-  if (changed) saveMatterTagFolders(folders);
-  return folders;
-}
-
 function populateTagFolderSelects() {
-  const tags = getMatterTagObjects();
-  const folders = ensureTagFoldersSynced(tags);
+  const folders = getMatterTagFolders();
   const parentSel = $('admin-folder-parent');
   const groupSel = $('admin-tag-group');
   const prevParent = parentSel?.value || '';
@@ -4886,9 +4854,11 @@ function populateTagFolderSelects() {
     if (folders.some((f) => f.id === prevParent)) parentSel.value = prevParent;
   }
   if (groupSel) {
-    groupSel.innerHTML = folders
-      .map((f) => `<option value="${f.name.replace(/"/g, '&quot;')}">${getFolderPathLabel(f, folders).replace(/</g, '&lt;')}</option>`)
-      .join('');
+    groupSel.innerHTML =
+      `<option value="">No Folder (Top-Level Tag)</option>` +
+      folders
+        .map((f) => `<option value="${f.name.replace(/"/g, '&quot;')}">${getFolderPathLabel(f, folders).replace(/</g, '&lt;')}</option>`)
+        .join('');
     if (folders.some((f) => f.name === prevGroup)) groupSel.value = prevGroup;
   }
 }
@@ -4920,7 +4890,7 @@ function syncReviewIssueTagsForMatter() {
     Array.from(listEl.querySelectorAll('input[type="checkbox"]:checked')).map((cb) => cb.value)
   );
   const tags = getMatterTagObjects();
-  const folders = ensureTagFoldersSynced(tags);
+  const folders = getMatterTagFolders();
   const q = String($('coding-tag-search')?.value || '').trim().toLowerCase();
 
   const renderFolderBranch = (parentId, depth) => {
@@ -4957,12 +4927,12 @@ function syncReviewIssueTagsForMatter() {
       .join('');
   };
 
-  // Include any ungrouped tags cleanly at the bottom if present
+  // Top-level / ungrouped tags render cleanly outside folders
   const folderNames = new Set(folders.map((f) => f.name.toLowerCase()));
   const ungroupedHtml = tags
     .filter((t) => !folderNames.has(String(t.group || '').toLowerCase()))
     .map(
-      (t) => `<label class="tag-check" title="${(t.group || '').replace(/"/g, '&quot;')}"><input type="checkbox" value="${t.label.replace(/"/g, '&quot;')}" ${currentlyChecked.has(t.label) ? 'checked' : ''} /> <span>${t.label.replace(/</g, '&lt;')}</span></label>`
+      (t) => `<label class="tag-check" title="${(t.label || '').replace(/"/g, '&quot;')}"><input type="checkbox" value="${t.label.replace(/"/g, '&quot;')}" ${currentlyChecked.has(t.label) ? 'checked' : ''} /> <span>${t.label.replace(/</g, '&lt;')}</span></label>`
     )
     .join('');
 
@@ -5024,7 +4994,8 @@ function renderMatterTagTree() {
   const box = $('admin-tag-tree-list');
   if (!box) return;
   const tags = getMatterTagObjects();
-  const folders = ensureTagFoldersSynced(tags);
+  const folders = getMatterTagFolders();
+  const folderNames = new Set(folders.map((f) => f.name.toLowerCase()));
 
   const renderAdminBranch = (parentId, depth) => {
     const childFolders = folders.filter((f) => (f.parentId || '') === (parentId || ''));
@@ -5066,7 +5037,28 @@ function renderMatterTagTree() {
       .join('');
   };
 
-  box.innerHTML = renderAdminBranch('', 0) || '<div class="muted" style="padding:12px;">No tag folders configured yet.</div>';
+  const ungroupedTags = tags
+    .map((t, idx) => ({ t, idx }))
+    .filter(({ t }) => !folderNames.has(String(t.group || '').toLowerCase()));
+  const ungroupedHtml = ungroupedTags.length
+    ? `<div style="border:1px solid #e2e8f0;border-radius:8px;background:#ffffff;overflow:hidden;">
+        <div style="padding:7px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#475569;">Top-Level Tags (No Parent Folder)</div>
+        <div style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;">
+          ${ungroupedTags
+            .map(
+              ({ t, idx }) => `<div class="col-cfg-row" style="margin:0;padding:6px 10px;">
+                <span style="font-size:12.5px;color:#1e293b;">${t.label.replace(/</g, '&lt;')}</span>
+                <button type="button" class="btn-ghost-sm" data-rm-mtag="${idx}">Remove</button>
+              </div>`
+            )
+            .join('')}
+        </div>
+      </div>`
+    : '';
+
+  box.innerHTML =
+    renderAdminBranch('', 0) + ungroupedHtml ||
+    '<div class="muted" style="padding:12px;">No folders or tags yet — create your own parent folders or top-level tags above.</div>';
 
   box.querySelectorAll('button[data-rm-mtag]').forEach((btn) => {
     btn.addEventListener('click', () => {
