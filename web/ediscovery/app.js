@@ -4997,6 +4997,9 @@ function renderMatterTagTree() {
   const folders = getMatterTagFolders();
   const folderNames = new Set(folders.map((f) => f.name.toLowerCase()));
 
+  const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+  const iconBtnStyle = 'border:none;background:transparent;color:#94a3b8;padding:4px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;';
+
   const renderAdminBranch = (parentId, depth) => {
     const childFolders = folders.filter((f) => (f.parentId || '') === (parentId || ''));
     return childFolders
@@ -5013,7 +5016,7 @@ function renderMatterTagTree() {
                 <strong style="font-size:13px;color:#0f172a;">${f.name.replace(/</g, '&lt;')}</strong>
                 <span class="muted" style="font-size:11.5px;">(${directTags.length} tag${directTags.length === 1 ? '' : 's'} — non-coding container)</span>
               </div>
-              <button type="button" class="btn-ghost-sm" data-rm-mfolder="${f.id.replace(/"/g, '&quot;')}">Remove Folder</button>
+              <button type="button" data-rm-mfolder="${f.id.replace(/"/g, '&quot;')}" title="Delete folder" aria-label="Delete folder" style="${iconBtnStyle}" onmouseover="this.style.color='#dc2626';this.style.background='#fef2f2'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${trashSvg}</button>
             </div>
             <div style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;">
               ${nestedHtml}
@@ -5023,7 +5026,7 @@ function renderMatterTagTree() {
                       .map(
                         ({ t, idx }) => `<div class="col-cfg-row" style="margin:0;padding:6px 10px;">
                           <span style="font-size:12.5px;color:#1e293b;">${t.label.replace(/</g, '&lt;')}</span>
-                          <button type="button" class="btn-ghost-sm" data-rm-mtag="${idx}">Remove</button>
+                          <button type="button" data-rm-mtag="${idx}" title="Delete tag" aria-label="Delete tag" style="${iconBtnStyle}" onmouseover="this.style.color='#dc2626';this.style.background='#fef2f2'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${trashSvg}</button>
                         </div>`
                       )
                       .join('')
@@ -5048,7 +5051,7 @@ function renderMatterTagTree() {
             .map(
               ({ t, idx }) => `<div class="col-cfg-row" style="margin:0;padding:6px 10px;">
                 <span style="font-size:12.5px;color:#1e293b;">${t.label.replace(/</g, '&lt;')}</span>
-                <button type="button" class="btn-ghost-sm" data-rm-mtag="${idx}">Remove</button>
+                <button type="button" data-rm-mtag="${idx}" title="Delete tag" aria-label="Delete tag" style="${iconBtnStyle}" onmouseover="this.style.color='#dc2626';this.style.background='#fef2f2'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${trashSvg}</button>
               </div>`
             )
             .join('')}
