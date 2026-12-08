@@ -3389,6 +3389,17 @@ async function loadMatterMembers() {
   if (!state.activeMatterCode) return;
   try {
     const members = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members`);
+    state._lastMatterMembers = Array.isArray(members) ? members : [];
+    const permSel = $('perm-member-select');
+    if (permSel) {
+      const prev = permSel.value;
+      permSel.innerHTML =
+        `<option value="">Select assigned user to update permissions...</option>` +
+        state._lastMatterMembers
+          .map((m) => `<option value="${String(m.email || '').replace(/"/g, '&quot;')}">${String(m.display_name || m.email).replace(/</g, '&lt;')} (${String(m.email || '').replace(/</g, '&lt;')})</option>`)
+          .join('');
+      if (prev && state._lastMatterMembers.some((m) => m.email === prev)) permSel.value = prev;
+    }
     if ($('badge-members')) $('badge-members').textContent = members.length;
     const tbody = $('members-tbody');
     if (!tbody) return;
@@ -5345,38 +5356,197 @@ async function loadReviewCenter() {
   }
 }
 
+const _rqExpandedQueues = new Set();
+const _rqCollapsedFolders = new Set();
+
+function getReviewQueueFolders() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(matterAdminKey('rq_folders')) || 'null');
+    if (Array.isArray(raw)) return raw;
+  } catch {}
+  return [];
+}
+function saveReviewQueueFolders(list) {
+  try { localStorage.setItem(matterAdminKey('rq_folders'), JSON.stringify(list)); } catch {}
+}
+function getReviewQueueFolderMap() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(matterAdminKey('rq_folder_map')) || '{}');
+    if (raw && typeof raw === 'object') return raw;
+  } catch {}
+  return {};
+}
+function saveReviewQueueFolderMap(m) {
+  try { localStorage.setItem(matterAdminKey('rq_folder_map'), JSON.stringify(m)); } catch {}
+}
+function getHiddenReviewQueues() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(matterAdminKey('rq_hidden')) || '[]');
+    if (Array.isArray(raw)) return new Set(raw);
+  } catch {}
+  return new Set();
+}
+function saveHiddenReviewQueues(setObj) {
+  try { localStorage.setItem(matterAdminKey('rq_hidden'), JSON.stringify(Array.from(setObj))); } catch {}
+}
+function populateReviewQueueFolderSelects() {
+  const folders = getReviewQueueFolders();
+  const pSel = $('rq-folder-parent');
+  const qSel = $('rq-folder');
+  const prevP = pSel?.value || '';
+  const prevQ = qSel?.value || '';
+  if (pSel) {
+    pSel.innerHTML =
+      `<option value="">Top-Level Folder</option>` +
+      folders.map((f) => `<option value="${f.id.replace(/"/g, '&quot;')}">${getFolderPathLabel(f, folders).replace(/</g, '&lt;')}</option>`).join('');
+    if (folders.some((f) => f.id === prevP)) pSel.value = prevP;
+  }
+  if (qSel) {
+    qSel.innerHTML =
+      `<option value="">Top-Level (No Folder)</option>` +
+      folders.map((f) => `<option value="${f.id.replace(/"/g, '&quot;')}">${getFolderPathLabel(f, folders).replace(/</g, '&lt;')}</option>`).join('');
+    if (folders.some((f) => f.id === prevQ)) qSel.value = prevQ;
+  }
+}
+
 function renderReviewQueues(queues) {
+  reviewWf._lastQueues = Array.isArray(queues) ? queues : [];
+  populateReviewQueueFolderSelects();
   const el = $('rq-queues-list');
   if (!el) return;
-  if (!queues || !queues.length) {
-    el.innerHTML = `<div class="muted" style="font-size:12.5px;">No review queues created for Matter #${state.activeMatterCode} yet. Create one above to start family-aware batched or linear review.</div>`;
+  const hiddenSet = getHiddenReviewQueues();
+  const visibleQueues = reviewWf._lastQueues.filter((q) => !hiddenSet.has(q.queue_id));
+  const folders = getReviewQueueFolders();
+  const folderMap = getReviewQueueFolderMap();
+  const validFolderIds = new Set(folders.map((f) => f.id));
+
+  const folderSvg = (color) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+  const queueSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="18" height="4" rx="1"/><rect x="3" y="16" width="18" height="4" rx="1"/></svg>`;
+  const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+  const iconBtnStyle = 'border:none;background:transparent;color:#94a3b8;padding:4px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;';
+
+  const renderMoveQueueSelect = (qid, curFid) => {
+    const opts = [
+      `<option value="" ${!validFolderIds.has(curFid) ? 'selected' : ''}>Top-Level</option>`,
+      ...folders.map((fl) => `<option value="${fl.id.replace(/"/g, '&quot;')}" ${fl.id === curFid ? 'selected' : ''}>${getFolderPathLabel(fl, folders).replace(/</g, '&lt;')}</option>`),
+    ].join('');
+    return `<select class="rq-move-folder" data-qid="${qid}" title="Move queue to folder" style="margin:0;padding:3px 6px;font-size:11px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#334155;max-width:140px;">${opts}</select>`;
+  };
+
+  const renderQueueNode = (q) => {
+    const pct = q.total_docs > 0 ? Math.round((q.coded_docs / q.total_docs) * 100) : 0;
+    const isExp = _rqExpandedQueues.has(q.queue_id);
+    const curFid = folderMap[q.queue_id] || '';
+    return `
+      <div style="border:1px solid #e2e8f0;border-radius:8px;background:#ffffff;overflow:hidden;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;flex-wrap:wrap;">
+          <button type="button" class="rq-expand-inline" data-qid="${q.queue_id}" data-qname="${q.name.replace(/"/g, '&quot;')}" style="border:none;background:transparent;padding:0;display:inline-flex;align-items:center;gap:8px;cursor:pointer;text-align:left;min-width:0;flex:1;">
+            <span style="font-size:11px;color:#64748b;width:10px;">${isExp ? '&#9662;' : '&#9656;'}</span>
+            ${queueSvg}
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:13px;color:#0f172a;">${q.name.replace(/</g, '&lt;')}</div>
+              <div class="muted" style="font-size:11px;"><code>${q.queue_id}</code> · ${q.queue_type} · <strong>${q.coded_docs}/${q.total_docs}</strong> coded (${pct}%)</div>
+            </div>
+          </button>
+          <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="badge ${q.status === 'ACTIVE' ? 'badge-ok' : 'badge-warn'}" style="font-size:10.5px;">${q.status}</span>
+            ${renderMoveQueueSelect(q.queue_id, curFid)}
+            <button type="button" class="btn-secondary btn-sm rq-toggle-status" data-qid="${q.queue_id}" data-next="${q.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'}" style="padding:3px 8px;font-size:11px;">${q.status === 'ACTIVE' ? 'Pause' : 'Start'}</button>
+            ${
+              q.queue_type === 'LINEAR'
+                ? `<button type="button" class="btn-discovery btn-sm rq-launch-linear" data-qid="${q.queue_id}" data-qname="${q.name.replace(/"/g, '&quot;')}" style="padding:3px 8px;font-size:11px;">Launch →</button>`
+                : ''
+            }
+            <button type="button" class="rq-del-queue" data-qid="${q.queue_id}" title="Remove queue" aria-label="Remove queue" style="${iconBtnStyle}" onmouseover="this.style.color='#dc2626';this.style.background='#fef2f2'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${trashSvg}</button>
+          </div>
+        </div>
+        <div id="rq-inline-batches-${q.queue_id}" style="${isExp ? 'display:block;' : 'display:none;'}padding:8px 12px 10px 30px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+          <div class="muted" style="font-size:11.5px;">Loading batches...</div>
+        </div>
+      </div>`;
+  };
+
+  const renderFolderBranch = (parentId, depth) => {
+    const kids = folders.filter((f) => (f.parentId || '') === (parentId || ''));
+    return kids
+      .map((f) => {
+        const directQs = visibleQueues.filter((q) => folderMap[q.queue_id] === f.id);
+        const nestedHtml = renderFolderBranch(f.id, depth + 1);
+        const isCollapsed = _rqCollapsedFolders.has(f.id);
+        const fColor = depth === 0 ? '#d97706' : '#2563eb';
+        return `
+          <div style="margin-left:${depth * 18}px;border:1px solid #cbd5e1;border-radius:9px;background:#ffffff;overflow:hidden;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:${depth === 0 ? '#fffbeb' : '#eff6ff'};border-bottom:1px solid #e2e8f0;">
+              <button type="button" class="rq-toggle-folder" data-fid="${f.id.replace(/"/g, '&quot;')}" style="border:none;background:transparent;padding:0;display:inline-flex;align-items:center;gap:7px;cursor:pointer;text-align:left;">
+                <span style="font-size:11px;color:#64748b;width:10px;">${isCollapsed ? '&#9656;' : '&#9662;'}</span>
+                ${folderSvg(fColor)}
+                <strong style="font-size:13px;color:#0f172a;">${f.name.replace(/</g, '&lt;')}</strong>
+                <span class="muted" style="font-size:11px;">(${directQs.length} queue${directQs.length === 1 ? '' : 's'})</span>
+              </button>
+              <button type="button" class="rq-del-folder" data-fid="${f.id.replace(/"/g, '&quot;')}" title="Delete folder" aria-label="Delete folder" style="${iconBtnStyle}" onmouseover="this.style.color='#dc2626';this.style.background='#fef2f2'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${trashSvg}</button>
+            </div>
+            <div style="${isCollapsed ? 'display:none;' : 'display:flex;flex-direction:column;gap:8px;'}padding:10px 12px;">
+              ${nestedHtml}
+              ${
+                directQs.length
+                  ? directQs.map(renderQueueNode).join('')
+                  : !nestedHtml
+                  ? `<div class="muted" style="font-size:11.5px;padding:2px 4px;">Empty folder — create a review queue in this folder or move one here.</div>`
+                  : ''
+              }
+            </div>
+          </div>`;
+      })
+      .join('');
+  };
+
+  const ungroupedQs = visibleQueues.filter((q) => !validFolderIds.has(folderMap[q.queue_id]));
+  const treeHtml = renderFolderBranch('', 0);
+  const ungroupedHtml = ungroupedQs.length
+    ? `<div style="display:flex;flex-direction:column;gap:8px;">${ungroupedQs.map(renderQueueNode).join('')}</div>`
+    : '';
+
+  if (!treeHtml && !ungroupedHtml) {
+    el.innerHTML = `<div class="muted" style="font-size:12.5px;padding:8px 0;">No review queues or folders created for Matter #${state.activeMatterCode} yet. Create a folder or review queue above.</div>`;
     return;
   }
-  el.innerHTML = `
-    <table class="data-table compact-table">
-      <thead><tr><th>Queue Name</th><th>Type</th><th>Status</th><th>Progress / Burndown</th><th>Actions</th></tr></thead>
-      <tbody>
-        ${queues.map((q) => {
-          const pct = q.total_docs > 0 ? Math.round((q.coded_docs / q.total_docs) * 100) : 0;
-          return `<tr>
-            <td><strong>${q.name}</strong><div class="muted" style="font-size:11px;"><code>${q.queue_id}</code> · Batch size ${q.batch_size}</div></td>
-            <td><span class="badge badge-ok">${q.queue_type}</span></td>
-            <td><span class="badge ${q.status === 'ACTIVE' ? 'badge-ok' : 'badge-warn'}">${q.status}</span></td>
-            <td style="min-width:170px;">
-              <div style="font-size:11.5px;margin-bottom:3px;"><strong>${q.coded_docs}</strong> / ${q.total_docs} coded (${pct}%)</div>
-              <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden;"><div style="height:100%;width:${pct}%;background:#10b981;"></div></div>
-            </td>
-            <td style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn-secondary btn-sm rq-toggle-status" data-qid="${q.queue_id}" data-next="${q.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'}">${q.status === 'ACTIVE' ? 'Pause' : 'Start'}</button>
-              ${q.queue_type === 'BATCHED'
-                ? `<button type="button" class="btn-discovery btn-sm rq-open-batches" data-qid="${q.queue_id}" data-qname="${q.name.replace(/"/g, '&quot;')}">View Batches</button>`
-                : `<button type="button" class="btn-discovery btn-sm rq-launch-linear" data-qid="${q.queue_id}" data-qname="${q.name.replace(/"/g, '&quot;')}">Launch Linear Review →</button>`
-              }
-            </td>
-          </tr>`;
-        }).join('')}
-      </tbody>
-    </table>`;
+  el.innerHTML = treeHtml + ungroupedHtml;
+
+  // Bind folder collapse/expand & delete
+  el.querySelectorAll('.rq-toggle-folder').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const fid = btn.dataset.fid;
+      if (_rqCollapsedFolders.has(fid)) _rqCollapsedFolders.delete(fid);
+      else _rqCollapsedFolders.add(fid);
+      renderReviewQueues(reviewWf._lastQueues);
+    });
+  });
+  el.querySelectorAll('.rq-del-folder').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const fid = btn.dataset.fid;
+      const target = folders.find((f) => f.id === fid);
+      if (!target) return;
+      const nextF = folders
+        .filter((f) => f.id !== fid)
+        .map((f) => (f.parentId === fid ? { ...f, parentId: target.parentId || '' } : f));
+      const nextMap = { ...folderMap };
+      Object.keys(nextMap).forEach((k) => { if (nextMap[k] === fid) delete nextMap[k]; });
+      saveReviewQueueFolders(nextF);
+      saveReviewQueueFolderMap(nextMap);
+      renderReviewQueues(reviewWf._lastQueues);
+    });
+  });
+
+  // Bind queue move, status toggle, inline batch expand, linear launch, and delete
+  el.querySelectorAll('.rq-move-folder').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const nextMap = getReviewQueueFolderMap();
+      if (sel.value) nextMap[sel.dataset.qid] = sel.value;
+      else delete nextMap[sel.dataset.qid];
+      saveReviewQueueFolderMap(nextMap);
+      renderReviewQueues(reviewWf._lastQueues);
+    });
+  });
 
   el.querySelectorAll('.rq-toggle-status').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -5388,8 +5558,35 @@ function renderReviewQueues(queues) {
     });
   });
 
-  el.querySelectorAll('.rq-open-batches').forEach((btn) => {
-    btn.addEventListener('click', () => loadReviewBatches(btn.dataset.qid, btn.dataset.qname));
+  el.querySelectorAll('.rq-del-queue').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const qid = btn.dataset.qid;
+      try {
+        await api(`/api/review/queues/${encodeURIComponent(qid)}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'PAUSED' }),
+        });
+      } catch {}
+      const h = getHiddenReviewQueues();
+      h.add(qid);
+      saveHiddenReviewQueues(h);
+      _rqExpandedQueues.delete(qid);
+      renderReviewQueues(reviewWf._lastQueues);
+    });
+  });
+
+  el.querySelectorAll('.rq-expand-inline').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const qid = btn.dataset.qid;
+      if (_rqExpandedQueues.has(qid)) {
+        _rqExpandedQueues.delete(qid);
+        renderReviewQueues(reviewWf._lastQueues);
+      } else {
+        _rqExpandedQueues.add(qid);
+        renderReviewQueues(reviewWf._lastQueues);
+        await loadInlineQueueBatches(qid, btn.dataset.qname);
+      }
+    });
   });
 
   el.querySelectorAll('.rq-launch-linear').forEach((btn) => {
@@ -5401,7 +5598,65 @@ function renderReviewQueues(queues) {
       if (res.next_doc_id) await openDocument(res.next_doc_id);
     });
   });
+
+  // Load batches for any already-expanded queues
+  Array.from(_rqExpandedQueues).forEach((qid) => {
+    const qObj = visibleQueues.find((x) => x.queue_id === qid);
+    if (qObj) loadInlineQueueBatches(qid, qObj.name);
+  });
 }
+
+async function loadInlineQueueBatches(queueId, queueName) {
+  const host = $(`rq-inline-batches-${queueId}`);
+  if (!host) return;
+  try {
+    const batches = await api(`/api/review/queues/${encodeURIComponent(queueId)}/batches`);
+    if (!Array.isArray(batches) || !batches.length) {
+      host.innerHTML = `<div class="muted" style="font-size:11.5px;">No batches generated for this queue (Linear queue or 0 matching documents).</div>`;
+      return;
+    }
+    host.innerHTML = `
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#475569;margin-bottom:6px;">Batches (${batches.length})</div>
+      <div style="display:flex;flex-direction:column;gap:5px;">
+        ${batches.map((b) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;flex-wrap:wrap;">
+            <div>
+              <strong>Batch #${b.batch_number}</strong> <code style="font-size:11px;">${b.batch_id}</code>
+              <span class="muted" style="margin-left:6px;">${b.coded_docs}/${b.total_docs} coded</span>
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:6px;">
+              <span class="badge ${b.status === 'COMPLETED' ? 'badge-ok' : b.status === 'IN_PROGRESS' ? 'badge-open' : 'badge-warn'}" style="font-size:10px;">${b.status}</span>
+              <span class="muted" style="font-size:11px;">${b.assigned_to || 'Unassigned'}</span>
+              <button type="button" class="btn-discovery btn-sm rq-inline-checkout" data-bid="${b.batch_id}" data-qid="${queueId}" data-qname="${(queueName || '').replace(/"/g, '&quot;')}" style="padding:2px 8px;font-size:11px;">${b.status === 'IN_PROGRESS' ? 'Resume' : 'Checkout'}</button>
+            </div>
+          </div>`).join('')}
+      </div>`;
+    host.querySelectorAll('.rq-inline-checkout').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await api(`/api/review/batches/${encodeURIComponent(btn.dataset.bid)}/checkout`, { method: 'POST' });
+        reviewWf.activeQueue = { queue_id: btn.dataset.qid, name: btn.dataset.qname, queue_type: 'BATCHED' };
+        reviewWf.activeBatch = res;
+        switchMatterApp('search');
+        if (res.doc_ids && res.doc_ids.length) await openDocument(res.doc_ids[0]);
+      });
+    });
+  } catch (err) {
+    host.innerHTML = `<div class="muted" style="font-size:11.5px;color:#dc2626;">Could not load batches: ${err.message || err}</div>`;
+  }
+}
+
+$('rq-add-folder-btn')?.addEventListener('click', () => {
+  const name = ($('rq-folder-name')?.value || '').trim();
+  if (!name) return;
+  const parentId = $('rq-folder-parent')?.value || '';
+  const folders = getReviewQueueFolders();
+  if (!folders.some((f) => f.name.toLowerCase() === name.toLowerCase() && (f.parentId || '') === parentId)) {
+    folders.push({ id: `rqf-${Date.now()}`, name, parentId });
+    saveReviewQueueFolders(folders);
+  }
+  if ($('rq-folder-name')) $('rq-folder-name').value = '';
+  renderReviewQueues(reviewWf._lastQueues || []);
+});
 
 async function loadReviewBatches(queueId, queueName) {
   const card = $('rq-batches-card');
@@ -5507,6 +5762,13 @@ $('rq-create-btn')?.addEventListener('click', async () => {
         unreviewed_only: Boolean($('rq-unreviewed-only')?.checked),
       }),
     });
+    const chosenFolder = $('rq-folder')?.value || '';
+    if (chosenFolder && q.queue_id) {
+      const fm = getReviewQueueFolderMap();
+      fm[q.queue_id] = chosenFolder;
+      saveReviewQueueFolderMap(fm);
+    }
+    if (q.queue_id) _rqExpandedQueues.add(q.queue_id);
     if ($('rq-name')) $('rq-name').value = '';
     if (msg) msg.textContent = `Created ${q.queue_type} queue "${q.name}" (${q.total_docs} docs).`;
     await loadReviewCenter();
@@ -5846,6 +6108,19 @@ $('admin-hl-toggle')?.addEventListener('change', (e) => {
 });
 
 let _hlDraftCfg = null;
+const STANDARD_HL_PALETTE = [
+  { hex: '#fef08a', name: 'Yellow' },
+  { hex: '#fed7aa', name: 'Amber' },
+  { hex: '#fecaca', name: 'Coral' },
+  { hex: '#fbcfe8', name: 'Rose' },
+  { hex: '#e9d5ff', name: 'Lavender' },
+  { hex: '#bae6fd', name: 'Sky Blue' },
+  { hex: '#bbf7d0', name: 'Mint' },
+  { hex: '#99f6e4', name: 'Teal' },
+  { hex: '#d9f99d', name: 'Lime' },
+  { hex: '#e2e8f0', name: 'Slate' },
+];
+
 function renderHlSetsEditor() {
   const host = $('hl-sets-editor');
   if (!host || !_hlDraftCfg) return;
@@ -5855,25 +6130,39 @@ function renderHlSetsEditor() {
     host.innerHTML = `<div class="empty-box">No highlight sets configured. Click <strong>+ Add Highlight Set</strong> to create one.</div>`;
     return;
   }
+  const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
   host.innerHTML = _hlDraftCfg.sets
     .map(
-      (s, idx) => `
+      (s, idx) => {
+        const curColor = String(s.color || '#fef08a').toLowerCase();
+        const swatches = STANDARD_HL_PALETTE.map((c) => {
+          const isSel = c.hex.toLowerCase() === curColor;
+          return `<button type="button" data-hl-swatch="${idx}" data-swatch-hex="${c.hex}" title="${c.name}" aria-label="${c.name}" style="width:22px;height:22px;border-radius:6px;background:${c.hex};border:${isSel ? '2.5px solid #0f172a' : '1px solid #94a3b8'};cursor:pointer;padding:0;box-shadow:${isSel ? '0 0 0 2px #ffffff inset' : 'none'};"></button>`;
+        }).join('');
+        return `
       <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;background:#fff;">
         <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
-          <input type="color" value="${s.color || '#fef08a'}" data-hl-color="${idx}" title="Highlight Color" style="width:34px;height:30px;padding:2px;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;" />
           <input type="text" value="${(s.name || '').replace(/"/g, '&quot;')}" data-hl-name="${idx}" placeholder="Highlight Set Name" style="flex:1;min-width:180px;font-weight:600;" />
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;margin:0;cursor:pointer;">
             <input type="checkbox" data-hl-en="${idx}" ${s.enabled ? 'checked' : ''} style="width:auto;" />
             <span>Active</span>
           </label>
-          <button type="button" class="btn-secondary btn-sm" data-hl-rm="${idx}" style="color:#b91c1c;">Remove</button>
+          <button type="button" data-hl-rm="${idx}" title="Delete highlight set" aria-label="Delete highlight set" style="border:none;background:transparent;color:#94a3b8;padding:4px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;" onmouseover="this.style.color='#dc2626';this.style.background='#fef2f2'" onmouseout="this.style.color='#94a3b8';this.style.background='transparent'">${trashSvg}</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+          <span class="muted" style="font-size:11px;font-weight:600;margin-right:4px;">Color:</span>
+          ${swatches}
         </div>
         <textarea rows="2" data-hl-terms="${idx}" placeholder="Enter keywords or phrases, one per line..." style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px;">${(s.terms || []).join('\n')}</textarea>
-      </div>`
+      </div>`;
+      }
     )
     .join('');
 
-  host.querySelectorAll('[data-hl-color]').forEach((el) => el.addEventListener('input', () => { _hlDraftCfg.sets[Number(el.dataset.hlColor)].color = el.value; }));
+  host.querySelectorAll('[data-hl-swatch]').forEach((el) => el.addEventListener('click', () => {
+    _hlDraftCfg.sets[Number(el.dataset.hlSwatch)].color = el.dataset.swatchHex;
+    renderHlSetsEditor();
+  }));
   host.querySelectorAll('[data-hl-name]').forEach((el) => el.addEventListener('input', () => { _hlDraftCfg.sets[Number(el.dataset.hlName)].name = el.value; }));
   host.querySelectorAll('[data-hl-en]').forEach((el) => el.addEventListener('change', () => { _hlDraftCfg.sets[Number(el.dataset.hlEn)].enabled = el.checked; }));
   host.querySelectorAll('[data-hl-terms]').forEach((el) => el.addEventListener('input', () => {
@@ -5884,6 +6173,49 @@ function renderHlSetsEditor() {
     renderHlSetsEditor();
   }));
 }
+
+$('perm-member-select')?.addEventListener('change', () => {
+  const email = $('perm-member-select').value;
+  const mem = (state._lastMatterMembers || []).find((m) => m.email === email);
+  if (!mem) return;
+  if ($('mem-view')) $('mem-view').checked = mem.can_view !== false;
+  if ($('mem-code')) $('mem-code').checked = Boolean(mem.can_code);
+  if ($('mem-redact')) $('mem-redact').checked = Boolean(mem.can_redact);
+  if ($('mem-pdf')) $('mem-pdf').checked = Boolean(mem.can_export_pdf);
+  if ($('mem-admin')) $('mem-admin').checked = Boolean(mem.is_matter_admin);
+});
+
+$('perm-save-member-btn')?.addEventListener('click', async () => {
+  const email = $('perm-member-select')?.value;
+  const st = $('perm-save-status');
+  if (!email) {
+    if (st) st.textContent = 'Select a user above first to update their permissions.';
+    return;
+  }
+  const mem = (state._lastMatterMembers || []).find((m) => m.email === email);
+  if (!mem) return;
+  try {
+    await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members`, {
+      method: 'POST',
+      body: JSON.stringify({
+        email: mem.email,
+        display_name: mem.display_name || mem.email,
+        organization: mem.organization || '',
+        role: mem.role || 'Senior Associate',
+        ticket_id: mem.ticket_id || '',
+        can_view: Boolean($('mem-view')?.checked),
+        can_code: Boolean($('mem-code')?.checked),
+        can_redact: Boolean($('mem-redact')?.checked),
+        can_export_pdf: Boolean($('mem-pdf')?.checked),
+        is_matter_admin: Boolean($('mem-admin')?.checked),
+      }),
+    });
+    if (st) st.textContent = `Updated permissions for ${mem.display_name || mem.email}.`;
+    await loadMatterMembers();
+  } catch (err) {
+    if (st) st.textContent = `Failed to update permissions: ${err.message || err}`;
+  }
+});
 
 function openHighlightConfigModal() {
   _hlDraftCfg = JSON.parse(JSON.stringify(getMatterHighlightConfig()));

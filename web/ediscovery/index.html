@@ -1896,11 +1896,16 @@
 
       <!-- SUBTAB 4: Review Center (Queues, Family-Aware Batches & Productivity Metrics) -->
       <div id="asub-workflows" class="admin-spane hidden">
-        <div class="card" style="margin-bottom:14px;">
+        <div class="card" style="max-width:780px;margin:0 auto 14px;padding:18px 20px;">
           <h3 style="margin:0 0 6px;font-size:15px;">Create Review Queue (Family-Aware Batched or Linear)</h3>
           <p class="muted" style="font-size:12px;margin:0 0 12px;">Create a Batched queue (parent emails &amp; attachments are never split across batch boundaries) or a Linear queue (atomic 15-min TTL locks).</p>
-          <div class="ingest-grid">
-            <label><span>Queue Name *</span><input id="rq-name" type="text" placeholder="e.g., First-Pass Responsiveness — SpaceX" /></label>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;">
+            <label><span>Queue Name *</span><input id="rq-name" type="text" placeholder="e.g., First-Pass Responsiveness" /></label>
+            <label><span>Place in Folder (Optional)</span>
+              <select id="rq-folder">
+                <option value="">Top-Level (No Folder)</option>
+              </select>
+            </label>
             <label><span>Queue Type</span>
               <select id="rq-type">
                 <option value="BATCHED">BATCHED (Family-Aware Batches)</option>
@@ -1908,26 +1913,40 @@
               </select>
             </label>
             <label><span>Target Batch Size</span><input id="rq-batch-size" type="number" min="1" max="5000" value="25" /></label>
-            <label style="display:flex;align-items:center;gap:8px;margin-top:20px;">
+            <label style="grid-column:1/-1;display:flex;align-items:center;gap:8px;margin:2px 0;">
               <input id="rq-unreviewed-only" type="checkbox" style="width:auto;" />
               <span>Unreviewed Documents Only</span>
             </label>
-            <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;">
+            <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
               <span id="rw-save-msg" class="muted" style="font-size:12px;"></span>
               <button type="button" id="rq-create-btn" class="btn-discovery">+ Create Review Queue</button>
             </div>
           </div>
         </div>
 
-        <div class="card" style="margin-bottom:14px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-            <h3 style="margin:0;font-size:15px;">Review Queues &amp; Burndown</h3>
-            <button type="button" id="rq-refresh-btn" class="btn-secondary btn-sm">Refresh Queues &amp; Metrics</button>
+        <div class="card" style="max-width:780px;margin:0 auto 14px;padding:18px 20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;font-size:15px;">Review Queue Folders &amp; Batches</h3>
+              <p class="muted" style="font-size:11.5px;margin:2px 0 0;">Organize batch queues into multi-tiered folders and click any queue to inspect its batches inline.</p>
+            </div>
+            <button type="button" id="rq-refresh-btn" class="btn-secondary btn-sm">Refresh Queues</button>
           </div>
-          <div id="rq-queues-list"></div>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
+            <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
+              <label style="margin:0;"><span>Parent Folder</span>
+                <select id="rq-folder-parent" style="margin:0;padding:6px 8px;font-size:12px;">
+                  <option value="">Top-Level Folder</option>
+                </select>
+              </label>
+              <label style="margin:0;"><span>New Queue Folder Name</span><input id="rq-folder-name" type="text" placeholder="e.g., FLR, SLR, Privilege QC..." style="margin:0;padding:6px 8px;font-size:12px;" /></label>
+              <button type="button" id="rq-add-folder-btn" class="btn-secondary btn-sm" style="height:32px;">+ Add Folder</button>
+            </div>
+          </div>
+          <div id="rq-queues-list" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
 
-        <div id="rq-batches-card" class="card hidden" style="margin-bottom:14px;">
+        <div id="rq-batches-card" class="card hidden" style="max-width:780px;margin:0 auto 14px;padding:18px 20px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
             <h3 style="margin:0;font-size:15px;">Queue Batches — <span id="rq-batches-title"></span></h3>
           </div>
@@ -1939,7 +1958,7 @@
           </table>
         </div>
 
-        <div class="card">
+        <div class="card" style="max-width:780px;margin:0 auto 14px;padding:18px 20px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
             <div>
               <h3 style="margin:0;font-size:15px;">Reviewer Productivity &amp; QC Overturn Metrics</h3>
