@@ -1681,17 +1681,27 @@
           </div>
 
           <div id="ts-pane-tree">
-            <div style="display:grid;grid-template-columns:1fr 1.5fr auto;gap:8px;align-items:end;margin-bottom:12px;">
-              <label style="margin:0;"><span>Parent Category</span>
-                <select id="admin-tag-group" style="margin:0;padding:6px 8px;font-size:12px;">
-                  <option>Issue Codes</option>
-                  <option>Privilege Basis</option>
-                  <option>Confidentiality</option>
-                  <option>Production Sets</option>
-                </select>
-              </label>
-              <label style="margin:0;"><span>New Tag Label</span><input id="admin-tag-name" type="text" placeholder="e.g., Hot Document / Key Evidence" style="margin:0;padding:6px 8px;font-size:12px;" /></label>
-              <button type="button" id="admin-add-tag-btn" class="btn-discovery btn-sm" style="height:32px;">+ Add Tag</button>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#475569;margin-bottom:6px;">1. Create Parent Folder (Non-Coding Group, e.g. FLR / SLR)</div>
+              <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
+                <label style="margin:0;"><span>Inside Folder</span>
+                  <select id="admin-folder-parent" style="margin:0;padding:6px 8px;font-size:12px;">
+                    <option value="">Top-Level Folder</option>
+                  </select>
+                </label>
+                <label style="margin:0;"><span>New Folder Name</span><input id="admin-folder-name" type="text" placeholder="e.g., FLR (First-Level Review) or SLR" style="margin:0;padding:6px 8px;font-size:12px;" /></label>
+                <button type="button" id="admin-add-folder-btn" class="btn-secondary btn-sm" style="height:32px;">+ Add Folder</button>
+              </div>
+            </div>
+            <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#047857;margin-bottom:6px;">2. Create Coding Tag Inside a Folder</div>
+              <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
+                <label style="margin:0;"><span>Parent Folder</span>
+                  <select id="admin-tag-group" style="margin:0;padding:6px 8px;font-size:12px;"></select>
+                </label>
+                <label style="margin:0;"><span>New Tag Label</span><input id="admin-tag-name" type="text" placeholder="e.g., FLR — Responsive or Hot Document" style="margin:0;padding:6px 8px;font-size:12px;" /></label>
+                <button type="button" id="admin-add-tag-btn" class="btn-discovery btn-sm" style="height:32px;">+ Add Tag</button>
+              </div>
             </div>
             <div id="admin-tag-tree-list" style="display:flex;flex-direction:column;gap:8px;"></div>
           </div>

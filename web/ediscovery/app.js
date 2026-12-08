@@ -1743,6 +1743,7 @@ async function openDocument(docId) {
   document.querySelectorAll('#issue-tags-list input[type="checkbox"]').forEach((cb) => {
     cb.checked = savedTags.has(cb.value);
   });
+  if (typeof updateReviewFolderSelectionBadges === 'function') updateReviewFolderSelectionBadges($('issue-tags-list'));
 
   if (!(state.docs || []).some((x) => String(x.doc_id) === String(d.doc_id))) {
     state.docs = [d, ...(state.docs || [])];
@@ -4800,7 +4801,21 @@ function matterAdminKey(suffix) {
   return `tracer_madmin_${state.activeMatterCode || 'default'}_${suffix}`;
 }
 
+const DEFAULT_TAG_FOLDERS = [
+  { id: 'fld-flr', name: 'FLR (First-Level Review)', parentId: '' },
+  { id: 'fld-slr', name: 'SLR (Second-Level Review)', parentId: '' },
+  { id: 'fld-issues', name: 'Issue Codes', parentId: '' },
+  { id: 'fld-priv', name: 'Privilege Basis', parentId: '' },
+  { id: 'fld-conf', name: 'Confidentiality', parentId: '' },
+  { id: 'fld-prod', name: 'Production Sets', parentId: '' },
+];
+
 const DEFAULT_MATTER_TAGS = [
+  { group: 'FLR (First-Level Review)', label: 'FLR — Responsive' },
+  { group: 'FLR (First-Level Review)', label: 'FLR — Non-Responsive' },
+  { group: 'FLR (First-Level Review)', label: 'FLR — Needs Escalation' },
+  { group: 'SLR (Second-Level Review)', label: 'SLR — Confirmed Responsive' },
+  { group: 'SLR (Second-Level Review)', label: 'SLR — Privilege QC Complete' },
   { group: 'Issue Codes', label: 'Issue #1 — Contract Breach' },
   { group: 'Issue Codes', label: 'Issue #2 — Valuation / Pricing' },
   { group: 'Issue Codes', label: 'Depo Prep' },
@@ -4810,12 +4825,92 @@ const DEFAULT_MATTER_TAGS = [
   { group: 'Confidentiality', label: 'Highly Confidential — AEO' },
 ];
 
+const _reviewCollapsedFolders = new Set();
+
+function getMatterTagFolders() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(matterAdminKey('tag_folders')) || 'null');
+    if (Array.isArray(raw) && raw.length) return raw;
+  } catch {}
+  return JSON.parse(JSON.stringify(DEFAULT_TAG_FOLDERS));
+}
+
+function saveMatterTagFolders(folders) {
+  try {
+    localStorage.setItem(matterAdminKey('tag_folders'), JSON.stringify(folders));
+  } catch {}
+}
+
+function getFolderPathLabel(folder, folders) {
+  const parts = [folder.name];
+  let cur = folder;
+  let guard = 0;
+  while (cur.parentId && guard < 6) {
+    const p = folders.find((f) => f.id === cur.parentId);
+    if (!p) break;
+    parts.unshift(p.name);
+    cur = p;
+    guard++;
+  }
+  return parts.join(' › ');
+}
+
+function ensureTagFoldersSynced(tags) {
+  const folders = getMatterTagFolders();
+  let changed = false;
+  tags.forEach((t) => {
+    const g = String(t.group || '').trim();
+    if (!g) return;
+    if (!folders.some((f) => f.name.toLowerCase() === g.toLowerCase())) {
+      folders.push({ id: `fld-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: g, parentId: '' });
+      changed = true;
+    }
+  });
+  if (changed) saveMatterTagFolders(folders);
+  return folders;
+}
+
+function populateTagFolderSelects() {
+  const tags = getMatterTagObjects();
+  const folders = ensureTagFoldersSynced(tags);
+  const parentSel = $('admin-folder-parent');
+  const groupSel = $('admin-tag-group');
+  const prevParent = parentSel?.value || '';
+  const prevGroup = groupSel?.value || '';
+  if (parentSel) {
+    parentSel.innerHTML =
+      `<option value="">Top-Level Folder</option>` +
+      folders
+        .map((f) => `<option value="${f.id.replace(/"/g, '&quot;')}">${getFolderPathLabel(f, folders).replace(/</g, '&lt;')}</option>`)
+        .join('');
+    if (folders.some((f) => f.id === prevParent)) parentSel.value = prevParent;
+  }
+  if (groupSel) {
+    groupSel.innerHTML = folders
+      .map((f) => `<option value="${f.name.replace(/"/g, '&quot;')}">${getFolderPathLabel(f, folders).replace(/</g, '&lt;')}</option>`)
+      .join('');
+    if (folders.some((f) => f.name === prevGroup)) groupSel.value = prevGroup;
+  }
+}
+
 function getMatterTagObjects() {
   try {
     const raw = JSON.parse(localStorage.getItem(matterAdminKey('tags')) || 'null');
     if (Array.isArray(raw)) return raw;
   } catch {}
   return JSON.parse(JSON.stringify(DEFAULT_MATTER_TAGS));
+}
+
+function updateReviewFolderSelectionBadges(listEl) {
+  if (!listEl) return;
+  listEl.querySelectorAll('.tag-folder-node').forEach((node) => {
+    const cnt = node.querySelectorAll('input[type="checkbox"]:checked').length;
+    const badge = node.querySelector(':scope > .tag-folder-hdr .tag-folder-selcnt');
+    if (badge) {
+      badge.textContent = cnt ? `${cnt} selected` : '';
+      badge.style.display = cnt ? 'inline-block' : 'none';
+    }
+  });
 }
 
 function syncReviewIssueTagsForMatter() {
@@ -4825,35 +4920,175 @@ function syncReviewIssueTagsForMatter() {
     Array.from(listEl.querySelectorAll('input[type="checkbox"]:checked')).map((cb) => cb.value)
   );
   const tags = getMatterTagObjects();
-  listEl.innerHTML = tags
+  const folders = ensureTagFoldersSynced(tags);
+  const q = String($('coding-tag-search')?.value || '').trim().toLowerCase();
+
+  const renderFolderBranch = (parentId, depth) => {
+    const childFolders = folders.filter((f) => (f.parentId || '') === (parentId || ''));
+    return childFolders
+      .map((f) => {
+        const directTags = tags.filter((t) => String(t.group || '').toLowerCase() === f.name.toLowerCase());
+        const nestedHtml = renderFolderBranch(f.id, depth + 1);
+        const hasDescendantContent = directTags.length > 0 || nestedHtml.trim().length > 0;
+        if (!hasDescendantContent) return '';
+        const collapsed = !q && _reviewCollapsedFolders.has(f.id);
+        const tagsHtml = directTags
+          .map((t) => {
+            const safeVal = t.label.replace(/"/g, '&quot;');
+            const safeTxt = t.label.replace(/</g, '&lt;');
+            const safeGrp = (t.group || '').replace(/"/g, '&quot;');
+            return `<label class="tag-check" style="margin-left:4px;" title="${safeGrp} › ${safeVal}"><input type="checkbox" value="${safeVal}" ${currentlyChecked.has(t.label) ? 'checked' : ''} /> <span>${safeTxt}</span></label>`;
+          })
+          .join('');
+        return `<div class="tag-folder-node" data-folder-id="${f.id.replace(/"/g, '&quot;')}" style="margin-left:${depth * 10}px;margin-bottom:4px;">
+          <button type="button" class="tag-folder-hdr" data-toggle-folder="${f.id.replace(/"/g, '&quot;')}" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 7px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;color:#0f172a;font-size:11.5px;font-weight:700;cursor:pointer;text-align:left;">
+            <span style="display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              <span class="tag-folder-caret" style="font-size:10px;color:#64748b;width:10px;display:inline-block;">${collapsed ? '&#9656;' : '&#9662;'}</span>
+              <span>${f.name.replace(/</g, '&lt;')}</span>
+            </span>
+            <span class="tag-folder-selcnt" style="display:none;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:#dbeafe;color:#1d4ed8;flex-shrink:0;"></span>
+          </button>
+          <div class="tag-folder-children" style="${collapsed ? 'display:none;' : 'display:flex;flex-direction:column;gap:2px;'}padding:4px 0 2px 12px;border-left:2px solid #e2e8f0;margin-left:9px;margin-top:2px;">
+            ${nestedHtml}
+            ${tagsHtml}
+          </div>
+        </div>`;
+      })
+      .join('');
+  };
+
+  // Include any ungrouped tags cleanly at the bottom if present
+  const folderNames = new Set(folders.map((f) => f.name.toLowerCase()));
+  const ungroupedHtml = tags
+    .filter((t) => !folderNames.has(String(t.group || '').toLowerCase()))
     .map(
       (t) => `<label class="tag-check" title="${(t.group || '').replace(/"/g, '&quot;')}"><input type="checkbox" value="${t.label.replace(/"/g, '&quot;')}" ${currentlyChecked.has(t.label) ? 'checked' : ''} /> <span>${t.label.replace(/</g, '&lt;')}</span></label>`
     )
     .join('');
-  const q = String($('coding-tag-search')?.value || '').trim().toLowerCase();
-  if (q) {
-    listEl.querySelectorAll('.tag-check').forEach((lbl) => {
-      lbl.style.display = (lbl.textContent || '').toLowerCase().includes(q) ? '' : 'none';
+
+  listEl.innerHTML = renderFolderBranch('', 0) + ungroupedHtml;
+
+  listEl.querySelectorAll('.tag-folder-hdr').forEach((hdr) => {
+    hdr.addEventListener('click', () => {
+      const fid = hdr.dataset.toggleFolder;
+      const node = hdr.closest('.tag-folder-node');
+      const body = node?.querySelector(':scope > .tag-folder-children');
+      const caret = hdr.querySelector('.tag-folder-caret');
+      if (!body) return;
+      const isNowHidden = body.style.display !== 'none';
+      body.style.display = isNowHidden ? 'none' : 'flex';
+      if (!isNowHidden) body.style.flexDirection = 'column';
+      if (caret) caret.innerHTML = isNowHidden ? '&#9656;' : '&#9662;';
+      if (isNowHidden) _reviewCollapsedFolders.add(fid);
+      else _reviewCollapsedFolders.delete(fid);
     });
+  });
+
+  if (q) {
+    applyReviewTagSearchFilter(q);
   }
+  updateReviewFolderSelectionBadges(listEl);
+}
+
+function applyReviewTagSearchFilter(qRaw) {
+  const listEl = $('issue-tags-list');
+  if (!listEl) return;
+  const q = String(qRaw || '').trim().toLowerCase();
+  listEl.querySelectorAll('.tag-check').forEach((lbl) => {
+    const txt = `${lbl.textContent || ''} ${lbl.title || ''}`.toLowerCase();
+    lbl.style.display = !q || txt.includes(q) ? '' : 'none';
+  });
+  const nodes = Array.from(listEl.querySelectorAll('.tag-folder-node')).reverse();
+  nodes.forEach((node) => {
+    const body = node.querySelector(':scope > .tag-folder-children');
+    const caret = node.querySelector(':scope > .tag-folder-hdr .tag-folder-caret');
+    if (!q) {
+      node.style.display = '';
+      const fid = node.dataset.folderId;
+      const collapsed = _reviewCollapsedFolders.has(fid);
+      if (body) body.style.display = collapsed ? 'none' : 'flex';
+      if (caret) caret.innerHTML = collapsed ? '&#9656;' : '&#9662;';
+      return;
+    }
+    const hasVisibleTag = Array.from(node.querySelectorAll('.tag-check')).some((l) => l.style.display !== 'none');
+    node.style.display = hasVisibleTag ? '' : 'none';
+    if (hasVisibleTag && body) {
+      body.style.display = 'flex';
+      if (caret) caret.innerHTML = '&#9662;';
+    }
+  });
 }
 
 function renderMatterTagTree() {
+  populateTagFolderSelects();
   const box = $('admin-tag-tree-list');
   if (!box) return;
   const tags = getMatterTagObjects();
-  box.innerHTML = tags
-    .map(
-      (t, idx) => `<div class="col-cfg-row">
-        <span><strong style="color:#047857;">${t.group}</strong> &rsaquo; ${t.label}</span>
-        <button type="button" class="btn-ghost-sm" data-rm-mtag="${idx}">Remove</button>
-      </div>`
-    )
-    .join('');
+  const folders = ensureTagFoldersSynced(tags);
+
+  const renderAdminBranch = (parentId, depth) => {
+    const childFolders = folders.filter((f) => (f.parentId || '') === (parentId || ''));
+    return childFolders
+      .map((f) => {
+        const directTags = tags
+          .map((t, idx) => ({ t, idx }))
+          .filter(({ t }) => String(t.group || '').toLowerCase() === f.name.toLowerCase());
+        const nestedHtml = renderAdminBranch(f.id, depth + 1);
+        return `
+          <div style="margin-left:${depth * 18}px;border:1px solid #e2e8f0;border-radius:8px;background:#ffffff;overflow:hidden;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:10px;font-weight:700;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:#e0e7ff;color:#3730a3;">Folder</span>
+                <strong style="font-size:13px;color:#0f172a;">${f.name.replace(/</g, '&lt;')}</strong>
+                <span class="muted" style="font-size:11.5px;">(${directTags.length} tag${directTags.length === 1 ? '' : 's'} — non-coding container)</span>
+              </div>
+              <button type="button" class="btn-ghost-sm" data-rm-mfolder="${f.id.replace(/"/g, '&quot;')}">Remove Folder</button>
+            </div>
+            <div style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;">
+              ${nestedHtml}
+              ${
+                directTags.length
+                  ? directTags
+                      .map(
+                        ({ t, idx }) => `<div class="col-cfg-row" style="margin:0;padding:6px 10px;">
+                          <span style="font-size:12.5px;color:#1e293b;">${t.label.replace(/</g, '&lt;')}</span>
+                          <button type="button" class="btn-ghost-sm" data-rm-mtag="${idx}">Remove</button>
+                        </div>`
+                      )
+                      .join('')
+                  : !nestedHtml
+                  ? `<div class="muted" style="font-size:11.5px;padding:2px 4px;">Empty folder — add child tags or sub-folders above.</div>`
+                  : ''
+              }
+            </div>
+          </div>`;
+      })
+      .join('');
+  };
+
+  box.innerHTML = renderAdminBranch('', 0) || '<div class="muted" style="padding:12px;">No tag folders configured yet.</div>';
+
   box.querySelectorAll('button[data-rm-mtag]').forEach((btn) => {
     btn.addEventListener('click', () => {
       tags.splice(Number(btn.dataset.rmMtag), 1);
       localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+      renderMatterTagTree();
+      syncReviewIssueTagsForMatter();
+    });
+  });
+
+  box.querySelectorAll('button[data-rm-mfolder]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const fid = btn.dataset.rmMfolder;
+      const target = folders.find((f) => f.id === fid);
+      if (!target) return;
+      // Remove folder, promote any child folders to its parent, and remove tags in that folder
+      const nextFolders = folders
+        .filter((f) => f.id !== fid)
+        .map((f) => (f.parentId === fid ? { ...f, parentId: target.parentId || '' } : f));
+      const nextTags = tags.filter((t) => String(t.group || '').toLowerCase() !== target.name.toLowerCase());
+      saveMatterTagFolders(nextFolders);
+      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(nextTags));
       renderMatterTagTree();
       syncReviewIssueTagsForMatter();
     });
@@ -4868,6 +5103,20 @@ $('matter-admin-tabs')?.querySelectorAll('.admin-stab').forEach((btn) => {
     $(`asub-${btn.dataset.asub}`)?.classList.remove('hidden');
     if (btn.dataset.asub === 'tags') renderMatterTagTree();
   });
+});
+
+$('admin-add-folder-btn')?.addEventListener('click', () => {
+  const name = ($('admin-folder-name')?.value || '').trim();
+  if (!name) return;
+  const parentId = $('admin-folder-parent')?.value || '';
+  const folders = getMatterTagFolders();
+  if (!folders.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
+    folders.push({ id: `fld-${Date.now()}`, name, parentId });
+    saveMatterTagFolders(folders);
+  }
+  if ($('admin-folder-name')) $('admin-folder-name').value = '';
+  renderMatterTagTree();
+  syncReviewIssueTagsForMatter();
 });
 
 $('admin-add-tag-btn')?.addEventListener('click', () => {
@@ -10836,17 +11085,16 @@ function validateAndApplyTagLogicRules() {
   });
 });
 $('issue-tags-list')?.addEventListener('change', () => {
+  if (typeof updateReviewFolderSelectionBadges === 'function') updateReviewFolderSelectionBadges($('issue-tags-list'));
   const err = validateAndApplyTagLogicRules();
   if (err) tracerInAppAlert(err);
 });
 
 // ===== REVIEW CODING: TAG SEARCH FILTER, FAMILY PROPAGATION & HIGH-SPEED HOTKEYS =====
 $('coding-tag-search')?.addEventListener('input', (e) => {
-  const q = String(e.target.value || '').trim().toLowerCase();
-  document.querySelectorAll('#issue-tags-list .tag-check').forEach((lbl) => {
-    const txt = (lbl.textContent || '').toLowerCase();
-    lbl.style.display = !q || txt.includes(q) ? '' : 'none';
-  });
+  if (typeof applyReviewTagSearchFilter === 'function') {
+    applyReviewTagSearchFilter(e.target.value);
+  }
 });
 
 window.addEventListener('keydown', (e) => {
