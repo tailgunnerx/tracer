@@ -1977,7 +1977,7 @@
           sessionStorage.removeItem('tracer_timeline_user');
           $('tl-login-gate').style.display = 'flex';
           if (err) {
-            err.textContent = `Access Denied: ${u.email || 'Your account'} is not authorized for any active matters in tracer Timeline.`;
+            err.textContent = `Access Denied: ${u.email || 'Your account'} is not assigned to any active matters in tracer Timeline.`;
             err.style.display = 'block';
           }
           return false;
@@ -2008,7 +2008,7 @@
         const allowed = await syncLiveMatters(u.token, u);
         if (!Array.isArray(allowed) || allowed.length === 0) {
           sessionStorage.removeItem('tracer_timeline_user');
-          throw new Error(`Access Denied: ${u.email} is not authorized for any active matters in tracer Timeline.`);
+          throw new Error(`Access Denied: ${u.email} is not assigned to any active matters in tracer Timeline.`);
         }
         sessionStorage.setItem('tracer_timeline_user', JSON.stringify(u));
         $('tl-login-gate').style.display = 'none';

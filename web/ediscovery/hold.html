@@ -1811,7 +1811,7 @@
           sessionStorage.removeItem('tracer_hold_user');
           $('hold-login-gate').style.display = 'flex';
           if (err) {
-            err.textContent = `Access Denied: ${u.email || 'Your account'} is not authorized for any active matters in tracer Hold.`;
+            err.textContent = `Access Denied: ${u.email || 'Your account'} is not assigned to any active matters in tracer Hold.`;
             err.style.display = 'block';
           }
           return false;
@@ -1842,7 +1842,7 @@
         const allowed = await syncLiveMatters(u.token, u);
         if (!Array.isArray(allowed) || allowed.length === 0) {
           sessionStorage.removeItem('tracer_hold_user');
-          throw new Error(`Access Denied: ${u.email} is not authorized for any active matters in tracer Hold.`);
+          throw new Error(`Access Denied: ${u.email} is not assigned to any active matters in tracer Hold.`);
         }
         sessionStorage.setItem('tracer_hold_user', JSON.stringify(u));
         $('hold-login-gate').style.display = 'none';
