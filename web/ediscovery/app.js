@@ -5067,7 +5067,7 @@ function renderMatterTagTree() {
   };
 
   const renderTagRow = (t, idx) => `
-    <div class="col-cfg-row tag-row-drop" draggable="true" data-drag-kind="tag" data-drag-idx="${idx}" data-tag-idx="${idx}" style="margin:0;padding:6px 10px;cursor:grab;transition:border-color 0.12s ease,background 0.12s ease;">
+    <div class="col-cfg-row tag-row-drop" data-drag-kind="tag" data-drag-idx="${idx}" data-tag-idx="${idx}" style="margin:0;padding:6px 10px;cursor:grab;user-select:none;touch-action:none;transition:border-color 0.12s ease,background 0.12s ease;">
       <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#1e293b;min-width:0;">
         <span style="color:#94a3b8;display:inline-flex;" title="Drag tag to reorder or drop into another folder">${gripSvg}</span>
         ${tagSvg}
@@ -5094,7 +5094,7 @@ function renderMatterTagTree() {
         const fColor = depth === 0 ? '#d97706' : '#2563eb';
         return `
           <div class="tag-drop-zone" data-drop-folder-id="${f.id.replace(/"/g, '&quot;')}" data-drop-folder="${f.name.replace(/"/g, '&quot;')}" style="margin-left:${depth * 18}px;border:1.5px solid #cbd5e1;border-radius:9px;background:#ffffff;overflow:hidden;transition:border-color 0.12s ease,box-shadow 0.12s ease;">
-            <div draggable="true" data-drag-kind="folder" data-drag-folder-id="${f.id.replace(/"/g, '&quot;')}" data-drag-idx="${fIdx}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:${depth === 0 ? '#fffbeb' : '#eff6ff'};border-bottom:1px solid #e2e8f0;cursor:grab;">
+            <div class="folder-drag-handle" data-drag-kind="folder" data-drag-folder-id="${f.id.replace(/"/g, '&quot;')}" data-drag-idx="${fIdx}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:${depth === 0 ? '#fffbeb' : '#eff6ff'};border-bottom:1px solid #e2e8f0;cursor:grab;user-select:none;touch-action:none;">
               <div style="display:flex;align-items:center;gap:6px;min-width:0;">
                 <span style="color:#94a3b8;display:inline-flex;" title="Drag folder to reorder or nest">${gripSvg}</span>
                 ${folderSvg(fColor)}
@@ -5110,13 +5110,15 @@ function renderMatterTagTree() {
             </div>
             <div style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;">
               ${nestedHtml}
-              ${
-                directTags.length
-                  ? directTags.map(({ t, idx }) => renderTagRow(t, idx)).join('')
-                  : !nestedHtml
-                  ? `<div class="muted" style="font-size:11.5px;padding:2px 4px;">Drop tags here or add a tag directly below.</div>`
-                  : ''
-              }
+              <div class="tag-list-container" data-list-folder="${f.name.replace(/"/g, '&quot;')}" data-list-folder-id="${f.id.replace(/"/g, '&quot;')}" style="display:flex;flex-direction:column;gap:6px;min-height:18px;">
+                ${
+                  directTags.length
+                    ? directTags.map(({ t, idx }) => renderTagRow(t, idx)).join('')
+                    : !nestedHtml
+                    ? `<div class="muted tag-empty-hint" style="font-size:11.5px;padding:2px 4px;">Drop tags here or add a tag directly below.</div>`
+                    : ''
+                }
+              </div>
               <div style="display:flex;gap:6px;margin-top:4px;padding-top:6px;border-top:1px dashed #e2e8f0;">
                 <input type="text" class="inline-folder-tag-input" data-inline-folder="${f.name.replace(/"/g, '&quot;')}" placeholder="+ Add tag inside ${f.name.replace(/"/g, '&quot;')}..." style="flex:1;margin:0;padding:4px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;" />
                 <button type="button" class="btn-secondary btn-sm inline-folder-tag-btn" data-inline-folder="${f.name.replace(/"/g, '&quot;')}" style="padding:4px 10px;font-size:11.5px;">+ Add Tag</button>
@@ -5131,13 +5133,13 @@ function renderMatterTagTree() {
     .map((t, idx) => ({ t, idx }))
     .filter(({ t }) => !folderNames.has(String(t.group || '').toLowerCase()));
   const ungroupedHtml = `
-    <div id="tag-top-level-zone" class="tag-drop-zone" data-drop-folder-id="" data-drop-folder="" style="border:1.5px dashed #cbd5e1;border-radius:9px;background:#f8fafc;overflow:hidden;transition:border-color 0.12s ease;">
+    <div id="tag-top-level-zone" class="tag-drop-zone" data-drop-folder-id="" data-drop-folder="" style="border:1.5px dashed #cbd5e1;border-radius:9px;background:#f8fafc;overflow:hidden;transition:border-color 0.12s ease,box-shadow 0.12s ease;">
       <div style="padding:7px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#475569;">Top-Level Tags (${ungroupedTags.length}) — Drop folders or tags here to pull them out of a folder</div>
-      <div style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;">
+      <div class="tag-list-container" data-list-folder="" data-list-folder-id="" style="padding:8px 12px;display:flex;flex-direction:column;gap:6px;min-height:28px;">
         ${
           ungroupedTags.length
             ? ungroupedTags.map(({ t, idx }) => renderTagRow(t, idx)).join('')
-            : '<div class="muted" style="font-size:11.5px;padding:2px 4px;">No top-level ungrouped tags. Drag any tag or sub-folder here to move it to top level.</div>'
+            : '<div class="muted tag-empty-hint" style="font-size:11.5px;padding:2px 4px;">No top-level ungrouped tags. Drag any tag or sub-folder here to move it to top level.</div>'
         }
       </div>
     </div>`;
@@ -5268,101 +5270,219 @@ function renderMatterTagTree() {
     });
   });
 
-  // Unified Drag & Drop for BOTH Folders and Tags
-  let _dragPayload = null;
-  box.querySelectorAll('[data-drag-kind]').forEach((el) => {
-    el.addEventListener('dragstart', (ev) => {
-      ev.stopPropagation();
-      _dragPayload = {
-        kind: el.dataset.dragKind,
-        idx: Number(el.dataset.dragIdx),
-        folderId: el.dataset.dragFolderId || '',
+  // Premium Live-Sortable Pointer Drag & Drop (zero HTML5 phantom ghost, zero 'not-allowed' cursor, real-time FLIP sibling reflow)
+  const flipTagRows = (mutateDom) => {
+    const allRows = Array.from(box.querySelectorAll('.tag-row-drop'));
+    const before = new Map(allRows.map((r) => [r, r.getBoundingClientRect().top]));
+    mutateDom();
+    allRows.forEach((r) => {
+      if (r.style.display === 'none') return;
+      const prev = before.get(r);
+      if (prev === undefined) return;
+      const delta = prev - r.getBoundingClientRect().top;
+      if (Math.abs(delta) > 0.5) {
+        r.style.transition = 'none';
+        r.style.transform = `translateY(${delta}px)`;
+        requestAnimationFrame(() => {
+          r.style.transition = 'transform 150ms cubic-bezier(0.2, 0, 0, 1)';
+          r.style.transform = '';
+        });
+      }
+    });
+  };
+
+  const clearZoneHighlights = () => {
+    box.querySelectorAll('.tag-drop-zone').forEach((z) => {
+      z.style.borderColor = '#cbd5e1';
+      z.style.boxShadow = 'none';
+    });
+  };
+
+  box.querySelectorAll('[data-drag-kind]').forEach((handle) => {
+    handle.addEventListener('pointerdown', (downEv) => {
+      if (downEv.button !== 0) return;
+      if (downEv.target.closest('button, select, input, option, textarea, a')) return;
+      const kind = handle.dataset.dragKind;
+      const dragIdx = Number(handle.dataset.dragIdx);
+      const dragFolderId = handle.dataset.dragFolderId || '';
+      const startX = downEv.clientX;
+      const startY = downEv.clientY;
+      let started = false;
+      let ghost = null;
+      let placeholder = null;
+      let offsetX = 0;
+      let offsetY = 0;
+      let hoveredZone = null;
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!started) {
+          if (Math.hypot(dx, dy) < 4) return;
+          started = true;
+          const rect = handle.getBoundingClientRect();
+          offsetX = startX - rect.left;
+          offsetY = startY - rect.top;
+
+          ghost = handle.cloneNode(true);
+          ghost.style.position = 'fixed';
+          ghost.style.left = `${rect.left}px`;
+          ghost.style.top = `${rect.top}px`;
+          ghost.style.width = `${rect.width}px`;
+          ghost.style.zIndex = '99999';
+          ghost.style.pointerEvents = 'none';
+          ghost.style.margin = '0';
+          ghost.style.opacity = '0.96';
+          ghost.style.background = kind === 'folder' ? '#fffbeb' : '#ffffff';
+          ghost.style.border = '1.5px solid #2563eb';
+          ghost.style.borderRadius = '8px';
+          ghost.style.boxShadow = '0 14px 32px rgba(15, 23, 42, 0.20), 0 4px 10px rgba(37, 99, 235, 0.16)';
+          ghost.style.transform = 'scale(1.015)';
+          ghost.style.cursor = 'grabbing';
+          document.body.appendChild(ghost);
+          document.body.style.cursor = 'grabbing';
+          document.body.style.userSelect = 'none';
+
+          if (kind === 'tag') {
+            placeholder = document.createElement('div');
+            placeholder.className = 'tag-sort-placeholder';
+            placeholder.dataset.placeholderTagIdx = String(dragIdx);
+            placeholder.style.cssText = `height:${Math.max(36, Math.round(rect.height))}px;border:1.5px dashed #3b82f6;border-radius:8px;background:rgba(59,130,246,0.08);transition:all 120ms ease;box-sizing:border-box;`;
+            handle.parentElement.insertBefore(placeholder, handle);
+            handle.style.display = 'none';
+          } else {
+            handle.closest('.tag-drop-zone').style.opacity = '0.45';
+          }
+        }
+
+        ev.preventDefault();
+        ghost.style.left = `${ev.clientX - offsetX}px`;
+        ghost.style.top = `${ev.clientY - offsetY}px`;
+
+        const under = document.elementFromPoint(ev.clientX, ev.clientY);
+        const zone = under?.closest?.('.tag-drop-zone') || null;
+        clearZoneHighlights();
+
+        if (kind === 'tag') {
+          const targetZone = zone;
+          if (targetZone) {
+            targetZone.style.borderColor = '#2563eb';
+            targetZone.style.boxShadow = '0 0 0 2px rgba(37,99,235,0.16)';
+            // Find the direct .tag-list-container for this zone
+            const listEl =
+              Array.from(targetZone.querySelectorAll('.tag-list-container')).find(
+                (c) => (c.dataset.listFolderId || '') === (targetZone.dataset.dropFolderId || '')
+              ) || targetZone.querySelector('.tag-list-container');
+            if (listEl) {
+              const siblings = Array.from(listEl.children).filter(
+                (c) => c.classList.contains('tag-row-drop') && c !== handle && c.style.display !== 'none'
+              );
+              let insertBeforeEl = null;
+              for (const sib of siblings) {
+                const sr = sib.getBoundingClientRect();
+                if (ev.clientY < sr.top + sr.height / 2) {
+                  insertBeforeEl = sib;
+                  break;
+                }
+              }
+              const alreadyInPlace =
+                placeholder.parentElement === listEl &&
+                ((insertBeforeEl && placeholder.nextElementSibling === insertBeforeEl) ||
+                  (!insertBeforeEl && listEl.lastElementChild === placeholder));
+              if (!alreadyInPlace) {
+                flipTagRows(() => {
+                  listEl.querySelectorAll(':scope > .tag-empty-hint').forEach((h) => (h.style.display = 'none'));
+                  if (insertBeforeEl) listEl.insertBefore(placeholder, insertBeforeEl);
+                  else listEl.appendChild(placeholder);
+                });
+              }
+            }
+          }
+        } else if (kind === 'folder') {
+          hoveredZone = null;
+          if (zone) {
+            const targetId = zone.dataset.dropFolderId || '';
+            const validTarget = targetId !== dragFolderId && !(targetId && isDescendantFolder(targetId, dragFolderId));
+            if (validTarget) {
+              hoveredZone = zone;
+              zone.style.borderColor = '#2563eb';
+              zone.style.boxShadow = '0 0 0 2px rgba(37,99,235,0.18)';
+            }
+          }
+        }
       };
-      ev.dataTransfer?.setData('application/json', JSON.stringify(_dragPayload));
-      el.style.opacity = '0.5';
-    });
-    el.addEventListener('dragend', () => {
-      el.style.opacity = '1';
-      _dragPayload = null;
-    });
-  });
 
-  // Drop tag onto another tag to reorder (and move into that tag's folder!)
-  box.querySelectorAll('.tag-row-drop').forEach((row) => {
-    row.addEventListener('dragover', (ev) => {
-      if (_dragPayload?.kind !== 'tag') return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      row.style.borderColor = '#2563eb';
-      row.style.background = '#eff6ff';
-    });
-    row.addEventListener('dragleave', () => {
-      row.style.borderColor = '';
-      row.style.background = '';
-    });
-    row.addEventListener('drop', (ev) => {
-      if (_dragPayload?.kind !== 'tag') return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      row.style.borderColor = '';
-      row.style.background = '';
-      const fromIdx = _dragPayload.idx;
-      const toIdx = Number(row.dataset.tagIdx);
-      if (!Number.isInteger(fromIdx) || !Number.isInteger(toIdx) || fromIdx === toIdx || !tags[fromIdx] || !tags[toIdx]) return;
-      const targetGroup = tags[toIdx].group || '';
-      const [moved] = tags.splice(fromIdx, 1);
-      moved.group = targetGroup;
-      const insertAt = fromIdx < toIdx ? toIdx : toIdx;
-      tags.splice(insertAt, 0, moved);
-      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
-      renderMatterTagTree();
-      syncReviewIssueTagsForMatter();
-    });
-  });
+      const finish = (cancelled) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        window.removeEventListener('keydown', onKey);
+        if (!started) return;
 
-  // Drop tag OR folder onto any Folder container (or Top-Level drop zone)
-  box.querySelectorAll('.tag-drop-zone').forEach((zone) => {
-    zone.addEventListener('dragover', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      zone.style.borderColor = '#2563eb';
-      zone.style.boxShadow = '0 0 0 2px rgba(37,99,235,0.18)';
-    });
-    zone.addEventListener('dragleave', (ev) => {
-      if (!zone.contains(ev.relatedTarget)) {
-        zone.style.borderColor = '#cbd5e1';
-        zone.style.boxShadow = 'none';
-      }
-    });
-    zone.addEventListener('drop', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      zone.style.borderColor = '#cbd5e1';
-      zone.style.boxShadow = 'none';
-      let payload = _dragPayload;
-      if (!payload) {
-        try { payload = JSON.parse(ev.dataTransfer?.getData('application/json') || 'null'); } catch {}
-      }
-      if (!payload) return;
-      if (payload.kind === 'tag') {
-        const idx = payload.idx;
-        if (!Number.isInteger(idx) || !tags[idx]) return;
-        tags[idx].group = zone.dataset.dropFolder || '';
-        localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
-        renderMatterTagTree();
-        syncReviewIssueTagsForMatter();
-      } else if (payload.kind === 'folder') {
-        const srcId = payload.folderId;
-        const targetId = zone.dataset.dropFolderId || '';
-        if (!srcId || srcId === targetId) return;
-        if (targetId && isDescendantFolder(targetId, srcId)) return;
-        const srcFolder = folders.find((f) => f.id === srcId);
-        if (!srcFolder) return;
-        srcFolder.parentId = targetId;
-        saveMatterTagFolders(folders);
-        renderMatterTagTree();
-        syncReviewIssueTagsForMatter();
-      }
+        clearZoneHighlights();
+        if (ghost) ghost.remove();
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+
+        if (kind === 'tag') {
+          if (cancelled || !placeholder || !placeholder.parentElement) {
+            if (placeholder) placeholder.remove();
+            handle.style.display = '';
+            return;
+          }
+          // Rebuild tags array from live DOM order across all .tag-list-container elements
+          const nextTags = [];
+          const seenIdx = new Set();
+          box.querySelectorAll('.tag-list-container').forEach((listEl) => {
+            const folderName = listEl.dataset.listFolder || '';
+            Array.from(listEl.children).forEach((child) => {
+              if (child === placeholder) {
+                if (tags[dragIdx] && !seenIdx.has(dragIdx)) {
+                  nextTags.push({ ...tags[dragIdx], group: folderName });
+                  seenIdx.add(dragIdx);
+                }
+              } else if (child.classList.contains('tag-row-drop') && child !== handle) {
+                const idx = Number(child.dataset.tagIdx);
+                if (Number.isInteger(idx) && tags[idx] && !seenIdx.has(idx)) {
+                  nextTags.push({ ...tags[idx], group: folderName });
+                  seenIdx.add(idx);
+                }
+              }
+            });
+          });
+          placeholder.remove();
+          handle.style.display = '';
+          if (nextTags.length === tags.length) {
+            localStorage.setItem(matterAdminKey('tags'), JSON.stringify(nextTags));
+            renderMatterTagTree();
+            syncReviewIssueTagsForMatter();
+          }
+        } else if (kind === 'folder') {
+          const srcCard = handle.closest('.tag-drop-zone');
+          if (srcCard) srcCard.style.opacity = '1';
+          if (!cancelled && hoveredZone) {
+            const targetId = hoveredZone.dataset.dropFolderId || '';
+            const srcFolder = folders.find((f) => f.id === dragFolderId);
+            if (srcFolder && srcFolder.parentId !== targetId) {
+              srcFolder.parentId = targetId;
+              saveMatterTagFolders(folders);
+              renderMatterTagTree();
+              syncReviewIssueTagsForMatter();
+            }
+          }
+        }
+      };
+
+      const onUp = () => finish(false);
+      const onCancel = () => finish(true);
+      const onKey = (ke) => {
+        if (ke.key === 'Escape') finish(true);
+      };
+
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+      window.addEventListener('keydown', onKey);
     });
   });
 
