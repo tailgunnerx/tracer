@@ -1713,13 +1713,17 @@
                 <button type="button" id="ts-load-std-rules-btn" class="btn-secondary btn-sm" style="font-size:11px;padding:3px 8px;">+ Load Standard eDiscovery Rules</button>
               </div>
               <div style="display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center;">
-                <input id="ts-rule-if" type="text" placeholder="IF Tag (e.g. Responsive)" style="margin:0;padding:5px 8px;font-size:12px;" />
-                <select id="ts-rule-op" style="width:auto;margin:0;padding:5px 8px;font-size:12px;">
+                <select id="ts-rule-if" style="margin:0;padding:6px 8px;font-size:12px;">
+                  <option value="">Select IF Tag...</option>
+                </select>
+                <select id="ts-rule-op" style="width:auto;margin:0;padding:6px 8px;font-size:12px;">
                   <option value="EXCLUDES">EXCLUDES (Cannot also tag)</option>
                   <option value="REQUIRES">REQUIRES (Must also tag)</option>
                   <option value="AUTO_APPLIES">AUTO-APPLIES</option>
                 </select>
-                <input id="ts-rule-then" type="text" placeholder="THEN Tag (e.g. Non-Responsive)" style="margin:0;padding:5px 8px;font-size:12px;" />
+                <select id="ts-rule-then" style="margin:0;padding:6px 8px;font-size:12px;">
+                  <option value="">Select THEN Tag...</option>
+                </select>
                 <button type="button" id="ts-add-rule-btn" class="btn-discovery btn-sm">Add Rule</button>
               </div>
             </div>
