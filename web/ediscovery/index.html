@@ -371,7 +371,7 @@
               <span>Default Load File Export Format</span>
               <select id="nm-export">
                 <option>Concordance (.dat / .opt)</option>
-                <option>Relativity Load File (.dat + Native)</option>
+                <option>Concordance / Standard Load File (.dat + Native)</option>
                 <option>CSV Metadata + Native Bundle</option>
               </select>
             </label>
@@ -796,7 +796,7 @@
         <button type="button" id="open-csv-overlay-studio-btn" class="btn-secondary btn-sm" style="margin-left:auto;">CSV Metadata Overlay Studio...</button>
       </div>
 
-      <!-- EXTERNAL PRODUCTION LOAD WIZARD (EVERLAW / RELATIVITY-STYLE .DAT / .CSV + .OPT STUDIO) -->
+      <!-- EXTERNAL PRODUCTION LOAD WIZARD (.DAT / .CSV + .OPT STUDIO) -->
       <div id="ext-load-panel" class="hidden" style="max-width:960px;margin:0 auto 24px;">
         <div class="card" style="padding:20px 22px;border:1px solid #e2e8f0;box-shadow:0 6px 20px rgba(15,23,42,0.05);">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #e2e8f0;">
@@ -1396,7 +1396,7 @@
           <h2 style="margin:0;font-size:16.5px;">Create New Production Set</h2>
           <button type="button" id="close-create-prod-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
         </div>
-        <p class="muted" style="font-size:12px;margin:0 0 14px;">Configure Bates prefix, locked Metadata Template, Relativity-standard branding font &amp; size, up to 4 confidentiality lines, and verify the live page preview before creating.</p>
+        <p class="muted" style="font-size:12px;margin:0 0 14px;">Configure Bates prefix, locked Metadata Template, industry-standard branding font &amp; size, up to 4 confidentiality lines, and verify the live page preview before creating.</p>
 
         <div class="prod-create-split">
           <form id="prod-create-form" class="prod-create-fields">
@@ -1418,9 +1418,9 @@
                 <select id="prod-template-select" required></select>
               </label>
               <label>
-                <span>Branding Font (Relativity Default: Arial)</span>
+                <span>Branding Font (Default: Arial)</span>
                 <select id="prod-stamp-font">
-                  <option value="Arial" selected>Arial (Relativity Standard)</option>
+                  <option value="Arial" selected>Arial (Standard)</option>
                   <option value="Times New Roman">Times New Roman (Legal Serif)</option>
                   <option value="Courier New">Courier New (Monospace)</option>
                 </select>
@@ -1670,19 +1670,19 @@
         <div class="card" style="max-width:780px;margin:0 auto 16px;padding:18px 20px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
             <div>
-              <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#2563eb;">Nuix / Relativity-Style Coding Engine</div>
+              <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#2563eb;">tracer Coding Engine</div>
               <h3 style="margin:2px 0 0;font-size:16px;">Tag Tree &amp; Conditional Logic Studio</h3>
-              <p class="muted" style="font-size:12px;margin:2px 0 0;">Drag-and-drop tag hierarchy with IF/THEN mutual exclusions, requirements, and auto-tagging rules.</p>
+              <p class="muted" style="font-size:12px;margin:2px 0 0;">Organize custom tag folders with drag-and-drop and configure IF/THEN mutual exclusions, requirements, and auto-tagging rules.</p>
             </div>
-            <div style="display:flex;gap:6px;">
-              <button type="button" class="btn-discovery btn-sm tag-studio-tab" data-tstab="tree">1. Tag Hierarchy</button>
-              <button type="button" class="btn-secondary btn-sm tag-studio-tab" data-tstab="logic">2. Conditional Logic (<span id="ts-rule-count">0</span>)</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-discovery tag-studio-tab" data-tstab="tree" style="padding:9px 18px;font-size:13px;font-weight:600;border-radius:8px;">Tag Hierarchy</button>
+              <button type="button" class="btn-secondary tag-studio-tab" data-tstab="logic" style="padding:9px 18px;font-size:13px;font-weight:600;border-radius:8px;">Conditional Logic (<span id="ts-rule-count">0</span>)</button>
             </div>
           </div>
 
           <div id="ts-pane-tree">
             <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;">
-              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#475569;margin-bottom:6px;">1. Create Parent Folder (Non-Coding Group, e.g. FLR / SLR)</div>
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#475569;margin-bottom:6px;">Create Parent Folder (Non-Coding Group, e.g. FLR / SLR)</div>
               <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
                 <label style="margin:0;"><span>Inside Folder</span>
                   <select id="admin-folder-parent" style="margin:0;padding:6px 8px;font-size:12px;">
@@ -1694,7 +1694,7 @@
               </div>
             </div>
             <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
-              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#047857;margin-bottom:6px;">2. Create Coding Tag Inside a Folder</div>
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#047857;margin-bottom:6px;">Create Coding Tag</div>
               <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
                 <label style="margin:0;"><span>Parent Folder</span>
                   <select id="admin-tag-group" style="margin:0;padding:6px 8px;font-size:12px;"></select>
@@ -1788,7 +1788,7 @@
                 <span>Persistent Term Highlighting</span>
                 <span id="admin-hl-status-badge" class="badge badge-warn">Disabled</span>
               </div>
-              <div class="muted" style="font-size:12px;margin-top:4px;">Relativity-style persistent highlight sets for this matter. Configure keyword sets, choose Native and/or Extracted Text highlighting, and run highlighting parameters across the case.</div>
+              <div class="muted" style="font-size:12px;margin-top:4px;">Persistent highlight sets for this matter. Configure keyword sets, choose Native and/or Extracted Text highlighting, and run highlighting parameters across the case.</div>
             </div>
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
               <button type="button" id="btn-open-hl-config" class="btn-secondary btn-sm">Configure &amp; Run Sets...</button>
