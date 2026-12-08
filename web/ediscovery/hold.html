@@ -1047,10 +1047,12 @@
         _mattersChecked = true;
         if (allowed.length && !allowed.some((m) => m.code === activeMatterCode)) activeMatterCode = allowed[0].code;
         render();
+        return allowed;
       } catch {
         _apiMatters = [];
         _mattersChecked = true;
         render();
+        return [];
       }
     }
 
@@ -1779,27 +1781,40 @@
     });
 
     async function checkHoldAuth() {
+      const err = $('hl-err');
       try {
+        let u = null;
         const raw = sessionStorage.getItem('tracer_hold_user');
         if (raw) {
-          const u = JSON.parse(raw);
-          $('hold-login-gate').style.display = 'none';
-          applyHoldUserBadge(u);
-          syncLiveMatters(u.token || localStorage.getItem('tracer_discovery_token') || '', u);
-          return true;
+          u = JSON.parse(raw);
+        } else {
+          const ssoToken = localStorage.getItem('tracer_discovery_token');
+          if (ssoToken) {
+            const meRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${ssoToken}` } });
+            if (meRes.ok) {
+              const me = await meRes.json();
+              u = { email: me.email, name: me.display_name || '', role: me.role || 'Authorized', token: ssoToken };
+            }
+          }
         }
-        const ssoToken = localStorage.getItem('tracer_discovery_token');
-        if (ssoToken) {
-          const meRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${ssoToken}` } });
-          if (meRes.ok) {
-            const me = await meRes.json();
-            const u = { email: me.email, name: me.display_name || '', role: me.role || 'Authorized', token: ssoToken };
+        if (u && (u.token || localStorage.getItem('tracer_discovery_token'))) {
+          const tok = u.token || localStorage.getItem('tracer_discovery_token');
+          const allowed = await syncLiveMatters(tok, u);
+          if (Array.isArray(allowed) && allowed.length > 0) {
             sessionStorage.setItem('tracer_hold_user', JSON.stringify(u));
             $('hold-login-gate').style.display = 'none';
+            if (err) err.style.display = 'none';
             applyHoldUserBadge(u);
-            syncLiveMatters(ssoToken, u);
             return true;
           }
+          // Strictly block login: user has zero authorized matters in tracer Hold
+          sessionStorage.removeItem('tracer_hold_user');
+          $('hold-login-gate').style.display = 'flex';
+          if (err) {
+            err.textContent = `Access Denied: ${u.email || 'Your account'} is not authorized for any active matters in tracer Hold.`;
+            err.style.display = 'block';
+          }
+          return false;
         }
       } catch {}
       $('hold-login-gate').style.display = 'flex';
@@ -1818,13 +1833,20 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Invalid credentials');
-        sessionStorage.setItem('tracer_hold_user', JSON.stringify({
+        const u = {
           email: data.user?.email || $('hl-email').value.trim(),
           name: data.user?.display_name || '',
-          role: data.user?.role || 'Admin',
+          role: data.user?.role || 'Authorized',
           token: data.token,
-        }));
-        checkHoldAuth();
+        };
+        const allowed = await syncLiveMatters(u.token, u);
+        if (!Array.isArray(allowed) || allowed.length === 0) {
+          sessionStorage.removeItem('tracer_hold_user');
+          throw new Error(`Access Denied: ${u.email} is not authorized for any active matters in tracer Hold.`);
+        }
+        sessionStorage.setItem('tracer_hold_user', JSON.stringify(u));
+        $('hold-login-gate').style.display = 'none';
+        applyHoldUserBadge(u);
       } catch (ex) {
         err.textContent = ex.message || 'Sign-in failed';
         err.style.display = 'block';

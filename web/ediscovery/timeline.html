@@ -1186,10 +1186,12 @@
         }
         await fetchMatterExhibits();
         render();
+        return allowed;
       } catch {
         _apiMatters = [];
         _mattersChecked = true;
         render();
+        return [];
       }
     }
 
@@ -1945,27 +1947,40 @@
     });
 
     async function checkTlAuth() {
+      const err = $('tl-err');
       try {
+        let u = null;
         const raw = sessionStorage.getItem('tracer_timeline_user');
         if (raw) {
-          const u = JSON.parse(raw);
-          $('tl-login-gate').style.display = 'none';
-          applyTlUserBadge(u);
-          syncLiveMatters(u.token || localStorage.getItem('tracer_discovery_token') || '', u);
-          return true;
+          u = JSON.parse(raw);
+        } else {
+          const ssoToken = localStorage.getItem('tracer_discovery_token');
+          if (ssoToken) {
+            const meRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${ssoToken}` } });
+            if (meRes.ok) {
+              const me = await meRes.json();
+              u = { email: me.email, name: me.display_name || '', role: me.role || 'Authorized', token: ssoToken };
+            }
+          }
         }
-        const ssoToken = localStorage.getItem('tracer_discovery_token');
-        if (ssoToken) {
-          const meRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${ssoToken}` } });
-          if (meRes.ok) {
-            const me = await meRes.json();
-            const u = { email: me.email, name: me.display_name || '', role: me.role || 'Authorized', token: ssoToken };
+        if (u && (u.token || localStorage.getItem('tracer_discovery_token'))) {
+          const tok = u.token || localStorage.getItem('tracer_discovery_token');
+          const allowed = await syncLiveMatters(tok, u);
+          if (Array.isArray(allowed) && allowed.length > 0) {
             sessionStorage.setItem('tracer_timeline_user', JSON.stringify(u));
             $('tl-login-gate').style.display = 'none';
+            if (err) err.style.display = 'none';
             applyTlUserBadge(u);
-            syncLiveMatters(ssoToken, u);
             return true;
           }
+          // Strictly block login: user has zero authorized matters in tracer Timeline
+          sessionStorage.removeItem('tracer_timeline_user');
+          $('tl-login-gate').style.display = 'flex';
+          if (err) {
+            err.textContent = `Access Denied: ${u.email || 'Your account'} is not authorized for any active matters in tracer Timeline.`;
+            err.style.display = 'block';
+          }
+          return false;
         }
       } catch {}
       $('tl-login-gate').style.display = 'flex';
@@ -1984,13 +1999,20 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Invalid credentials');
-        sessionStorage.setItem('tracer_timeline_user', JSON.stringify({
+        const u = {
           email: data.user?.email || $('tl-email').value.trim(),
           name: data.user?.display_name || '',
-          role: data.user?.role || 'Admin',
+          role: data.user?.role || 'Authorized',
           token: data.token,
-        }));
-        checkTlAuth();
+        };
+        const allowed = await syncLiveMatters(u.token, u);
+        if (!Array.isArray(allowed) || allowed.length === 0) {
+          sessionStorage.removeItem('tracer_timeline_user');
+          throw new Error(`Access Denied: ${u.email} is not authorized for any active matters in tracer Timeline.`);
+        }
+        sessionStorage.setItem('tracer_timeline_user', JSON.stringify(u));
+        $('tl-login-gate').style.display = 'none';
+        applyTlUserBadge(u);
       } catch (ex) {
         err.textContent = ex.message || 'Sign-in failed';
         err.style.display = 'block';
