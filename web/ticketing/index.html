@@ -10,6 +10,12 @@
   <link rel="stylesheet" href="/styles.css?v=20261201a" />
 </head>
 <body>
+  <section id="workspace-recovery" class="login-shell hidden" aria-label="Workspace unavailable">
+    <div class="login-card">
+      <p role="alert">Desk could not load your workspace. Please try again.</p>
+      <button type="button" id="workspace-retry" class="btn-primary">Retry</button>
+    </div>
+  </section>
   <!-- LOGIN VIEW -->
   <div id="login-view" class="login-shell hidden">
     <div class="login-card">
@@ -726,7 +732,7 @@
               </div>
               <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('new-client-modal')?.classList.add('hidden');">&times;</button>
             </div>
-            <form id="new-client-form" style="overflow-y:auto;flex:1;padding:18px 26px 22px;" onsubmit="setTimeout(() => document.getElementById('new-client-modal')?.classList.add('hidden'), 150);">
+            <form id="new-client-form" style="overflow-y:auto;flex:1;padding:18px 26px 22px;">
               <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
               <div class="modal-grid-2" style="margin-bottom:16px;">
                 <label><span>Client / Law Firm Name *</span><input id="cli-name" type="text" placeholder="e.g., Skadden, Arps / Acme Legal" required /></label>
@@ -809,6 +815,7 @@
 
               <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e2e8f0;padding-top:14px;">
                 <button type="button" class="btn-secondary" onclick="document.getElementById('new-client-modal')?.classList.add('hidden');">Cancel</button>
+                <span id="client-save-error" role="alert"></span>
                 <button type="submit" class="btn-primary">Create Client Organization</button>
               </div>
             </form>
@@ -1115,6 +1122,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261205-qc2"></script>
+  <script src="/app.js?v=20261210-desk"></script>
 </body>
 </html>

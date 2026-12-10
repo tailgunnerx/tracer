@@ -7,6 +7,8 @@ license.workspace = true
 # HARD ISOLATION RULE:
 # ticketing-gateway MUST NEVER depend on ediscovery-engine.
 [dependencies]
+argon2 = "0.5"
+rand_core = { version = "0.6", features = ["getrandom"] }
 anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }

@@ -41,12 +41,18 @@ const STAGE_PALETTE = [
 const $ = (id) => document.getElementById(id);
 const formatTaskId = (id) => String(id || '').replace(/^TKT-/i, '');
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[ch]);
+}
+
 async function api(path, opts = {}) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   const res = await fetch(path, Object.assign({}, opts, { headers }));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
   return data;
 }
 
@@ -369,7 +375,7 @@ function renderDashboard() {
           const st = ticketStageInfo(t);
           return `<tr data-open-tkt="${t.ticket_id}" style="cursor:pointer;">
             <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
-            <td>${t.title}</td>
+            <td>${escapeHtml(t.title)}</td>
             <td>#${t.matter_code}</td>
             <td>${priorityBadge(t.priority)}</td>
             <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${t.assignee_email}</span></td>
@@ -425,7 +431,7 @@ function renderQueue() {
         return `<tr data-open-tkt="${t.ticket_id}">
           <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
           <td>
-            <div style="font-weight:600;color:var(--text);">${t.title}</div>
+            <div style="font-weight:600;color:var(--text);">${escapeHtml(t.title)}</div>
             <div class="muted" style="font-size:11.5px;">Matter #${t.matter_code} · ${t.receipt_count} receipt${t.receipt_count === 1 ? '' : 's'}${t.box_id ? ` · Box ${t.box_id}` : ''}</div>
           </td>
           <td>${t.category}</td>
@@ -471,7 +477,7 @@ function renderQueue() {
                 <strong style="font-size:12px;color:var(--indigo);">${formatTaskId(t.ticket_id)}</strong>
                 ${priorityBadge(t.priority)}
               </div>
-              <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${t.title}</div>
+              <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${escapeHtml(t.title)}</div>
               <div class="muted" style="font-size:11.5px;">#${t.matter_code} · ${t.category}</div>
               <div class="muted" style="font-size:11.5px;margin-top:4px;">Assignee: ${t.assignee_email}</div>
             </div>`
@@ -511,8 +517,8 @@ function renderOpenTicketTabs(activeTicketId = null) {
       const shortTitle = t?.title ? ` · ${t.title}` : '';
       const isAct = activeTicketId === tid;
       return `
-        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${tid}" title="#${formatTaskId(tid)}${shortTitle.replace(/"/g, '&quot;')}">
-          <span class="chrome-tab-label">#${formatTaskId(tid)}${shortTitle.replace(/</g, '&lt;')}</span>
+        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${tid}" title="#${formatTaskId(tid)}${escapeHtml(shortTitle)}">
+          <span class="chrome-tab-label">#${formatTaskId(tid)}${escapeHtml(shortTitle)}</span>
           <button type="button" class="chrome-tab-x" data-close-tid="${tid}" aria-label="Close tab">&times;</button>
         </div>`;
     })
@@ -798,8 +804,8 @@ async function renderTicketDetail() {
       <!-- FULL-WIDTH MAIN WORKSPACE -->
       <div class="issue-main">
         <div class="card">
-          <h2 style="margin:0 0 8px;font-size:19px;">${t.title}</h2>
-          <p style="margin:0;color:#374151;font-size:13.5px;white-space:pre-wrap;">${t.description}</p>
+          <h2 style="margin:0 0 8px;font-size:19px;">${escapeHtml(t.title)}</h2>
+          <p style="margin:0;color:#374151;font-size:13.5px;white-space:pre-wrap;">${escapeHtml(t.description)}</p>
         </div>
 
         <div class="card">
@@ -863,7 +869,7 @@ async function renderTicketDetail() {
                             <span><strong>${c.author_name}</strong> <span class="muted">(${c.author_email})</span></span>
                             <span class="comment-ts">${formatUtc(c.created_at)}</span>
                           </div>
-                          <div>${c.body}</div>
+                          <div>${escapeHtml(c.body)}</div>
                         </div>`
                       )
                       .join('')
@@ -1265,48 +1271,48 @@ function renderOperationsReport() {
 function getClientExtras(key) {
   try { return JSON.parse(localStorage.getItem(`tracer_client_extra_${(key || '').toLowerCase()}`) || '{}'); } catch { return {}; }
 }
-function saveClientExtras(key, data) {
-  try { localStorage.setItem(`tracer_client_extra_${(key || '').toLowerCase()}`, JSON.stringify(data)); } catch {}
-}
+
 
 function openClientDetailModal(c) {
-  const ex = getClientExtras(c.firm_domain || c.name);
+  const ex = { ...getClientExtras(c.firm_domain || c.name), ...c.onboarding };
   const linkedMatters = (state.matters || []).filter((m) => (m.client || '').toLowerCase() === (c.name || '').toLowerCase());
   $('client-detail-title').textContent = `${c.name} (${c.client_id})`;
   $('client-detail-sub').textContent = `${ex.org_type || 'Law Firm / Client Organization'} · SFTP Domain: /${c.firm_domain}/`;
   $('client-detail-body').innerHTML = `
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${c.client_id}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Organization Type</div><strong>${ex.org_type || 'Law Firm (AmLaw / Litigation)'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">FTP / Email Domain</div><code>/${c.firm_domain}/</code></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Tax ID / EIN</div><strong>${ex.ein || '—'}</strong></div>
-      <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Office &amp; Billing Address</div><strong>${c.billing_address || '—'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${escapeHtml(c.client_id)}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Organization Type</div><strong>${escapeHtml(ex.org_type || 'Law Firm (AmLaw / Litigation)')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">FTP / Email Domain</div><code>/${escapeHtml(c.firm_domain)}/</code></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Tax ID / EIN</div><strong>${escapeHtml(ex.ein || '—')}</strong></div>
+      <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Office &amp; Billing Address</div><strong>${escapeHtml(c.billing_address || '—')}</strong></div>
     </div>
 
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">2. Key Contacts &amp; Escalation</div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Counsel</div><strong>${c.primary_contact || '—'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Email</div><strong>${c.contact_email || '—'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Phone</div><strong>${c.contact_phone || '—'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Litigation Support Contact</div><strong>${ex.litsupp || '—'}</strong></div>
-      <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Accounts Payable / Billing Email</div><strong>${ex.ap_email || c.contact_email || '—'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Counsel</div><strong>${escapeHtml(c.primary_contact || '—')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Email</div><strong>${escapeHtml(c.contact_email || '—')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Primary Phone</div><strong>${escapeHtml(c.contact_phone || '—')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Litigation Support Contact</div><strong>${escapeHtml(ex.litsupp || '—')}</strong></div>
+      <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Accounts Payable / Billing Email</div><strong>${escapeHtml(ex.ap_email || c.contact_email || '—')}</strong></div>
     </div>
 
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">3. Billing, SOW &amp; Commercial Terms</div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Billing Model</div><strong>${ex.billing_model || 'Per-GB Hosting + Processing + PM Hourly'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Payment Terms</div><strong>${ex.pay_terms || 'Net 30'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default Hosting Rate</div><strong>$${ex.host_rate || '18.00'} / GB / Mo</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default PO / Matter Prefix</div><strong>${ex.po_prefix || '—'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Billing Model</div><strong>${escapeHtml(ex.billing_model || 'Per-GB Hosting + Processing + PM Hourly')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Payment Terms</div><strong>${escapeHtml(ex.pay_terms || 'Net 30')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default Hosting Rate</div><strong>$${escapeHtml(ex.host_rate || '18.00')} / GB / Mo</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default PO / Matter Prefix</div><strong>${escapeHtml(ex.po_prefix || '—')}</strong></div>
     </div>
 
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">4. Security, Compliance &amp; Active Matters (${linkedMatters.length})</div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;font-size:12.5px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Compliance Framework</div><strong>${ex.compliance || 'SOC 2 Type II (Standard)'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Data Residency Region</div><strong>${ex.region || 'US-East (Ashburn)'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default Production Format</div><strong>${ex.prod_fmt || '300 DPI TIFF + Concordance (.DAT / .OPT)'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Active Matters</div><strong>${linkedMatters.length ? linkedMatters.map((m) => `#${m.matter_code} ${m.name}`).join(', ') : 'None yet'}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Compliance Framework</div><strong>${escapeHtml(ex.compliance || 'SOC 2 Type II (Standard)')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Data Residency Region</div><strong>${escapeHtml(ex.region || 'US-East (Ashburn)')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default Production Format</div><strong>${escapeHtml(ex.prod_fmt || '300 DPI TIFF + Concordance (.DAT / .OPT)')}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Active Matters</div><strong>${linkedMatters.length ? linkedMatters.map((m) => `#${escapeHtml(m.matter_code)} ${escapeHtml(m.name)}`).join(', ') : 'None yet'}</strong></div>
+      <div><div class="muted">Default Time Zone</div><strong>${escapeHtml(ex.tz || '—')}</strong></div>
+      <div><div class="muted">Standing Legal Instructions</div><strong>${escapeHtml(ex.notes || '—')}</strong></div>
     </div>
   `;
   $('client-detail-modal')?.classList.remove('hidden');
@@ -1324,12 +1330,12 @@ function renderClients() {
     .map(
       (c, idx) => `
       <tr data-client-idx="${idx}" style="cursor:pointer;" title="Click to inspect full client profile">
-        <td><strong>${c.client_id}</strong></td>
-        <td><strong>${c.name}</strong><div class="muted" style="font-size:11.5px;">${c.billing_address || ''}</div></td>
-        <td><code>/${c.firm_domain}/</code></td>
-        <td>${c.primary_contact}</td>
-        <td>${c.contact_email}</td>
-        <td>${c.contact_phone || '—'}</td>
+        <td><strong>${escapeHtml(c.client_id)}</strong></td>
+        <td><strong>${escapeHtml(c.name)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(c.billing_address || '')}</div></td>
+        <td><code>/${escapeHtml(c.firm_domain)}/</code></td>
+        <td>${escapeHtml(c.primary_contact)}</td>
+        <td>${escapeHtml(c.contact_email)}</td>
+        <td>${escapeHtml(c.contact_phone || '—')}</td>
       </tr>`
     )
     .join('');
@@ -1354,7 +1360,7 @@ function renderItTickets() {
       (it) => `
       <tr>
         <td><strong>${it.it_ticket_id}</strong></td>
-        <td><strong>${it.title}</strong><div class="muted" style="font-size:11.5px;">${it.description}</div></td>
+        <td><strong>${escapeHtml(it.title)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(it.description)}</div></td>
         <td>${it.category}</td>
         <td>${priorityBadge(it.priority)}</td>
         <td>${it.requester_email}</td>
@@ -1536,6 +1542,8 @@ function showWorkspace() {
 }
 
 async function bootAuthenticated(goDirectlyToWorkspace = false) {
+  const recovery = $('workspace-recovery');
+  recovery.classList.add('hidden');
   try {
     state.user = await api('/api/auth/me');
     $('user-name').textContent = state.user.display_name;
@@ -1551,7 +1559,13 @@ async function bootAuthenticated(goDirectlyToWorkspace = false) {
     } else {
       showHome();
     }
-  } catch {
+  } catch (err) {
+    if (err.status !== 401) {
+      for (const id of ['login-view', 'home-view', 'app-view']) $(id).classList.add('hidden');
+      recovery.classList.remove('hidden');
+      $('workspace-retry').onclick = () => bootAuthenticated(goDirectlyToWorkspace);
+      return;
+    }
     localStorage.removeItem('tracer_desk_token');
     state.token = null;
     $('login-view').classList.remove('hidden');
@@ -1824,7 +1838,7 @@ $('export-pm-pdf')?.addEventListener('click', () => {
     </div>
     <h2 style="font-size:15px;margin:0 0 6px;">Active Task Queue</h2>
     <table><thead><tr><th>Task ID</th><th>Matter</th><th>Priority</th><th>Status</th><th>Category</th><th>Title</th></tr></thead><tbody>
-      ${tickets.map((t) => `<tr><td><strong>${formatTaskId(t.ticket_id)}</strong></td><td>#${t.matter_code || '—'}</td><td>${t.priority || 'Standard'}</td><td>${t.status}</td><td>${t.category || '—'}</td><td>${(t.title || '').replace(/</g, '&lt;')}</td></tr>`).join('')}
+      ${tickets.map((t) => `<tr><td><strong>${formatTaskId(t.ticket_id)}</strong></td><td>#${t.matter_code || '—'}</td><td>${t.priority || 'Standard'}</td><td>${t.status}</td><td>${t.category || '—'}</td><td>${escapeHtml(t.title)}</td></tr>`).join('')}
     </tbody></table>
     <script>setTimeout(() => window.print(), 250);</script>
   </body></html>`);
@@ -2075,18 +2089,47 @@ $('export-pm-png')?.addEventListener('click', async () => {
 });
 $('new-client-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await api('/api/clients', {
-    method: 'POST',
-    body: JSON.stringify({
-      name: $('cli-name').value.trim(),
-      firm_domain: $('cli-domain').value.trim(),
-      primary_contact: $('cli-contact').value.trim(),
-      contact_email: $('cli-email').value.trim(),
-      contact_phone: $('cli-phone').value.trim(),
-      billing_address: $('cli-addr').value.trim(),
-    }),
-  });
-  $('new-client-form').reset();
+  const form = e.currentTarget;
+  const submit = form.querySelector('button[type=submit]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  const message = $('client-save-error');
+  message.textContent = '';
+  try {
+    await api('/api/clients', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: $('cli-name').value.trim(),
+        firm_domain: $('cli-domain').value.trim(),
+        primary_contact: $('cli-contact').value.trim(),
+        contact_email: $('cli-email').value.trim(),
+        contact_phone: $('cli-phone').value.trim(),
+        onboarding: {
+          org_type: $('cli-org-type').value.trim(),
+          ein: $('cli-ein').value.trim(),
+          litsupp: $('cli-litsupp').value.trim(),
+          ap_email: $('cli-ap-email').value.trim(),
+          billing_model: $('cli-billing-model').value.trim(),
+          pay_terms: $('cli-pay-terms').value.trim(),
+          host_rate: $('cli-host-rate').value.trim(),
+          po_prefix: $('cli-po-prefix').value.trim(),
+          compliance: $('cli-compliance').value.trim(),
+          region: $('cli-region').value.trim(),
+          prod_fmt: $('cli-prod-fmt').value.trim(),
+          tz: $('cli-tz').value.trim(),
+          notes: $('cli-notes').value.trim(),
+        },
+        billing_address: $('cli-addr').value.trim(),
+      }),
+    });
+  } catch (err) {
+    message.textContent = err.message;
+    return;
+  } finally {
+    submit.disabled = false;
+  }
+  form.reset();
+  $('new-client-modal').classList.add('hidden');
   await refreshData();
 });
 $('new-it-form')?.addEventListener('submit', async (e) => {
@@ -2321,7 +2364,7 @@ $('it-tbody')?.addEventListener('click', (e) => {
     </div>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;margin-bottom:12px;">
       <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:4px;">Description</div>
-      <div style="font-size:13px;white-space:pre-wrap;">${it.description || '—'}</div>
+      <div style="font-size:13px;white-space:pre-wrap;">${escapeHtml(it.description || '—')}</div>
     </div>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;">
       <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:4px;">Resolution Notes</div>

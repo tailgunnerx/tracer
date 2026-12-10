@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
+use rand_core::OsRng;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -112,6 +115,8 @@ pub struct ActivityEvent {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ClientOrg {
+    #[serde(default)]
+    pub onboarding: std::collections::BTreeMap<String, String>,
     pub client_id: String,
     pub name: String,
     pub firm_domain: String,
@@ -125,6 +130,8 @@ pub struct ClientOrg {
 
 #[derive(Debug, Deserialize)]
 struct CreateClientRequest {
+    #[serde(default)]
+    onboarding: std::collections::BTreeMap<String, String>,
     name: String,
     firm_domain: String,
     primary_contact: String,
@@ -388,10 +395,63 @@ const DEFAULT_SEC_CHECKLIST: &str = r#"[
   {"id":"fips","label":"FIPS 140-2/3 AES-256 encrypted delivery media + SHA-256 manifest staged","done":false}
 ]"#;
 
+fn hash_password(password: &str) -> Result<String> {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|_| anyhow::anyhow!("Could not hash staff password"))
+}
+
+fn initialize_staff_passwords(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // The column name marks the schema version, even for a legacy password
+    // that happens to look like an encoded hash.
+    if tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('staff_users') WHERE name = 'password')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        tx.execute_batch("ALTER TABLE staff_users RENAME COLUMN password TO password_hash")?;
+        let rows = {
+            let mut stmt = tx.prepare("SELECT email, password_hash FROM staff_users")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for (email, password) in rows {
+            tx.execute(
+                "UPDATE staff_users SET password_hash = ? WHERE email = ?",
+                params![hash_password(&password)?, email],
+            )?;
+        }
+    }
+
+    let now = Utc::now().to_rfc3339();
+    for user in demo_users() {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM staff_users WHERE email = ?)",
+            [&user.email],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            tx.execute(
+                "INSERT INTO staff_users (email, display_name, role, password_hash, scopes_json, created_by, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'system', ?6)",
+                params![user.email, user.display_name, user.role, hash_password(&user.password)?,
+                        serde_json::to_string(&user.scopes)?, now],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
     std::fs::create_dir_all(data_dir.as_ref())?;
     let db_path = data_dir.as_ref().join("tickets.db");
-    let conn = Connection::open(db_path)?;
+    let mut conn = Connection::open(db_path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
 
@@ -531,7 +591,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
             email TEXT PRIMARY KEY,
             display_name TEXT NOT NULL,
             role TEXT NOT NULL,
-            password TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
             scopes_json TEXT NOT NULL,
             created_by TEXT NOT NULL DEFAULT 'system',
             created_at TEXT NOT NULL
@@ -539,15 +599,18 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         "#,
     )?;
 
-    // Seed default staff_users from shared-models demo_users (idempotent)
-    let seed_now = Utc::now().to_rfc3339();
-    for u in demo_users() {
-        let scopes_json = serde_json::to_string(&u.scopes).unwrap_or_else(|_| "[]".into());
-        let _ = conn.execute(
-            "INSERT OR IGNORE INTO staff_users (email, display_name, role, password, scopes_json, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 'system', ?6)",
-            params![u.email, u.display_name, u.role, u.password, scopes_json, seed_now],
-        );
+    {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let has_onboarding: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('clients') WHERE name = 'onboarding_json')",
+            [], |row| row.get(0),
+        )?;
+        if !has_onboarding {
+            tx.execute_batch("ALTER TABLE clients ADD COLUMN onboarding_json TEXT NOT NULL DEFAULT '{}'")?;
+        }
+        tx.commit()?;
     }
+    initialize_staff_passwords(&mut conn)?;
 
     // Seed 3 standard eDiscovery workflow templates if table is empty
     let tpl_count: i64 = conn
@@ -718,37 +781,49 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
-fn find_staff_user(conn: &Connection, email: &str, password: &str) -> Option<shared_models::DemoUser> {
-    let row: Option<(String, String, String, String, String)> = conn
-        .query_row(
-            "SELECT email, display_name, role, password, scopes_json FROM staff_users WHERE lower(email) = lower(?1)",
-            params![email.trim()],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-        )
-        .optional()
-        .unwrap_or(None);
-    if let Some((em, dn, rl, pw, sj)) = row {
-        if pw == password {
-            let scopes: Vec<shared_models::Scope> = serde_json::from_str(&sj).unwrap_or_default();
-            return Some(shared_models::DemoUser {
-                email: em,
-                display_name: dn,
-                role: rl,
-                password: pw,
-                scopes,
-            });
+// Bound concurrent memory-hard operations independently of SQLite access.
+static PASSWORD_WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+async fn find_staff_user(
+    state: &DeskState,
+    req: LoginRequest,
+) -> Result<Option<shared_models::DemoUser>> {
+    let db = Arc::clone(&state.db);
+    let permit = PASSWORD_WORKERS.acquire().await?;
+    tokio::task::spawn_blocking(move || -> Result<_> {
+        let _permit = permit;
+        let row = {
+            let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+            conn.query_row(
+                "SELECT email, display_name, role, scopes_json, password_hash FROM staff_users WHERE lower(email) = lower(?1)",
+                [req.email.trim()],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?, r.get::<_, String>(4)?)),
+            ).optional()?
+        };
+        if let Some((email, display_name, role, scopes, encoded)) = row {
+            let hash = PasswordHash::new(&encoded).map_err(|_| anyhow::anyhow!("Invalid staff password record"))?;
+            if Argon2::default().verify_password(req.password.as_bytes(), &hash).is_err() {
+                return Ok(None);
+            }
+            return Ok(Some(shared_models::DemoUser {
+                email, display_name, role, scopes: serde_json::from_str(&scopes)?,
+                // Older gateway clients require this field in the verification response.
+                password: String::new(),
+            }));
         }
-        return None;
-    }
-    demo_users()
-        .into_iter()
-        .find(|u| u.email.eq_ignore_ascii_case(email.trim()) && u.password == password)
+        let mut user = demo_users().into_iter().find(|u|
+            u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
+        if let Some(user) = &mut user {
+            user.password.clear();
+        }
+        Ok(user)
+    }).await?
 }
 
 async fn login(State(state): State<DeskState>, Json(req): Json<LoginRequest>) -> Response {
-    let user = {
-        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        find_staff_user(&conn, &req.email, &req.password)
+    let Ok(user) = find_staff_user(&state, req).await else {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Staff authentication unavailable");
     };
 
     let Some(user) = user else {
@@ -2050,7 +2125,7 @@ async fn list_clients(State(state): State<DeskState>, headers: HeaderMap) -> Res
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
-        "SELECT client_id, name, firm_domain, primary_contact, contact_email, contact_phone, billing_address, created_by, created_at FROM clients ORDER BY created_at DESC",
+        "SELECT client_id, name, firm_domain, primary_contact, contact_email, contact_phone, billing_address, created_by, created_at, onboarding_json FROM clients ORDER BY created_at DESC",
     ) {
         Ok(s) => s,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -2058,6 +2133,8 @@ async fn list_clients(State(state): State<DeskState>, headers: HeaderMap) -> Res
     let rows = stmt
         .query_map([], |r| {
             Ok(ClientOrg {
+                onboarding: serde_json::from_str(&r.get::<_, String>(9)?).map_err(|err|
+                    rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, Box::new(err)))?,
                 client_id: r.get(0)?,
                 name: r.get(1)?,
                 firm_domain: r.get(2)?,
@@ -2095,8 +2172,8 @@ async fn create_client(
     let phone = req.contact_phone.unwrap_or_default();
     let addr = req.billing_address.unwrap_or_default();
     let res = conn.execute(
-        "INSERT INTO clients (client_id, name, firm_domain, primary_contact, contact_email, contact_phone, billing_address, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![client_id, req.name.trim(), req.firm_domain.trim(), req.primary_contact.trim(), req.contact_email.trim(), phone, addr, claims.email, now],
+        "INSERT INTO clients (client_id, name, firm_domain, primary_contact, contact_email, contact_phone, billing_address, created_by, created_at, onboarding_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![client_id, req.name.trim(), req.firm_domain.trim(), req.primary_contact.trim(), req.contact_email.trim(), phone, addr, claims.email, now, serde_json::json!(req.onboarding).to_string()],
     );
     match res {
         Ok(_) => {
@@ -2113,6 +2190,7 @@ async fn create_client(
             (
                 StatusCode::CREATED,
                 Json(ClientOrg {
+                    onboarding: req.onboarding,
                     client_id,
                     name: req.name.trim().into(),
                     firm_domain: req.firm_domain.trim().into(),
@@ -2287,17 +2365,37 @@ async fn create_staff_user(
         }
     }
     let scopes_json = serde_json::to_string(&scopes).unwrap_or_else(|_| "[]".into());
+    let Ok(permit) = PASSWORD_WORKERS.acquire().await else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Staff authentication unavailable",
+        );
+    };
+    let hash = match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        hash_password(&req.password)
+    })
+    .await
+    {
+        Ok(Ok(hash)) => hash,
+        _ => {
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not secure staff password",
+            )
+        }
+    };
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
     let res = conn.execute(
-        r#"INSERT INTO staff_users (email, display_name, role, password, scopes_json, created_by, created_at)
+        r#"INSERT INTO staff_users (email, display_name, role, password_hash, scopes_json, created_by, created_at)
            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
            ON CONFLICT(email) DO UPDATE SET
             display_name = excluded.display_name,
             role = excluded.role,
-            password = excluded.password,
+            password_hash = excluded.password_hash,
             scopes_json = excluded.scopes_json"#,
-        params![req.email.trim(), req.display_name.trim(), req.role.trim(), req.password, scopes_json, claims.email, now],
+        params![req.email.trim(), req.display_name.trim(), req.role.trim(), hash, scopes_json, claims.email, now],
     );
     match res {
         Ok(_) => {
@@ -2335,10 +2433,10 @@ async fn internal_verify_staff(
     if let Err(resp) = verify_internal_key(&headers, &state.internal_service_key) {
         return resp;
     }
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    match find_staff_user(&conn, &req.email, &req.password) {
-        Some(u) => Json(u).into_response(),
-        None => json_error(StatusCode::UNAUTHORIZED, "Invalid credentials"),
+    match find_staff_user(&state, req).await {
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Staff authentication unavailable"),
+        Ok(Some(u)) => Json(u).into_response(),
+        Ok(None) => json_error(StatusCode::UNAUTHORIZED, "Invalid credentials"),
     }
 }
 
@@ -2647,6 +2745,83 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn onboarding_fields_survive_database_reopen() {
+        let dir = std::env::temp_dir().join(format!("tracer-client-test-{}", uuid::Uuid::new_v4()));
+        let open = || DeskState {
+            db: Arc::new(Mutex::new(init_desk_db(&dir).unwrap())),
+            jwt_secret: "test-secret".into(),
+            internal_service_key: "test-service".into(),
+        };
+        let token = sign_jwt("test-secret", "qa@example.test", "QA", "Admin",
+            vec![shared_models::Scope::AdminAll], GatewayKind::Desk, 1).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+        let fields = serde_json::json!({"ap_email":"billing@example.test", "notes":"Keep originals", "host_rate":"0"});
+        let req = serde_json::from_value(serde_json::json!({
+            "name":"Example", "firm_domain":"example.test", "primary_contact":"QA",
+            "contact_email":"qa@example.test", "onboarding": fields
+        })).unwrap();
+        let response = create_client(State(open()), headers.clone(), Json(req)).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let response = list_clients(State(open()), headers).await;
+        let body = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+        let clients: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(clients[0]["onboarding"], fields);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn migrates_legacy_passwords_once_and_preserves_sign_in() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE staff_users (email TEXT PRIMARY KEY, display_name TEXT, role TEXT,
+             password TEXT NOT NULL, scopes_json TEXT, created_by TEXT, created_at TEXT);
+             INSERT INTO staff_users VALUES ('a@example.test','A','Staff','old password','[]','','');
+             INSERT INTO staff_users VALUES ('b@example.test','B','Staff','old password','[]','','');"
+        ).unwrap();
+        initialize_staff_passwords(&mut conn).unwrap();
+        let stored = |conn: &Connection, email: &str| -> String {
+            conn.query_row(
+                "SELECT password_hash FROM staff_users WHERE email = ?",
+                [email],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let hash = stored(&conn, "a@example.test");
+        assert!(hash.starts_with("$argon2id$"));
+        assert_ne!(hash, stored(&conn, "b@example.test"));
+        initialize_staff_passwords(&mut conn).unwrap();
+        assert_eq!(hash, stored(&conn, "a@example.test"));
+
+        let state = DeskState {
+            db: Arc::new(Mutex::new(conn)),
+            jwt_secret: String::new(),
+            internal_service_key: String::new(),
+        };
+        let request = |email: &str, password: &str| LoginRequest {
+            email: email.into(),
+            password: password.into(),
+        };
+        let user = find_staff_user(&state, request("A@example.test", "old password"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(user.password.is_empty());
+        assert!(find_staff_user(&state, request("a@example.test", "wrong"))
+            .await
+            .unwrap()
+            .is_none());
+        let demo = demo_users().remove(0);
+        assert!(
+            find_staff_user(&state, request(&demo.email, &demo.password))
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
 
     #[tokio::test]
     async fn discovery_only_user_blocked_with_403_on_desk() {
