@@ -2882,7 +2882,7 @@ kbd {
     grid-template-columns: 1fr !important;
     gap: 8px !important;
   }
-  body:not(.force-desktop-view) .wb-4panel {
+  body:not(.force-desktop-view) .wb-4panel:not(.hidden) {
     display: flex !important;
     flex-direction: column !important;
     gap: 16px !important;
