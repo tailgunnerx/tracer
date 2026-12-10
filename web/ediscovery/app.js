@@ -5558,8 +5558,10 @@ function renderMatterTagTree() {
 
 $('matter-admin-tabs')?.querySelectorAll('.admin-stab').forEach((btn) => {
   btn.addEventListener('click', () => {
-    $('matter-admin-tabs').querySelectorAll('.admin-stab').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
+    $('matter-admin-tabs').querySelectorAll('.admin-stab').forEach((tab) => {
+      tab.classList.toggle('active', tab === btn);
+      tab.setAttribute('aria-pressed', String(tab === btn));
+    });
     document.querySelectorAll('.admin-spane').forEach((p) => p.classList.add('hidden'));
     $(`asub-${btn.dataset.asub}`)?.classList.remove('hidden');
     if (btn.dataset.asub === 'tags') renderMatterTagTree();
