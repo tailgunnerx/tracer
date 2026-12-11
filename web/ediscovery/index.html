@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261205-qc1" />
+  <link rel="stylesheet" href="/styles.css?v=20261210-discovery2" />
+  <link rel="stylesheet" href="/matter-directory.css?v=20261211a" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -206,25 +207,25 @@
     </header>
 
     <div class="matters-container">
-      <div class="page-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div class="directory-heading">
         <div>
-          <h1>Evidence Vault Matters</h1>
-          <p class="muted">Select a matter to open Tantivy full-text search, Smart Filters, native ingestion, and metadata lineage — or configure a new matter vault.</p>
+          <h1>Matter directory</h1>
+          <p class="muted">Choose a matter to review evidence, manage productions, or configure its vault.</p>
         </div>
-        <div style="display:flex;gap:10px;align-items:center;">
+        <div class="directory-actions">
           <button type="button" id="open-login-audit-btn" class="btn-secondary hidden" style="font-weight:600;">Login &amp; Session History</button>
           <button type="button" id="open-super-admin-btn" class="btn-secondary" style="font-weight:600;">Super Admin Panel</button>
-          <button type="button" id="open-new-matter" class="btn-discovery">+ New Matter Setup</button>
+          <button type="button" id="open-new-matter" class="btn-discovery">+ New matter</button>
         </div>
       </div>
 
       <div class="card matters-list-card">
         <div class="matters-toolbar">
           <div class="matters-toolbar-right">
-            <input id="matters-filter" type="text" placeholder="Filter by ID, name, client, or type..." autocomplete="off" />
-            <span id="matters-count-label" class="muted" style="white-space:nowrap;"></span>
+            <input id="matters-filter" type="search" aria-label="Find a matter by ID, name, client, or type" placeholder="Find a matter…" autocomplete="off" />
+            <span id="matters-count-label" class="muted" aria-live="polite"></span>
           </div>
-          <div class="matters-tabs" role="tablist">
+          <div class="matters-tabs" role="group" aria-label="Matter status">
             <button type="button" id="tab-active-matters" class="matters-tab active" data-view="active">
               Active Matters <span id="count-active-matters" class="tab-pill">0</span>
             </button>
@@ -235,7 +236,7 @@
         </div>
         <div class="matters-split-layout">
           <div id="matters-grid" class="matters-left-rail"></div>
-          <div id="matter-detail-pane" class="matters-right-detail"></div>
+          <div role="region" aria-label="Selected matter" id="matter-detail-pane" class="matters-right-detail"></div>
         </div>
       </div>
 
@@ -289,18 +290,16 @@
     <div class="setup-page-container">
       <div class="page-header">
         <div>
-          <div class="brand-row" style="margin-bottom:4px;">
-            <h1>New Matter Setup</h1>
-          </div>
-          <p class="muted">Provision a new isolated eDiscovery matter vault with a system-generated numeric Matter ID and an auto-authorized initial ingestion ticket in Tracer Desk.</p>
+          <h1>New matter setup</h1>
+          <p class="muted">Create a vault for this matter and its first ingestion ticket in Tracer Desk.</p>
         </div>
         <button type="button" id="cancel-matter-setup" class="btn-secondary">← Back to Matters</button>
       </div>
 
       <div class="setup-sections">
         <section class="card setup-section">
-          <h2>1. Matter Identity &amp; Case Information</h2>
-          <p class="muted" style="margin-bottom:14px;">Every matter receives an immutable, system-generated numeric Matter ID.</p>
+          <h2>Case information</h2>
+          <p class="muted" style="margin-bottom:14px;">The matter ID is assigned automatically. Fields marked * are required.</p>
           <div class="setup-grid-3">
             <label>
               <span>Matter ID <small class="muted">(System-generated)</small></span>
@@ -336,8 +335,8 @@
         </section>
 
         <section class="card setup-section">
-          <h2>2. Processing, Deduplication &amp; Production Defaults</h2>
-          <p class="muted" style="margin-bottom:14px;">Default Rust ingestion engine settings applied to all custodian drops in this matter.</p>
+          <h2>Processing and production defaults</h2>
+          <p class="muted" style="margin-bottom:14px;">These defaults apply to custodian drops in this matter.</p>
           <div class="setup-grid-3">
             <label>
               <span>Deduplication Scope</span>
@@ -384,7 +383,7 @@
               </select>
             </label>
             <label style="grid-column:1/-1;">
-              <span>Admin Storage Vault Root Directory (Physical Per-Matter Isolation)</span>
+              <span>Vault storage directory</span>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <input id="nm-vault-root" type="text" list="nm-vault-root-presets" value="/data/ediscovery/matters" placeholder="/data/ediscovery/matters" style="flex:1;min-width:240px;font-family:ui-monospace,Consolas,monospace;font-size:12px;" />
                 <datalist id="nm-vault-root-presets">
@@ -393,15 +392,14 @@
                   <option value="/mnt/san-archive/tracer/matters"></option>
                   <option value="\\tracer-nas01\ediscovery\matters"></option>
                 </datalist>
-                <span class="badge badge-ok" style="font-size:11px;">Dedicated SQLite DB + Tantivy Index + Natives Vault</span>
               </div>
-              <span class="muted" style="font-size:11.5px;margin-top:3px;display:block;">Each matter is provisioned in its own isolated directory (<code>&lt;root&gt;/&lt;matter_code&gt;/evidence.db</code>, <code>/index/</code>, <code>/natives/</code>) so a corrupt or archived matter can never affect other matters.</span>
+              <span class="muted" style="font-size:11.5px;margin-top:3px;display:block;">Each matter has its own evidence database, search index, and native files in <code>&lt;root&gt;/&lt;matter_code&gt;/</code>.</span>
             </label>
           </div>
         </section>
 
         <section class="card setup-section">
-          <h2>3. Security, Governance &amp; Isolation Policies</h2>
+          <h2>Security and governance</h2>
           <div class="setup-toggles" style="margin-top:10px;">
             <label class="toggle-row"><input type="checkbox" checked /> <span>Quarantine corrupt archives, zero-byte files, and unsupported formats without halting batch</span></label>
             <label class="toggle-row"><input type="checkbox" checked /> <span>Enforce open Tracer Desk Ticket ID for all ingestions, metadata overlays, and rollbacks</span></label>
@@ -412,11 +410,11 @@
         </section>
       </div>
 
-      <div id="nm-mockup-banner" class="status-banner hidden"></div>
+      <div id="nm-mockup-banner" role="status" class="status-banner hidden"></div>
 
       <div class="setup-footer-bar">
         <button type="button" id="cancel-matter-setup-bottom" class="btn-secondary">Cancel &amp; Return to Matters</button>
-        <button type="button" id="submit-matter-mockup" class="btn-discovery">Create Matter Vault &amp; Start Ingesting →</button>
+        <button type="button" id="submit-matter-mockup" class="btn-discovery">Create matter vault →</button>
       </div>
     </div>
   </div>
@@ -1493,22 +1491,27 @@
 
     <!-- TAB 5: MATTER ADMIN CONSOLE (Users & Permissions, Tag Trees, Exclusionary Rules, Review Workflows) -->
     <section id="tab-members" class="tab-panel wb-subpage hidden">
-      <div class="page-header">
+      <div class="matter-admin-console">
+      <header class="matter-admin-heading">
         <div>
-          <h1>Matter Administration Console</h1>
-          <p class="muted">Configure matter-level user permissions, hierarchical tag trees, ingestion exclusionary rules, and multi-pass review workflows.</p>
+          <h1>Matter administration</h1>
+          <p class="muted">Manage access, configure review workflows, and set policies for this matter.</p>
         </div>
-      </div>
+      </header>
 
-      <div class="admin-subtabs" id="matter-admin-tabs">
-        <button type="button" class="admin-stab active" data-asub="users">Create User</button>
-        <button type="button" class="admin-stab" data-asub="permissions">Permissions</button>
-        <button type="button" class="admin-stab" data-asub="settings">Matter Settings &amp; Modules</button>
-        <button type="button" class="admin-stab" data-asub="tags">Tag Trees &amp; Coding</button>
-        <button type="button" class="admin-stab" data-asub="exclusions">Exclusionary Rules</button>
-        <button type="button" class="admin-stab" data-asub="workflows">Review Workflows</button>
-        <button type="button" class="admin-stab" data-asub="sync">Index &amp; DB Sync</button>
-      </div>
+      <div class="matter-admin-layout">
+      <nav aria-label="Matter administration sections" id="matter-admin-tabs">
+        <div class="admin-nav-group">Access</div>
+        <button type="button" class="admin-stab active" data-asub="users" aria-controls="asub-users" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M19 8v6 M16 11h6"/></svg>Create User</button>
+        <button type="button" class="admin-stab" data-asub="permissions" aria-controls="asub-permissions" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6z M8.8 11.5l2.2 2.2 4.3-4.5"/></svg>Permissions</button>
+        <div class="admin-nav-group">Configuration</div>
+        <button type="button" class="admin-stab" data-asub="settings" aria-controls="asub-settings" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7m4 0h7M3 12h12m4 0h2M3 18h4m4 0h10 M10 3v6 M15 9v6 M7 15v6"/></svg>Matter Settings &amp; Modules</button>
+        <button type="button" class="admin-stab" data-asub="tags" aria-controls="asub-tags" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h8l10 10-7 7L3 10z M7 7h.01"/></svg>Tag Trees &amp; Coding</button>
+        <button type="button" class="admin-stab" data-asub="exclusions" aria-controls="asub-exclusions" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>Exclusionary Rules</button>
+        <button type="button" class="admin-stab" data-asub="workflows" aria-controls="asub-workflows" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v6H3z M14 15h7v6h-7z M6.5 9v9H14"/></svg>Review Workflows</button>
+        <div class="admin-nav-group">Maintenance</div>
+        <button type="button" class="admin-stab" data-asub="sync" aria-controls="asub-sync" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8a8 8 0 0 0-14-2L3 9m0-5v5h5 M4 16a8 8 0 0 0 14 2l3-3m0 5v-5h-5"/></svg>Index &amp; DB Sync</button>
+      </nav>
 
       <!-- SUBTAB 6: Index & DB Sync (Admin Only) -->
       <div id="asub-sync" class="admin-spane hidden">
@@ -1522,7 +1525,7 @@
             </div>
             <button type="button" id="admin-run-sync-btn" class="btn-discovery">Sync Now</button>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px;">
+          <div class="admin-control-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px;">
             <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;">
               <div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#166534;">Currently Synced</div>
               <div id="admin-sync-synced-count" style="font-size:24px;font-weight:800;color:#14532d;margin-top:4px;">0</div>
@@ -1544,15 +1547,16 @@
 
       <!-- SUBTAB 1: Create User (Separate Narrow Centered Panel) -->
       <div id="asub-users" class="admin-spane">
-        <div class="card" style="max-width:700px;margin:0 auto 16px;padding:18px 20px;">
+        <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
             <div>
-              <h3 style="margin:0;font-size:15px;">Create / Provision User &amp; Onboarding</h3>
+              <h3 style="margin:0;font-size:15px;">Create a matter user</h3>
               <p class="muted" style="margin:2px 0 0;font-size:12px;">Provision new users, configure password/MFA onboarding policies, and dispatch welcome emails.</p>
             </div>
             <button type="button" id="mem-preview-email-btn" class="btn-secondary btn-sm">Preview Welcome Email</button>
           </div>
-          <form id="member-form" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;">
+          <form id="member-form" class="admin-form-grid">
+            <h4 class="admin-field-heading">User details</h4>
             <label>
               <span>User Work Email *</span>
               <input id="mem-email" type="email" placeholder="e.g., reviewer@lawfirm.example" required />
@@ -1578,6 +1582,7 @@
                 <option value="Super Admin">Super Admin</option>
               </select>
             </label>
+            <h4 class="admin-field-heading">Onboarding policy</h4>
             <label>
               <span>Onboarding &amp; Password Method</span>
               <select id="mem-onboard-mode">
@@ -1620,10 +1625,10 @@
         </div>
 
         <!-- PASSWORD RESET & OUTBOUND ACCOUNT EMAIL DISPATCH CENTER -->
-        <div class="card" style="max-width:700px;margin:0 auto;padding:14px 16px;">
+        <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
             <div>
-              <h3 style="margin:0;font-size:14.5px;">Password Resets &amp; Account Email Dispatch Log</h3>
+              <h3 style="margin:0;font-size:14.5px;">Account recovery &amp; email history</h3>
               <p class="muted" style="margin:2px 0 0;font-size:12px;">Send password reset links, resend welcome invitations, or reset MFA.</p>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -1639,7 +1644,7 @@
 
       <!-- SUBTAB 1B: Permissions (Separate Narrow Centered Panel) -->
       <div id="asub-permissions" class="admin-spane hidden">
-        <div class="card" style="max-width:740px;margin:0 auto 16px;padding:18px 20px;">
+        <div class="card">
           <div style="margin-bottom:12px;">
             <h3 style="margin:0;font-size:15px;">Granular Matter Permissions</h3>
             <p class="muted" style="margin:2px 0 0;font-size:12px;">Configure default role capabilities or update permissions for any assigned matter member.</p>
@@ -1666,7 +1671,7 @@
           <div id="perm-save-status" class="muted" style="font-size:11.5px;margin-top:6px;"></div>
         </div>
 
-        <div class="card table-card" style="max-width:740px;margin:0 auto 16px;">
+        <div class="card table-card">
           <table class="data-table">
             <thead>
               <tr>
@@ -1685,7 +1690,7 @@
 
       <!-- SUBTAB 2: Tag Trees & Coding Palette -->
       <div id="asub-tags" class="admin-spane hidden">
-        <div class="card" style="max-width:780px;margin:0 auto 16px;padding:18px 20px;">
+        <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
             <div>
               <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#2563eb;">tracer Coding Engine</div>
@@ -1701,7 +1706,7 @@
           <div id="ts-pane-tree">
             <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;">
               <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#475569;margin-bottom:6px;">Create Parent Folder (Non-Coding Group, e.g. FLR / SLR)</div>
-              <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
+              <div class="admin-control-grid" style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
                 <label style="margin:0;"><span>Inside Folder</span>
                   <select id="admin-folder-parent" style="margin:0;padding:6px 8px;font-size:12px;">
                     <option value="">Top-Level Folder</option>
@@ -1713,7 +1718,7 @@
             </div>
             <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
               <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#047857;margin-bottom:6px;">Create Coding Tag</div>
-              <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
+              <div class="admin-control-grid" style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
                 <label style="margin:0;"><span>Parent Folder</span>
                   <select id="admin-tag-group" style="margin:0;padding:6px 8px;font-size:12px;"></select>
                 </label>
@@ -1730,7 +1735,7 @@
                 <strong style="font-size:12.5px;color:#0f172a;">Add Conditional Coding Rule (IF / THEN)</strong>
                 <button type="button" id="ts-load-std-rules-btn" class="btn-secondary btn-sm" style="font-size:11px;padding:3px 8px;">+ Load Standard eDiscovery Rules</button>
               </div>
-              <div style="display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center;">
+              <div class="admin-control-grid" style="display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center;">
                 <select id="ts-rule-if" style="margin:0;padding:6px 8px;font-size:12px;">
                   <option value="">Select IF Tag...</option>
                 </select>
@@ -1774,7 +1779,7 @@
         <div class="card">
           <h3 style="margin:0 0 8px;font-size:15px;">Matter Settings &amp; Licensed Modules</h3>
           <p class="muted" style="font-size:12.5px;margin:0 0 16px;">Enable or disable billable provider modules for this matter. Changes immediately update the available launchers in the Matters Directory.</p>
-          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
+          <div class="admin-module-row">
             <div>
               <div style="font-weight:700;font-size:14px;color:#0f172a;display:flex;align-items:center;gap:8px;">
                 <span>Early Case Assessment (ECA) Module</span>
@@ -1787,7 +1792,7 @@
               <span>Enable ECA</span>
             </label>
           </div>
-          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;">
+          <div class="admin-module-row">
             <div>
               <div style="font-weight:700;font-size:14px;color:#0f172a;display:flex;align-items:center;gap:8px;">
                 <span>Review Plugins Framework</span>
@@ -1800,7 +1805,7 @@
               <span>Enable Plugins</span>
             </label>
           </div>
-          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;">
+          <div class="admin-module-row">
             <div>
               <div style="font-weight:700;font-size:14px;color:#0f172a;display:flex;align-items:center;gap:8px;">
                 <span>Persistent Term Highlighting</span>
@@ -1842,10 +1847,10 @@
           <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;background:#f8fafc;margin-top:12px;">
             <div style="font-weight:700;font-size:14px;color:#0f172a;margin-bottom:4px;">Granular Object-Level Security Matrix</div>
             <div class="muted" style="font-size:12px;margin-bottom:10px;">Control per-role visibility and edit rights across Saved Search Folders, Markup Sets, and Production Sets for this matter.</div>
-            <table class="data-table compact-table" style="background:#fff;">
+            <div class="admin-table-scroll"><table class="data-table compact-table" style="background:#fff;">
               <thead><tr><th>Object / Resource</th><th>Matter Admin</th><th>Senior Associate</th><th>Contract Reviewer</th></tr></thead>
               <tbody id="admin-obj-sec-tbody"></tbody>
-            </table>
+            </table></div>
           </div>
           <!-- SURGICAL SINGLE / SMALL-BATCH DOCUMENT PURGE UTILITY (TICKET-GATED + AUDITED) -->
           <div style="border:1px solid #fecaca;border-radius:10px;padding:14px 16px;background:#fef2f2;margin-top:12px;">
@@ -1856,7 +1861,7 @@
               </div>
               <button type="button" id="admin-purge-load-sel" class="btn-secondary btn-sm">Load Selected Docs from Grid</button>
             </div>
-            <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr 1.3fr;gap:8px;margin-top:8px;">
+            <div class="admin-control-grid" style="display:grid;grid-template-columns:2fr 1.2fr 1fr 1.3fr;gap:8px;margin-top:8px;">
               <label style="margin:0;">
                 <span style="font-size:11.5px;">Control Numbers (comma or newline separated) *</span>
                 <textarea id="admin-purge-ctrl-input" rows="2" placeholder="e.g., TRCR_00000012, TRCR_00000013" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;"></textarea>
@@ -1896,10 +1901,10 @@
 
       <!-- SUBTAB 4: Review Center (Queues, Family-Aware Batches & Productivity Metrics) -->
       <div id="asub-workflows" class="admin-spane hidden">
-        <div class="card" style="max-width:780px;margin:0 auto 14px;padding:18px 20px;">
-          <h3 style="margin:0 0 6px;font-size:15px;">Create Review Queue (Family-Aware Batched or Linear)</h3>
+        <div class="card">
+          <h3 style="margin:0 0 6px;font-size:15px;">Create a review queue</h3>
           <p class="muted" style="font-size:12px;margin:0 0 12px;">Create a Batched queue (parent emails &amp; attachments are never split across batch boundaries) or a Linear queue (atomic 15-min TTL locks).</p>
-          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;">
+          <div class="admin-form-grid">
             <label><span>Queue Name *</span><input id="rq-name" type="text" placeholder="e.g., First-Pass Responsiveness" /></label>
             <label><span>Place in Folder (Optional)</span>
               <select id="rq-folder">
@@ -1924,7 +1929,7 @@
           </div>
         </div>
 
-        <div class="card" style="max-width:780px;margin:0 auto 14px;padding:18px 20px;">
+        <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
             <div>
               <h3 style="margin:0;font-size:15px;">Review Queue Folders &amp; Batches</h3>
@@ -1933,7 +1938,7 @@
             <button type="button" id="rq-refresh-btn" class="btn-secondary btn-sm">Refresh Queues</button>
           </div>
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
-            <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
+            <div class="admin-control-grid" style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;">
               <label style="margin:0;"><span>Parent Folder</span>
                 <select id="rq-folder-parent" style="margin:0;padding:6px 8px;font-size:12px;">
                   <option value="">Top-Level Folder</option>
@@ -1958,7 +1963,7 @@
           </table>
         </div>
 
-        <div class="card" style="max-width:780px;margin:0 auto 14px;padding:18px 20px;">
+        <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
             <div>
               <h3 style="margin:0;font-size:15px;">Reviewer Productivity &amp; QC Overturn Metrics</h3>
@@ -1988,6 +1993,8 @@
             </table>
           </div>
         </div>
+      </div>
+      </div>
       </div>
     </section>
   </div>
@@ -2741,24 +2748,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
-    <!-- CENTRALIZED SUPER-ADMIN MATTER GOVERNANCE & LIFECYCLE PANEL -->
-    <div id="super-admin-modal" class="cols-modal-backdrop hidden">
-      <div class="cols-modal-card" style="max-width:980px;width:95vw;max-height:88vh;display:flex;flex-direction:column;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <div>
-            <h2 style="margin:0;font-size:18px;">Super Admin — Centralized Matter Governance</h2>
-            <p class="muted" style="font-size:12px;margin:2px 0 0;">Manage lifecycle states across all matters in the system: Pause, Archive, Unarchive, or permanently Delete archived matters.</p>
-          </div>
-          <button type="button" id="close-super-admin-modal" class="btn-modal-x" aria-label="Close">&times;</button>
-        </div>
-        <div style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;font-size:12px;margin:6px 0 8px;">
-          <strong>Note:</strong> Pausing a matter will immediately kick all active users off the review platform until an Administrator resumes it.
-        </div>
-        <div id="super-admin-banner" class="status-banner hidden" style="margin:8px 0;"></div>
-        <div id="super-admin-body" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px;"></div>
-      </div>
-    </div>
-
     <!-- UPDATE BATCH CUSTODIAN MODAL -->
     <div id="update-custodian-modal" class="cols-modal-backdrop hidden">
       <div class="cols-modal-card" style="max-width:460px;width:92vw;">
@@ -2781,8 +2770,23 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
+  <dialog id="super-admin-modal" class="governance-dialog" aria-labelledby="governance-title">
+    <header class="governance-header">
+      <div>
+        <h2 id="governance-title">Matter governance</h2>
+        <p>Manage access and archive matters across the directory.</p>
+      </div>
+      <button type="button" id="close-super-admin-modal" class="btn-modal-x" aria-label="Close matter governance" autofocus>&times;</button>
+    </header>
+    <div class="governance-content">
+      <p class="governance-notice"><strong>Pausing a matter</strong> interrupts review access until an administrator resumes it.</p>
+      <div id="super-admin-banner" class="status-banner hidden" role="status"></div>
+      <div id="super-admin-body"></div>
+    </div>
+  </dialog>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-    <script src="/app.js?v=20261205-qc2"></script>
+    <script src="/app.js?v=20261210-discovery2"></script>
 </body>
 </html>
