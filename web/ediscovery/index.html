@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261210-admin1" />
+  <link rel="stylesheet" href="/styles.css?v=20261210-discovery2" />
+  <link rel="stylesheet" href="/matter-directory.css?v=20261210a" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
@@ -206,25 +207,25 @@
     </header>
 
     <div class="matters-container">
-      <div class="page-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div class="directory-heading">
         <div>
-          <h1>Evidence Vault Matters</h1>
-          <p class="muted">Select a matter to open Tantivy full-text search, Smart Filters, native ingestion, and metadata lineage — or configure a new matter vault.</p>
+          <h1>Matter directory</h1>
+          <p class="muted">Choose a matter to review evidence, manage productions, or configure its vault.</p>
         </div>
-        <div style="display:flex;gap:10px;align-items:center;">
+        <div class="directory-actions">
           <button type="button" id="open-login-audit-btn" class="btn-secondary hidden" style="font-weight:600;">Login &amp; Session History</button>
           <button type="button" id="open-super-admin-btn" class="btn-secondary" style="font-weight:600;">Super Admin Panel</button>
-          <button type="button" id="open-new-matter" class="btn-discovery">+ New Matter Setup</button>
+          <button type="button" id="open-new-matter" class="btn-discovery">+ New matter</button>
         </div>
       </div>
 
       <div class="card matters-list-card">
         <div class="matters-toolbar">
           <div class="matters-toolbar-right">
-            <input id="matters-filter" type="text" placeholder="Filter by ID, name, client, or type..." autocomplete="off" />
-            <span id="matters-count-label" class="muted" style="white-space:nowrap;"></span>
+            <input id="matters-filter" type="search" aria-label="Find a matter by ID, name, client, or type" placeholder="Find a matter…" autocomplete="off" />
+            <span id="matters-count-label" class="muted" aria-live="polite"></span>
           </div>
-          <div class="matters-tabs" role="tablist">
+          <div class="matters-tabs" role="group" aria-label="Matter status">
             <button type="button" id="tab-active-matters" class="matters-tab active" data-view="active">
               Active Matters <span id="count-active-matters" class="tab-pill">0</span>
             </button>
@@ -235,7 +236,7 @@
         </div>
         <div class="matters-split-layout">
           <div id="matters-grid" class="matters-left-rail"></div>
-          <div id="matter-detail-pane" class="matters-right-detail"></div>
+          <div role="region" aria-label="Selected matter" id="matter-detail-pane" class="matters-right-detail"></div>
         </div>
       </div>
 
@@ -2750,24 +2751,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
-    <!-- CENTRALIZED SUPER-ADMIN MATTER GOVERNANCE & LIFECYCLE PANEL -->
-    <div id="super-admin-modal" class="cols-modal-backdrop hidden">
-      <div class="cols-modal-card" style="max-width:980px;width:95vw;max-height:88vh;display:flex;flex-direction:column;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <div>
-            <h2 style="margin:0;font-size:18px;">Super Admin — Centralized Matter Governance</h2>
-            <p class="muted" style="font-size:12px;margin:2px 0 0;">Manage lifecycle states across all matters in the system: Pause, Archive, Unarchive, or permanently Delete archived matters.</p>
-          </div>
-          <button type="button" id="close-super-admin-modal" class="btn-modal-x" aria-label="Close">&times;</button>
-        </div>
-        <div style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;font-size:12px;margin:6px 0 8px;">
-          <strong>Note:</strong> Pausing a matter will immediately kick all active users off the review platform until an Administrator resumes it.
-        </div>
-        <div id="super-admin-banner" class="status-banner hidden" style="margin:8px 0;"></div>
-        <div id="super-admin-body" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px;"></div>
-      </div>
-    </div>
-
     <!-- UPDATE BATCH CUSTODIAN MODAL -->
     <div id="update-custodian-modal" class="cols-modal-backdrop hidden">
       <div class="cols-modal-card" style="max-width:460px;width:92vw;">
@@ -2790,8 +2773,23 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
       </div>
     </div>
 
+  <dialog id="super-admin-modal" class="governance-dialog" aria-labelledby="governance-title">
+    <header class="governance-header">
+      <div>
+        <h2 id="governance-title">Matter governance</h2>
+        <p>Manage access and archive matters across the directory.</p>
+      </div>
+      <button type="button" id="close-super-admin-modal" class="btn-modal-x" aria-label="Close matter governance" autofocus>&times;</button>
+    </header>
+    <div class="governance-content">
+      <p class="governance-notice"><strong>Pausing a matter</strong> interrupts review access until an administrator resumes it.</p>
+      <div id="super-admin-banner" class="status-banner hidden" role="status"></div>
+      <div id="super-admin-body"></div>
+    </div>
+  </dialog>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-    <script src="/app.js?v=20261210-admin1"></script>
+    <script src="/app.js?v=20261210-discovery2"></script>
 </body>
 </html>
