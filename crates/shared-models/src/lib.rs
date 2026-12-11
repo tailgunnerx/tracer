@@ -120,6 +120,133 @@ pub fn verify_jwt(secret: &str, token: &str) -> Result<Claims, AuthError> {
     .map_err(|_| AuthError::InvalidToken)
 }
 
+/// Read a secret from the environment.
+///
+/// `primary` is the documented name (e.g. `TRACER_JWT_SECRET`). `legacy` is the name older
+/// `scripts/install.sh` versions wrote into the systemd units (e.g. `JWT_SECRET`); accepting it
+/// means those deployments pick up their generated secret instead of the public dev default.
+/// Empty values are treated as unset (docker-compose passes `""` for an unset `${VAR}`), so an
+/// empty HMAC key can never be used.
+pub fn secret_from_env(primary: &str, legacy: &str, dev_default: &str) -> String {
+    let read = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    if let Some(v) = read(primary).or_else(|| read(legacy)) {
+        if v.starts_with("change-me") {
+            eprintln!(
+                "WARNING: {primary} still holds the placeholder from .env.example. \
+                 Replace it with a long random string (e.g. `openssl rand -hex 32`)."
+            );
+        }
+        return v;
+    }
+    eprintln!(
+        "WARNING: {primary} is not set; using the built-in development value. \
+         This value is public: set {primary} to a long random string before exposing this service."
+    );
+    dev_default.to_string()
+}
+
+/// Listen address for a gateway. `TRACER_BIND_ADDR` (an IP such as `127.0.0.1`) keeps the
+/// gateway off public interfaces when a reverse proxy runs on the same host. Defaults to all
+/// interfaces, which containers need so the proxy can reach them over the Docker network.
+pub fn bind_addr_from_env(port: u16) -> std::net::SocketAddr {
+    let ip = std::env::var("TRACER_BIND_ADDR")
+        .ok()
+        .and_then(|v| v.trim().parse::<std::net::IpAddr>().ok())
+        .unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
+    std::net::SocketAddr::new(ip, port)
+}
+
+/// Best-effort client IP for rate limiting and audit logs.
+///
+/// `X-Forwarded-For` is only trusted when the TCP peer is a loopback address (a reverse proxy
+/// on the same host, as `scripts/install.sh` sets up). In that case the right-most entry is used:
+/// it is the one the proxy appended, while anything to its left was supplied by the client.
+/// Direct connections use the peer address, so a client cannot pick its own IP.
+pub fn client_ip(peer: Option<std::net::IpAddr>, forwarded_for: Option<&str>) -> String {
+    let from_proxy = || {
+        forwarded_for
+            .and_then(|v| v.rsplit(',').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    match peer {
+        Some(ip) if ip.is_loopback() => from_proxy().unwrap_or_else(|| ip.to_string()),
+        Some(ip) => ip.to_string(),
+        // No peer info (in-process tests): fall back to the header, else a fixed bucket.
+        None => from_proxy().unwrap_or_else(|| "unknown".to_string()),
+    }
+}
+
+/// In-memory sliding-window limiter keyed by an arbitrary string (usually a client IP).
+pub struct SlidingWindowLimiter {
+    max_hits: usize,
+    window: std::time::Duration,
+    hits: std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<std::time::Instant>>>,
+}
+
+impl SlidingWindowLimiter {
+    pub fn new(max_hits: usize, window: std::time::Duration) -> Self {
+        Self {
+            max_hits,
+            window,
+            hits: std::sync::Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    fn prune(&self, map: &mut std::collections::HashMap<String, std::collections::VecDeque<std::time::Instant>>, now: std::time::Instant) {
+        let window = self.window;
+        map.retain(|_, q| {
+            while q.front().is_some_and(|t| now.duration_since(*t) >= window) {
+                q.pop_front();
+            }
+            !q.is_empty()
+        });
+    }
+
+    /// True if `key` has already used up its budget for the current window.
+    pub fn is_limited(&self, key: &str) -> bool {
+        let now = std::time::Instant::now();
+        let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        self.prune(&mut map, now);
+        map.get(key).is_some_and(|q| q.len() >= self.max_hits)
+    }
+
+    /// Record one hit for `key`.
+    pub fn record(&self, key: &str) {
+        let now = std::time::Instant::now();
+        let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        map.entry(key.to_string()).or_default().push_back(now);
+    }
+
+    /// Record a hit unless `key` is over budget. Returns false when the request should be refused.
+    pub fn try_acquire(&self, key: &str) -> bool {
+        let now = std::time::Instant::now();
+        let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        self.prune(&mut map, now);
+        let q = map.entry(key.to_string()).or_default();
+        if q.len() >= self.max_hits {
+            return false;
+        }
+        q.push_back(now);
+        true
+    }
+}
+
+/// Compare two secrets without leaking the position of the first mismatch through timing.
+pub fn constant_time_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DemoUser {
     pub email: String,
@@ -235,6 +362,45 @@ mod tests {
         let rev_claims = verify_jwt(secret, &rev_token).unwrap();
         assert!(!rev_claims.has_desk_access());
         assert!(rev_claims.has_discovery_access());
+    }
+
+    #[test]
+    fn client_ip_only_trusts_forwarded_for_from_local_proxy() {
+        let loopback: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+        let public: std::net::IpAddr = "203.0.113.9".parse().unwrap();
+        // Behind the local proxy: the proxy-appended (right-most) entry wins, spoofed left entries ignored.
+        assert_eq!(client_ip(Some(loopback), Some("6.6.6.6, 198.51.100.7")), "198.51.100.7");
+        // Direct connection: header is ignored entirely.
+        assert_eq!(client_ip(Some(public), Some("6.6.6.6")), "203.0.113.9");
+        assert_eq!(client_ip(Some(loopback), None), "127.0.0.1");
+    }
+
+    #[test]
+    fn sliding_window_limiter_caps_hits_per_key() {
+        let lim = SlidingWindowLimiter::new(2, std::time::Duration::from_secs(60));
+        assert!(lim.try_acquire("a"));
+        assert!(lim.try_acquire("a"));
+        assert!(!lim.try_acquire("a"));
+        assert!(lim.try_acquire("b"));
+        assert!(lim.is_limited("a"));
+    }
+
+    #[test]
+    fn secret_from_env_ignores_empty_and_uses_legacy_name() {
+        std::env::set_var("TRACER_TEST_PRIMARY_SECRET", "  ");
+        std::env::set_var("TRACER_TEST_LEGACY_SECRET", "legacy-value");
+        assert_eq!(
+            secret_from_env("TRACER_TEST_PRIMARY_SECRET", "TRACER_TEST_LEGACY_SECRET", "dev"),
+            "legacy-value"
+        );
+        std::env::set_var("TRACER_TEST_PRIMARY_SECRET", "primary-value");
+        assert_eq!(
+            secret_from_env("TRACER_TEST_PRIMARY_SECRET", "TRACER_TEST_LEGACY_SECRET", "dev"),
+            "primary-value"
+        );
+        assert!(constant_time_eq("abc", "abc"));
+        assert!(!constant_time_eq("abc", "abd"));
+        assert!(!constant_time_eq("abc", "abcd"));
     }
 
     #[test]

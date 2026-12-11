@@ -153,8 +153,8 @@ function renderMatters() {
     </button>` +
     state.matters
       .map(
-        (m) => `<button type="button" class="matter-chip ${state.activeMatterFilter === m.matter_code ? 'active' : ''}" data-mfilter="${m.matter_code}">
-          <span class="matter-dot"></span><span>#${m.matter_code} · ${m.name}</span>
+        (m) => `<button type="button" class="matter-chip ${state.activeMatterFilter === m.matter_code ? 'active' : ''}" data-mfilter="${escapeHtml(m.matter_code)}">
+          <span class="matter-dot"></span><span>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.name)}</span>
         </button>`
       )
       .join('');
@@ -174,18 +174,18 @@ function renderMatters() {
     const prev = state.activeMatterFilter;
     globalSel.innerHTML =
       `<option value="">All Matters (${state.matters.length})</option>` +
-      state.matters.map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name}</option>`).join('');
+      state.matters.map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)}</option>`).join('');
     globalSel.value = prev;
   }
   if (select) {
     select.innerHTML = state.matters
-      .map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name}</option>`)
+      .map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)}</option>`)
       .join('');
   }
   const sowSelect = $('sow-matter');
   if (sowSelect) {
     sowSelect.innerHTML = state.matters
-      .map((m) => `<option value="${m.matter_code}">#${m.matter_code} — ${m.name} (${m.client})</option>`)
+      .map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)} (${escapeHtml(m.client)})</option>`)
       .join('');
   }
 }
@@ -196,7 +196,7 @@ function populateAssigneeDropdowns() {
   if (ntAssignee) {
     ntAssignee.innerHTML = eligible
       .map(
-        (u) => `<option value="${u.email}" ${u.email === 'disco1@tracerlegal.com' ? 'selected' : ''}>${u.display_name} (${u.role})</option>`
+        (u) => `<option value="${escapeHtml(u.email)}" ${u.email === 'disco1@tracerlegal.com' ? 'selected' : ''}>${escapeHtml(u.display_name)} (${escapeHtml(u.role)})</option>`
       )
       .join('');
   }
@@ -205,14 +205,14 @@ function populateAssigneeDropdowns() {
     const prev = fAssignee.value;
     fAssignee.innerHTML =
       `<option value="">All Assignees</option>` +
-      eligible.map((u) => `<option value="${u.email}">${u.display_name}</option>`).join('');
+      eligible.map((u) => `<option value="${escapeHtml(u.email)}">${escapeHtml(u.display_name)}</option>`).join('');
     fAssignee.value = prev;
   }
   const ntTpl = $('nt-template');
   if (ntTpl) {
     ntTpl.innerHTML =
       `<option value="">Custom / Ad-Hoc Request</option>` +
-      state.templates.map((t) => `<option value="${t.template_id}">${t.name} (${t.category})</option>`).join('');
+      state.templates.map((t) => `<option value="${escapeHtml(t.template_id)}">${escapeHtml(t.name)} (${escapeHtml(t.category)})</option>`).join('');
   }
 }
 
@@ -376,9 +376,9 @@ function renderDashboard() {
           return `<tr data-open-tkt="${t.ticket_id}" style="cursor:pointer;">
             <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
             <td>${escapeHtml(t.title)}</td>
-            <td>#${t.matter_code}</td>
+            <td>#${escapeHtml(t.matter_code)}</td>
             <td>${priorityBadge(t.priority)}</td>
-            <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${t.assignee_email}</span></td>
+            <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span></td>
             <td>${st.stageLabel} (${st.done}/${st.total})</td>
             <td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td>
           </tr>`;
@@ -432,11 +432,11 @@ function renderQueue() {
           <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
           <td>
             <div style="font-weight:600;color:var(--text);">${escapeHtml(t.title)}</div>
-            <div class="muted" style="font-size:11.5px;">Matter #${t.matter_code} · ${t.receipt_count} receipt${t.receipt_count === 1 ? '' : 's'}${t.box_id ? ` · Box ${t.box_id}` : ''}</div>
+            <div class="muted" style="font-size:11.5px;">Matter #${escapeHtml(t.matter_code)} · ${escapeHtml(t.receipt_count)} receipt${t.receipt_count === 1 ? '' : 's'}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
           </td>
           <td>${t.category}</td>
           <td>${priorityBadge(t.priority)}</td>
-          <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${t.assignee_email}</span></td>
+          <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span></td>
           <td>
             <div class="prog-wrap">
               <div class="prog-bar"><div class="prog-fill ${st.done === 5 ? 'done' : ''}" style="width:${st.pct}%"></div></div>
@@ -478,8 +478,8 @@ function renderQueue() {
                 ${priorityBadge(t.priority)}
               </div>
               <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${escapeHtml(t.title)}</div>
-              <div class="muted" style="font-size:11.5px;">#${t.matter_code} · ${t.category}</div>
-              <div class="muted" style="font-size:11.5px;margin-top:4px;">Assignee: ${t.assignee_email}</div>
+              <div class="muted" style="font-size:11.5px;">#${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</div>
+              <div class="muted" style="font-size:11.5px;margin-top:4px;">Assignee: ${escapeHtml(t.assignee_email)}</div>
             </div>`
           )
           .join('')}
@@ -614,7 +614,7 @@ async function renderTicketDetail() {
 
   const assigneeOpts = state.directory
     .map(
-      (u) => `<option value="${u.email}" ${u.email === t.assignee_email ? 'selected' : ''}>${u.display_name}</option>`
+      (u) => `<option value="${escapeHtml(u.email)}" ${u.email === t.assignee_email ? 'selected' : ''}>${escapeHtml(u.display_name)}</option>`
     )
     .join('');
 
@@ -676,7 +676,7 @@ async function renderTicketDetail() {
       <div class="brand-row">
         <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
         <span class="badge badge-open" style="font-size:12.5px;">#${formatTaskId(t.ticket_id)}</span>
-        <span class="muted">${resolvedClientName} · Matter #${t.matter_code} · ${t.category}</span>
+        <span class="muted">${escapeHtml(resolvedClientName)} · Matter #${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</span>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <span class="badge" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;font-weight:600;">Assigned: ${assigneeDisplay}</span>
@@ -724,10 +724,10 @@ async function renderTicketDetail() {
         </div>
         <div style="margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0;">
           <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;margin-bottom:6px;">Chain-of-Custody &amp; Billing</div>
-          <div class="inspector-kv"><span class="muted">Reporter</span><strong>${t.requester_email}</strong></div>
-          <div class="inspector-kv"><span class="muted">Billing Code</span><code>${t.billing_code || '—'}</code></div>
-          <div class="inspector-kv"><span class="muted">Carrier / Drop</span><span>${t.carrier_tracking || '—'}</span></div>
-          <div class="inspector-kv"><span class="muted">Seal #</span><span>${t.evidence_seal_no || '—'}</span></div>
+          <div class="inspector-kv"><span class="muted">Reporter</span><strong>${escapeHtml(t.requester_email)}</strong></div>
+          <div class="inspector-kv"><span class="muted">Billing Code</span><code>${escapeHtml(t.billing_code || '—')}</code></div>
+          <div class="inspector-kv"><span class="muted">Carrier / Drop</span><span>${escapeHtml(t.carrier_tracking || '—')}</span></div>
+          <div class="inspector-kv"><span class="muted">Seal #</span><span>${escapeHtml(t.evidence_seal_no || '—')}</span></div>
           <div class="inspector-kv"><span class="muted">HSM Key Ref</span><code>${t.hsm_key_ref || '—'}</code></div>
           <div class="inspector-kv"><span class="muted">Created</span><span>${formatUtc(t.created_at)}</span></div>
         </div>
@@ -740,13 +740,13 @@ async function renderTicketDetail() {
     <div class="card" style="margin-bottom:14px;background:#f8fafc;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
         <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Processing &amp; Chain-of-Custody Specifications</strong>
-        <span class="badge badge-open">${t.category || 'Ingestion'} · Matter #${t.matter_code || '—'}</span>
+        <span class="badge badge-open">${escapeHtml(t.category || 'Ingestion')} · Matter #${escapeHtml(t.matter_code || '—')}</span>
       </div>
       <div style="display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:10px;font-size:12px;">
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Client / Matter</div><strong>${resolvedClientName} · #${t.matter_code || '—'}</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Client / Matter</div><strong>${escapeHtml(resolvedClientName)} · #${escapeHtml(t.matter_code || '—')}</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Source Media / Drop</div><strong>${t.media_type || 'Electronic Drop'}</strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;min-width:0;overflow-wrap:anywhere;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Tracking / Seal / Box</div><strong>${isDirectPath ? 'Direct File Path' : (t.carrier_tracking || 'Electronic')} / ${t.evidence_seal_no || 'N/A'}</strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">SOW Billing Code</div><strong><code>${t.billing_code || 'SOW-STD'}</code></strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;min-width:0;overflow-wrap:anywhere;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Tracking / Seal / Box</div><strong>${isDirectPath ? 'Direct File Path' : escapeHtml(t.carrier_tracking || 'Electronic')} / ${escapeHtml(t.evidence_seal_no || 'N/A')}</strong></div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">SOW Billing Code</div><strong><code>${escapeHtml(t.billing_code || 'SOW-STD')}</code></strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Target Time Zone</div><strong>UTC (Normalized)</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Dedupe &amp; De-NIST</div><strong>Global · NIST NSRL ON</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">OCR &amp; Hidden Content</div><strong>Auto-OCR · Preserve Hidden</strong></div>
@@ -755,7 +755,7 @@ async function renderTicketDetail() {
       <div style="margin-top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <div style="min-width:0;flex:1;">
           <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:2px;">Source File Path / Staging Location</div>
-          <code id="ticket-source-path" style="font-size:12px;color:#0f172a;word-break:break-all;">${resolvedFilePath}</code>
+          <code id="ticket-source-path" style="font-size:12px;color:#0f172a;word-break:break-all;">${escapeHtml(resolvedFilePath)}</code>
         </div>
         <button type="button" id="copy-source-path-btn" class="btn-secondary btn-sm" style="flex-shrink:0;">Copy Path</button>
       </div>
@@ -829,7 +829,7 @@ async function renderTicketDetail() {
                     </div>
                     <div style="display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:10px;font-size:12.5px;">
                       <div><span class="muted">Media Type:</span> <strong>${t.media_type}</strong></div>
-                      <div><span class="muted">Box / Media ID:</span> <strong>${t.box_id || '—'}</strong></div>
+                      <div><span class="muted">Box / Media ID:</span> <strong>${escapeHtml(t.box_id || '—')}</strong></div>
                       <div><span class="muted">Pages Scanned:</span> <strong>${t.pages_scanned || 0}</strong></div>
                       <div><span class="muted">Images Created:</span> <strong>${t.images_created || 0}</strong></div>
                     </div>
@@ -1080,7 +1080,7 @@ function renderWorkflowBuilder() {
         try { stages = JSON.parse(tpl.stages_json || '[]'); } catch {}
         return `<div class="tpl-card">
           <div class="tpl-card-head">
-            <strong style="font-size:13px;">${tpl.name}</strong>
+            <strong style="font-size:13px;">${escapeHtml(tpl.name)}</strong>
             <button type="button" class="btn-ghost-sm" data-load-tpl="${tpl.template_id}">Load</button>
           </div>
           <div class="muted" style="font-size:11.5px;">${tpl.category} · ${stages.length} stages</div>
@@ -1120,7 +1120,7 @@ function renderReceiptsTable() {
         <td>${r.kind}</td>
         <td><code>${r.ticket_id}</code></td>
         <td>${r.reference_ticket_id || '—'}</td>
-        <td>#${r.matter_code}</td>
+        <td>#${escapeHtml(r.matter_code)}</td>
         <td>${r.operator_email}</td>
         <td><span class="badge badge-closed">${r.status}</span></td>
         <td>${r.documents_processed} proc / ${r.documents_deduplicated} dup / ${r.exceptions_quarantined} exc · ${formatBytes(r.raw_bytes)}</td>
@@ -1152,8 +1152,8 @@ function renderBilling() {
     .map(
       (b) => `
       <tr>
-        <td><strong>#${b.matter_code} · ${b.matter_name}</strong></td>
-        <td>${b.client}</td>
+        <td><strong>#${escapeHtml(b.matter_code)} · ${escapeHtml(b.matter_name)}</strong></td>
+        <td>${escapeHtml(b.client)}</td>
         <td>${b.open_tickets} active / ${b.total_tickets} total</td>
         <td>${b.receipt_count}</td>
         <td>${b.total_documents_processed.toLocaleString()}</td>
@@ -1179,7 +1179,7 @@ function renderSows() {
       <tr>
         <td><strong>${s.sow_id}</strong></td>
         <td>${s.client_name}</td>
-        <td>#${s.matter_code}</td>
+        <td>#${escapeHtml(s.matter_code)}</td>
         <td>${s.billing_contact}</td>
         <td>$${s.ingestion_rate_per_gb.toFixed(2)}/GB ing · $${s.hosting_rate_per_gb_mo.toFixed(2)}/GB host · $${s.scan_rate_per_page.toFixed(2)}/pg · $${s.production_flat_fee.toFixed(0)} prod</td>
         <td><span class="badge badge-closed">${s.status}</span></td>
@@ -1239,8 +1239,8 @@ function renderOperationsReport() {
         .map(
           (m) => `
           <tr>
-            <td><strong>#${m.matter_code} · ${m.matter_name}</strong></td>
-            <td>${m.client}</td>
+            <td><strong>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</strong></td>
+            <td>${escapeHtml(m.client)}</td>
             <td><code>${m.sow_id}</code></td>
             <td>${m.ticket_count}</td>
             <td>${m.pages_scanned.toLocaleString()}</td>
@@ -1261,7 +1261,7 @@ function renderOperationsReport() {
             <td><strong>${a.actor_name}</strong></td>
             <td><span class="badge badge-open">${a.action_type}</span></td>
             <td>${a.ticket_id || (a.matter_code ? '#' + a.matter_code : '—')}</td>
-            <td>${a.summary}</td>
+            <td>${escapeHtml(a.summary)}</td>
           </tr>`
         )
         .join('')
@@ -1408,7 +1408,7 @@ function openStaffDetailModal(u) {
   $('staff-detail-body').innerHTML = `
     <div style="display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:10px;font-size:12.5px;">
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Display Name</div><strong>${u.display_name}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Work Email</div><strong>${u.email}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Work Email</div><strong>${escapeHtml(u.email)}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Role Title</div><strong>${u.role || '—'}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Active Assigned Tasks</div><strong>${assignedCount}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Desk Access</div><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></div>
@@ -1426,7 +1426,7 @@ function renderDirectory() {
       (u, idx) => `
       <tr data-staff-idx="${idx}" style="cursor:pointer;" title="Click to view staff access profile">
         <td><strong>${u.display_name}</strong></td>
-        <td>${u.email}</td>
+        <td>${escapeHtml(u.email)}</td>
         <td>${u.role}</td>
         <td><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></td>
         <td><span class="badge ${u.discovery_access ? 'badge-closed' : 'badge-blocked'}">${u.discovery_access ? 'Allowed' : '403 Blocked'}</span></td>
@@ -1838,7 +1838,7 @@ $('export-pm-pdf')?.addEventListener('click', () => {
     </div>
     <h2 style="font-size:15px;margin:0 0 6px;">Active Task Queue</h2>
     <table><thead><tr><th>Task ID</th><th>Matter</th><th>Priority</th><th>Status</th><th>Category</th><th>Title</th></tr></thead><tbody>
-      ${tickets.map((t) => `<tr><td><strong>${formatTaskId(t.ticket_id)}</strong></td><td>#${t.matter_code || '—'}</td><td>${t.priority || 'Standard'}</td><td>${t.status}</td><td>${t.category || '—'}</td><td>${escapeHtml(t.title)}</td></tr>`).join('')}
+      ${tickets.map((t) => `<tr><td><strong>${formatTaskId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td>${escapeHtml(t.status)}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.title)}</td></tr>`).join('')}
     </tbody></table>
     <script>setTimeout(() => window.print(), 250);</script>
   </body></html>`);
