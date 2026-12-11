@@ -8,11 +8,11 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Multipart, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use ediscovery_engine::{
     CreateGridViewInput, CreateMatterInput, CreateProductionInput, DedupeScope, IngestionOptions, MatterRef,
-    OverlayRowInput, SearchQuery, UpsertMatterMemberInput, VaultEngine,
+    OverlayRowInput, PurgeScope, SearchQuery, SettingWriter, UpsertMatterMemberInput, VaultEngine,
 };
 use serde::{Deserialize, Serialize};
 use shared_models::{
@@ -132,6 +132,11 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
             "/api/matters/:matter_code/members/:member_id",
             delete(delete_matter_member),
         )
+        .route("/api/matter-modules", get(list_matter_modules))
+        .route("/api/matters/:matter_code/settings", get(get_matter_settings))
+        .route("/api/matters/:matter_code/settings/:key", put(put_matter_setting))
+        .route("/api/matters/:matter_code/purge", post(purge_matter_documents))
+        .route("/api/matters/:matter_code/purge-audit", get(list_purge_audit))
         .route("/api/documents", get(list_documents))
         .route("/api/documents/:doc_id", get(get_document))
         .route("/api/documents/:doc_id/family", get(get_document_family))
@@ -2108,6 +2113,183 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+// ===== Matter settings (modules, tag trees, rules) and audited document purge =====
+
+/// Hold and Timeline are per-matter companion apps an administrator can switch off, or open to
+/// only some members. Platform administrators always get in.
+fn require_companion_app(
+    state: &DiscoveryState,
+    claims: &Claims,
+    matter_code: &str,
+    module: &str,
+) -> Result<(), Response> {
+    if claims.has_scope(Scope::AdminAll) {
+        return Ok(());
+    }
+    match state.engine.companion_app_allows(matter_code, module, &claims.email) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(json_error(
+            StatusCode::FORBIDDEN,
+            format!(
+                "tracer {} is not enabled for you on Matter #{}. Ask a matter administrator for access.",
+                if module == "hold" { "Hold" } else { "Timeline" },
+                matter_code.trim()
+            ),
+        )),
+        Err(e) => Err(json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
+/// The `modules` setting of every matter the caller can see, for the Matters Directory and the
+/// Hold / Timeline matter pickers.
+async fn list_matter_modules(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let allowed = match viewable_matters(&state, &claims) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    match run_blocking(&state, |e| e.setting_for_all_matters("modules")).await {
+        Ok(mut map) => {
+            if let Some(allowed) = allowed {
+                map.retain(|code, _| allowed.contains(code));
+            }
+            Json(map).into_response()
+        }
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_matter_settings(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::View) {
+        return resp;
+    }
+    match run_blocking(&state, move |e| e.matter_settings(&matter_code)).await {
+        Ok(map) => Json(map).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct PutMatterSettingRequest {
+    value: serde_json::Value,
+}
+
+async fn put_matter_setting(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath((matter_code, key)): AxumPath<(String, String)>,
+    Json(req): Json<PutMatterSettingRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let Some(writer) = ediscovery_engine::setting_writer(&key) else {
+        return json_error(StatusCode::NOT_FOUND, format!("Unknown matter setting '{key}'."));
+    };
+    let perm = match writer {
+        SettingWriter::MatterAdmin => MatterPerm::ManageUsers,
+        SettingWriter::Coder => MatterPerm::Code,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, perm) {
+        return resp;
+    }
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to change matter settings.");
+    }
+    let operator = claims.email.clone();
+    match run_blocking(&state, move |e| e.put_matter_setting(&matter_code, &key, &req.value, &operator)).await {
+        Ok(saved) => Json(saved).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct PurgeRequest {
+    control_numbers: Vec<String>,
+    scope: String,
+    ticket_id: String,
+    reason: String,
+}
+
+async fn purge_matter_documents(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+    Json(req): Json<PurgeRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::ManageUsers) {
+        return resp;
+    }
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to purge documents.");
+    }
+    let Some(scope) = PurgeScope::parse(&req.scope) else {
+        return json_error(StatusCode::BAD_REQUEST, format!("Unknown purge scope '{}'.", req.scope));
+    };
+    if req.reason.trim().is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "A deletion reason is required.");
+    }
+    let ticket = match validate_open_ticket(&state, &req.ticket_id).await {
+        Ok(t) => t,
+        Err(resp) => return resp,
+    };
+    if let Some(ticket_matter) = ticket.matter_code.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        if ticket_matter != matter_code.trim() {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "Ticket {} belongs to Matter #{ticket_matter}, not Matter #{}.",
+                    req.ticket_id.trim(),
+                    matter_code.trim()
+                ),
+            );
+        }
+    }
+    let operator = claims.email.clone();
+    let result = run_blocking(&state, move |e| {
+        e.purge_documents(&matter_code, &req.control_numbers, scope, &req.ticket_id, &req.reason, &operator)
+    })
+    .await;
+    match result {
+        Ok(r) => Json(r).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn list_purge_audit(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::ManageUsers) {
+        return resp;
+    }
+    match run_blocking(&state, move |e| e.purge_audit(&matter_code, 1000)).await {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2196,6 +2378,31 @@ mod tests {
                     .uri(uri)
                     .header("authorization", format!("Bearer {token}"))
                     .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+    }
+
+    async fn send_json(
+        app: &Router,
+        method: &str,
+        uri: &str,
+        token: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, serde_json::Value) {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
                     .unwrap(),
             )
             .await
@@ -2316,6 +2523,35 @@ mod tests {
         assert_eq!(doc["document"]["matter_code"], other.matter_code.as_str());
         let (_, all) = get(&app, "/api/matters", &admin).await;
         assert_eq!(all.as_array().unwrap().len(), 2);
+
+        // Matter settings: members read them; coders may add tags; only managers change the rest.
+        let mine_settings = format!("/api/matters/{}/settings", mine.matter_code);
+        assert_eq!(get(&app, &mine_settings, &reviewer).await.0, StatusCode::OK);
+        let other_settings = format!("/api/matters/{}/settings", other.matter_code);
+        assert_eq!(get(&app, &other_settings, &reviewer).await.0, StatusCode::FORBIDDEN);
+        let body = serde_json::json!({ "value": [{ "group": "Issue Codes", "label": "Fraud" }] });
+        let (status, _) = send_json(&app, "PUT", &format!("{mine_settings}/tags"), &reviewer, body).await;
+        assert_eq!(status, StatusCode::OK);
+        let body = serde_json::json!({ "value": { "eca": true } });
+        let (status, _) = send_json(&app, "PUT", &format!("{mine_settings}/modules"), &reviewer, body.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = send_json(&app, "PUT", &format!("{mine_settings}/modules"), &admin, body.clone()).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = send_json(&app, "PUT", &format!("{mine_settings}/not_a_setting"), &admin, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (_, mods) = get(&app, "/api/matter-modules", &reviewer).await;
+        assert_eq!(mods[mine.matter_code.as_str()]["eca"], true);
+        assert!(mods.get(other.matter_code.as_str()).is_none());
+
+        // Purging and its audit trail are for matter managers only.
+        let purge = serde_json::json!({
+            "control_numbers": ["X"], "scope": "all", "ticket_id": "TKT-1", "reason": "test"
+        });
+        let uri = format!("/api/matters/{}/purge", mine.matter_code);
+        assert_eq!(send_json(&app, "POST", &uri, &reviewer, purge).await.0, StatusCode::FORBIDDEN);
+        let uri = format!("/api/matters/{}/purge-audit", mine.matter_code);
+        assert_eq!(get(&app, &uri, &reviewer).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(get(&app, &uri, &admin).await.0, StatusCode::OK);
     }
 }
 
@@ -2670,6 +2906,9 @@ async fn list_timeline_exhibits(
     if let Err(resp) = require_matter_param(&state, &claims, q.matter_code.as_deref(), MatterPerm::View) {
         return resp;
     }
+    if let Err(resp) = require_companion_app(&state, &claims, q.matter_code.as_deref().unwrap_or(""), "timeline") {
+        return resp;
+    }
     let matter = sanitize_tl_segment(q.matter_code.as_deref().unwrap_or(""));
     if matter.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "matter_code is required");
@@ -2720,6 +2959,9 @@ async fn upload_timeline_exhibit(
         return json_error(StatusCode::BAD_REQUEST, "matter_code is required");
     }
     if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
+    if let Err(resp) = require_companion_app(&state, &claims, &matter_code, "timeline") {
         return resp;
     }
     if file_bytes.is_empty() {
@@ -2779,6 +3021,9 @@ async fn get_timeline_exhibit_file(
     if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::View) {
         return resp;
     }
+    if let Err(resp) = require_companion_app(&state, &claims, &matter_code, "timeline") {
+        return resp;
+    }
     let safe_matter = sanitize_tl_segment(&matter_code);
     let safe_id = sanitize_tl_segment(&exhibit_id);
     if safe_matter.is_empty() || safe_id.is_empty() {
@@ -2820,6 +3065,9 @@ async fn delete_timeline_exhibit(
         Err(resp) => return resp,
     };
     if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
+    if let Err(resp) = require_companion_app(&state, &claims, &matter_code, "timeline") {
         return resp;
     }
     let safe_matter = sanitize_tl_segment(&matter_code);

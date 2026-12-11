@@ -5,8 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+mod matter_admin;
 pub mod review_workflow;
 mod tiff_render;
+
+pub use matter_admin::{
+    setting_writer, MatterSetting, PurgeAuditEntry, PurgeResult, PurgeScope, SettingWriter,
+    MAX_PURGE_DOCS,
+};
 
 use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
@@ -710,6 +716,7 @@ impl VaultEngine {
             let _ = conn.execute(sql, []);
         }
         review_workflow::init_review_workflow_schema(&conn)?;
+        matter_admin::init_matter_admin_schema(&conn)?;
 
         let mut schema_builder = Schema::builder();
         let doc_id = schema_builder.add_text_field("doc_id", STRING | STORED);
@@ -1088,7 +1095,7 @@ impl VaultEngine {
             ),
         );
 
-        let mut counters = BatchCounters::default();
+        let mut counters = BatchCounters { cull: self.cull_rules(&opts.matter_code), ..Default::default() };
 
         for (filename, bytes) in files {
             counters.total_items += 1;
@@ -1187,12 +1194,13 @@ impl VaultEngine {
             "INFO",
             None,
             format!(
-                "Batch {batch_id} finished in {:.2}s ({:.1} files/s): {} processed, {} deduped, {} de-NISTed, {} OCR queued, {} quarantined.",
+                "Batch {batch_id} finished in {:.2}s ({:.1} files/s): {} processed, {} deduped, {} de-NISTed, {} culled by matter rules, {} OCR queued, {} quarantined.",
                 elapsed,
                 files_per_sec,
                 counters.processed,
                 counters.deduplicated,
                 counters.denisted,
+                counters.culled,
                 counters.ocr_queued,
                 counters.quarantined
             ),
@@ -1300,6 +1308,20 @@ impl VaultEngine {
                 "INFO",
                 Some(filename),
                 "Matched NIST NSRL benign system hash — dropped cleanly.",
+            );
+            return Ok(());
+        }
+
+        // Stage 3b: Matter culling rules — excluded file types
+        if counters.cull.excludes_ext(&ext) {
+            counters.culled += 1;
+            self.emit_log(
+                job_id,
+                batch_id,
+                "STAGE_3_CULL",
+                "INFO",
+                Some(filename),
+                format!("Culled: .{ext} files are excluded by this matter's culling rules."),
             );
             return Ok(());
         }
@@ -1507,6 +1529,27 @@ impl VaultEngine {
             }
         }
 
+        // Stage 6b: Matter culling rules — excluded senders and email date range
+        if counters.cull.has_email_rules() && (ext == "eml" || magic_type == "RFC822 Email") {
+            if let Ok((headers, _)) = mailparse::parse_headers(bytes) {
+                use mailparse::MailHeaderMap;
+                let from = headers.get_first_value("From").unwrap_or_default();
+                let date = headers.get_first_value("Date").unwrap_or_default();
+                if let Some(reason) = counters.cull.email_cull_reason(&from, &date) {
+                    counters.culled += 1;
+                    self.emit_log(
+                        job_id,
+                        batch_id,
+                        "STAGE_6_CULL",
+                        "INFO",
+                        Some(filename),
+                        format!("Culled by matter rules: {reason}."),
+                    );
+                    return Ok(());
+                }
+            }
+        }
+
         // Stage 7: Sequential Control / Bates Numbering
         let doc_id = self.next_doc_id()?;
         let unique_id = self.next_matter_unique_id(&opts.matter_code)?;
@@ -1581,6 +1624,20 @@ impl VaultEngine {
             body_text = String::from_utf8_lossy(bytes).to_string();
         }
 
+        let privilege_tag = match counters.cull.privilege_hit(&body_text) {
+            Some(term) => {
+                self.emit_log(
+                    job_id,
+                    batch_id,
+                    "STAGE_5_PRIV_FLAG",
+                    "INFO",
+                    Some(filename),
+                    format!("{control_number} flagged Potentially Privileged (matched \"{term}\")."),
+                );
+                "Potentially Privileged"
+            }
+            None => "None",
+        };
         let ingested_at = Utc::now().to_rfc3339();
         {
             let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1591,7 +1648,7 @@ impl VaultEngine {
                     subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
                     byte_size, text_body, ingested_at, unique_id)
                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                           ?16, ?17, 'Unreviewed', 'None', 'Pending', ?18, ?19, ?20, ?21, ?22)"#,
+                           ?16, ?17, 'Unreviewed', ?23, 'Pending', ?18, ?19, ?20, ?21, ?22)"#,
                 params![
                     doc_id,
                     control_number,
@@ -1614,7 +1671,8 @@ impl VaultEngine {
                     bytes.len() as i64,
                     body_text,
                     ingested_at,
-                    unique_id
+                    unique_id,
+                    privilege_tag
                 ],
             )?;
         }
@@ -4426,6 +4484,9 @@ fn read_member_within_budget<R: Read>(reader: R, counters: &BatchCounters) -> st
 
 #[derive(Default)]
 struct BatchCounters {
+    /// The matter's culling rules, loaded once per batch.
+    cull: matter_admin::CullRules,
+    culled: u64,
     total_items: u64,
     processed: u64,
     deduplicated: u64,
@@ -5091,6 +5152,206 @@ mod tests {
         assert_eq!(in_a[0].matter_code, "MTR-A");
         assert!(in_a[0].text_preview.contains("zebra"));
         assert_eq!(search(None).len(), 2);
+    }
+
+    #[test]
+    fn matter_settings_round_trip_and_reject_unknown_or_oversized_values() {
+        let engine = temp_engine();
+        let modules = serde_json::json!({ "eca": true, "timeline": { "enabled": false } });
+        engine.put_matter_setting("MTR-A", "modules", &modules, "admin@example.com").unwrap();
+        let settings = engine.matter_settings("MTR-A").unwrap();
+        assert_eq!(settings["modules"].value, modules);
+        assert_eq!(settings["modules"].updated_by, "admin@example.com");
+        assert!(engine.matter_settings("MTR-B").unwrap().is_empty());
+        assert_eq!(engine.setting_for_all_matters("modules").unwrap().len(), 1);
+
+        assert!(engine.put_matter_setting("MTR-A", "made_up", &modules, "a@example.com").is_err());
+        let huge = serde_json::Value::String("x".repeat(MAX_SETTING_BYTES_FOR_TEST + 1));
+        assert!(engine.put_matter_setting("MTR-A", "tags", &huge, "a@example.com").is_err());
+    }
+
+    const MAX_SETTING_BYTES_FOR_TEST: usize = 256 * 1024;
+
+    #[test]
+    fn companion_apps_follow_the_matter_switch_and_per_user_overrides() {
+        let engine = temp_engine();
+        let member = |email: &str| UpsertMatterMemberInput {
+            email: email.into(),
+            display_name: email.into(),
+            organization: String::new(),
+            role_label: "Reviewer".into(),
+            can_view: true,
+            can_code: true,
+            can_redact: false,
+            can_export_pdf: false,
+            can_manage_users: false,
+            ticket_id: "TKT-1".into(),
+        };
+        engine.upsert_matter_member("MTR-A", "admin@example.com", member("a@example.com")).unwrap();
+        engine.upsert_matter_member("MTR-A", "admin@example.com", member("b@example.com")).unwrap();
+
+        // No setting yet: members get in, outsiders do not.
+        assert!(engine.companion_app_allows("MTR-A", "timeline", "a@example.com").unwrap());
+        assert!(!engine.companion_app_allows("MTR-A", "timeline", "stranger@example.com").unwrap());
+
+        let modules = serde_json::json!({
+            "timeline": { "enabled": true, "users": { "b@example.com": false, "stranger@example.com": true } },
+            "hold": { "enabled": false }
+        });
+        engine.put_matter_setting("MTR-A", "modules", &modules, "admin@example.com").unwrap();
+        assert!(engine.companion_app_allows("MTR-A", "timeline", "A@example.com").unwrap());
+        assert!(!engine.companion_app_allows("MTR-A", "timeline", "b@example.com").unwrap());
+        // A per-user "allow" never admits someone who is not a member of the matter.
+        assert!(!engine.companion_app_allows("MTR-A", "timeline", "stranger@example.com").unwrap());
+        assert!(!engine.companion_app_allows("MTR-A", "hold", "a@example.com").unwrap());
+    }
+
+    #[test]
+    fn purge_removes_documents_files_and_index_entries_and_keeps_an_append_only_audit() {
+        let engine = temp_engine();
+        engine
+            .ingest_files(
+                "TKT-1",
+                "MTR-A",
+                "ops@example.com",
+                "Custodian",
+                vec![
+                    ("keep.txt".into(), b"walrus budget memo".to_vec()),
+                    ("drop.txt".into(), b"walrus pricing secret".to_vec()),
+                    ("text_only.txt".into(), b"walrus clawback letter".to_vec()),
+                ],
+            )
+            .unwrap();
+        let docs = engine
+            .search_documents(&SearchQuery {
+                q: None,
+                matter_code: Some("MTR-A".into()),
+                custodian: None,
+                file_ext: None,
+                review_status: None,
+                privilege_tag: None,
+                limit: None,
+                published_only: None,
+            })
+            .unwrap();
+        assert_eq!(docs.len(), 3);
+        let by_name = |n: &str| docs.iter().find(|d| d.filename == n).unwrap().clone();
+        let drop_doc = by_name("drop.txt");
+        let text_doc = by_name("text_only.txt");
+        let blob = engine.blobs_dir.join(&drop_doc.sha256);
+        assert!(blob.exists());
+
+        let search = |q: &str| {
+            engine
+                .search_documents(&SearchQuery {
+                    q: Some(q.into()),
+                    matter_code: Some("MTR-A".into()),
+                    custodian: None,
+                    file_ext: None,
+                    review_status: None,
+                    privilege_tag: None,
+                    limit: None,
+                    published_only: None,
+                })
+                .unwrap()
+        };
+        assert_eq!(search("walrus").len(), 3);
+
+        // Another matter cannot purge this matter's documents.
+        let other = engine
+            .purge_documents("MTR-B", &[drop_doc.control_number.clone()], PurgeScope::All, "TKT-1", "test", "x@example.com")
+            .unwrap();
+        assert!(other.purged.is_empty());
+        assert_eq!(other.not_found.len(), 1);
+
+        let res = engine
+            .purge_documents(
+                "MTR-A",
+                &[drop_doc.control_number.clone(), "NO-SUCH-DOC".into()],
+                PurgeScope::All,
+                "TKT-1",
+                "Clawback",
+                "admin@example.com",
+            )
+            .unwrap();
+        assert_eq!(res.purged.len(), 1);
+        assert_eq!(res.not_found, vec!["NO-SUCH-DOC".to_string()]);
+        assert!(res.purged[0].outcome.contains("native file deleted"));
+        assert!(engine.get_document(&drop_doc.doc_id).unwrap().is_none());
+        assert!(!blob.exists());
+        assert_eq!(search("pricing").len(), 0);
+
+        engine
+            .purge_documents("MTR-A", &[text_doc.doc_id.clone()], PurgeScope::Text, "TKT-1", "Re-OCR", "admin@example.com")
+            .unwrap();
+        let (_, text) = engine.get_document(&text_doc.doc_id).unwrap().unwrap();
+        assert!(text.is_empty());
+        assert_eq!(search("clawback").len(), 0);
+        assert_eq!(search("walrus").len(), 1);
+
+        let audit = engine.purge_audit("MTR-A", 100).unwrap();
+        assert_eq!(audit.len(), 2);
+        assert_eq!(audit[0].scope, "text");
+        assert_eq!(audit[1].reason, "Clawback");
+        let conn = engine.db.lock().unwrap();
+        assert!(conn.execute("DELETE FROM document_purge_audit", []).is_err());
+        assert!(conn.execute("UPDATE document_purge_audit SET reason = 'x'", []).is_err());
+    }
+
+    #[test]
+    fn matter_culling_rules_drop_excluded_files_and_flag_privileged_text() {
+        let engine = temp_engine();
+        let rules = serde_json::json!({
+            "exts": "tmp, .LOG",
+            "domains": "newsletter.example, noreply@alerts.example",
+            "start": "2001-01-01",
+            "end": "2001-12-31",
+            "privTerms": "attorney-client"
+        });
+        engine.put_matter_setting("MTR-C", "exclusions", &rules, "admin@example.com").unwrap();
+        let email = |from: &str, date: &str, body: &str| {
+            format!("From: {from}\r\nTo: x@corp.example\r\nSubject: s\r\nDate: {date}\r\n\r\n{body}\r\n").into_bytes()
+        };
+        let out = engine
+            .ingest_files(
+                "TKT-1",
+                "MTR-C",
+                "ops@example.com",
+                "Custodian",
+                vec![
+                    ("scratch.tmp".into(), b"temp".to_vec()),
+                    ("run.log".into(), b"log line".to_vec()),
+                    ("promo.eml".into(), email("Deals <deals@mail.newsletter.example>", "Mon, 14 May 2001 16:39:00 -0700", "sale")),
+                    ("alert.eml".into(), email("noreply@alerts.example", "Mon, 14 May 2001 16:39:00 -0700", "ping")),
+                    ("old.eml".into(), email("ken@corp.example", "Fri, 1 Dec 2000 09:00:00 -0800", "too early")),
+                    ("keep.eml".into(), email("ken@corp.example", "Mon, 14 May 2001 16:39:00 -0700", "plain update")),
+                    ("priv.txt".into(), b"Attorney-Client communication re: merger".to_vec()),
+                ],
+            )
+            .unwrap();
+        assert_eq!(out.batch.documents_processed, 2, "only keep.eml and priv.txt survive");
+        let docs = engine
+            .search_documents(&SearchQuery {
+                q: None,
+                matter_code: Some("MTR-C".into()),
+                custodian: None,
+                file_ext: None,
+                review_status: None,
+                privilege_tag: None,
+                limit: None,
+                published_only: None,
+            })
+            .unwrap();
+        let tag = |n: &str| docs.iter().find(|d| d.filename == n).map(|d| d.privilege_tag.clone());
+        assert_eq!(tag("priv.txt").as_deref(), Some("Potentially Privileged"));
+        assert_eq!(tag("keep.eml").as_deref(), Some("None"));
+        assert_eq!(docs.len(), 2);
+
+        // Other matters are not affected by MTR-C's rules.
+        let other = engine
+            .ingest_files("TKT-1", "MTR-D", "ops@example.com", "Custodian", vec![("scratch2.tmp".into(), b"temp2".to_vec())])
+            .unwrap();
+        assert_eq!(other.batch.documents_processed, 1);
     }
 
     #[test]
