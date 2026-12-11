@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use axum::extract::{Multipart, Path as AxumPath, State};
+use axum::extract::{ConnectInfo, Multipart, Path as AxumPath, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -20,6 +20,29 @@ use shared_models::{
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tracing_subscriber::EnvFilter;
+
+/// Anonymous uploads per client IP per hour (`TRACER_DROP_UPLOADS_PER_HOUR`, default 20).
+static UPLOAD_LIMITER: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
+    std::sync::LazyLock::new(|| {
+        let per_hour = std::env::var("TRACER_DROP_UPLOADS_PER_HOUR")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(20);
+        shared_models::SlidingWindowLimiter::new(per_hour, std::time::Duration::from_secs(3600))
+    });
+
+/// Failed staff sign-ins per client IP per 15 minutes.
+static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
+    std::sync::LazyLock::new(|| {
+        shared_models::SlidingWindowLimiter::new(10, std::time::Duration::from_secs(900))
+    });
+
+fn request_ip(peer: Option<ConnectInfo<SocketAddr>>, headers: &HeaderMap) -> String {
+    shared_models::client_ip(
+        peer.map(|ConnectInfo(a)| a.ip()),
+        headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()),
+    )
+}
 
 #[derive(Clone)]
 pub struct DropState {
@@ -164,7 +187,7 @@ pub fn build_drop_router(state: DropState, web_root: Option<PathBuf>) -> Router 
         .route("/api/drops/:drop_id", get(get_drop))
         .route("/api/drops/:drop_id/convert-ticket", post(convert_to_ticket))
         .layer(axum::extract::DefaultBodyLimit::max(256 * 1024 * 1024))
-        .layer(CorsLayer::permissive())
+        .layer(cors_from_env())
         .with_state(state);
 
     if let Some(dir) = web_root {
@@ -173,6 +196,25 @@ pub fn build_drop_router(state: DropState, web_root: Option<PathBuf>) -> Router 
         }
     }
     api
+}
+
+/// The web apps call their own gateway (same origin), so no CORS headers are sent by default.
+/// Set `TRACER_CORS_ORIGINS` (comma-separated origins) only if another site must call this API.
+fn cors_from_env() -> CorsLayer {
+    let origins: Vec<axum::http::HeaderValue> = std::env::var("TRACER_CORS_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .filter_map(|o| o.parse().ok())
+        .collect();
+    if origins.is_empty() {
+        return CorsLayer::new();
+    }
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods(tower_http::cors::Any)
+        .allow_headers(tower_http::cors::Any)
 }
 
 fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
@@ -225,7 +267,19 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
-async fn staff_login(State(state): State<DropState>, Json(req): Json<LoginRequest>) -> Response {
+async fn staff_login(
+    State(state): State<DropState>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
+    Json(req): Json<LoginRequest>,
+) -> Response {
+    let ip = request_ip(peer, &headers);
+    if LOGIN_FAILURES.is_limited(&ip) {
+        return json_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many failed sign-in attempts from this address. Try again in 15 minutes.",
+        );
+    }
     let mut matched = demo_users()
         .into_iter()
         .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
@@ -252,6 +306,7 @@ async fn staff_login(State(state): State<DropState>, Json(req): Json<LoginReques
     }
 
     let Some(user) = matched else {
+        LOGIN_FAILURES.record(&ip);
         return json_error(StatusCode::UNAUTHORIZED, "Invalid staff credentials");
     };
     if !user.scopes.iter().any(|s| s.is_ticketing_scope()) {
@@ -278,7 +333,21 @@ async fn staff_login(State(state): State<DropState>, Json(req): Json<LoginReques
     }
 }
 
-async fn upload_drop(State(state): State<DropState>, mut multipart: Multipart) -> Response {
+async fn upload_drop(
+    State(state): State<DropState>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Response {
+    // Uploads need no account (outside counsel use this form), so cap them per client
+    // to stop one sender filling the staging disk.
+    let ip = request_ip(peer, &headers);
+    if !UPLOAD_LIMITER.try_acquire(&ip) {
+        return json_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Upload limit reached for this address. Please try again later or contact your case team.",
+        );
+    }
     let mut matter_code = String::new();
     let mut sender_name = String::new();
     let mut sender_email = String::new();
@@ -707,10 +776,16 @@ async fn main() -> Result<()> {
         std::env::var("TRANSFER_DATA_DIR").unwrap_or_else(|_| "./data/transfer_staging".into());
     let desk_url =
         std::env::var("DESK_INTERNAL_URL").unwrap_or_else(|_| "http://127.0.0.1:4001".into());
-    let jwt_secret = std::env::var("TRACER_JWT_SECRET")
-        .unwrap_or_else(|_| "tracer-dev-jwt-secret-change-in-prod".into());
-    let internal_key = std::env::var("TRACER_INTERNAL_SERVICE_KEY")
-        .unwrap_or_else(|_| "tracer-dev-internal-key-change-in-prod".into());
+    let jwt_secret = shared_models::secret_from_env(
+        "TRACER_JWT_SECRET",
+        "JWT_SECRET",
+        "tracer-dev-jwt-secret-change-in-prod",
+    );
+    let internal_key = shared_models::secret_from_env(
+        "TRACER_INTERNAL_SERVICE_KEY",
+        "INTERNAL_SERVICE_KEY",
+        "tracer-dev-internal-key-change-in-prod",
+    );
     let web_root = PathBuf::from(
         std::env::var("WEB_ROOT").unwrap_or_else(|_| "./web/drop".into()),
     );
@@ -726,10 +801,14 @@ async fn main() -> Result<()> {
     };
 
     let app = build_drop_router(state, Some(web_root));
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let addr = shared_models::bind_addr_from_env(port);
     tracing::info!("tracer Drop (transfer-gateway) listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 

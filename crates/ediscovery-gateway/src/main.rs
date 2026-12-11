@@ -1,16 +1,17 @@
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Multipart, Path as AxumPath, Query, State};
+use axum::extract::{ConnectInfo, Multipart, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use ediscovery_engine::{
-    CreateGridViewInput, CreateMatterInput, CreateProductionInput, DedupeScope, IngestionOptions,
+    CreateGridViewInput, CreateMatterInput, CreateProductionInput, DedupeScope, IngestionOptions, MatterRef,
     OverlayRowInput, SearchQuery, UpsertMatterMemberInput, VaultEngine,
 };
 use serde::{Deserialize, Serialize};
@@ -190,7 +191,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
             delete(delete_timeline_exhibit),
         )
         .layer(axum::extract::DefaultBodyLimit::max(256 * 1024 * 1024))
-        .layer(CorsLayer::permissive())
+        .layer(cors_from_env())
         .with_state(state);
 
     if let Some(dir) = web_root {
@@ -199,6 +200,39 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         }
     }
     api
+}
+
+/// Run a synchronous engine call (SQLite, Tantivy, imaging, OCR) on the blocking thread pool so
+/// it does not stall the async workers that serve every other request.
+async fn run_blocking<T, F>(state: &DiscoveryState, f: F) -> T
+where
+    T: Send + 'static,
+    F: FnOnce(&VaultEngine) -> T + Send + 'static,
+{
+    let engine = state.engine.clone();
+    match tokio::task::spawn_blocking(move || f(&engine)).await {
+        Ok(v) => v,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
+}
+
+/// The web apps call their own gateway (same origin), so no CORS headers are sent by default.
+/// Set `TRACER_CORS_ORIGINS` (comma-separated origins) only if another site must call this API.
+fn cors_from_env() -> CorsLayer {
+    let origins: Vec<axum::http::HeaderValue> = std::env::var("TRACER_CORS_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .filter_map(|o| o.parse().ok())
+        .collect();
+    if origins.is_empty() {
+        return CorsLayer::new();
+    }
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods(tower_http::cors::Any)
+        .allow_headers(tower_http::cors::Any)
 }
 
 fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
@@ -222,6 +256,147 @@ fn extract_discovery_claims(headers: &HeaderMap, secret: &str) -> Result<Claims,
         ));
     }
     Ok(claims)
+}
+
+/// What a request needs to be allowed to do on a matter.
+#[derive(Debug, Clone, Copy)]
+enum MatterPerm {
+    View,
+    Code,
+    ExportPdf,
+    ManageUsers,
+}
+
+impl MatterPerm {
+    fn label(self) -> &'static str {
+        match self {
+            MatterPerm::View => "view",
+            MatterPerm::Code => "coding",
+            MatterPerm::ExportPdf => "export",
+            MatterPerm::ManageUsers => "user-management",
+        }
+    }
+}
+
+/// Matter-level authorization. Administrators (`admin:all`) may act on every matter; everyone
+/// else needs a `matter_members` row for the matter with the requested permission.
+fn require_matter(
+    state: &DiscoveryState,
+    claims: &Claims,
+    matter_code: &str,
+    perm: MatterPerm,
+) -> Result<(), Response> {
+    if claims.has_scope(Scope::AdminAll) {
+        return Ok(());
+    }
+    let access = state
+        .engine
+        .matter_access(matter_code.trim(), &claims.email)
+        .map_err(|e| json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let allowed = access.is_some_and(|a| {
+        a.can_view
+            && match perm {
+                MatterPerm::View => true,
+                MatterPerm::Code => a.can_code,
+                MatterPerm::ExportPdf => a.can_export_pdf,
+                MatterPerm::ManageUsers => a.can_manage_users,
+            }
+    });
+    if allowed {
+        Ok(())
+    } else {
+        Err(json_error(
+            StatusCode::FORBIDDEN,
+            format!(
+                "You do not have {} access to Matter #{}. Ask a matter administrator to add you.",
+                perm.label(),
+                matter_code.trim()
+            ),
+        ))
+    }
+}
+
+/// Authorize access to a record (document, production, batch, ...) through the matter it
+/// belongs to. Administrators skip the lookup so the handler can report its own 404.
+fn require_record(
+    state: &DiscoveryState,
+    claims: &Claims,
+    kind: MatterRef,
+    id: &str,
+    perm: MatterPerm,
+) -> Result<(), Response> {
+    if claims.has_scope(Scope::AdminAll) {
+        return Ok(());
+    }
+    let matter_code = state
+        .engine
+        .matter_code_of(kind, id)
+        .map_err(|e| json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "Record not found"))?;
+    require_matter(state, claims, &matter_code, perm)
+}
+
+/// Matter codes the caller may see: `None` for administrators (no restriction).
+fn viewable_matters(
+    state: &DiscoveryState,
+    claims: &Claims,
+) -> Result<Option<HashSet<String>>, Response> {
+    if claims.has_scope(Scope::AdminAll) {
+        return Ok(None);
+    }
+    state
+        .engine
+        .viewable_matter_codes(&claims.email)
+        .map(Some)
+        .map_err(|e| json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+/// For list endpoints with an optional `matter_code` filter: check the named matter, or for a
+/// non-admin with no filter return the set of matters to keep.
+fn scope_list_to_matters(
+    state: &DiscoveryState,
+    claims: &Claims,
+    matter_code: Option<&str>,
+) -> Result<Option<HashSet<String>>, Response> {
+    match matter_code.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(mc) => require_matter(state, claims, mc, MatterPerm::View).map(|_| None),
+        None => viewable_matters(state, claims),
+    }
+}
+
+/// Aggregate endpoints (facets, ECA, exports) need an explicit matter for non-admins.
+fn require_matter_param(
+    state: &DiscoveryState,
+    claims: &Claims,
+    matter_code: Option<&str>,
+    perm: MatterPerm,
+) -> Result<(), Response> {
+    match matter_code.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(mc) => require_matter(state, claims, mc, perm),
+        None if claims.has_scope(Scope::AdminAll) => Ok(()),
+        None => Err(json_error(StatusCode::BAD_REQUEST, "matter_code is required.")),
+    }
+}
+
+/// Serialize a list and drop items whose `key` field is not in `allowed` (when restricted).
+fn filter_items_by_matter<T: Serialize>(
+    items: Vec<T>,
+    allowed: &Option<HashSet<String>>,
+    key: &str,
+) -> Response {
+    let Some(allowed) = allowed else {
+        return Json(items).into_response();
+    };
+    let kept: Vec<serde_json::Value> = items
+        .into_iter()
+        .filter_map(|item| serde_json::to_value(item).ok())
+        .filter(|v| {
+            v.get(key)
+                .and_then(|m| m.as_str())
+                .is_some_and(|m| allowed.contains(m))
+        })
+        .collect();
+    Json(kept).into_response()
 }
 
 async fn validate_open_ticket(
@@ -325,11 +500,21 @@ async fn ws_logs_handler(
         return json_error(StatusCode::FORBIDDEN, "Missing data:* scope");
     }
 
+    // Non-admins only receive telemetry for ingestion jobs in matters they can view; the
+    // events carry evidence filenames.
+    let allowed = match viewable_matters(&state, &claims) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
     let engine = state.engine.clone();
-    ws.on_upgrade(move |socket| handle_log_socket(socket, engine))
+    ws.on_upgrade(move |socket| handle_log_socket(socket, engine, allowed))
 }
 
-async fn handle_log_socket(mut socket: WebSocket, engine: Arc<VaultEngine>) {
+async fn handle_log_socket(
+    mut socket: WebSocket,
+    engine: Arc<VaultEngine>,
+    allowed: Option<HashSet<String>>,
+) {
     let mut rx = engine.subscribe_logs();
     let _ = socket
         .send(Message::Text(
@@ -342,7 +527,21 @@ async fn handle_log_socket(mut socket: WebSocket, engine: Arc<VaultEngine>) {
         ))
         .await;
 
-    while let Ok(ev) = rx.recv().await {
+    loop {
+        let ev = match rx.recv().await {
+            Ok(ev) => ev,
+            // A slow client missed some events: keep streaming rather than dropping the socket.
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+        };
+        if let Some(allowed) = &allowed {
+            let visible = engine
+                .get_job(&ev.job_id)
+                .is_some_and(|job| allowed.contains(&job.matter_code));
+            if !visible {
+                continue;
+            }
+        }
         if let Ok(payload) = serde_json::to_string(&ev) {
             if socket.send(Message::Text(payload)).await.is_err() {
                 break;
@@ -404,15 +603,14 @@ async fn list_login_history(
 
 async fn login(
     State(state): State<DiscoveryState>,
+    peer: Option<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Response {
-    let client_ip = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|| "direct".to_string());
+    let client_ip = shared_models::client_ip(
+        peer.map(|ConnectInfo(a)| a.ip()),
+        headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()),
+    );
     let user_agent = headers
         .get("user-agent")
         .and_then(|v| v.to_str().ok())
@@ -420,12 +618,13 @@ async fn login(
         .to_string();
 
     // Brute-force protection: lock out after 5 failed attempts within 15 minutes
-    if state
+    // Brute-force protection. The per-IP limit is tight; the per-account limit is looser so a
+    // single attacker cannot cheaply lock a real user (e.g. the shared admin) out of Discovery.
+    let (ip_failures, email_failures) = state
         .engine
         .count_recent_failed_logins(req.email.trim(), &client_ip, 900)
-        .unwrap_or(0)
-        >= 5
-    {
+        .unwrap_or((0, 0));
+    if ip_failures >= 5 || email_failures >= 20 {
         let _ = state.engine.record_login_event(
             req.email.trim(),
             "—",
@@ -433,11 +632,11 @@ async fn login(
             &client_ip,
             &user_agent,
             "Failed",
-            "Rate-limited (5+ failed attempts in 15 min)",
+            "Rate-limited (too many failed attempts in 15 min)",
         );
         return json_error(
             StatusCode::TOO_MANY_REQUESTS,
-            "Too many failed sign-in attempts. Account/IP temporarily locked for 15 minutes.",
+            "Too many failed sign-in attempts. Please wait 15 minutes and try again.",
         );
     }
     let mut matched = demo_users()
@@ -541,11 +740,16 @@ async fn me(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response
 }
 
 async fn list_matters(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let allowed = match viewable_matters(&state, &claims) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
     match state.engine.list_matters() {
-        Ok(list) => Json(list).into_response(),
+        Ok(list) => filter_items_by_matter(list, &allowed, "matter_code"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -576,6 +780,26 @@ async fn create_matter(
         Ok(m) => m,
         Err(e) => return json_error(StatusCode::BAD_REQUEST, e.to_string()),
     };
+
+    // The creator becomes a full member so non-admin staff keep access to matters they open.
+    if let Err(e) = state.engine.upsert_matter_member(
+        &matter.matter_code,
+        &claims.email,
+        UpsertMatterMemberInput {
+            email: claims.email.clone(),
+            display_name: claims.display_name.clone(),
+            organization: String::new(),
+            role_label: "Matter Creator".into(),
+            can_view: true,
+            can_code: true,
+            can_redact: true,
+            can_export_pdf: true,
+            can_manage_users: true,
+            ticket_id: String::new(),
+        },
+    ) {
+        tracing::warn!(error = %e, matter = %matter.matter_code, "could not add matter creator as member");
+    }
 
     // Sync Zero-PII matter metadata to tracer Desk and obtain an open initial ingestion ticket
     let url = format!(
@@ -627,6 +851,18 @@ async fn update_matter_archive(
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to archive matters.");
     }
+    if !claims.has_scope(Scope::AdminAll) {
+        let code = match state.engine.list_matters() {
+            Ok(list) => list.into_iter().find(|m| m.matter_id == matter_id).map(|m| m.matter_code),
+            Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        };
+        let Some(code) = code else {
+            return json_error(StatusCode::NOT_FOUND, "Matter not found");
+        };
+        if let Err(resp) = require_matter(&state, &claims, &code, MatterPerm::ManageUsers) {
+            return resp;
+        }
+    }
     match state.engine.update_matter_archive(matter_id, req.archived) {
         Ok(m) => Json(m).into_response(),
         Err(e) => json_error(StatusCode::NOT_FOUND, e.to_string()),
@@ -638,11 +874,16 @@ async fn list_documents(
     headers: HeaderMap,
     Query(q): Query<SearchQuery>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
-    match state.engine.search_documents(&q) {
-        Ok(docs) => Json(docs).into_response(),
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let allowed = match scope_list_to_matters(&state, &claims, q.matter_code.as_deref()) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    match run_blocking(&state, move |e| e.search_documents(&q)).await {
+        Ok(docs) => filter_items_by_matter(docs, &allowed, "matter_code"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -652,7 +893,11 @@ async fn get_document(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::View) {
         return resp;
     }
     match state.engine.get_document(&doc_id) {
@@ -675,10 +920,14 @@ async fn render_document_image(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::View) {
         return resp;
     }
-    match state.engine.render_document_image(&doc_id) {
+    match run_blocking(&state, { let id = doc_id.clone(); move |e| e.render_document_image(&id) }).await {
         Ok(Some((control_number, tiff_bytes))) => Json(serde_json::json!({
             "doc_id": doc_id,
             "control_number": control_number,
@@ -703,10 +952,13 @@ async fn ocr_document(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to run OCR.");
     }
-    match state.engine.ocr_document(&doc_id) {
+    match run_blocking(&state, { let id = doc_id.clone(); move |e| e.ocr_document(&id) }).await {
         Ok(Some((control_number, ocr_status, chars, extracted_text))) => Json(serde_json::json!({
             "doc_id": doc_id,
             "control_number": control_number,
@@ -725,7 +977,11 @@ async fn get_document_image_preview(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::View) {
         return resp;
     }
     match state.engine.get_rendered_image_preview(&doc_id) {
@@ -747,7 +1003,11 @@ async fn get_document_image_tiff(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::View) {
         return resp;
     }
     match state.engine.get_rendered_image_tiff(&doc_id) {
@@ -769,7 +1029,11 @@ async fn get_document_family(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::View) {
         return resp;
     }
     match state.engine.get_family_tree(&doc_id) {
@@ -783,10 +1047,14 @@ async fn get_filters(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter_param(&state, &claims, p.matter_code.as_deref(), MatterPerm::View) {
         return resp;
     }
-    match state.engine.smart_filters(p.matter_code.as_deref()) {
+    match run_blocking(&state, { let mc = p.matter_code.clone(); move |e| e.smart_filters(mc.as_deref()) }).await {
         Ok(f) => Json(f).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
@@ -797,10 +1065,14 @@ async fn get_eca(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter_param(&state, &claims, p.matter_code.as_deref(), MatterPerm::View) {
         return resp;
     }
-    match state.engine.eca_summary(p.matter_code.as_deref()) {
+    match run_blocking(&state, { let mc = p.matter_code.clone(); move |e| e.eca_summary(mc.as_deref()) }).await {
         Ok(summary) => Json(summary).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
@@ -811,10 +1083,14 @@ async fn export_concordance(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter_param(&state, &claims, p.matter_code.as_deref(), MatterPerm::ExportPdf) {
         return resp;
     }
-    match state.engine.export_concordance_dat(p.matter_code.as_deref()) {
+    match run_blocking(&state, { let mc = p.matter_code.clone(); move |e| e.export_concordance_dat(mc.as_deref()) }).await {
         Ok(dat) => (
             StatusCode::OK,
             [
@@ -836,7 +1112,11 @@ async fn get_document_native(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::View) {
         return resp;
     }
     match state.engine.get_native_blob(&doc_id) {
@@ -864,10 +1144,14 @@ async fn export_document_pdf(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::ExportPdf) {
         return resp;
     }
-    match state.engine.generate_document_pdf(&doc_id) {
+    match run_blocking(&state, { let id = doc_id.clone(); move |e| e.generate_document_pdf(&id) }).await {
         Ok(Some((filename, bytes))) => {
             let safe_name = sanitize_header_filename(&filename);
             let disp = format!("attachment; filename=\"{}\"", safe_name);
@@ -891,7 +1175,11 @@ async fn list_matter_members(
     headers: HeaderMap,
     AxumPath(matter_code): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::View) {
         return resp;
     }
     match state.engine.list_matter_members(&matter_code) {
@@ -910,6 +1198,9 @@ async fn upsert_matter_member(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::ManageUsers) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to manage matter members.");
     }
@@ -934,6 +1225,9 @@ async fn delete_matter_member(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::ManageUsers) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to remove matter members.");
     }
@@ -954,11 +1248,16 @@ async fn list_productions(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let allowed = match scope_list_to_matters(&state, &claims, p.matter_code.as_deref()) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
     match state.engine.list_productions(p.matter_code.as_deref()) {
-        Ok(list) => Json(list).into_response(),
+        Ok(list) => filter_items_by_matter(list, &allowed, "matter_code"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -972,6 +1271,9 @@ async fn create_production(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &req.matter_code, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to create productions.");
     }
@@ -997,10 +1299,13 @@ async fn image_production(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Production, &prod_id, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to image productions.");
     }
-    match state.engine.image_and_slipsheet_production(&prod_id, &claims.email) {
+    match run_blocking(&state, { let (id, who) = (prod_id.clone(), claims.email.clone()); move |e| e.image_and_slipsheet_production(&id, &who) }).await {
         Ok(p) => Json(p).into_response(),
         Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
@@ -1016,6 +1321,9 @@ async fn approve_production_qc(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Production, &prod_id, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to approve production QC.");
     }
@@ -1038,10 +1346,13 @@ async fn run_production(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Production, &prod_id, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to execute production run.");
     }
-    match state.engine.execute_production_run(&prod_id, &claims.email) {
+    match run_blocking(&state, { let (id, who) = (prod_id.clone(), claims.email.clone()); move |e| e.execute_production_run(&id, &who) }).await {
         Ok(outcome) => {
             push_receipt_to_desk(&state, &outcome.receipt).await;
             Json(outcome).into_response()
@@ -1061,7 +1372,11 @@ async fn export_production_opt(
     AxumPath(prod_id): AxumPath<String>,
     Query(p): Query<ExportFormatParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Production, &prod_id, MatterPerm::ExportPdf) {
         return resp;
     }
     let fmt = p.image_format.as_deref().unwrap_or("tif");
@@ -1097,6 +1412,9 @@ async fn set_doc_production_tag(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to tag documents for production.");
     }
@@ -1119,7 +1437,11 @@ async fn list_production_tagged(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter_param(&state, &claims, p.matter_code.as_deref(), MatterPerm::View) {
         return resp;
     }
     let mc = p.matter_code.unwrap_or_default();
@@ -1135,7 +1457,11 @@ async fn export_production_csv(
     AxumPath(prod_id): AxumPath<String>,
     Query(p): Query<ExportFormatParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Production, &prod_id, MatterPerm::ExportPdf) {
         return resp;
     }
     let fmt = p.image_format.as_deref().unwrap_or("tif");
@@ -1162,11 +1488,15 @@ async fn export_production_package(
     AxumPath(prod_id): AxumPath<String>,
     Query(p): Query<ExportFormatParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Production, &prod_id, MatterPerm::ExportPdf) {
         return resp;
     }
     let fmt = p.image_format.as_deref().unwrap_or("tif");
-    match state.engine.export_production_package_zip(&prod_id, fmt) {
+    match run_blocking(&state, { let (id, fmt) = (prod_id.clone(), fmt.to_string()); move |e| e.export_production_package_zip(&id, &fmt) }).await {
         Ok((fname, bytes)) => (
             StatusCode::OK,
             [
@@ -1234,11 +1564,16 @@ async fn list_batches(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let allowed = match scope_list_to_matters(&state, &claims, p.matter_code.as_deref()) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
     match state.engine.list_batches(p.matter_code.as_deref()) {
-        Ok(b) => Json(b).into_response(),
+        Ok(b) => filter_items_by_matter(b, &allowed, "matter_code"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -1252,6 +1587,9 @@ async fn publish_batch(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::IngestBatch, &batch_id, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to publish batches.");
     }
@@ -1271,11 +1609,16 @@ async fn list_exceptions(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let allowed = match scope_list_to_matters(&state, &claims, p.matter_code.as_deref()) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
     match state.engine.list_exceptions(p.matter_code.as_deref()) {
-        Ok(e) => Json(e).into_response(),
+        Ok(e) => filter_items_by_matter(e, &allowed, "matter_code"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -1286,7 +1629,11 @@ async fn retry_exception(
     AxumPath(exception_id): AxumPath<String>,
     Json(req): Json<RetryExceptionRequest>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Exception, &exception_id, MatterPerm::Code) {
         return resp;
     }
     match state
@@ -1299,10 +1646,15 @@ async fn retry_exception(
 }
 
 async fn list_jobs(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
-    Json(state.engine.list_jobs()).into_response()
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let allowed = match viewable_matters(&state, &claims) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    filter_items_by_matter(state.engine.list_jobs(), &allowed, "matter_code")
 }
 
 async fn get_job(
@@ -1310,11 +1662,17 @@ async fn get_job(
     headers: HeaderMap,
     AxumPath(job_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     match state.engine.get_job(&job_id) {
-        Some(job) => Json(job).into_response(),
+        Some(job) => {
+            if let Err(resp) = require_matter(&state, &claims, &job.matter_code, MatterPerm::View) {
+                return resp;
+            }
+            Json(job).into_response()
+        }
         None => json_error(StatusCode::NOT_FOUND, "Job not found"),
     }
 }
@@ -1398,6 +1756,9 @@ async fn ingest_multipart(
         Ok(mc) => mc,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
 
     let job = state
         .engine
@@ -1523,6 +1884,9 @@ async fn ingest_from_drop(
         Ok(mc) => mc,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
     let opts = IngestionOptions {
         ticket_id: req.ticket_id.clone(),
         matter_code: matter_code.clone(),
@@ -1537,10 +1901,8 @@ async fn ingest_from_drop(
         control_prefix: req.control_prefix.unwrap_or_else(|| "CUST01".into()),
     };
 
-    match state
-        .engine
-        .ingest_files_with_options(&format!("JOB-{clean_drop}"), &opts, files)
-    {
+    let job_id = format!("JOB-{clean_drop}");
+    match run_blocking(&state, move |e| e.ingest_files_with_options(&job_id, &opts, files)).await {
         Ok(outcome) => {
             push_receipt_to_desk(&state, &outcome.receipt).await;
             (StatusCode::CREATED, Json(outcome)).into_response()
@@ -1569,6 +1931,9 @@ async fn ingest_json(
         Ok(mc) => mc,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
     let files: Vec<(String, Vec<u8>)> = req
         .files
         .into_iter()
@@ -1584,10 +1949,7 @@ async fn ingest_json(
         control_prefix: req.control_prefix.unwrap_or_else(|| "CUST01".into()),
     };
 
-    match state
-        .engine
-        .ingest_files_with_options("JOB-JSON", &opts, files)
-    {
+    match run_blocking(&state, move |e| e.ingest_files_with_options("JOB-JSON", &opts, files)).await {
         Ok(outcome) => {
             push_receipt_to_desk(&state, &outcome.receipt).await;
             (StatusCode::CREATED, Json(outcome)).into_response()
@@ -1601,11 +1963,16 @@ async fn list_overlays(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
-        return resp;
-    }
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let allowed = match scope_list_to_matters(&state, &claims, p.matter_code.as_deref()) {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
     match state.engine.list_overlays(p.matter_code.as_deref()) {
-        Ok(list) => Json(list).into_response(),
+        Ok(list) => filter_items_by_matter(list, &allowed, "matter_code"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -1619,6 +1986,9 @@ async fn apply_overlay(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &req.matter_code, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataOverlay) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:overlay scope to apply metadata overlays.");
     }
@@ -1630,6 +2000,9 @@ async fn apply_overlay(
         Ok(mc) => mc,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
 
     match state.engine.apply_overlay(
         &req.ticket_id,
@@ -1656,6 +2029,9 @@ async fn rollback_overlay(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Overlay, &overlay_id, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataOverlay) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:overlay scope to roll back overlays.");
     }
@@ -1688,10 +2064,16 @@ async fn main() -> Result<()> {
         std::env::var("EDISCOVERY_DATA_DIR").unwrap_or_else(|_| "./data/ediscovery".into());
     let desk_url =
         std::env::var("DESK_INTERNAL_URL").unwrap_or_else(|_| "http://127.0.0.1:4001".into());
-    let jwt_secret = std::env::var("TRACER_JWT_SECRET")
-        .unwrap_or_else(|_| "tracer-dev-jwt-secret-change-in-prod".into());
-    let internal_key = std::env::var("TRACER_INTERNAL_SERVICE_KEY")
-        .unwrap_or_else(|_| "tracer-dev-internal-key-change-in-prod".into());
+    let jwt_secret = shared_models::secret_from_env(
+        "TRACER_JWT_SECRET",
+        "JWT_SECRET",
+        "tracer-dev-jwt-secret-change-in-prod",
+    );
+    let internal_key = shared_models::secret_from_env(
+        "TRACER_INTERNAL_SERVICE_KEY",
+        "INTERNAL_SERVICE_KEY",
+        "tracer-dev-internal-key-change-in-prod",
+    );
     let web_root = PathBuf::from(
         std::env::var("WEB_ROOT").unwrap_or_else(|_| "./web/ediscovery".into()),
     );
@@ -1715,10 +2097,14 @@ async fn main() -> Result<()> {
     };
 
     let app = build_discovery_router(state, Some(web_root));
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let addr = shared_models::bind_addr_from_env(port);
     tracing::info!("tracer Discovery (ediscovery-gateway) listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -1785,6 +2171,152 @@ mod tests {
             .unwrap();
         assert_eq!(replay_resp.status(), StatusCode::FORBIDDEN);
     }
+
+    fn matter_input(name: &str) -> CreateMatterInput {
+        CreateMatterInput {
+            name: name.into(),
+            client: "Client".into(),
+            matter_type: "Litigation".into(),
+            lead_counsel: "Counsel".into(),
+            docket_ref: String::new(),
+            bates_prefix: "TST".into(),
+            dedupe_scope: "global".into(),
+            default_timezone: "UTC".into(),
+            ocr_mode: "auto".into(),
+            export_format: "tif".into(),
+            retention_policy: "standard".into(),
+        }
+    }
+
+    async fn get(app: &Router, uri: &str, token: &str) -> (StatusCode, serde_json::Value) {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+    }
+
+    #[tokio::test]
+    async fn non_admins_only_reach_matters_they_are_members_of() {
+        let dir =
+            std::env::temp_dir().join(format!("tracer-disc-authz-{}", uuid::Uuid::new_v4()));
+        let engine = Arc::new(VaultEngine::open(&dir).unwrap());
+        let mine = engine.create_matter(matter_input("Member Matter")).unwrap();
+        let other = engine.create_matter(matter_input("Other Matter")).unwrap();
+        let outcome = engine
+            .ingest_files(
+                "TKT-1",
+                &other.matter_code,
+                "ops@example.com",
+                "Custodian",
+                vec![("memo.txt".into(), b"privileged strategy memo".to_vec())],
+            )
+            .unwrap();
+        assert_eq!(outcome.batch.matter_code, other.matter_code);
+        let other_doc = engine
+            .search_documents(&serde_json::from_value(serde_json::json!({
+                "matter_code": other.matter_code
+            })).unwrap())
+            .unwrap()
+            .into_iter()
+            .next()
+            .expect("ingested document")
+            .doc_id;
+
+        engine
+            .upsert_matter_member(
+                &mine.matter_code,
+                "admin@example.com",
+                UpsertMatterMemberInput {
+                    email: "reviewer@example.com".into(),
+                    display_name: "Reviewer".into(),
+                    organization: String::new(),
+                    role_label: "Reviewer".into(),
+                    can_view: true,
+                    can_code: true,
+                    can_redact: false,
+                    can_export_pdf: false,
+                    can_manage_users: false,
+                    ticket_id: String::new(),
+                },
+            )
+            .unwrap();
+
+        let state = DiscoveryState {
+            engine,
+            jwt_secret: "secret".into(),
+            internal_service_key: "svc-key".into(),
+            desk_internal_url: "http://127.0.0.1:4001".into(),
+            http: reqwest::Client::new(),
+            timeline_exhibits_dir: dir.join("timeline_exhibits"),
+        };
+        let app = build_discovery_router(state, None);
+        let reviewer = sign_jwt(
+            "secret",
+            "reviewer@example.com",
+            "Reviewer",
+            "Reviewer",
+            vec![Scope::DataRead, Scope::DataWrite],
+            GatewayKind::Discovery,
+            2,
+        )
+        .unwrap();
+        let admin = sign_jwt(
+            "secret",
+            "admin@example.com",
+            "Admin",
+            "Administrator",
+            vec![Scope::AdminAll],
+            GatewayKind::Discovery,
+            2,
+        )
+        .unwrap();
+
+        // Matter list is limited to the reviewer's own matter.
+        let (status, matters) = get(&app, "/api/matters", &reviewer).await;
+        assert_eq!(status, StatusCode::OK);
+        let codes: Vec<&str> = matters
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["matter_code"].as_str())
+            .collect();
+        assert_eq!(codes, vec![mine.matter_code.as_str()]);
+
+        // A document in another matter cannot be opened, and unscoped search hides it.
+        let (status, _) = get(&app, &format!("/api/documents/{other_doc}"), &reviewer).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, docs) = get(&app, "/api/documents", &reviewer).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(docs.as_array().unwrap().is_empty());
+        let uri = format!("/api/documents?matter_code={}", other.matter_code);
+        assert_eq!(get(&app, &uri, &reviewer).await.0, StatusCode::FORBIDDEN);
+
+        // Aggregates need a matter the user belongs to.
+        assert_eq!(get(&app, "/api/filters", &reviewer).await.0, StatusCode::BAD_REQUEST);
+        let uri = format!("/api/filters?matter_code={}", mine.matter_code);
+        assert_eq!(get(&app, &uri, &reviewer).await.0, StatusCode::OK);
+
+        // Member without user-management rights cannot see member lists of other matters.
+        let uri = format!("/api/matters/{}/members", other.matter_code);
+        assert_eq!(get(&app, &uri, &reviewer).await.0, StatusCode::FORBIDDEN);
+
+        // Administrators are unaffected.
+        let (status, doc) = get(&app, &format!("/api/documents/{other_doc}"), &admin).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(doc["document"]["matter_code"], other.matter_code.as_str());
+        let (_, all) = get(&app, "/api/matters", &admin).await;
+        assert_eq!(all.as_array().unwrap().len(), 2);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1820,7 +2352,11 @@ async fn list_review_layouts(
     headers: HeaderMap,
     Query(q): Query<ReviewWorkspaceQuery>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter_param(&state, &claims, q.workspace_id.as_deref(), MatterPerm::View) {
         return resp;
     }
     match state.engine.list_coding_layouts(q.workspace_id.as_deref()) {
@@ -1834,7 +2370,11 @@ async fn list_review_queues(
     headers: HeaderMap,
     Query(q): Query<ReviewWorkspaceQuery>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter_param(&state, &claims, q.workspace_id.as_deref(), MatterPerm::View) {
         return resp;
     }
     let ws = q.workspace_id.unwrap_or_default();
@@ -1853,6 +2393,9 @@ async fn create_review_queue(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &input.workspace_id, MatterPerm::Code) {
+        return resp;
+    }
     match state.engine.create_review_queue(&claims.email, input) {
         Ok(q) => (StatusCode::CREATED, Json(q)).into_response(),
         Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
@@ -1865,7 +2408,11 @@ async fn update_review_queue_status(
     AxumPath(queue_id): AxumPath<String>,
     Json(body): Json<QueueStatusBody>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::ReviewQueue, &queue_id, MatterPerm::Code) {
         return resp;
     }
     match state.engine.update_review_queue_status(&queue_id, &body.status) {
@@ -1879,7 +2426,11 @@ async fn list_review_batches(
     headers: HeaderMap,
     AxumPath(queue_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::ReviewQueue, &queue_id, MatterPerm::View) {
         return resp;
     }
     match state.engine.list_review_batches(&queue_id) {
@@ -1897,6 +2448,9 @@ async fn checkout_review_batch(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::ReviewBatch, &batch_id, MatterPerm::Code) {
+        return resp;
+    }
     match state.engine.checkout_review_batch(&batch_id, &claims.email) {
         Ok(b) => Json(b).into_response(),
         Err(e) => json_error(StatusCode::CONFLICT, e.to_string()),
@@ -1909,7 +2463,11 @@ async fn checkin_review_batch(
     AxumPath(batch_id): AxumPath<String>,
     Json(body): Json<BatchCheckinBody>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::ReviewBatch, &batch_id, MatterPerm::Code) {
         return resp;
     }
     match state.engine.checkin_review_batch(&batch_id, &body.status, body.assign_to.as_deref()) {
@@ -1927,6 +2485,9 @@ async fn next_linear_queue_doc(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::ReviewQueue, &queue_id, MatterPerm::Code) {
+        return resp;
+    }
     match state.engine.next_linear_queue_doc(&queue_id, &claims.email) {
         Ok(doc_id) => Json(serde_json::json!({ "queue_id": queue_id, "next_doc_id": doc_id })).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -1943,6 +2504,12 @@ async fn code_document_workflow(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_record(&state, &claims, MatterRef::Document, &doc_id, MatterPerm::Code) {
+        return resp;
+    }
+    if let Err(resp) = require_matter(&state, &claims, &input.workspace_id, MatterPerm::Code) {
+        return resp;
+    }
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to code documents.");
     }
@@ -1961,6 +2528,9 @@ async fn record_review_audit(
         Ok(c) => c,
         Err(resp) => return resp,
     };
+    if let Err(resp) = require_matter(&state, &claims, &input.workspace_id, MatterPerm::View) {
+        return resp;
+    }
     match state.engine.record_review_audit(&claims.email, input) {
         Ok(event_id) => (StatusCode::CREATED, Json(serde_json::json!({ "event_id": event_id }))).into_response(),
         Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
@@ -1972,7 +2542,11 @@ async fn get_review_metrics(
     headers: HeaderMap,
     Query(q): Query<ReviewMetricsQuery>,
 ) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &q.workspace_id, MatterPerm::View) {
         return resp;
     }
     let thresh = q.downtime_threshold_minutes.unwrap_or(15);
@@ -2089,7 +2663,11 @@ async fn list_timeline_exhibits(
     headers: HeaderMap,
     Query(q): Query<TimelineExhibitQuery>,
 ) -> Response {
-    if let Err(resp) = verify_timeline_jwt(&headers, q.token.as_deref(), &state.jwt_secret) {
+    let claims = match verify_timeline_jwt(&headers, q.token.as_deref(), &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter_param(&state, &claims, q.matter_code.as_deref(), MatterPerm::View) {
         return resp;
     }
     let matter = sanitize_tl_segment(q.matter_code.as_deref().unwrap_or(""));
@@ -2141,6 +2719,9 @@ async fn upload_timeline_exhibit(
     if safe_matter.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "matter_code is required");
     }
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
     if file_bytes.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "An exhibit file is required");
     }
@@ -2191,7 +2772,11 @@ async fn get_timeline_exhibit_file(
     AxumPath((matter_code, exhibit_id)): AxumPath<(String, String)>,
     Query(q): Query<TimelineExhibitQuery>,
 ) -> Response {
-    if let Err(resp) = verify_timeline_jwt(&headers, q.token.as_deref(), &state.jwt_secret) {
+    let claims = match verify_timeline_jwt(&headers, q.token.as_deref(), &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::View) {
         return resp;
     }
     let safe_matter = sanitize_tl_segment(&matter_code);
@@ -2230,7 +2815,11 @@ async fn delete_timeline_exhibit(
     headers: HeaderMap,
     AxumPath((matter_code, exhibit_id)): AxumPath<(String, String)>,
 ) -> Response {
-    if let Err(resp) = verify_timeline_jwt(&headers, None, &state.jwt_secret) {
+    let claims = match verify_timeline_jwt(&headers, None, &state.jwt_secret) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
         return resp;
     }
     let safe_matter = sanitize_tl_segment(&matter_code);

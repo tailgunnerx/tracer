@@ -672,7 +672,7 @@ function renderSavedSearches() {
             </div>
             <div style="font-size:10.5px;font-family:ui-monospace,Consolas,monospace;color:#64748b;margin-top:1px;">/${path.replace(/</g, '&lt;')}</div>
             ${s.desc ? `<div class="saved-item-meta" style="color:#475569;">${s.desc.replace(/</g, '&lt;')}</div>` : ''}
-            <div class="saved-item-meta">${parts.join(' · ') || 'All documents'}</div>
+            <div class="saved-item-meta">${directoryText(parts.join(' · ') || 'All documents')}</div>
           </div>`;
       })
       .join('');
@@ -860,7 +860,7 @@ function renderDocs() {
           const customW = state.colWidths?.[c.key];
           const wStyle = customW ? `style="width:${customW}px;min-width:${customW}px;max-width:${customW}px;"` : '';
           return `<th class="grid-th ${isSorted ? 'sorted' : ''}" data-col="${c.key}" ${wStyle} draggable="true" title="Click to sort · Drag header to reorder · Drag right edge to resize">
-            <span class="th-inner"><span>${c.label}</span><span class="th-sort-ind">${ind}</span></span>
+            <span class="th-inner"><span>${directoryText(c.label)}</span><span class="th-sort-ind">${ind}</span></span>
             <span class="col-resize-handle" data-resize-col="${c.key}" title="Drag to resize column"></span>
           </th>`;
         })
@@ -1044,11 +1044,11 @@ function showDocContextMenu(x, y, doc, colKey = null) {
     const colDef = ALL_METADATA_COLS.find((c) => c.key === colKey);
     const label = colDef ? colDef.label : colKey;
     menu.innerHTML = `
-      <div class="ctx-header">Column: ${label}</div>
+      <div class="ctx-header">Column: ${directoryText(label)}</div>
       <button type="button" class="ctx-item" data-ctx="col-sort-asc">Sort Ascending (A → Z)</button>
       <button type="button" class="ctx-item" data-ctx="col-sort-desc">Sort Descending (Z → A)</button>
       <div class="ctx-sep"></div>
-      <button type="button" class="ctx-item" data-ctx="col-hide">Hide "${label}" Column</button>
+      <button type="button" class="ctx-item" data-ctx="col-hide">Hide "${directoryText(label)}" Column</button>
       <button type="button" class="ctx-item" data-ctx="col-config">Configure Columns / Saved Views...</button>
     `;
     positionContextMenu(menu, x, y);
@@ -1067,7 +1067,7 @@ function showDocContextMenu(x, y, doc, colKey = null) {
   }
 
   menu.innerHTML = `
-    <div id="ctx-header" class="ctx-header">${doc.control_number || doc.doc_id} — ${cleanDisplayFilename(doc.filename)}</div>
+    <div id="ctx-header" class="ctx-header">${directoryText(doc.control_number || doc.doc_id)} — ${directoryText(cleanDisplayFilename(doc.filename))}</div>
     <button type="button" class="ctx-item" data-ctx="open">Open Document Preview</button>
     ${isMediaDoc(doc) ? '' : '<button type="button" class="ctx-item" data-ctx="render-image">Render Production Image (300 DPI TIFF)</button>'}
     <button type="button" class="ctx-item" data-ctx="popout">Pop Out to Second Window</button>
@@ -1511,7 +1511,7 @@ function renderDocumentPreview() {
               <div style="background:#0f172a;padding:18px;border-radius:10px;text-align:center;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:#e2e8f0;font-size:12px;">
                   <span><strong>Native Video Player</strong> · <code>.${ext.toUpperCase()}</code> · ${(buf.byteLength / 1024).toFixed(1)} KB</span>
-                  <a href="${url}" download="${(d.filename || `video.${ext}`).replace(/"/g, '&quot;')}" class="btn-secondary btn-sm" style="text-decoration:none;">Download Native</a>
+                  <a href="${url}" download="${directoryText(cleanDisplayFilename(d.filename) || `video.${ext}`)}" class="btn-secondary btn-sm" style="text-decoration:none;">Download Native</a>
                 </div>
                 <video controls playsinline src="${url}" style="width:100%;max-width:820px;max-height:66vh;border-radius:6px;background:#000;"></video>
               </div>`;
@@ -1520,18 +1520,18 @@ function renderDocumentPreview() {
               <div style="background:#f8fafc;border:1px solid #e2e8f0;padding:24px;border-radius:10px;max-width:680px;margin:16px auto;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;font-size:12.5px;color:#0f172a;">
                   <span><strong>Native Audio Player</strong> · <code>.${ext.toUpperCase()}</code> · ${(buf.byteLength / 1024).toFixed(1)} KB</span>
-                  <a href="${url}" download="${(d.filename || `audio.${ext}`).replace(/"/g, '&quot;')}" class="btn-secondary btn-sm" style="text-decoration:none;">Download Native</a>
+                  <a href="${url}" download="${directoryText(cleanDisplayFilename(d.filename) || `audio.${ext}`)}" class="btn-secondary btn-sm" style="text-decoration:none;">Download Native</a>
                 </div>
                 <audio controls src="${url}" style="width:100%;"></audio>
               </div>`;
           } else if (isNativeImage) {
             $('doc-viewer').innerHTML = `
               <div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;">
-                <img src="${url}" alt="${d.filename}" style="max-width:100%;max-height:72vh;height:auto;background:#fff;border:1px solid #cbd5e1;border-radius:4px;box-shadow:0 4px 14px rgba(15,23,42,0.1);" />
+                <img src="${url}" alt="${directoryText(d.filename)}" style="max-width:100%;max-height:72vh;height:auto;background:#fff;border:1px solid #cbd5e1;border-radius:4px;box-shadow:0 4px 14px rgba(15,23,42,0.1);" />
               </div>`;
           } else {
             $('doc-viewer').innerHTML = `
-              <iframe src="${url}" title="${d.filename}" style="width:100%;height:70vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
+              <iframe src="${url}" title="${directoryText(d.filename)}" style="width:100%;height:70vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
           }
         })
         .catch(() => {
@@ -1889,7 +1889,7 @@ function renderOverlays() {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
           <div>
             <strong>${o.overlay_id}</strong> · Ticket <strong>${o.ticket_id}</strong> · ${o.matter_code}
-            <div class="muted" style="font-size:12.5px;">${o.description} — by ${o.operator_email}</div>
+            <div class="muted" style="font-size:12.5px;">${directoryText(o.description)} — by ${directoryText(o.operator_email)}</div>
           </div>
           ${
             o.rolled_back
@@ -1989,7 +1989,7 @@ function appendConsoleLog(ev) {
   div.className = 'log-line';
   const lvlCls = ev.level === 'ERROR' ? 'log-err' : ev.level === 'WARN' ? 'log-warn' : '';
   const ts = (ev.timestamp || new Date().toISOString()).slice(11, 19);
-  div.innerHTML = `<span style="color:#64748b;">[${ts}]</span> <span class="log-stage">[${ev.stage || 'INFO'}]</span> <span class="${lvlCls}">${ev.file ? `(${ev.file}) ` : ''}${ev.message}</span>`;
+  div.innerHTML = `<span style="color:#64748b;">[${ts}]</span> <span class="log-stage">[${directoryText(ev.stage || 'INFO')}]</span> <span class="${lvlCls}">${ev.file ? `(${directoryText(ev.file)}) ` : ''}${directoryText(ev.message)}</span>`;
   feed.appendChild(div);
   feed.scrollTop = feed.scrollHeight;
 }
@@ -2514,7 +2514,7 @@ function renderColsChecklist() {
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex:1;">
           <span class="col-drag-grip" title="Drag to reorder">⋮⋮</span>
           <input type="checkbox" data-col-key="${c.key}" ${checked ? 'checked' : ''} style="width:auto;" />
-          <span style="${checked ? '' : 'color:#64748b;'}">${c.label}</span>
+          <span style="${checked ? '' : 'color:#64748b;'}">${directoryText(c.label)}</span>
         </label>
         <div style="display:flex;gap:4px;">
           <button type="button" class="btn-ghost-sm" data-col-up="${c.key}" title="Move Up" ${idx === 0 ? 'disabled' : ''}>↑</button>
@@ -2890,7 +2890,7 @@ async function refreshProductionTaggedQueue() {
         ? tagged
             .map(
               (x) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:7px;margin-bottom:6px;">
-                <div><code>${x.control_number || x.doc_id}</code> · <strong>${x.subject || x.filename}</strong> <span class="muted">(${x.custodian})</span></div>
+                <div><code>${directoryText(x.control_number || x.doc_id)}</code> · <strong>${directoryText(x.subject || x.filename)}</strong> <span class="muted">(${directoryText(x.custodian)})</span></div>
                 <span class="badge badge-ok">${x.production_tag}</span>
               </div>`
             )
@@ -2993,7 +2993,7 @@ function renderProdTemplatesTab() {
           <strong style="font-size:14px;color:#0f172a;">${t.name}</strong>
           <span class="badge badge-ok">${t.fields.length} fields</span>
         </div>
-        <div class="muted" style="font-size:12px;">${t.description || 'Custom matter metadata template.'}</div>
+        <div class="muted" style="font-size:12px;">${directoryText(t.description || 'Custom matter metadata template.')}</div>
         <div class="prod-meta-chips" style="max-width:none;">
           ${t.fields.slice(0, 8).map((f) => `<span class="prod-meta-chip">${f}</span>`).join('')}
           ${t.fields.length > 8 ? `<span class="prod-meta-chip">+${t.fields.length - 8} more</span>` : ''}
@@ -3191,7 +3191,7 @@ function renderProductionRegister() {
         <tr>
           <td>
             <div style="font-weight:700;color:#0f172a;">${p.prod_id}</div>
-            <div style="font-size:12px;color:#334155;white-space:normal;max-width:220px;">${p.prod_name}</div>
+            <div style="font-size:12px;color:#334155;white-space:normal;max-width:220px;">${directoryText(p.prod_name)}</div>
             <div class="muted" style="font-size:11px;margin-top:2px;">Ticket <code>${p.ticket_id}</code></div>
           </td>
           <td>
@@ -3408,7 +3408,7 @@ async function loadMatterMembers() {
         ].filter(Boolean);
         return `
           <tr>
-            <td><strong>${m.display_name}</strong><div class="muted" style="font-size:11.5px;">${m.email}</div></td>
+            <td><strong>${directoryText(m.display_name)}</strong><div class="muted" style="font-size:11.5px;">${directoryText(m.email)}</div></td>
             <td>${m.organization}</td>
             <td>${m.role_label}</td>
             <td>${perms.map((p) => `<span class="badge badge-ok" style="margin-right:4px;">${p}</span>`).join('')}</td>
@@ -5637,12 +5637,12 @@ function mountEnterpriseUserMenus() {
     wrap.innerHTML = `
       <button type="button" class="user-trigger-btn" aria-haspopup="true" aria-expanded="false">
         <span class="user-avatar-circle">${av}<span class="user-status-dot"></span></span>
-        <span class="user-trigger-name">${state.user.display_name}</span>
+        <span class="user-trigger-name">${directoryText(state.user.display_name)}</span>
         <span class="user-caret">&#9662;</span>
       </button>
       <div class="user-popover hidden" role="menu">
         <div class="user-pop-head">
-          <div class="user-pop-name">${state.user.display_name}</div>
+          <div class="user-pop-name">${directoryText(state.user.display_name)}</div>
           <div class="user-pop-email">${state.user.email}</div>
           <span class="user-pop-role">${state.user.role}</span>
         </div>
@@ -6013,7 +6013,7 @@ async function loadInlineQueueBatches(queueId, queueName) {
       });
     });
   } catch (err) {
-    host.innerHTML = `<div class="muted" style="font-size:11.5px;color:#dc2626;">Could not load batches: ${err.message || err}</div>`;
+    host.innerHTML = `<div class="muted" style="font-size:11.5px;color:#dc2626;">Could not load batches: ${directoryText(err.message || err)}</div>`;
   }
 }
 
@@ -6255,7 +6255,7 @@ function renderPluginsModal() {
         <div>
           <strong style="font-size:13.5px;color:#0f172a;">${p.name}</strong>
           ${p.version ? `<span class="muted" style="font-size:11px;margin-left:6px;">v${p.version}</span>` : ''}
-          <div class="muted" style="font-size:12px;margin-top:2px;">${p.description || ''}</div>
+          <div class="muted" style="font-size:12px;margin-top:2px;">${directoryText(p.description || '')}</div>
         </div>
         <button type="button" class="btn-discovery btn-sm run-review-plugin" data-plugin-id="${p.id}">Run</button>
       </div>`
@@ -7198,12 +7198,12 @@ function renderPrivilegeLogModal() {
               : 'Confidential communication reflecting legal advice with counsel.';
             return `<tr>
               <td><strong>PRIV-${String(i + 1).padStart(4, '0')}</strong></td>
-              <td><code>${d.control_number || d.doc_id}</code></td>
+              <td><code>${directoryText(d.control_number || d.doc_id)}</code></td>
               <td>${(d.sent_date || d.ingested_at || '').slice(0, 10) || '—'}</td>
-              <td>${d.custodian || '—'}</td>
-              <td>${d.author || '—'}</td>
+              <td>${directoryText(d.custodian || '—')}</td>
+              <td>${directoryText(d.author || '—')}</td>
               <td>${(d.subject || d.filename || '—').replace(/</g, '&lt;')}</td>
-              <td><span class="badge badge-warn">${basis}</span></td>
+              <td><span class="badge badge-warn">${directoryText(basis)}</span></td>
               <td class="muted">${desc}</td>
             </tr>`;
           })
@@ -7700,7 +7700,7 @@ function renderRelatedItemsModal() {
                 <td><span class="badge ${rel === 'Current Doc' ? 'badge-ok' : 'badge-open'}">${rel}</span></td>
                 <td><code>${x.control_number || x.doc_id}</code></td>
                 <td>${(x.subject || x.filename || '—').replace(/</g, '&lt;')}</td>
-                <td>${x.custodian || '—'}</td>
+                <td>${directoryText(x.custodian || '—')}</td>
                 <td>${x.review_status || 'Unreviewed'}</td>
                 <td><button type="button" class="btn-secondary btn-sm rel-open-btn" data-rel-doc="${x.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
               </tr>
@@ -7933,7 +7933,7 @@ function renderRedactionOverlay() {
           <line x1="0" y1="0" x2="100" y2="100" stroke="#0f172a" stroke-width="1.5" vector-effect="non-scaling-stroke" />
           <line x1="100" y1="0" x2="0" y2="100" stroke="#0f172a" stroke-width="1.5" vector-effect="non-scaling-stroke" />
         </svg>
-        <span style="position:relative;z-index:2;background:#ffffff;padding:1px 6px;font-size:10.5px;font-weight:700;letter-spacing:0.06em;border:1px solid #cbd5e1;border-radius:3px;">${label}</span>
+        <span style="position:relative;z-index:2;background:#ffffff;padding:1px 6px;font-size:10.5px;font-weight:700;letter-spacing:0.06em;border:1px solid #cbd5e1;border-radius:3px;">${directoryText(label)}</span>
       `;
     } else {
       box.style.cssText = `
@@ -8442,7 +8442,7 @@ function renderProductionSetModal() {
           return `<tr>
             <td><strong><code>${r.bates}</code></strong></td>
             <td><code>${r.d.control_number || r.d.doc_id}</code></td>
-            <td>${r.d.custodian || '—'}</td>
+            <td>${directoryText(r.d.custodian || '—')}</td>
             <td>${subj}</td>
             <td>${red ? '<span class="badge badge-warn">Yes</span>' : '<span class="muted">No</span>'}</td>
             <td><span class="badge ${r.isPriv || red ? 'badge-warn' : 'badge-ok'}">${modeLabel}</span></td>
@@ -8670,7 +8670,7 @@ function renderAnalyticsModal() {
             <td><span class="badge ${r.score >= 70 ? 'badge-ok' : r.score >= 45 ? 'badge-open' : 'badge-warn'}">${r.score}% Likely</span></td>
             <td><code>${r.d.control_number || r.d.doc_id}</code></td>
             <td>${(r.d.subject || r.d.filename || '—').replace(/</g, '&lt;')}</td>
-            <td>${r.d.custodian || '—'}</td>
+            <td>${directoryText(r.d.custodian || '—')}</td>
             <td><button type="button" class="btn-secondary btn-sm tar-open-btn" data-tar-doc="${r.d.doc_id}" style="padding:2px 8px;font-size:11px;">Review</button></td>
           </tr>`).join('')}
         </tbody></table>`
@@ -8756,7 +8756,7 @@ function renderAnalyticsModal() {
           <td><span class="badge ${i === 0 ? 'badge-ok' : 'badge-open'}">${i === 0 ? 'Inclusive' : 'Non-Inclusive'}</span></td>
           <td><code>${m.control_number || m.doc_id}</code></td>
           <td>${(m.subject || norm).replace(/</g, '&lt;')}</td>
-          <td>${m.custodian || '—'}</td>
+          <td>${directoryText(m.custodian || '—')}</td>
           <td>${members.length} msg</td>
           <td><button type="button" class="btn-secondary btn-sm an-open-btn" data-an-doc="${m.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
         </tr>`);
@@ -8997,7 +8997,7 @@ function renderRedactionAuditModal() {
         ${all.map((r) => `<tr>
           <td><span class="badge badge-open">${r.markupSet}</span></td>
           <td>${r.style}</td>
-          <td>${r.author || 'Reviewer'}</td>
+          <td>${directoryText(r.author || 'Reviewer')}</td>
           <td><code>${(r.created_at || '—').slice(0, 19).replace('T', ' ')}</code></td>
           <td><button type="button" class="btn-secondary btn-sm ra-del-btn" data-ra-kind="${r.kind}" data-ra-cell="${r.cellKey || ''}" data-ra-set="${r.markupSet}" data-ra-idx="${r.idx ?? ''}" style="color:#b91c1c;padding:2px 8px;font-size:11px;">Delete</button></td>
         </tr>`).join('')}
@@ -9224,7 +9224,7 @@ function renderStickyNotes() {
     el.style.cssText = `position:absolute;top:${16 + idx * 84}px;right:18px;width:220px;background:#fef9c3;border:1px solid #eab308;border-radius:8px;padding:8px 10px;box-shadow:0 4px 12px rgba(15,23,42,0.12);z-index:26;font-size:11.5px;color:#713f12;`;
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-weight:700;">
-        <span>Note · ${(n.author || 'Reviewer').split('@')[0]}</span>
+        <span>Note · ${directoryText((n.author || 'Reviewer').split('@')[0])}</span>
         <button type="button" data-del-note="${idx}" style="background:none;border:none;color:#92400e;cursor:pointer;font-size:14px;line-height:1;">&times;</button>
       </div>
       <div style="white-space:pre-wrap;">${(n.text || '').replace(/</g, '&lt;')}</div>
@@ -9293,7 +9293,7 @@ document.querySelector('[data-ctx="similar"]')?.addEventListener('click', () => 
               <td><span class="badge badge-ok">${r.pct}%</span></td>
               <td><code>${r.doc.control_number || r.doc.doc_id}</code></td>
               <td>${(r.doc.subject || r.doc.filename || '—').replace(/</g, '&lt;')}</td>
-              <td>${r.doc.custodian || '—'}</td>
+              <td>${directoryText(r.doc.custodian || '—')}</td>
               <td><button type="button" class="btn-secondary btn-sm sim-open-btn" data-sim-doc="${r.doc.doc_id}" style="padding:2px 8px;font-size:11px;">Open</button></td>
             </tr>`).join('')}
           </tbody></table>`
@@ -10150,7 +10150,7 @@ function renderPreIngestExplorer() {
             <td><strong>${r.name.replace(/</g, '&lt;')}</strong></td>
             <td><code>${r.ext}</code></td>
             <td>${formatIngestBytes(r.size)}</td>
-            <td><input type="text" class="ing-exp-cust" data-idx="${i}" value="${(r.custodian || '').replace(/"/g, '&quot;')}" placeholder="Default custodian" style="width:100%;padding:2px 6px;font-size:11.5px;" /></td>
+            <td><input type="text" class="ing-exp-cust" data-idx="${i}" value="${directoryText(r.custodian || '')}" placeholder="Default custodian" style="width:100%;padding:2px 6px;font-size:11.5px;" /></td>
           </tr>
         `).join('')}
       </tbody>
@@ -11529,7 +11529,7 @@ function openCsvOverlayStudioModal() {
   if (mkSel) {
     mkSel.innerHTML = ALL_METADATA_COLS
       .filter((c) => !['family_icon', 'mime_icon', 'summary'].includes(c.key))
-      .map((c) => `<option value="${c.key}" ${c.key === 'control_number' ? 'selected' : ''}>${c.label}</option>`)
+      .map((c) => `<option value="${c.key}" ${c.key === 'control_number' ? 'selected' : ''}>${directoryText(c.label)}</option>`)
       .join('');
   }
   if ($('ovl-ticket-id') && state.batches?.[0]?.ticket_id) {

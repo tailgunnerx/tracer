@@ -27,8 +27,8 @@ services:
     environment:
       TICKETING_PORT: 4001
       TICKETING_DATA_DIR: /data/ticketing
-      TRACER_JWT_SECRET: ${TRACER_JWT_SECRET}
-      TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY}
+      TRACER_JWT_SECRET: ${TRACER_JWT_SECRET:?set TRACER_JWT_SECRET in .env (see .env.example)}
+      TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY:?set TRACER_INTERNAL_SERVICE_KEY in .env (see .env.example)}
       WEB_ROOT: /app/web/ticketing
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
@@ -46,8 +46,8 @@ services:
       EDISCOVERY_PORT: 4002
       EDISCOVERY_DATA_DIR: /data/ediscovery
       DESK_INTERNAL_URL: http://ticketing-gateway:4001
-      TRACER_JWT_SECRET: ${TRACER_JWT_SECRET}
-      TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY}
+      TRACER_JWT_SECRET: ${TRACER_JWT_SECRET:?set TRACER_JWT_SECRET in .env (see .env.example)}
+      TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY:?set TRACER_INTERNAL_SERVICE_KEY in .env (see .env.example)}
       WEB_ROOT: /app/web/ediscovery
       RUST_LOG: ${RUST_LOG:-info}
     volumes:

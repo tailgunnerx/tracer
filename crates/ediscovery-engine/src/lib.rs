@@ -15,7 +15,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use shared_models::{OperationalReceiptPayload, ReceiptKind, ReceiptStatus};
-use tantivy::collector::TopDocs;
 use tantivy::query::QueryParser;
 use tantivy::schema::{Field, Schema, Value, FAST, STORED, STRING, TEXT};
 use tantivy::{doc, Index, IndexWriter, ReloadPolicy, TantivyDocument, Term};
@@ -271,6 +270,28 @@ pub struct MatterMember {
     pub ticket_id: String,
     pub updated_by: String,
     pub updated_at: String,
+}
+
+/// A user's permissions on one matter, from `matter_members`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MatterAccess {
+    pub can_view: bool,
+    pub can_code: bool,
+    pub can_redact: bool,
+    pub can_export_pdf: bool,
+    pub can_manage_users: bool,
+}
+
+/// Kinds of record whose owning matter can be looked up for access checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatterRef {
+    Document,
+    Production,
+    IngestBatch,
+    Exception,
+    Overlay,
+    ReviewQueue,
+    ReviewBatch,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1722,20 +1743,35 @@ impl VaultEngine {
                 continue;
             }
             let entry_name = format!("{archive_name}::{}", entry.name());
-            let mut buf = Vec::new();
-            if let Err(e) = entry.read_to_end(&mut buf) {
-                counters.quarantined += 1;
-                self.record_exception(
-                    batch_id,
-                    &opts.ticket_id,
-                    &opts.matter_code,
-                    &entry_name,
-                    "CORRUPT_ARCHIVE",
-                    &format!("Failed to read ZIP member: {e}"),
-                    &format!("{e:?}"),
-                )?;
-                continue;
-            }
+            let buf = match read_member_within_budget(&mut entry, counters) {
+                Ok(Some(buf)) => buf,
+                Ok(None) => {
+                    counters.quarantined += 1;
+                    self.record_exception(
+                        batch_id,
+                        &opts.ticket_id,
+                        &opts.matter_code,
+                        &entry_name,
+                        "ARCHIVE_TOO_LARGE",
+                        "Archive expands beyond the batch size limit (TRACER_MAX_EXPANDED_BYTES); remaining members skipped.",
+                        "ExpansionLimit",
+                    )?;
+                    break;
+                }
+                Err(e) => {
+                    counters.quarantined += 1;
+                    self.record_exception(
+                        batch_id,
+                        &opts.ticket_id,
+                        &opts.matter_code,
+                        &entry_name,
+                        "CORRUPT_ARCHIVE",
+                        &format!("Failed to read ZIP member: {e}"),
+                        &format!("{e:?}"),
+                    )?;
+                    continue;
+                }
+            };
             counters.total_items += 1;
             self.process_item_recursive(
                 job_id,
@@ -1809,8 +1845,24 @@ impl VaultEngine {
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|_| "member".into());
             let entry_name = format!("{archive_name}::{path_str}");
-            let mut buf = Vec::new();
-            if entry.read_to_end(&mut buf).is_ok() {
+            let buf = match read_member_within_budget(&mut entry, counters) {
+                Ok(Some(buf)) => buf,
+                Ok(None) => {
+                    counters.quarantined += 1;
+                    self.record_exception(
+                        batch_id,
+                        &opts.ticket_id,
+                        &opts.matter_code,
+                        &entry_name,
+                        "ARCHIVE_TOO_LARGE",
+                        "Archive expands beyond the batch size limit (TRACER_MAX_EXPANDED_BYTES); remaining members skipped.",
+                        "ExpansionLimit",
+                    )?;
+                    break;
+                }
+                Err(_) => continue,
+            };
+            {
                 counters.total_items += 1;
                 self.process_item_recursive(
                     job_id,
@@ -1954,7 +2006,7 @@ impl VaultEngine {
                 .to_string_lossy()
                 .replace('\\', "/");
             let entry_name = format!("{archive_name}::{rel}");
-            if let Ok(buf) = std::fs::read(&file_path) {
+            if let Some(buf) = self.read_extracted_within_budget(&file_path, batch_id, opts, &entry_name, counters)? {
                 if buf.is_empty() {
                     continue;
                 }
@@ -2026,7 +2078,7 @@ impl VaultEngine {
                 for fp in extracted {
                     let rel = fp.strip_prefix(&out_dir).unwrap_or(&fp).to_string_lossy().replace('\\', "/");
                     let entry_name = format!("{archive_name}::{rel}");
-                    if let Ok(buf) = std::fs::read(&fp) {
+                    if let Some(buf) = self.read_extracted_within_budget(&fp, batch_id, opts, &entry_name, counters)? {
                         if !buf.is_empty() {
                             counters.total_items += 1;
                             self.process_item_recursive(job_id, batch_id, opts, None, None, &entry_name, &buf, depth + 1, counters)?;
@@ -2098,7 +2150,7 @@ impl VaultEngine {
                 for fp in extracted {
                     let rel = fp.strip_prefix(&out_dir).unwrap_or(&fp).to_string_lossy().replace('\\', "/");
                     let entry_name = format!("{archive_name}::{rel}");
-                    if let Ok(buf) = std::fs::read(&fp) {
+                    if let Some(buf) = self.read_extracted_within_budget(&fp, batch_id, opts, &entry_name, counters)? {
                         if !buf.is_empty() {
                             counters.total_items += 1;
                             self.process_item_recursive(job_id, batch_id, opts, None, None, &entry_name, &buf, depth + 1, counters)?;
@@ -2118,6 +2170,38 @@ impl VaultEngine {
         }
         let _ = std::fs::remove_dir_all(&tmp_dir);
         Ok(())
+    }
+
+    /// Read a file an external extractor wrote, charging it to the batch expansion budget.
+    /// Over-budget files are quarantined (never silently dropped); unreadable files are skipped.
+    fn read_extracted_within_budget(
+        &self,
+        path: &std::path::Path,
+        batch_id: &str,
+        opts: &IngestionOptions,
+        entry_name: &str,
+        counters: &mut BatchCounters,
+    ) -> Result<Option<Vec<u8>>> {
+        let Ok(file) = std::fs::File::open(path) else {
+            return Ok(None);
+        };
+        match read_member_within_budget(file, counters) {
+            Ok(Some(buf)) => Ok(Some(buf)),
+            Ok(None) => {
+                counters.quarantined += 1;
+                self.record_exception(
+                    batch_id,
+                    &opts.ticket_id,
+                    &opts.matter_code,
+                    entry_name,
+                    "ARCHIVE_TOO_LARGE",
+                    "Container expands beyond the batch size limit (TRACER_MAX_EXPANDED_BYTES).",
+                    "ExpansionLimit",
+                )?;
+                Ok(None)
+            }
+            Err(_) => Ok(None),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2317,20 +2401,26 @@ impl VaultEngine {
                 ],
             );
             if let Ok(parsed_q) = parser.parse_query(q) {
-                let top_docs = searcher.search(&parsed_q, &TopDocs::with_limit(50_000))?;
-                let mut ids = HashSet::with_capacity(top_docs.len());
-                for (_score, addr) in top_docs {
+                // Restrict to the matter inside the query and collect every hit. Filtering after a
+                // top-N cut let other matters' hits crowd out this matter's real matches.
+                let scoped_q: Box<dyn tantivy::query::Query> = if matter_filter.is_empty() {
+                    parsed_q
+                } else {
+                    Box::new(tantivy::query::BooleanQuery::new(vec![
+                        (tantivy::query::Occur::Must, parsed_q),
+                        (
+                            tantivy::query::Occur::Must,
+                            Box::new(tantivy::query::TermQuery::new(
+                                Term::from_field_text(self.fields.matter_code, matter_filter),
+                                tantivy::schema::IndexRecordOption::Basic,
+                            )),
+                        ),
+                    ]))
+                };
+                let hits = searcher.search(&scoped_q, &tantivy::collector::DocSetCollector)?;
+                let mut ids = HashSet::with_capacity(hits.len());
+                for addr in hits {
                     let retrieved: TantivyDocument = searcher.doc(addr)?;
-                    if !matter_filter.is_empty() {
-                        let m_ok = retrieved
-                            .get_first(self.fields.matter_code)
-                            .and_then(|v| v.as_str())
-                            .map(|m| m == matter_filter)
-                            .unwrap_or(false);
-                        if !m_ok {
-                            continue;
-                        }
-                    }
                     if let Some(val) = retrieved.get_first(self.fields.doc_id) {
                         if let Some(s) = val.as_str() {
                             ids.insert(s.to_string());
@@ -2350,7 +2440,7 @@ impl VaultEngine {
             r#"SELECT d.doc_id, d.control_number, d.matter_code, d.batch_id, d.ticket_id, d.family_id, d.parent_doc_id,
                       d.md5, d.sha256, d.filename, d.file_ext, d.magic_file_type, d.mime_type, d.custodian, d.author,
                       d.subject, d.sent_date, d.review_status, d.privilege_tag, d.responsiveness, d.ocr_status,
-                      d.byte_size, d.text_body, d.ingested_at,
+                      d.byte_size, substr(d.text_body, 1, 400), d.ingested_at,
                       COALESCE(d.unique_id, 0), COALESCE(d.published_to_review, 0),
                       COALESCE(d.production_tag, ''), COALESCE(d.issue_tags, ''), COALESCE(d.reviewer_notes, ''),
                       (SELECT pi.bates_number FROM production_items pi WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
@@ -2363,7 +2453,7 @@ impl VaultEngine {
             r#"SELECT d.doc_id, d.control_number, d.matter_code, d.batch_id, d.ticket_id, d.family_id, d.parent_doc_id,
                       d.md5, d.sha256, d.filename, d.file_ext, d.magic_file_type, d.mime_type, d.custodian, d.author,
                       d.subject, d.sent_date, d.review_status, d.privilege_tag, d.responsiveness, d.ocr_status,
-                      d.byte_size, d.text_body, d.ingested_at,
+                      d.byte_size, substr(d.text_body, 1, 400), d.ingested_at,
                       COALESCE(d.unique_id, 0), COALESCE(d.published_to_review, 0),
                       COALESCE(d.production_tag, ''), COALESCE(d.issue_tags, ''), COALESCE(d.reviewer_notes, ''),
                       (SELECT pi.bates_number FROM production_items pi WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
@@ -2990,6 +3080,56 @@ impl VaultEngine {
             ov.diffs = drows.collect::<std::result::Result<Vec<_>, _>>()?;
         }
         Ok(overlays)
+    }
+
+    /// Permissions a user holds on a matter through `matter_members`, or `None` if not a member.
+    pub fn matter_access(&self, matter_code: &str, email: &str) -> Result<Option<MatterAccess>> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(conn
+            .query_row(
+                r#"SELECT can_view, can_code, can_redact, can_export_pdf, can_manage_users
+                   FROM matter_members WHERE matter_code = ?1 AND lower(email) = lower(?2)"#,
+                params![matter_code, email.trim()],
+                |r| {
+                    Ok(MatterAccess {
+                        can_view: r.get::<_, i64>(0)? != 0,
+                        can_code: r.get::<_, i64>(1)? != 0,
+                        can_redact: r.get::<_, i64>(2)? != 0,
+                        can_export_pdf: r.get::<_, i64>(3)? != 0,
+                        can_manage_users: r.get::<_, i64>(4)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Matter codes the user may view (member rows with `can_view`).
+    pub fn viewable_matter_codes(&self, email: &str) -> Result<HashSet<String>> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(
+            "SELECT matter_code FROM matter_members WHERE lower(email) = lower(?1) AND can_view = 1",
+        )?;
+        let rows = stmt.query_map(params![email.trim()], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<std::result::Result<HashSet<_>, _>>()?)
+    }
+
+    /// The matter a record belongs to, for access checks. `None` if the record does not exist.
+    pub fn matter_code_of(&self, kind: MatterRef, id: &str) -> Result<Option<String>> {
+        let sql = match kind {
+            MatterRef::Document => "SELECT matter_code FROM documents WHERE doc_id = ?1",
+            MatterRef::Production => "SELECT matter_code FROM production_sets WHERE prod_id = ?1",
+            MatterRef::IngestBatch => "SELECT matter_code FROM ingestion_batches WHERE batch_id = ?1",
+            MatterRef::Exception => {
+                "SELECT matter_code FROM quarantine_exceptions WHERE exception_id = ?1"
+            }
+            MatterRef::Overlay => "SELECT matter_code FROM metadata_overlays WHERE overlay_id = ?1",
+            MatterRef::ReviewQueue => "SELECT workspace_id FROM review_queues WHERE queue_id = ?1",
+            MatterRef::ReviewBatch => "SELECT workspace_id FROM review_batches WHERE batch_id = ?1",
+        };
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(conn
+            .query_row(sql, params![id], |r| r.get::<_, String>(0))
+            .optional()?)
     }
 
     pub fn list_matter_members(&self, matter_code: &str) -> Result<Vec<MatterMember>> {
@@ -4132,7 +4272,10 @@ impl VaultEngine {
         Ok(())
     }
 
-    pub fn count_recent_failed_logins(&self, email: &str, client_ip: &str, window_secs: i64) -> Result<i64> {
+    /// Failed sign-ins in the window as `(from_this_ip, for_this_email)`. Attempts that were
+    /// refused by the rate limiter itself are not counted, so a blocked client cannot keep
+    /// extending its own (or someone else's) lockout.
+    pub fn count_recent_failed_logins(&self, email: &str, client_ip: &str, window_secs: i64) -> Result<(i64, i64)> {
         let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             r#"CREATE TABLE IF NOT EXISTS login_audit_log (
@@ -4149,14 +4292,17 @@ impl VaultEngine {
             [],
         )?;
         let cutoff = (Utc::now() - chrono::Duration::seconds(window_secs)).to_rfc3339();
-        let cnt: i64 = conn
+        let counts: (i64, i64) = conn
             .query_row(
-                "SELECT COUNT(*) FROM login_audit_log WHERE (lower(email) = lower(?1) OR client_ip = ?2) AND outcome = 'Failed' AND ts >= ?3",
+                "SELECT COALESCE(SUM(client_ip = ?2), 0), COALESCE(SUM(lower(email) = lower(?1)), 0)
+                 FROM login_audit_log
+                 WHERE outcome = 'Failed' AND ts >= ?3 AND reason NOT LIKE 'Rate-limited%'
+                   AND (lower(email) = lower(?1) OR client_ip = ?2)",
                 params![email, client_ip, cutoff],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
-            .unwrap_or(0);
-        Ok(cnt)
+            .unwrap_or((0, 0));
+        Ok(counts)
     }
 
     pub fn list_login_events(&self, limit: i64) -> Result<Vec<serde_json::Value>> {
@@ -4255,6 +4401,27 @@ impl VaultEngine {
         };
         Ok(n > 0)
     }
+}
+
+/// Cap on bytes expanded out of archives in one ingestion batch, so a small "zip bomb" cannot
+/// exhaust memory. Override with `TRACER_MAX_EXPANDED_BYTES`; default 8 GiB.
+fn max_expanded_bytes() -> u64 {
+    std::env::var("TRACER_MAX_EXPANDED_BYTES")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(8 * 1024 * 1024 * 1024)
+}
+
+/// Read one archive member without exceeding the batch's remaining expansion budget.
+/// Returns `Ok(None)` when the member would exceed it.
+fn read_member_within_budget<R: Read>(reader: R, counters: &BatchCounters) -> std::io::Result<Option<Vec<u8>>> {
+    let remaining = max_expanded_bytes().saturating_sub(counters.expanded_bytes);
+    let mut buf = Vec::new();
+    reader.take(remaining.saturating_add(1)).read_to_end(&mut buf)?;
+    if buf.len() as u64 > remaining {
+        return Ok(None);
+    }
+    Ok(Some(buf))
 }
 
 #[derive(Default)]
@@ -4871,6 +5038,59 @@ mod tests {
     fn temp_engine() -> VaultEngine {
         let dir = std::env::temp_dir().join(format!("tracer-engine-test-{}", Uuid::new_v4()));
         VaultEngine::open(&dir).unwrap()
+    }
+
+    #[test]
+    fn archive_reads_stop_at_the_expansion_budget() {
+        let max = max_expanded_bytes();
+        let counters = BatchCounters {
+            expanded_bytes: max - 10,
+            ..Default::default()
+        };
+        // Fits in the remaining 10 bytes.
+        assert_eq!(
+            read_member_within_budget(&b"0123456789"[..], &counters).unwrap(),
+            Some(b"0123456789".to_vec())
+        );
+        // One byte over: refused, and never buffers more than budget + 1.
+        assert_eq!(read_member_within_budget(&[0u8; 11][..], &counters).unwrap(), None);
+        let spent = BatchCounters { expanded_bytes: max, ..Default::default() };
+        assert_eq!(read_member_within_budget(&b"x"[..], &spent).unwrap(), None);
+    }
+
+    #[test]
+    fn full_text_search_is_scoped_to_the_requested_matter() {
+        let engine = temp_engine();
+        for (matter, file) in [("MTR-A", "a.txt"), ("MTR-B", "b.txt")] {
+            engine
+                .ingest_files(
+                    "TKT-1",
+                    matter,
+                    "ops@example.com",
+                    "Custodian",
+                    vec![(file.into(), format!("quarterly zebra forecast for {matter}").into_bytes())],
+                )
+                .unwrap();
+        }
+        let search = |matter: Option<&str>| {
+            engine
+                .search_documents(&SearchQuery {
+                    q: Some("zebra AND forecast".into()),
+                    matter_code: matter.map(str::to_string),
+                    custodian: None,
+                    file_ext: None,
+                    review_status: None,
+                    privilege_tag: None,
+                    limit: None,
+                    published_only: None,
+                })
+                .unwrap()
+        };
+        let in_a = search(Some("MTR-A"));
+        assert_eq!(in_a.len(), 1);
+        assert_eq!(in_a[0].matter_code, "MTR-A");
+        assert!(in_a[0].text_preview.contains("zebra"));
+        assert_eq!(search(None).len(), 2);
     }
 
     #[test]

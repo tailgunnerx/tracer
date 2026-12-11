@@ -5,6 +5,11 @@ let allDrops = [];
 let selectedMatterCode = '';
 let selectedFilter = { type: 'incoming', firm: '', dropId: '', subfolder: '' };
 
+
+// Escape any value placed into innerHTML. Drop fields come from unauthenticated uploaders.
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
+}
 function formatBytes(b) {
   const n = Number(b) || 0;
   if (n < 1024) return `${n} B`;
@@ -36,8 +41,8 @@ function updateLiveFtpPreview() {
   if ($('live-ftp-path')) {
     $('live-ftp-path').textContent = `/tracer-ftp/clients/${firmSlug}/Matter_${matter}/incoming/`;
   }
-  if ($('tree-firm-node')) $('tree-firm-node').innerHTML = `${ico('firm')} /${firmSlug}/`;
-  if ($('tree-matter-node')) $('tree-matter-node').innerHTML = `${ico('folder')} Matter_${matter}/`;
+  if ($('tree-firm-node')) $('tree-firm-node').innerHTML = `${ico('firm')} /${esc(firmSlug)}/`;
+  if ($('tree-matter-node')) $('tree-matter-node').innerHTML = `${ico('folder')} Matter_${esc(matter)}/`;
 }
 
 function deskTicketUrl(ticketId) {
@@ -71,19 +76,19 @@ function renderMatterPicker() {
     return `${m.matter_code} ${firmList}`.toLowerCase().includes(q);
   });
   if (!matters.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="muted" style="padding:18px;text-align:center;">No matters match "${q || 'current filter'}".</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="muted" style="padding:18px;text-align:center;">No matters match "${esc(q || 'current filter')}".</td></tr>`;
     return;
   }
   tbody.innerHTML = matters
     .map(
       (m) => `
-      <tr data-open-matter="${m.matter_code}">
-        <td><strong style="color:var(--indigo);">${ico('folder')} #${m.matter_code}</strong></td>
-        <td>${Array.from(m.firms).map((f) => `<code>/${f}/</code>`).join(' ')}</td>
+      <tr data-open-matter="${esc(m.matter_code)}">
+        <td><strong style="color:var(--indigo);">${ico('folder')} #${esc(m.matter_code)}</strong></td>
+        <td>${Array.from(m.firms).map((f) => `<code>/${esc(f)}/</code>`).join(' ')}</td>
         <td>${m.drops}</td>
         <td>${m.files}</td>
         <td>${formatBytes(m.bytes)}</td>
-        <td style="text-align:right;"><button type="button" class="btn-primary btn-open-matter" data-matter="${m.matter_code}" style="padding:5px 11px;font-size:12px;">Open FTP →</button></td>
+        <td style="text-align:right;"><button type="button" class="btn-primary btn-open-matter" data-matter="${esc(m.matter_code)}" style="padding:5px 11px;font-size:12px;">Open FTP →</button></td>
       </tr>`
     )
     .join('');
@@ -133,21 +138,21 @@ function renderStaffTree() {
 
   Object.entries(firms).forEach(([firm, drops]) => {
     const isFirmActive = selectedFilter.type === 'firm' && selectedFilter.firm === firm;
-    html += `<button type="button" class="ftree-btn ftree-matter ${isFirmActive ? 'active' : ''}" data-sel-type="firm" data-firm="${firm}">
-      <span>${ico('firm')} /${firm}/</span><span class="tab-pill">${drops.length}</span>
+    html += `<button type="button" class="ftree-btn ftree-matter ${isFirmActive ? 'active' : ''}" data-sel-type="firm" data-firm="${esc(firm)}">
+      <span>${ico('firm')} /${esc(firm)}/</span><span class="tab-pill">${esc(drops.length)}</span>
     </button>`;
 
     drops.forEach((d) => {
       const isDropActive = selectedFilter.type === 'drop' && selectedFilter.dropId === d.drop_id;
-      html += `<button type="button" class="ftree-btn ftree-drop ${isDropActive ? 'active' : ''}" data-sel-type="drop" data-firm="${firm}" data-drop="${d.drop_id}">
-        <span>${ico('folder')} ${d.drop_id}/</span><span class="muted" style="font-size:10.5px;">${d.file_count}f</span>
+      html += `<button type="button" class="ftree-btn ftree-drop ${isDropActive ? 'active' : ''}" data-sel-type="drop" data-firm="${esc(firm)}" data-drop="${esc(d.drop_id)}">
+        <span>${ico('folder')} ${esc(d.drop_id)}/</span><span class="muted" style="font-size:10.5px;">${d.file_count}f</span>
       </button>`;
       const isRaw = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '00_RAW_IMMUTABLE';
       const isPrep = selectedFilter.type === 'sub' && selectedFilter.dropId === d.drop_id && selectedFilter.subfolder === '01_PREP_WORKSPACE';
-      html += `<button type="button" class="ftree-btn ftree-sub ${isRaw ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-drop="${d.drop_id}" data-sub="00_RAW_IMMUTABLE">
+      html += `<button type="button" class="ftree-btn ftree-sub ${isRaw ? 'active' : ''}" data-sel-type="sub" data-firm="${esc(firm)}" data-drop="${esc(d.drop_id)}" data-sub="00_RAW_IMMUTABLE">
         <span>${ico('lock')} 00_RAW_IMMUTABLE/</span>
       </button>`;
-      html += `<button type="button" class="ftree-btn ftree-sub ${isPrep ? 'active' : ''}" data-sel-type="sub" data-firm="${firm}" data-drop="${d.drop_id}" data-sub="01_PREP_WORKSPACE">
+      html += `<button type="button" class="ftree-btn ftree-sub ${isPrep ? 'active' : ''}" data-sel-type="sub" data-firm="${esc(firm)}" data-drop="${esc(d.drop_id)}" data-sub="01_PREP_WORKSPACE">
         <span>${ico('edit')} 01_PREP_WORKSPACE/</span>
       </button>`;
     });
@@ -177,7 +182,7 @@ function renderExplorerPane() {
   if (selectedFilter.type === 'outgoing') {
     $('ftp-breadcrumb').textContent = `/tracer-ftp/Matter_${selectedMatterCode}/02_OUTGOING_PRODUCTIONS/`;
     $('ftp-folder-actions').innerHTML = `<span class="muted" style="font-size:12px;">Outbound deliverables staged by @john</span>`;
-    $('ftp-files-tbody').innerHTML = `<tr><td colspan="7" class="muted" style="padding:18px;text-align:center;">No outgoing production deliverables staged for Matter #${selectedMatterCode} yet. Production bundles exported by @john appear here for counsel pickup.</td></tr>`;
+    $('ftp-files-tbody').innerHTML = `<tr><td colspan="7" class="muted" style="padding:18px;text-align:center;">No outgoing production deliverables staged for Matter #${esc(selectedMatterCode)} yet. Production bundles exported by @john appear here for counsel pickup.</td></tr>`;
     $('ftp-drop-inspector').innerHTML = '';
     return;
   }
@@ -199,8 +204,8 @@ function renderExplorerPane() {
   const activeDrop = selectedFilter.dropId ? matching.find((x) => x.drop_id === selectedFilter.dropId) : null;
   if (activeDrop) {
     actionsEl.innerHTML = activeDrop.linked_ticket_id
-      ? `<a href="${deskTicketUrl(activeDrop.linked_ticket_id)}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;padding:6px 12px;">Desk Ticket ${activeDrop.linked_ticket_id} ↗</a>`
-      : `<button type="button" class="btn-primary btn-convert-drop" data-drop="${activeDrop.drop_id}" style="padding:6px 12px;font-size:12.5px;">Convert to Desk Media Ticket →</button>`;
+      ? `<a href="${esc(deskTicketUrl(activeDrop.linked_ticket_id))}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;padding:6px 12px;">Desk Ticket ${esc(activeDrop.linked_ticket_id)} ↗</a>`
+      : `<button type="button" class="btn-primary btn-convert-drop" data-drop="${esc(activeDrop.drop_id)}" style="padding:6px 12px;font-size:12.5px;">Convert to Desk Media Ticket →</button>`;
   } else {
     actionsEl.innerHTML = `<span class="muted" style="font-size:12px;">${matching.length} incoming drop(s)</span>`;
   }
@@ -213,14 +218,14 @@ function renderExplorerPane() {
     const isRaw = folderLabel === '00_RAW_IMMUTABLE';
     (d.files || []).forEach((f) => {
       rows.push(`
-        <tr data-pick-drop="${d.drop_id}" data-pick-firm="${firm}">
-          <td><strong>${ico('file')} ${f.filename}</strong><div class="muted" style="font-size:11px;">${d.drop_id}</div></td>
-          <td><code>/${firm}/</code></td>
+        <tr data-pick-drop="${esc(d.drop_id)}" data-pick-firm="${esc(firm)}">
+          <td><strong>${ico('file')} ${esc(f.filename)}</strong><div class="muted" style="font-size:11px;">${esc(d.drop_id)}</div></td>
+          <td><code>/${esc(firm)}/</code></td>
           <td><span class="badge badge-done">Incoming</span></td>
           <td><span class="badge ${isRaw ? 'badge-wait' : 'badge-done'}">${isRaw ? 'Read-Only Raw' : 'Editable Prep'}</span></td>
           <td>${formatBytes(f.byte_size)}</td>
-          <td><code>${(f.sha256 || '').slice(0, 14)}…</code></td>
-          <td>${d.linked_ticket_id ? `<a href="${deskTicketUrl(d.linked_ticket_id)}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;">${d.linked_ticket_id} ↗</a>` : `<span class="badge badge-wait">Awaiting Intake</span>`}</td>
+          <td><code>${esc((f.sha256 || '').slice(0, 14))}…</code></td>
+          <td>${d.linked_ticket_id ? `<a href="${esc(deskTicketUrl(d.linked_ticket_id))}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;">${esc(d.linked_ticket_id)} ↗</a>` : `<span class="badge badge-wait">Awaiting Intake</span>`}</td>
         </tr>`);
     });
   });
@@ -251,30 +256,30 @@ function renderExplorerPane() {
       <div class="drop-card" style="margin-bottom:12px;">
         <div class="drop-top">
           <div>
-            <strong style="font-size:15px;">${ico('folder')} ${d.drop_id}</strong> · Firm <code>/${firmSegmentOf(d)}/</code> · Matter <strong>#${d.matter_code}</strong>
-            <div class="muted" style="font-size:12px;">Submitted by ${d.sender_name} (${d.sender_email}) · ${d.created_at}</div>
+            <strong style="font-size:15px;">${ico('folder')} ${esc(d.drop_id)}</strong> · Firm <code>/${esc(firmSegmentOf(d))}/</code> · Matter <strong>#${esc(d.matter_code)}</strong>
+            <div class="muted" style="font-size:12px;">Submitted by ${esc(d.sender_name)} (${esc(d.sender_email)}) · ${esc(d.created_at)}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             ${
               d.linked_ticket_id
-                ? `<a href="${deskTicketUrl(d.linked_ticket_id)}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;">Ticket ${d.linked_ticket_id} ↗</a>`
-                : `<button type="button" class="btn-primary btn-convert-drop" data-drop="${d.drop_id}" style="padding:6px 12px;font-size:12.5px;">Convert to Desk Media Ticket →</button>`
+                ? `<a href="${esc(deskTicketUrl(d.linked_ticket_id))}" target="tracer_desk" class="badge badge-done" style="text-decoration:none;">Ticket ${esc(d.linked_ticket_id)} ↗</a>`
+                : `<button type="button" class="btn-primary btn-convert-drop" data-drop="${esc(d.drop_id)}" style="padding:6px 12px;font-size:12.5px;">Convert to Desk Media Ticket →</button>`
             }
           </div>
         </div>
         <div class="meta-grid">
-          <div><strong>Custodian / Source:</strong> ${d.custodian_label}</div>
+          <div><strong>Custodian / Source:</strong> ${esc(d.custodian_label)}</div>
           <div><strong>Volume:</strong> ${d.file_count} file(s) · ${formatBytes(d.total_bytes)}</div>
-          <div><strong>Ref #:</strong> ${d.subpoena_ref || '—'}</div>
-          <div><strong>Processing:</strong> De-NIST ${d.denist_enabled ? 'ON' : 'OFF'} · OCR ${d.ocr_enabled ? 'ON' : 'OFF'} · ${d.dedupe_preference}</div>
-          <div><strong>Confidentiality:</strong> ${d.confidentiality_tier}</div>
-          <div><strong>Urgency:</strong> ${d.urgency}${d.deadline_date ? ` (Due ${d.deadline_date})` : ''}</div>
+          <div><strong>Ref #:</strong> ${esc(d.subpoena_ref || '—')}</div>
+          <div><strong>Processing:</strong> De-NIST ${d.denist_enabled ? 'ON' : 'OFF'} · OCR ${d.ocr_enabled ? 'ON' : 'OFF'} · ${esc(d.dedupe_preference)}</div>
+          <div><strong>Confidentiality:</strong> ${esc(d.confidentiality_tier)}</div>
+          <div><strong>Urgency:</strong> ${esc(d.urgency)}${d.deadline_date ? ` (Due ${esc(d.deadline_date)})` : ''}</div>
         </div>
-        ${d.handling_notes ? `<div style="font-size:12.5px;margin-bottom:8px;"><strong>Counsel Instructions:</strong> ${d.handling_notes}</div>` : ''}
+        ${d.handling_notes ? `<div style="font-size:12.5px;margin-bottom:8px;"><strong>Counsel Instructions:</strong> ${esc(d.handling_notes)}</div>` : ''}
         <div class="path-box" style="margin-bottom:0;">
-          <div><strong>${ico('lock')} Immutable Raw Vault:</strong> <code>${d.raw_path}</code></div>
-          <div><strong>${ico('edit')} Editable Windows Prep Workspace:</strong> <code>${d.prep_path}</code></div>
-          <div><strong>Manifest SHA-256:</strong> <code>${d.manifest_sha256}</code></div>
+          <div><strong>${ico('lock')} Immutable Raw Vault:</strong> <code>${esc(d.raw_path)}</code></div>
+          <div><strong>${ico('edit')} Editable Windows Prep Workspace:</strong> <code>${esc(d.prep_path)}</code></div>
+          <div><strong>Manifest SHA-256:</strong> <code>${esc(d.manifest_sha256)}</code></div>
         </div>
       </div>`
     )
@@ -302,7 +307,7 @@ function showDropToast(message, isError = false) {
       btn.disabled = true;
       btn.textContent = 'Creating Desk Ticket...';
       try {
-        const resp = await fetch(`/api/drops/${btn.dataset.drop}/convert-ticket`, {
+        const resp = await fetch(`/api/drops/${encodeURIComponent(btn.dataset.drop)}/convert-ticket`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -374,7 +379,7 @@ $('d-files')?.addEventListener('change', () => {
   el.classList.remove('hidden');
   el.innerHTML =
     `<div style="font-weight:600;margin-bottom:4px;">Staged for FTP Transfer (${files.length} file${files.length === 1 ? '' : 's'}):</div>` +
-    files.map((f) => `<div>${ico('file')} ${f.name} <span class="muted">(${formatBytes(f.size)})</span></div>`).join('');
+    files.map((f) => `<div>${ico('file')} ${esc(f.name)} <span class="muted">(${formatBytes(f.size)})</span></div>`).join('');
 });
 
 const ftpDz = $('ftp-dropzone');
@@ -481,16 +486,16 @@ $('drop-form').addEventListener('submit', async (e) => {
     lastReceipt = data;
     const filesHtml = (data.files || [])
       .map(
-        (f) => `<div style="font-size:12px;margin-top:4px;word-break:break-all;">• <strong>${f.filename}</strong> (${f.byte_size.toLocaleString()} bytes) · MD5: <code>${f.md5}</code> · SHA-256: <code>${f.sha256}</code></div>`
+        (f) => `<div style="font-size:12px;margin-top:4px;word-break:break-all;">• <strong>${esc(f.filename)}</strong> (${esc(f.byte_size.toLocaleString())} bytes) · MD5: <code>${esc(f.md5)}</code> · SHA-256: <code>${esc(f.sha256)}</code></div>`
       )
       .join('');
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <strong>FTP Transfer Sealed: ${data.drop_id}</strong>
+        <strong>FTP Transfer Sealed: ${esc(data.drop_id)}</strong>
         <button type="button" id="download-coc-receipt" class="btn-secondary" style="padding:5px 10px;font-size:12px;">Download CoC Receipt (.TXT)</button>
       </div>
-      <div style="margin-top:6px;">Directory: <code>${$('live-ftp-path').textContent}${data.drop_id}/</code> · <strong>${data.file_count}</strong> file(s) · ${formatBytes(data.total_bytes)}</div>
-      <div style="word-break:break-all;">Manifest SHA-256: <code>${data.manifest_sha256}</code></div>
+      <div style="margin-top:6px;">Directory: <code>${esc($('live-ftp-path').textContent)}${esc(data.drop_id)}/</code> · <strong>${data.file_count}</strong> file(s) · ${formatBytes(data.total_bytes)}</div>
+      <div style="word-break:break-all;">Manifest SHA-256: <code>${esc(data.manifest_sha256)}</code></div>
       ${filesHtml}
       <div style="margin-top:6px;">Status: <strong>Awaiting Intake Review</strong> (no ticket auto-created).</div>
     `;

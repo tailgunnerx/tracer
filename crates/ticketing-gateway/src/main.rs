@@ -6,7 +6,7 @@ use anyhow::Result;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use rand_core::OsRng;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{ConnectInfo, Path as AxumPath, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
@@ -21,6 +21,12 @@ use shared_models::{
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tracing_subscriber::EnvFilter;
+
+/// Failed Desk sign-ins per client IP per 15 minutes.
+static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
+    std::sync::LazyLock::new(|| {
+        shared_models::SlidingWindowLimiter::new(10, std::time::Duration::from_secs(900))
+    });
 
 #[derive(Clone)]
 pub struct DeskState {
@@ -724,7 +730,7 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/internal/receipts", post(internal_ingest_receipt))
         .route("/internal/matters", post(internal_sync_matter))
         .route("/internal/drops/ticket", post(internal_drop_ticket))
-        .layer(CorsLayer::permissive())
+        .layer(cors_from_env())
         .with_state(state);
 
     if let Some(dir) = web_root {
@@ -733,6 +739,25 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         }
     }
     api
+}
+
+/// The web apps call their own gateway (same origin), so no CORS headers are sent by default.
+/// Set `TRACER_CORS_ORIGINS` (comma-separated origins) only if another site must call this API.
+fn cors_from_env() -> CorsLayer {
+    let origins: Vec<axum::http::HeaderValue> = std::env::var("TRACER_CORS_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .filter_map(|o| o.parse().ok())
+        .collect();
+    if origins.is_empty() {
+        return CorsLayer::new();
+    }
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods(tower_http::cors::Any)
+        .allow_headers(tower_http::cors::Any)
 }
 
 fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
@@ -763,7 +788,7 @@ fn verify_internal_key(headers: &HeaderMap, expected: &str) -> Result<(), Respon
         .get(INTERNAL_SERVICE_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if provided != expected || expected.is_empty() {
+    if expected.is_empty() || !shared_models::constant_time_eq(provided, expected) {
         return Err(json_error(
             StatusCode::UNAUTHORIZED,
             "Invalid X-Internal-Service-Key",
@@ -821,12 +846,28 @@ async fn find_staff_user(
     }).await?
 }
 
-async fn login(State(state): State<DeskState>, Json(req): Json<LoginRequest>) -> Response {
+async fn login(
+    State(state): State<DeskState>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
+    Json(req): Json<LoginRequest>,
+) -> Response {
+    let ip = shared_models::client_ip(
+        peer.map(|ConnectInfo(a)| a.ip()),
+        headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()),
+    );
+    if LOGIN_FAILURES.is_limited(&ip) {
+        return json_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many failed sign-in attempts from this address. Try again in 15 minutes.",
+        );
+    }
     let Ok(user) = find_staff_user(&state, req).await else {
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Staff authentication unavailable");
     };
 
     let Some(user) = user else {
+        LOGIN_FAILURES.record(&ip);
         return json_error(StatusCode::UNAUTHORIZED, "Invalid work email or password");
     };
 
@@ -2716,10 +2757,16 @@ async fn main() -> Result<()> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(4001);
     let data_dir = std::env::var("TICKETING_DATA_DIR").unwrap_or_else(|_| "./data/ticketing".into());
-    let jwt_secret = std::env::var("TRACER_JWT_SECRET")
-        .unwrap_or_else(|_| "tracer-dev-jwt-secret-change-in-prod".into());
-    let internal_key = std::env::var("TRACER_INTERNAL_SERVICE_KEY")
-        .unwrap_or_else(|_| "tracer-dev-internal-key-change-in-prod".into());
+    let jwt_secret = shared_models::secret_from_env(
+        "TRACER_JWT_SECRET",
+        "JWT_SECRET",
+        "tracer-dev-jwt-secret-change-in-prod",
+    );
+    let internal_key = shared_models::secret_from_env(
+        "TRACER_INTERNAL_SERVICE_KEY",
+        "INTERNAL_SERVICE_KEY",
+        "tracer-dev-internal-key-change-in-prod",
+    );
     let web_root = PathBuf::from(
         std::env::var("WEB_ROOT").unwrap_or_else(|_| "./web/ticketing".into()),
     );
@@ -2732,10 +2779,14 @@ async fn main() -> Result<()> {
     };
 
     let app = build_desk_router(state, Some(web_root));
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let addr = shared_models::bind_addr_from_env(port);
     tracing::info!("tracer Desk (ticketing-gateway) listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
