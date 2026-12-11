@@ -1670,6 +1670,8 @@ async function fetchRenderedImagePreviewUrl(docId) {
   });
   if (!res.ok) return '';
   const blob = await res.blob();
+  // A slower preview for a document the user has already moved away from is dropped.
+  if (state.selectedDoc && String(state.selectedDoc.doc_id) !== String(docId)) return '';
   state.selectedDocImageUrl = URL.createObjectURL(blob);
   return state.selectedDocImageUrl;
 }
@@ -1700,8 +1702,18 @@ async function triggerRenderDocumentImage(docId) {
   }
 }
 
+// Clicking quickly through documents overlaps requests; only the last click may fill the viewer.
+let _openDocSeq = 0;
 async function openDocument(docId) {
-  const res = await api(`/api/documents/${docId}`);
+  const seq = ++_openDocSeq;
+  let res;
+  try {
+    res = await api(`/api/documents/${encodeURIComponent(docId)}`);
+  } catch (err) {
+    if (seq === _openDocSeq) tracerInAppAlert(`Could not open document ${docId}: ${err.message || err}`);
+    return;
+  }
+  if (seq !== _openDocSeq) return;
   const d = res.document;
   state.selectedDoc = d;
   state.selectedDocText = res.full_text;
@@ -1712,6 +1724,7 @@ async function openDocument(docId) {
   }
   if (state.selectedDocHasImage) {
     await fetchRenderedImagePreviewUrl(d.doc_id);
+    if (seq !== _openDocSeq) return;
   }
   $('preview-action-banner').classList.add('hidden');
   $('ov-doc').value = d.doc_id;
@@ -2074,7 +2087,13 @@ function hydratePersistedProductionMetadata(docs) {
   });
 }
 
+// Many actions reload the list (search box, folders, filters, saved searches, opening a matter).
+// Requests can overlap and finish out of order, so only the newest one may update the grid;
+// otherwise a slow whole-matter load could replace the results of the search typed after it.
+let _docsLoadSeq = 0;
+let _allDocsLoadSeq = 0;
 async function loadDocuments() {
+  const seq = ++_docsLoadSeq;
   const params = new URLSearchParams();
   const q = ($('left-search-q')?.value || '').trim();
   if (q) params.set('q', q);
@@ -2086,14 +2105,19 @@ async function loadDocuments() {
   params.set('published_only', 'true');
   params.set('limit', '10000');
   let fetched = await api(`/api/documents?${params.toString()}`);
+  if (seq !== _docsLoadSeq) return;
   hydratePersistedProductionMetadata(fetched);
   const isUnfilteredServerFetch = !q && !state.activeCustodian && !state.activeFileExt && !state.activeReviewStatus && !state.activePrivilege;
   if (isUnfilteredServerFetch) {
+    _allDocsLoadSeq++;
     state.allDocs = [...fetched];
   } else if (!state.allDocs || !state.allDocs.length || (state.activeMatterCode && state.allDocs[0]?.matter_code !== state.activeMatterCode)) {
     const baseParams = new URLSearchParams({ published_only: 'true', limit: '10000' });
     if (state.activeMatterCode) baseParams.set('matter_code', state.activeMatterCode);
+    const allSeq = ++_allDocsLoadSeq;
+    const forMatter = state.activeMatterCode;
     api(`/api/documents?${baseParams.toString()}`).then((all) => {
+      if (allSeq !== _allDocsLoadSeq || forMatter !== state.activeMatterCode) return;
       hydratePersistedProductionMetadata(all);
       state.allDocs = all;
     }).catch(() => {});
