@@ -1020,12 +1020,18 @@
         if (!res.ok) { _apiMatters = []; _mattersChecked = true; render(); return; }
         const list = await res.json();
         const activeList = Array.isArray(list) ? list.filter((m) => !m.archived) : [];
+        // Per-matter module settings (on/off and per-member access), shared through the server.
+        let modulesByCode = {};
+        try {
+          const modRes = await fetch('/api/matter-modules', { headers: { Authorization: `Bearer ${token}` } });
+          if (modRes.ok) modulesByCode = await modRes.json();
+        } catch {}
         const allowed = [];
         for (const m of activeList) {
           const code = String(m.matter_code);
-          if (localStorage.getItem(`tracer_hold_enabled_${code}`) === 'false') continue;
-          let userMap = {};
-          try { userMap = JSON.parse(localStorage.getItem(`tracer_hold_users_${code}`) || '{}'); } catch {}
+          const modCfg = (modulesByCode[code] || {}).hold || {};
+          if (modCfg.enabled === false) continue;
+          const userMap = modCfg.users && typeof modCfg.users === 'object' ? modCfg.users : {};
           if (userMap[email] === false) continue;
           let isAssigned = isPlatformAdmin || userMap[email] === true;
           if (!isAssigned) {

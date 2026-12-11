@@ -2388,37 +2388,158 @@ function renderMattersDirectory() {
   }
 }
 
-function getMatterEcaMap() {
-  try {
-    return JSON.parse(localStorage.getItem('tracer_matter_eca_map') || '{}');
-  } catch {
-    return {};
+// ===== PER-MATTER SETTINGS (stored on the server, shared by everyone on the matter) =====
+function msCache() {
+  if (!state._matterSettings) state._matterSettings = { code: '', values: {} };
+  return state._matterSettings;
+}
+
+function cloneJson(v) {
+  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+}
+
+// Settings that used to live only in this browser, uploaded once to a matter that has none yet.
+function legacyMatterSettings(code) {
+  const read = (key) => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? undefined : JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  };
+  const out = {};
+  for (const key of ['tags', 'tag_folders', 'exclusions', 'rq_folders', 'rq_folder_map', 'rq_hidden']) {
+    const v = read(`tracer_madmin_${code}_${key}`);
+    if (v !== undefined && v !== null) out[key] = v;
   }
+  const rules = read(`tracer_tag_rules_${code}`);
+  if (Array.isArray(rules) && rules.length) out.tag_rules = rules;
+  const hl = read(`tracer_highlights_${code}`);
+  if (hl && typeof hl === 'object') out.highlights = hl;
+  const modules = {};
+  const eca = read('tracer_matter_eca_map');
+  if (eca && Object.prototype.hasOwnProperty.call(eca, code)) modules.eca = Boolean(eca[code]);
+  const plugins = read('tracer_matter_plugins_map');
+  if (plugins && Object.prototype.hasOwnProperty.call(plugins, code)) modules.plugins = Boolean(plugins[code]);
+  for (const mod of ['hold', 'timeline']) {
+    const enabled = localStorage.getItem(`tracer_${mod}_enabled_${code}`);
+    const users = read(`tracer_${mod}_users_${code}`);
+    if (enabled !== null || (users && Object.keys(users).length)) {
+      modules[mod] = { enabled: enabled !== 'false', users: users && typeof users === 'object' ? users : {} };
+    }
+  }
+  if (Object.keys(modules).length) out.modules = modules;
+  return out;
+}
+
+async function loadMatterSettings(code) {
+  const cache = msCache();
+  cache.code = String(code || '');
+  cache.values = {};
+  if (!cache.code) return;
+  try {
+    const all = await api(`/api/matters/${encodeURIComponent(cache.code)}/settings`);
+    if (cache.code !== String(code)) return;
+    for (const [key, entry] of Object.entries(all || {})) cache.values[key] = entry?.value;
+  } catch (err) {
+    console.error('loadMatterSettings failed', err);
+    return;
+  }
+  const legacy = legacyMatterSettings(cache.code);
+  for (const [key, value] of Object.entries(legacy)) {
+    if (cache.values[key] !== undefined) continue;
+    cache.values[key] = value;
+    // Only matter administrators can save most settings; for others this quietly does nothing.
+    putMatterSetting(cache.code, key, value, { quiet: true });
+  }
+  if (cache.values.modules) {
+    state.matterModulesByCode = { ...(state.matterModulesByCode || {}), [cache.code]: cloneJson(cache.values.modules) };
+  }
+}
+
+function matterSettingGet(key, fallback) {
+  const v = msCache().values[key];
+  return v === undefined || v === null ? fallback : cloneJson(v);
+}
+
+const _settingSaveTimers = {};
+function putMatterSetting(code, key, value, opts = {}) {
+  const c = String(code || '');
+  if (!c) return Promise.resolve(false);
+  if (c === msCache().code) msCache().values[key] = cloneJson(value);
+  const timerKey = `${c}:${key}`;
+  clearTimeout(_settingSaveTimers[timerKey]);
+  return new Promise((resolve) => {
+    _settingSaveTimers[timerKey] = setTimeout(async () => {
+      try {
+        await api(`/api/matters/${encodeURIComponent(c)}/settings/${encodeURIComponent(key)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ value }),
+        });
+        resolve(true);
+      } catch (err) {
+        if (!opts.quiet) tracerInAppAlert(`Could not save this change for Matter #${c}: ${err.message || err}`);
+        resolve(false);
+      }
+    }, opts.immediate ? 0 : 250);
+  });
+}
+
+function matterSettingSet(key, value) {
+  return putMatterSetting(state.activeMatterCode, key, value);
+}
+
+// Adapters for code written against JSON strings in localStorage.
+function matterSettingRaw(key) {
+  const v = msCache().values[key];
+  return v === undefined || v === null ? null : JSON.stringify(v);
+}
+function matterSettingStoreRaw(key, json) {
+  try {
+    matterSettingSet(key, JSON.parse(json));
+  } catch (err) {
+    console.error('matterSettingStoreRaw failed', key, err);
+  }
+}
+
+// `modules`: { eca, plugins, hold: { enabled, users: { email: bool } }, timeline: { ... } }
+function matterModules(code = state.activeMatterCode) {
+  const c = String(code || '');
+  if (c && c === msCache().code && msCache().values.modules) return msCache().values.modules;
+  return (state.matterModulesByCode || {})[c] || {};
+}
+
+function saveMatterModules(code, mutate) {
+  const c = String(code || '');
+  if (!c) return Promise.resolve(false);
+  const next = cloneJson(matterModules(c)) || {};
+  mutate(next);
+  state.matterModulesByCode = { ...(state.matterModulesByCode || {}), [c]: next };
+  return putMatterSetting(c, 'modules', next, { immediate: true });
 }
 
 function isMatterEcaEnabled(matterCode) {
-  const map = getMatterEcaMap();
-  const key = String(matterCode || '');
-  if (Object.prototype.hasOwnProperty.call(map, key)) return Boolean(map[key]);
-  return false;
+  return Boolean(matterModules(matterCode).eca);
 }
 
 function setMatterEcaEnabled(matterCode, enabled) {
-  const map = getMatterEcaMap();
-  map[String(matterCode || '')] = Boolean(enabled);
-  localStorage.setItem('tracer_matter_eca_map', JSON.stringify(map));
+  return saveMatterModules(matterCode, (m) => {
+    m.eca = Boolean(enabled);
+  });
+}
+
+function setModuleBadge(id, on, onText = 'On', offText = 'Off') {
+  const badge = $(id);
+  if (!badge) return;
+  badge.textContent = on ? onText : offText;
+  badge.className = `badge ${on ? 'badge-ok' : 'badge-warn'}`;
 }
 
 function syncAdminEcaToggle() {
-  const code = state.activeMatterCode;
-  const enabled = isMatterEcaEnabled(code);
-  const chk = $('admin-eca-toggle');
-  const badge = $('admin-eca-status-badge');
-  if (chk) chk.checked = enabled;
-  if (badge) {
-    badge.textContent = enabled ? 'Enabled (Add-on Active)' : 'Disabled';
-    badge.className = `badge ${enabled ? 'badge-ok' : 'badge-warn'}`;
-  }
+  const enabled = isMatterEcaEnabled(state.activeMatterCode);
+  if ($('admin-eca-toggle')) $('admin-eca-toggle').checked = enabled;
+  setModuleBadge('admin-eca-status-badge', enabled);
 }
 
 function switchMatterApp(tabName) {
@@ -2457,9 +2578,12 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
   if (batesPrefix) {
     $('ing-prefix').value = batesPrefix.replace(/[-_]\d+$/, '').trim() || 'CUST01';
   }
+  await loadMatterSettings(state.activeMatterCode);
   await refreshAll();
   if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
   syncAdminEcaToggle();
+  if (typeof syncAdminCompanionModulesUI === 'function') syncAdminCompanionModulesUI();
+  if (typeof loadExclusionsForm === 'function') loadExclusionsForm();
   showWorkspace();
   switchMatterApp(startTab);
 }
@@ -2665,13 +2789,18 @@ async function refreshAll() {
   const mQuery = state.activeMatterCode
     ? `?matter_code=${encodeURIComponent(state.activeMatterCode)}`
     : '';
-  const [matters, filters, batches, overlays, exceptions] = await Promise.all([
+  const [matters, filters, batches, overlays, exceptions, modulesByCode] = await Promise.all([
     api('/api/matters'),
     api(`/api/filters${mQuery}`),
     api(`/api/batches${mQuery}`),
     api(`/api/overlays${mQuery}`),
     api(`/api/exceptions${mQuery}`),
+    api('/api/matter-modules').catch(() => ({})),
   ]);
+  state.matterModulesByCode = modulesByCode || {};
+  if (msCache().code && msCache().values.modules) {
+    state.matterModulesByCode[msCache().code] = cloneJson(msCache().values.modules);
+  }
   state.matters = matters;
   state.filters = filters;
   state.batches = batches;
@@ -2844,8 +2973,8 @@ $('admin-eca-toggle')?.addEventListener('change', (e) => {
   const msg = $('admin-settings-msg');
   if (msg) {
     msg.textContent = enabled
-      ? `ECA Module enabled for Matter #${state.activeMatterCode}. The ECA launcher is now active in the Matters Directory.`
-      : `ECA Module disabled for Matter #${state.activeMatterCode}. The ECA launcher has been removed from the Matters Directory.`;
+      ? 'ECA is on. This matter now shows an ECA button in the Matters directory.'
+      : 'ECA is off.';
   }
 });
 
@@ -3375,72 +3504,206 @@ $('prod-create-form')?.addEventListener('submit', async (e) => {
   }
 });
 
+// ===== MATTER MEMBERS (add, edit, remove; per-member Hold / Timeline access) =====
+const MEMBER_ROLE_PRESETS = {
+  'Contract Reviewer': { view: true, code: true, redact: false, pdf: false, admin: false },
+  'Paralegal': { view: true, code: true, redact: false, pdf: true, admin: false },
+  'Senior Associate': { view: true, code: true, redact: true, pdf: true, admin: false },
+  'Project Manager': { view: true, code: true, redact: true, pdf: true, admin: true },
+  'Litigation Support': { view: true, code: true, redact: true, pdf: true, admin: true },
+  'Lead Counsel (Matter Admin)': { view: true, code: true, redact: true, pdf: true, admin: true },
+  'External Counsel (Read-Only)': { view: true, code: false, redact: false, pdf: true, admin: false },
+};
+
+function applyMemberRolePreset(role) {
+  const preset = MEMBER_ROLE_PRESETS[role];
+  if (!preset) return;
+  $('mem-view').checked = preset.view;
+  $('mem-code').checked = preset.code;
+  $('mem-redact').checked = preset.redact;
+  $('mem-pdf').checked = preset.pdf;
+  $('mem-admin').checked = preset.admin;
+}
+
+function companionAllowed(mod, member) {
+  const cfg = matterModules()[mod] || {};
+  const em = String(member.email || '').toLowerCase();
+  const users = cfg.users || {};
+  return users[em] !== undefined ? Boolean(users[em]) : member.can_view !== false;
+}
+
+function memberStatus(text, isError = false) {
+  const banner = $('member-status');
+  if (!banner) return;
+  banner.textContent = text;
+  banner.classList.toggle('err', isError);
+  banner.classList.toggle('hidden', !text);
+}
+
+function renderMembersTable() {
+  const tbody = $('members-tbody');
+  if (!tbody) return;
+  const members = state.matterMembers || [];
+  if (!members.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">Nobody has been added to Matter #${directoryText(state.activeMatterCode)} yet.</td></tr>`;
+    return;
+  }
+  const mods = matterModules();
+  const holdOn = mods.hold?.enabled !== false;
+  const tlOn = mods.timeline?.enabled !== false;
+  const me = String(state.user?.email || '').toLowerCase();
+  tbody.innerHTML = members
+    .map((m, idx) => {
+      const perms = [
+        m.can_view ? 'Open' : '',
+        m.can_code ? 'Code' : '',
+        m.can_redact ? 'Redact' : '',
+        m.can_export_pdf ? 'Export' : '',
+        m.can_manage_users ? 'Manage' : '',
+      ].filter(Boolean);
+      const companion = (mod, on) => {
+        const label = mod === 'hold' ? 'tracer Hold' : 'tracer Timeline';
+        const off = on ? '' : ` disabled title="${directoryText(label)} is switched off for this matter (Modules)"`;
+        return `<input type="checkbox" class="comp-user-chk" data-mod="${mod}" data-idx="${idx}" aria-label="${directoryText(label)} access for ${directoryText(m.display_name || m.email)}" ${companionAllowed(mod, m) ? 'checked' : ''}${off} />`;
+      };
+      const isMe = String(m.email || '').toLowerCase() === me;
+      return `
+        <tr>
+          <td><strong>${directoryText(m.display_name || m.email)}</strong>${isMe ? ' <span class="muted">(you)</span>' : ''}
+            <div class="muted admin-cell-sub">${directoryText(m.email)}${m.organization ? ` · ${directoryText(m.organization)}` : ''}</div></td>
+          <td>${directoryText(m.role_label || '')}</td>
+          <td>${perms.length ? perms.map((p) => `<span class="badge badge-ok admin-perm-badge">${p}</span>`).join('') : '<span class="muted">No access</span>'}</td>
+          <td>${companion('hold', holdOn)}</td>
+          <td>${companion('timeline', tlOn)}</td>
+          <td class="admin-row-actions">
+            <button type="button" class="btn-secondary btn-sm" data-edit-member="${idx}">Edit</button>
+            <button type="button" class="btn-danger btn-sm" data-del-member="${idx}">Remove</button>
+          </td>
+        </tr>`;
+    })
+    .join('');
+  tbody.querySelectorAll('[data-edit-member]').forEach((btn) => {
+    btn.addEventListener('click', () => openMemberEditor(members[Number(btn.dataset.editMember)]));
+  });
+  tbody.querySelectorAll('[data-del-member]').forEach((btn) => {
+    btn.addEventListener('click', () => removeMatterMember(members[Number(btn.dataset.delMember)]));
+  });
+  tbody.querySelectorAll('.comp-user-chk').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const m = members[Number(chk.dataset.idx)];
+      setCompanionUserAccess(chk.dataset.mod, m.email, chk.checked);
+    });
+  });
+}
+
 async function loadMatterMembers() {
   if (!state.activeMatterCode) return;
   try {
     const members = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members`);
-    state._lastMatterMembers = Array.isArray(members) ? members : [];
-    const permSel = $('perm-member-select');
-    if (permSel) {
-      const prev = permSel.value;
-      permSel.innerHTML =
-        `<option value="">Select assigned user to update permissions...</option>` +
-        state._lastMatterMembers
-          .map((m) => `<option value="${String(m.email || '').replace(/"/g, '&quot;')}">${String(m.display_name || m.email).replace(/</g, '&lt;')} (${String(m.email || '').replace(/</g, '&lt;')})</option>`)
-          .join('');
-      if (prev && state._lastMatterMembers.some((m) => m.email === prev)) permSel.value = prev;
-    }
-    if ($('badge-members')) $('badge-members').textContent = members.length;
-    const tbody = $('members-tbody');
-    if (!tbody) return;
-    if (!members.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="muted">No client/staff permissions configured for Matter #${state.activeMatterCode} yet.</td></tr>`;
-      return;
-    }
-    tbody.innerHTML = members
-      .map((m) => {
-        const perms = [
-          m.can_view ? 'View' : '',
-          m.can_code ? 'Code' : '',
-          m.can_redact ? 'Redact' : '',
-          m.can_export_pdf ? 'PDF Export' : '',
-          m.can_manage_users ? 'Admin' : '',
-        ].filter(Boolean);
-        return `
-          <tr>
-            <td><strong>${directoryText(m.display_name)}</strong><div class="muted" style="font-size:11.5px;">${directoryText(m.email)}</div></td>
-            <td>${m.organization}</td>
-            <td>${m.role_label}</td>
-            <td>${perms.map((p) => `<span class="badge badge-ok" style="margin-right:4px;">${p}</span>`).join('')}</td>
-            <td>${m.ticket_id ? `<code>${m.ticket_id}</code>` : '—'}</td>
-            <td><button type="button" class="btn-danger btn-sm" data-del-member="${m.member_id}">Revoke</button></td>
-          </tr>`;
-      })
-      .join('');
-    tbody.querySelectorAll('button[data-del-member]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members/${btn.dataset.delMember}`, {
-          method: 'DELETE',
-        });
-        await loadMatterMembers();
-      });
-    });
+    state.matterMembers = Array.isArray(members) ? members : [];
+    if ($('badge-members')) $('badge-members').textContent = state.matterMembers.length;
+    renderMembersTable();
   } catch (err) {
-    console.error('loadMatterMembers failed', err);
+    memberStatus(`Could not load members: ${err.message || err}`, true);
   }
 }
 
+function openMemberEditor(member) {
+  const editing = Boolean(member);
+  state.editingMemberEmail = editing ? member.email : '';
+  $('member-editor-title').textContent = editing ? `Edit ${member.display_name || member.email}` : 'Add a member';
+  $('member-editor-sub').textContent = editing
+    ? 'Change what this person can do on this matter. Every change is recorded against an open Desk ticket.'
+    : 'Give a tracer account access to this matter. Every change is recorded against an open Desk ticket.';
+  $('mem-email').value = editing ? member.email : '';
+  $('mem-email').readOnly = editing;
+  $('mem-name').value = editing ? member.display_name || '' : '';
+  $('mem-org').value = editing ? member.organization || '' : '';
+  const roleSel = $('mem-role');
+  const role = editing ? member.role_label || '' : 'Contract Reviewer';
+  if (role && !Array.from(roleSel.options).some((o) => o.value === role)) {
+    roleSel.add(new Option(role, role));
+  }
+  roleSel.value = role || 'Contract Reviewer';
+  if (editing) {
+    $('mem-view').checked = Boolean(member.can_view);
+    $('mem-code').checked = Boolean(member.can_code);
+    $('mem-redact').checked = Boolean(member.can_redact);
+    $('mem-pdf').checked = Boolean(member.can_export_pdf);
+    $('mem-admin').checked = Boolean(member.can_manage_users);
+  } else {
+    applyMemberRolePreset(roleSel.value);
+  }
+  $('mem-ticket').value = '';
+  $('mem-submit-btn').textContent = editing ? 'Save changes' : 'Add member';
+  $('member-editor').classList.remove('hidden');
+  $('member-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  (editing ? $('mem-ticket') : $('mem-email')).focus();
+}
+
+function closeMemberEditor() {
+  state.editingMemberEmail = '';
+  $('member-editor')?.classList.add('hidden');
+}
+
+function managerCountExcluding(email) {
+  const em = String(email || '').toLowerCase();
+  return (state.matterMembers || []).filter((m) => m.can_manage_users && String(m.email).toLowerCase() !== em).length;
+}
+
+async function removeMatterMember(member) {
+  if (!member) return;
+  if (member.can_manage_users && managerCountExcluding(member.email) === 0) {
+    memberStatus(`${member.display_name || member.email} is the only person who can manage this matter. Give someone else "Manage this matter" first.`, true);
+    return;
+  }
+  const typed = await tracerInAppPrompt(`Remove ${member.display_name || member.email} from Matter #${state.activeMatterCode}? Type REMOVE to confirm.`, '');
+  if (typed === null) return;
+  if (typed.trim().toUpperCase() !== 'REMOVE') {
+    memberStatus('Nothing was removed: type REMOVE to confirm.', true);
+    return;
+  }
+  try {
+    await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members/${encodeURIComponent(member.member_id)}`, {
+      method: 'DELETE',
+    });
+    memberStatus(`Removed ${member.display_name || member.email} from Matter #${state.activeMatterCode}.`);
+    if (state.editingMemberEmail === member.email) closeMemberEditor();
+    await loadMatterMembers();
+  } catch (err) {
+    memberStatus(err.message || String(err), true);
+  }
+}
+
+$('mem-add-btn')?.addEventListener('click', () => openMemberEditor(null));
+$('mem-cancel-btn')?.addEventListener('click', closeMemberEditor);
+$('mem-role')?.addEventListener('change', (e) => applyMemberRolePreset(e.target.value));
+$('mem-view')?.addEventListener('change', (e) => {
+  if (!e.target.checked) ['mem-code', 'mem-redact', 'mem-pdf', 'mem-admin'].forEach((id) => { $(id).checked = false; });
+});
+['mem-code', 'mem-redact', 'mem-pdf', 'mem-admin'].forEach((id) => {
+  $(id)?.addEventListener('change', (e) => {
+    if (e.target.checked) $('mem-view').checked = true;
+  });
+});
+
 $('member-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const banner = $('member-status');
-  banner.classList.remove('hidden', 'err');
+  const email = $('mem-email').value.trim();
+  const editing = Boolean(state.editingMemberEmail);
+  if (editing && !$('mem-admin').checked && managerCountExcluding(email) === 0) {
+    memberStatus('This matter needs at least one person who can manage it. Give someone else "Manage this matter" first.', true);
+    return;
+  }
+  const btn = $('mem-submit-btn');
+  btn.disabled = true;
   try {
     const saved = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members`, {
       method: 'POST',
       body: JSON.stringify({
-        email: $('mem-email').value.trim(),
+        email,
         display_name: $('mem-name').value.trim(),
-        organization: $('mem-org').value.trim() || 'Client Law Firm',
+        organization: $('mem-org').value.trim(),
         role_label: $('mem-role').value,
         can_view: $('mem-view').checked,
         can_code: $('mem-code').checked,
@@ -3450,13 +3713,13 @@ $('member-form')?.addEventListener('submit', async (e) => {
         ticket_id: $('mem-ticket').value.trim(),
       }),
     });
-    banner.textContent = `Saved permissions for ${saved.display_name} (${saved.email}) on Matter #${state.activeMatterCode}.`;
-    $('mem-email').value = '';
-    $('mem-name').value = '';
+    memberStatus(`${editing ? 'Updated' : 'Added'} ${saved.display_name} (${saved.email}) on Matter #${state.activeMatterCode}.`);
+    closeMemberEditor();
     await loadMatterMembers();
   } catch (err) {
-    banner.classList.add('err');
-    banner.textContent = err.message;
+    memberStatus(err.message || String(err), true);
+  } finally {
+    btn.disabled = false;
   }
 });
 
@@ -3941,7 +4204,7 @@ $('add-custom-tag-btn').addEventListener('click', () => {
   const tags = typeof getMatterTagObjects === 'function' ? getMatterTagObjects() : [];
   if (!tags.some((t) => t.label.toLowerCase() === val.toLowerCase())) {
     tags.push({ group: 'Issue Codes', label: val });
-    localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+    matterSettingStoreRaw('tags', JSON.stringify(tags));
     if (typeof renderMatterTagTree === 'function') renderMatterTagTree();
   }
   if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
@@ -4814,7 +5077,7 @@ const _reviewCollapsedFolders = new Set();
 
 function getMatterTagFolders() {
   try {
-    const raw = JSON.parse(localStorage.getItem(matterAdminKey('tag_folders')) || 'null');
+    const raw = JSON.parse(matterSettingRaw('tag_folders') || 'null');
     if (Array.isArray(raw)) return raw;
   } catch {}
   return [];
@@ -4822,7 +5085,7 @@ function getMatterTagFolders() {
 
 function saveMatterTagFolders(folders) {
   try {
-    localStorage.setItem(matterAdminKey('tag_folders'), JSON.stringify(folders));
+    matterSettingStoreRaw('tag_folders', JSON.stringify(folders));
   } catch {}
 }
 
@@ -4866,7 +5129,7 @@ function populateTagFolderSelects() {
 
 function getMatterTagObjects() {
   try {
-    const raw = JSON.parse(localStorage.getItem(matterAdminKey('tags')) || 'null');
+    const raw = JSON.parse(matterSettingRaw('tags') || 'null');
     if (Array.isArray(raw)) return raw;
   } catch {}
   return JSON.parse(JSON.stringify(DEFAULT_MATTER_TAGS));
@@ -5152,7 +5415,7 @@ function renderMatterTagTree() {
       return;
     }
     tags.push({ group: folderName, label: lbl });
-    localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+    matterSettingStoreRaw('tags', JSON.stringify(tags));
     if (inputEl) inputEl.value = '';
     showTagTreeFeedback(`Added tag "${lbl}" inside "${folderName}".`, false);
     renderMatterTagTree();
@@ -5201,7 +5464,7 @@ function renderMatterTagTree() {
           return;
         }
         tags[idx].label = nextName;
-        localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+        matterSettingStoreRaw('tags', JSON.stringify(tags));
         showTagTreeFeedback(`Renamed tag to "${nextName}".`, false);
         renderMatterTagTree();
         syncReviewIssueTagsForMatter();
@@ -5247,7 +5510,7 @@ function renderMatterTagTree() {
           if (String(t.group || '').toLowerCase() === oldName.toLowerCase()) t.group = nextName;
         });
         saveMatterTagFolders(folders);
-        localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+        matterSettingStoreRaw('tags', JSON.stringify(tags));
         showTagTreeFeedback(`Renamed folder "${oldName}" to "${nextName}".`, false);
         renderMatterTagTree();
         syncReviewIssueTagsForMatter();
@@ -5443,7 +5706,7 @@ function renderMatterTagTree() {
           placeholder.remove();
           handle.style.display = '';
           if (nextTags.length === tags.length) {
-            localStorage.setItem(matterAdminKey('tags'), JSON.stringify(nextTags));
+            matterSettingStoreRaw('tags', JSON.stringify(nextTags));
             renderMatterTagTree();
             syncReviewIssueTagsForMatter();
           }
@@ -5484,7 +5747,7 @@ function renderMatterTagTree() {
       const dest = sel.value || '';
       const tagName = tags[idx].label;
       tags[idx].group = dest;
-      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+      matterSettingStoreRaw('tags', JSON.stringify(tags));
       showTagTreeFeedback(
         dest ? `Moved "${tagName}" into folder "${dest}".` : `Moved "${tagName}" to Top-Level Tags (shown at bottom of list).`,
         false
@@ -5499,7 +5762,7 @@ function renderMatterTagTree() {
     const target = idx + delta;
     if (target < 0 || target >= tags.length) return;
     [tags[idx], tags[target]] = [tags[target], tags[idx]];
-    localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+    matterSettingStoreRaw('tags', JSON.stringify(tags));
     renderMatterTagTree();
     syncReviewIssueTagsForMatter();
   };
@@ -5521,7 +5784,7 @@ function renderMatterTagTree() {
   box.querySelectorAll('button[data-rm-mtag]').forEach((btn) => {
     btn.addEventListener('click', () => {
       tags.splice(Number(btn.dataset.rmMtag), 1);
-      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+      matterSettingStoreRaw('tags', JSON.stringify(tags));
       renderMatterTagTree();
       syncReviewIssueTagsForMatter();
     });
@@ -5539,7 +5802,7 @@ function renderMatterTagTree() {
         String(t.group || '').toLowerCase() === target.name.toLowerCase() ? { ...t, group: '' } : t
       );
       saveMatterTagFolders(nextFolders);
-      localStorage.setItem(matterAdminKey('tags'), JSON.stringify(nextTags));
+      matterSettingStoreRaw('tags', JSON.stringify(nextTags));
       renderMatterTagTree();
       syncReviewIssueTagsForMatter();
     });
@@ -5555,6 +5818,10 @@ $('matter-admin-tabs')?.querySelectorAll('.admin-stab').forEach((btn) => {
     document.querySelectorAll('.admin-spane').forEach((p) => p.classList.add('hidden'));
     $(`asub-${btn.dataset.asub}`)?.classList.remove('hidden');
     if (btn.dataset.asub === 'tags') renderMatterTagTree();
+    if (btn.dataset.asub === 'users') loadMatterMembers();
+    if (btn.dataset.asub === 'exclusions') loadExclusionsForm();
+    if (btn.dataset.asub === 'purge') renderPurgeAuditTable();
+    if (btn.dataset.asub === 'settings') syncAdminEcaToggle();
   });
 });
 
@@ -5591,34 +5858,46 @@ $('admin-add-tag-btn')?.addEventListener('click', () => {
     return;
   }
   tags.push({ group: grp, label: lbl });
-  localStorage.setItem(matterAdminKey('tags'), JSON.stringify(tags));
+  matterSettingStoreRaw('tags', JSON.stringify(tags));
   if (inp) { inp.value = ''; inp.style.borderColor = ''; }
   showTagTreeFeedback(grp ? `Added tag "${lbl}" inside "${grp}".` : `Added top-level tag "${lbl}".`, false);
   renderMatterTagTree();
   syncReviewIssueTagsForMatter();
 });
 
-$('save-excl-btn')?.addEventListener('click', () => {
-  const cfg = {
-    exts: $('excl-exts').value,
-    domains: $('excl-domains').value,
-    start: $('excl-date-start').value,
-    end: $('excl-date-end').value,
-    privTerms: $('excl-priv-terms').value,
-  };
-  localStorage.setItem(matterAdminKey('exclusions'), JSON.stringify(cfg));
-  $('excl-save-msg').textContent = `Saved exclusionary rules for Matter #${state.activeMatterCode}.`;
-});
+function loadExclusionsForm() {
+  const cfg = matterSettingGet('exclusions', {}) || {};
+  if (!$('excl-exts')) return;
+  $('excl-exts').value = cfg.exts || '';
+  $('excl-domains').value = cfg.domains || '';
+  $('excl-date-start').value = cfg.start || '';
+  $('excl-date-end').value = cfg.end || '';
+  $('excl-priv-terms').value = cfg.privTerms || '';
+  const msg = $('excl-save-msg');
+  if (msg) {
+    const any = ['exts', 'domains', 'start', 'end', 'privTerms'].some((k) => String(cfg[k] || '').trim());
+    msg.textContent = any ? '' : 'No culling rules are set for this matter.';
+  }
+}
 
-$('save-rw-btn')?.addEventListener('click', () => {
+$('save-excl-btn')?.addEventListener('click', async () => {
+  const start = $('excl-date-start').value;
+  const end = $('excl-date-end').value;
+  const msg = $('excl-save-msg');
+  if (start && end && start > end) {
+    msg.textContent = 'The start date is after the end date.';
+    return;
+  }
   const cfg = {
-    batchSize: $('rw-batch-size').value,
-    familyRule: $('rw-family-rule').value,
-    privQc: $('rw-priv-qc').value,
-    passes: $('rw-passes').value,
+    exts: $('excl-exts').value.trim(),
+    domains: $('excl-domains').value.trim(),
+    start,
+    end,
+    privTerms: $('excl-priv-terms').value.trim(),
   };
-  localStorage.setItem(matterAdminKey('workflows'), JSON.stringify(cfg));
-  $('rw-save-msg').textContent = `Saved review workflow for Matter #${state.activeMatterCode}.`;
+  msg.textContent = 'Saving…';
+  const ok = await putMatterSetting(state.activeMatterCode, 'exclusions', cfg, { immediate: true });
+  msg.textContent = ok ? 'Saved. These rules apply to the next ingestion into this matter.' : 'Not saved.';
 });
 
 // Enterprise Top-Right User Avatar Dropdown (Click-triggered, Esc & click-outside close)
@@ -5733,33 +6012,33 @@ const _rqCollapsedFolders = new Set();
 
 function getReviewQueueFolders() {
   try {
-    const raw = JSON.parse(localStorage.getItem(matterAdminKey('rq_folders')) || 'null');
+    const raw = JSON.parse(matterSettingRaw('rq_folders') || 'null');
     if (Array.isArray(raw)) return raw;
   } catch {}
   return [];
 }
 function saveReviewQueueFolders(list) {
-  try { localStorage.setItem(matterAdminKey('rq_folders'), JSON.stringify(list)); } catch {}
+  try { matterSettingStoreRaw('rq_folders', JSON.stringify(list)); } catch {}
 }
 function getReviewQueueFolderMap() {
   try {
-    const raw = JSON.parse(localStorage.getItem(matterAdminKey('rq_folder_map')) || '{}');
+    const raw = JSON.parse(matterSettingRaw('rq_folder_map') || '{}');
     if (raw && typeof raw === 'object') return raw;
   } catch {}
   return {};
 }
 function saveReviewQueueFolderMap(m) {
-  try { localStorage.setItem(matterAdminKey('rq_folder_map'), JSON.stringify(m)); } catch {}
+  try { matterSettingStoreRaw('rq_folder_map', JSON.stringify(m)); } catch {}
 }
 function getHiddenReviewQueues() {
   try {
-    const raw = JSON.parse(localStorage.getItem(matterAdminKey('rq_hidden')) || '[]');
+    const raw = JSON.parse(matterSettingRaw('rq_hidden') || '[]');
     if (Array.isArray(raw)) return new Set(raw);
   } catch {}
   return new Set();
 }
 function saveHiddenReviewQueues(setObj) {
-  try { localStorage.setItem(matterAdminKey('rq_hidden'), JSON.stringify(Array.from(setObj))); } catch {}
+  try { matterSettingStoreRaw('rq_hidden', JSON.stringify(Array.from(setObj))); } catch {}
 }
 function populateReviewQueueFolderSelects() {
   const folders = getReviewQueueFolders();
@@ -6206,19 +6485,14 @@ window.TracerReviewPlugins = (() => {
   };
 })();
 
-function getMatterPluginsMap() {
-  try { return JSON.parse(localStorage.getItem('tracer_matter_plugins_map') || '{}'); } catch { return {}; }
-}
-
 function isMatterPluginsEnabled(matterCode) {
-  const map = getMatterPluginsMap();
-  return Boolean(map[String(matterCode || '')]);
+  return Boolean(matterModules(matterCode).plugins);
 }
 
 function setMatterPluginsEnabled(matterCode, enabled) {
-  const map = getMatterPluginsMap();
-  map[String(matterCode || '')] = Boolean(enabled);
-  localStorage.setItem('tracer_matter_plugins_map', JSON.stringify(map));
+  return saveMatterModules(matterCode, (m) => {
+    m.plugins = Boolean(enabled);
+  });
 }
 
 function syncAdminPluginsToggle() {
@@ -6227,10 +6501,7 @@ function syncAdminPluginsToggle() {
   const badge = $('admin-plugins-status-badge');
   const reviewBtn = $('open-plugins-modal');
   if (chk) chk.checked = enabled;
-  if (badge) {
-    badge.textContent = enabled ? 'Enabled' : 'Disabled';
-    badge.className = `badge ${enabled ? 'badge-ok' : 'badge-warn'}`;
-  }
+  if (badge) setModuleBadge('admin-plugins-status-badge', enabled);
   if (reviewBtn) reviewBtn.classList.toggle('hidden', !enabled);
 }
 
@@ -6286,8 +6557,8 @@ $('admin-plugins-toggle')?.addEventListener('change', (e) => {
   const msg = $('admin-settings-msg');
   if (msg) {
     msg.textContent = enabled
-      ? `Review Plugins enabled for Matter #${state.activeMatterCode}. The Plugins button is now available in Document Review.`
-      : `Review Plugins disabled for Matter #${state.activeMatterCode}.`;
+      ? 'Review plugins are on. Reviewers now see a Plugins button in Document Review.'
+      : 'Review plugins are off.';
   }
 });
 
@@ -6346,12 +6617,7 @@ const CLIENT_100_KEYWORD_SETS_1001 = [
   },
 ];
 
-function getMatterHighlightConfig(matterCode) {
-  const code = matterCode || state.activeMatterCode || 'default';
-  try {
-    const raw = localStorage.getItem(`tracer_highlights_${code}`);
-    if (raw) return JSON.parse(raw);
-  } catch {}
+function defaultHighlightConfig() {
   return {
     enabled: false,
     executedAt: null,
@@ -6362,11 +6628,21 @@ function getMatterHighlightConfig(matterCode) {
   };
 }
 
-function saveMatterHighlightConfig(cfg, matterCode) {
-  const code = matterCode || state.activeMatterCode || 'default';
-  try {
-    localStorage.setItem(`tracer_highlights_${code}`, JSON.stringify(cfg));
-  } catch {}
+function getMatterHighlightConfig(matterCode) {
+  const code = String(matterCode || state.activeMatterCode || '');
+  const cached = code && code === msCache().code ? msCache().values.highlights : undefined;
+  return cached ? cloneJson(cached) : defaultHighlightConfig();
+}
+
+// opts.localOnly: a reviewer's own view preference for this session; not saved for the matter.
+function saveMatterHighlightConfig(cfg, matterCode, opts = {}) {
+  const code = String(matterCode || state.activeMatterCode || '');
+  if (!code) return;
+  if (opts.localOnly) {
+    if (code === msCache().code) msCache().values.highlights = cloneJson(cfg);
+    return;
+  }
+  putMatterSetting(code, 'highlights', cfg);
 }
 
 function syncAdminHighlightsToggle() {
@@ -6375,95 +6651,48 @@ function syncAdminHighlightsToggle() {
   const badge = $('admin-hl-status-badge');
   if (tog) tog.checked = Boolean(cfg.enabled);
   if (badge) {
-    badge.textContent = cfg.enabled ? (cfg.executedAt ? 'Enabled & Run' : 'Enabled (Run Required)') : 'Disabled';
+    badge.textContent = cfg.enabled ? (cfg.executedAt ? 'On' : 'On (not run yet)') : 'Off';
     badge.className = cfg.enabled ? (cfg.executedAt ? 'badge badge-ok' : 'badge badge-open') : 'badge badge-warn';
   }
   refreshViewerHighlightsUI();
   if (typeof syncAdminCompanionModulesUI === 'function') syncAdminCompanionModulesUI();
 }
 
-function getCompanionModuleState(moduleKey, matterCode = state.activeMatterCode) {
-  const code = String(matterCode || '1004');
-  try {
-    const raw = localStorage.getItem(`tracer_${moduleKey}_enabled_${code}`);
-    const enabled = raw !== 'false';
-    const userMap = JSON.parse(localStorage.getItem(`tracer_${moduleKey}_users_${code}`) || '{}');
-    return { enabled, userMap };
-  } catch {
-    return { enabled: true, userMap: {} };
-  }
-}
-
 function setCompanionModuleEnabled(moduleKey, enabled, matterCode = state.activeMatterCode) {
-  const code = String(matterCode || '1004');
-  try { localStorage.setItem(`tracer_${moduleKey}_enabled_${code}`, String(Boolean(enabled))); } catch {}
-}
-
-function setCompanionUserAccess(moduleKey, email, allowed, matterCode = state.activeMatterCode) {
-  const code = String(matterCode || '1004');
-  const key = `tracer_${moduleKey}_users_${code}`;
-  try {
-    const map = JSON.parse(localStorage.getItem(key) || '{}');
-    map[String(email || '').toLowerCase()] = Boolean(allowed);
-    localStorage.setItem(key, JSON.stringify(map));
-  } catch {}
-}
-
-function syncAdminCompanionModulesUI() {
-  const code = state.activeMatterCode;
-  if (!code) return;
-  const holdCfg = getCompanionModuleState('hold', code);
-  const tlCfg = getCompanionModuleState('timeline', code);
-  if ($('admin-hold-toggle')) $('admin-hold-toggle').checked = holdCfg.enabled;
-  if ($('admin-tl-toggle')) $('admin-tl-toggle').checked = tlCfg.enabled;
-  if ($('admin-hold-status-badge')) {
-    $('admin-hold-status-badge').textContent = holdCfg.enabled ? 'Hold: Enabled' : 'Hold: Disabled';
-    $('admin-hold-status-badge').className = `badge ${holdCfg.enabled ? 'badge-ok' : 'badge-warn'}`;
-  }
-  if ($('admin-tl-status-badge')) {
-    $('admin-tl-status-badge').textContent = tlCfg.enabled ? 'Timeline: Enabled' : 'Timeline: Disabled';
-    $('admin-tl-status-badge').className = `badge ${tlCfg.enabled ? 'badge-ok' : 'badge-warn'}`;
-  }
-  const wrap = $('admin-companion-users-wrap');
-  if (!wrap) return;
-  const members = Array.isArray(state.matterMembers) ? state.matterMembers : [];
-  if (!members.length) {
-    wrap.innerHTML = `<span class="muted">No matter members assigned yet. Add users in <strong>Matter Users &amp; Permissions</strong> to configure per-user Hold and Timeline access.</span>`;
-    return;
-  }
-  wrap.innerHTML = `
-    <div class="muted" style="font-size:11.5px;margin-bottom:6px;"><strong>Per-User Module Permissions for Matter #${code}:</strong></div>
-    <table class="data-table compact-table" style="background:#fff;">
-      <thead><tr><th>User</th><th>Role</th><th>tracer Hold</th><th>tracer Timeline</th></tr></thead>
-      <tbody>
-        ${members.map((m) => {
-          const em = String(m.email || '').toLowerCase();
-          const hAllowed = holdCfg.userMap[em] !== undefined ? Boolean(holdCfg.userMap[em]) : Boolean(m.can_view !== false);
-          const tAllowed = tlCfg.userMap[em] !== undefined ? Boolean(tlCfg.userMap[em]) : Boolean(m.can_view !== false);
-          return `<tr>
-            <td><strong>${(m.display_name || m.email || '').replace(/</g, '&lt;')}</strong> <span class="muted">${(m.email || '').replace(/</g, '&lt;')}</span></td>
-            <td>${(m.role_label || 'Member').replace(/</g, '&lt;')}</td>
-            <td><label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;"><input type="checkbox" class="comp-user-chk" data-mod="hold" data-email="${em.replace(/"/g, '&quot;')}" ${hAllowed ? 'checked' : ''} /> <span>Allow</span></label></td>
-            <td><label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;"><input type="checkbox" class="comp-user-chk" data-mod="timeline" data-email="${em.replace(/"/g, '&quot;')}" ${tAllowed ? 'checked' : ''} /> <span>Allow</span></label></td>
-          </tr>`;
-        }).join('')}
-      </tbody>
-    </table>
-  `;
-  wrap.querySelectorAll('.comp-user-chk').forEach((chk) => {
-    chk.addEventListener('change', () => {
-      setCompanionUserAccess(chk.dataset.mod, chk.dataset.email, chk.checked, code);
-    });
+  return saveMatterModules(matterCode, (m) => {
+    m[moduleKey] = { ...(m[moduleKey] || {}), enabled: Boolean(enabled) };
   });
 }
 
-$('admin-hold-toggle')?.addEventListener('change', (e) => {
-  setCompanionModuleEnabled('hold', e.target.checked);
+function setCompanionUserAccess(moduleKey, email, allowed, matterCode = state.activeMatterCode) {
+  return saveMatterModules(matterCode, (m) => {
+    const cfg = { enabled: true, users: {}, ...(m[moduleKey] || {}) };
+    cfg.users = { ...(cfg.users || {}), [String(email || '').toLowerCase()]: Boolean(allowed) };
+    m[moduleKey] = cfg;
+  });
+}
+
+function syncAdminCompanionModulesUI() {
+  if (!state.activeMatterCode) return;
+  const mods = matterModules();
+  const holdOn = mods.hold?.enabled !== false;
+  const tlOn = mods.timeline?.enabled !== false;
+  if ($('admin-hold-toggle')) $('admin-hold-toggle').checked = holdOn;
+  if ($('admin-tl-toggle')) $('admin-tl-toggle').checked = tlOn;
+  setModuleBadge('admin-hold-status-badge', holdOn);
+  setModuleBadge('admin-tl-status-badge', tlOn);
+  renderMembersTable();
+}
+
+$('admin-hold-toggle')?.addEventListener('change', async (e) => {
+  await setCompanionModuleEnabled('hold', e.target.checked);
   syncAdminCompanionModulesUI();
+  if ($('admin-settings-msg')) $('admin-settings-msg').textContent = e.target.checked ? 'tracer Hold is on for this matter.' : 'tracer Hold is off for this matter.';
 });
-$('admin-tl-toggle')?.addEventListener('change', (e) => {
-  setCompanionModuleEnabled('timeline', e.target.checked);
+$('admin-tl-toggle')?.addEventListener('change', async (e) => {
+  await setCompanionModuleEnabled('timeline', e.target.checked);
   syncAdminCompanionModulesUI();
+  if ($('admin-settings-msg')) $('admin-settings-msg').textContent = e.target.checked ? 'tracer Timeline is on for this matter.' : 'tracer Timeline is off for this matter.';
 });
 
 $('admin-hl-toggle')?.addEventListener('change', (e) => {
@@ -6474,8 +6703,8 @@ $('admin-hl-toggle')?.addEventListener('change', (e) => {
   const msg = $('admin-settings-msg');
   if (msg) {
     msg.textContent = cfg.enabled
-      ? `Persistent Term Highlighting enabled for Matter #${state.activeMatterCode}. Click "Configure & Run Sets..." to execute highlighting parameters.`
-      : `Persistent Term Highlighting disabled for Matter #${state.activeMatterCode}.`;
+      ? 'Term highlighting is on. Open "Keyword sets…" to choose terms and run it.'
+      : 'Term highlighting is off.';
   }
 });
 
@@ -6545,49 +6774,6 @@ function renderHlSetsEditor() {
     renderHlSetsEditor();
   }));
 }
-
-$('perm-member-select')?.addEventListener('change', () => {
-  const email = $('perm-member-select').value;
-  const mem = (state._lastMatterMembers || []).find((m) => m.email === email);
-  if (!mem) return;
-  if ($('mem-view')) $('mem-view').checked = mem.can_view !== false;
-  if ($('mem-code')) $('mem-code').checked = Boolean(mem.can_code);
-  if ($('mem-redact')) $('mem-redact').checked = Boolean(mem.can_redact);
-  if ($('mem-pdf')) $('mem-pdf').checked = Boolean(mem.can_export_pdf);
-  if ($('mem-admin')) $('mem-admin').checked = Boolean(mem.is_matter_admin);
-});
-
-$('perm-save-member-btn')?.addEventListener('click', async () => {
-  const email = $('perm-member-select')?.value;
-  const st = $('perm-save-status');
-  if (!email) {
-    if (st) st.textContent = 'Select a user above first to update their permissions.';
-    return;
-  }
-  const mem = (state._lastMatterMembers || []).find((m) => m.email === email);
-  if (!mem) return;
-  try {
-    await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/members`, {
-      method: 'POST',
-      body: JSON.stringify({
-        email: mem.email,
-        display_name: mem.display_name || mem.email,
-        organization: mem.organization || '',
-        role: mem.role || 'Senior Associate',
-        ticket_id: mem.ticket_id || '',
-        can_view: Boolean($('mem-view')?.checked),
-        can_code: Boolean($('mem-code')?.checked),
-        can_redact: Boolean($('mem-redact')?.checked),
-        can_export_pdf: Boolean($('mem-pdf')?.checked),
-        is_matter_admin: Boolean($('mem-admin')?.checked),
-      }),
-    });
-    if (st) st.textContent = `Updated permissions for ${mem.display_name || mem.email}.`;
-    await loadMatterMembers();
-  } catch (err) {
-    if (st) st.textContent = `Failed to update permissions: ${err.message || err}`;
-  }
-});
 
 function openHighlightConfigModal() {
   _hlDraftCfg = JSON.parse(JSON.stringify(getMatterHighlightConfig()));
@@ -6825,13 +7011,13 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
     $('hl-pop-text')?.addEventListener('change', (e) => {
       const c = getMatterHighlightConfig();
       c.applyInText = e.target.checked;
-      saveMatterHighlightConfig(c);
+      saveMatterHighlightConfig(c, null, { localOnly: true });
       applyHighlightsToDocViewer();
     });
     $('hl-pop-native')?.addEventListener('change', (e) => {
       const c = getMatterHighlightConfig();
       c.applyInNative = e.target.checked;
-      saveMatterHighlightConfig(c);
+      saveMatterHighlightConfig(c, null, { localOnly: true });
       applyHighlightsToDocViewer();
     });
     $('hl-jump-prev')?.addEventListener('click', () => jumpViewerMark('mark.tracer-phl', -1));
@@ -6840,7 +7026,7 @@ function refreshViewerHighlightsUI(perSetCounts = {}) {
       cb.addEventListener('change', () => {
         const c = getMatterHighlightConfig();
         c.sets[Number(cb.dataset.popHlIdx)].enabled = cb.checked;
-        saveMatterHighlightConfig(c);
+        saveMatterHighlightConfig(c, null, { localOnly: true });
         applyHighlightsToDocViewer();
       });
     });
@@ -9528,45 +9714,6 @@ function renderBatchDashboardModal() {
 $('open-batch-dash-modal')?.addEventListener('click', () => { renderBatchDashboardModal(); $('batch-dash-modal')?.classList.remove('hidden'); });
 $('close-batch-dash-modal')?.addEventListener('click', () => $('batch-dash-modal')?.classList.add('hidden'));
 
-// ===== GRANULAR OBJECT-LEVEL SECURITY MATRIX (MATTER ADMIN) =====
-const DEFAULT_OBJ_SEC = [
-  { id: 'saved_folders', name: 'Saved Search Folders (Shared)', admin: true, assoc: true, reviewer: true },
-  { id: 'markup_primary', name: 'Markup Set: Primary Redactions', admin: true, assoc: true, reviewer: true },
-  { id: 'markup_aeo', name: 'Markup Set: Attorney-Eyes-Only (AEO)', admin: true, assoc: true, reviewer: false },
-  { id: 'prod_sets', name: 'Production Sets & Load File Export', admin: true, assoc: true, reviewer: false },
-  { id: 'phs_config', name: 'Persistent Highlight Set Configuration', admin: true, assoc: false, reviewer: false },
-];
-
-function renderObjectSecurityMatrix() {
-  const tbody = $('admin-obj-sec-tbody');
-  if (!tbody) return;
-  const key = `tracer_obj_sec_${state.activeMatterCode || 'default'}`;
-  let rows = DEFAULT_OBJ_SEC;
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) || 'null');
-    if (Array.isArray(saved) && saved.length) rows = saved;
-  } catch {}
-  tbody.innerHTML = rows
-    .map(
-      (r, idx) => `<tr>
-        <td><strong>${r.name}</strong></td>
-        <td><input type="checkbox" data-os-idx="${idx}" data-os-role="admin" ${r.admin ? 'checked' : ''} disabled style="width:auto;" /></td>
-        <td><input type="checkbox" data-os-idx="${idx}" data-os-role="assoc" ${r.assoc ? 'checked' : ''} style="width:auto;cursor:pointer;" /></td>
-        <td><input type="checkbox" data-os-idx="${idx}" data-os-role="reviewer" ${r.reviewer ? 'checked' : ''} style="width:auto;cursor:pointer;" /></td>
-      </tr>`
-    )
-    .join('');
-  tbody.querySelectorAll('input[data-os-idx]:not(:disabled)').forEach((cb) => {
-    cb.addEventListener('change', () => {
-      rows[Number(cb.dataset.osIdx)][cb.dataset.osRole] = cb.checked;
-      try { localStorage.setItem(key, JSON.stringify(rows)); } catch {}
-    });
-  });
-}
-renderObjectSecurityMatrix();
-document.querySelector('[data-asub="settings"]')?.addEventListener('click', renderObjectSecurityMatrix);
-
-
 // ===== RECOMMIND AXCELERATE SIGNATURE SUITE (PHRASE CLOUD, COMM MAP, TIMELINE, REDLINE DIFF, EXCLUDE FACETS) =====
 function openRedlineDiffModal(docA, docB) {
   if (!docA || !docB) return;
@@ -10537,343 +10684,108 @@ window.addEventListener('keydown', (e) => {
   else if (e.key.toLowerCase() === 'f') { $('iqc-flag-btn')?.click(); }
 });
 
-// ===== SURGICAL SINGLE / SMALL-BATCH DOCUMENT PURGE UTILITY (AUDITED) =====
-function getPurgeAuditLog() {
-  try {
-    const raw = localStorage.getItem(`tracer_purge_audit_${state.activeMatterCode || 'default'}`);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return [];
-}
+// ===== DOCUMENT PURGE (server-side, ticket-gated, append-only audit) =====
+const PURGE_SCOPE_LABELS = {
+  all: 'Whole document',
+  text: 'Text only',
+  image: 'Images only',
+  'text+image': 'Text and images',
+  native: 'Native file only',
+};
 
-function renderPurgeAuditTable() {
+async function renderPurgeAuditTable() {
   const wrap = $('admin-purge-audit-wrap');
-  if (!wrap) return;
-  const log = getPurgeAuditLog();
+  if (!wrap || !state.activeMatterCode) return;
+  let log = [];
+  try {
+    log = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/purge-audit`);
+  } catch (err) {
+    wrap.innerHTML = `<p class="muted" style="padding:8px;">${directoryText(err.message || String(err))}</p>`;
+    return;
+  }
+  state.purgeAudit = Array.isArray(log) ? log : [];
   wrap.innerHTML = `
-    <table class="data-table compact-table" style="font-size:11.5px;">
-      <thead><tr><th>Timestamp</th><th>Admin User</th><th>Desk Ticket</th><th>Scope</th><th>Purged Control #s</th><th>Reason</th></tr></thead>
+    <table class="data-table compact-table">
+      <thead><tr><th>When</th><th>By</th><th>Ticket</th><th>Deleted</th><th>Document</th><th>Reason</th><th>Result</th></tr></thead>
       <tbody>
-        ${log.length ? log.map((e) => `
+        ${state.purgeAudit.length ? state.purgeAudit.map((e) => `
           <tr>
-            <td style="white-space:nowrap;">${e.date} <span class="muted">${e.time}</span></td>
-            <td><strong>${(e.adminEmail || '').replace(/</g, '&lt;')}</strong> <span class="muted">(${(e.adminRole || '').replace(/</g, '&lt;')})</span></td>
-            <td><code>${(e.ticketId || '').replace(/</g, '&lt;')}</code></td>
-            <td><span class="badge badge-warn" style="font-size:10px;">${(e.scopeLabel || 'Entire Document').replace(/</g, '&lt;')}</span></td>
-            <td><code>${(e.controls || []).join(', ').replace(/</g, '&lt;')}</code> <span class="muted">(${(e.controls || []).length})</span></td>
-            <td>${(e.reason || '').replace(/</g, '&lt;')}</td>
-          </tr>
-        `).join('') : '<tr><td colspan="6" class="muted" style="text-align:center;padding:8px;">No document deletions logged for this matter.</td></tr>'}
+            <td style="white-space:nowrap;">${directoryText(new Date(e.purged_at).toLocaleString())}</td>
+            <td>${directoryText(e.purged_by)}</td>
+            <td><code>${directoryText(e.ticket_id)}</code></td>
+            <td><span class="badge badge-warn">${directoryText(PURGE_SCOPE_LABELS[e.scope] || e.scope)}</span></td>
+            <td><code>${directoryText(e.control_number || e.doc_id)}</code><div class="muted admin-cell-sub">${directoryText(e.filename)}</div></td>
+            <td>${directoryText(e.reason)}</td>
+            <td class="muted">${directoryText(e.outcome)}</td>
+          </tr>`).join('') : '<tr><td colspan="7" class="muted" style="text-align:center;padding:10px;">No documents have been purged from this matter.</td></tr>'}
       </tbody>
     </table>
   `;
 }
 
 $('admin-purge-load-sel')?.addEventListener('click', () => {
-  const selIds = Array.from(state.selectedDocIds || []);
-  const ctrls = (state.docs || [])
-    .filter((d) => selIds.includes(d.doc_id))
-    .map((d) => d.control_number || d.doc_id);
+  const selIds = new Set(state.selectedDocIds || []);
+  const ctrls = (state.docs || []).filter((d) => selIds.has(d.doc_id)).map((d) => d.control_number || d.doc_id);
   const ta = $('admin-purge-ctrl-input');
   if (ta) ta.value = ctrls.join(', ');
   const st = $('admin-purge-status');
-  if (st) st.textContent = ctrls.length ? `Loaded ${ctrls.length} selected document(s) from Review Grid.` : 'No documents currently checked in Review Grid.';
+  if (st) st.textContent = ctrls.length ? `Loaded ${ctrls.length} checked document(s) from Review.` : 'No documents are checked in Review.';
 });
 
-$('admin-purge-exec-btn')?.addEventListener('click', () => {
-  const rawCtrls = ($('admin-purge-ctrl-input')?.value || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+$('admin-purge-exec-btn')?.addEventListener('click', async () => {
+  const ctrls = ($('admin-purge-ctrl-input')?.value || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
   const scope = $('admin-purge-scope')?.value || 'all';
-  const scopeLabels = {
-    all: 'Entire Document',
-    text: 'Rendered Text / OCR Only',
-    image: 'Rendered Image Only',
-    'text+image': 'Rendered Text & Image Only',
-    native: 'Native File Only',
-    metadata: 'Metadata Overlay Only',
-  };
-  const scopeLabel = scopeLabels[scope] || 'Entire Document';
   const ticketId = ($('admin-purge-ticket-input')?.value || '').trim();
   const reason = ($('admin-purge-reason-input')?.value || '').trim();
   const st = $('admin-purge-status');
-  if (!rawCtrls.length || !ticketId || !reason) {
-    if (st) st.textContent = 'Required: enter Control Number(s), Desk Ticket ID, and Deletion Reason.';
+  if (!ctrls.length || !ticketId || !reason) {
+    st.textContent = 'Enter control numbers, a Desk ticket and a reason.';
     return;
   }
-  const targetSet = new Set(rawCtrls.map((c) => c.toLowerCase()));
-  let affected = 0;
-  if (scope === 'all') {
-    const before = (state.docs || []).length;
-    const keepFn = (d) => !targetSet.has(String(d.control_number || '').toLowerCase()) && !targetSet.has(String(d.doc_id || '').toLowerCase());
-    state.docs = (state.docs || []).filter(keepFn);
-    if (Array.isArray(state.allDocs)) state.allDocs = state.allDocs.filter(keepFn);
-    affected = before - state.docs.length;
-  } else {
-    (state.docs || []).forEach((d) => {
-      if (targetSet.has(String(d.control_number || '').toLowerCase()) || targetSet.has(String(d.doc_id || '').toLowerCase())) {
-        affected++;
-        if (scope === 'text' || scope === 'text+image') {
-          d.text_preview = '';
-          d.extracted_text = '';
-        }
-        if (scope === 'image' || scope === 'text+image') {
-          d.rendered_image_purged = true;
-          Object.keys(_iqcStatus).forEach((k) => {
-            if (_iqcStatus[k]?.customImageUrl) delete _iqcStatus[k].customImageUrl;
-          });
-        }
-        if (scope === 'native') {
-          d.native_purged = true;
-          d.file_path = '';
-        }
-        if (scope === 'metadata') {
-          d.custodian = '';
-          d.subject = '';
-          d.metadata_overlay_purged = true;
-        }
-      }
-    });
+  const typed = await tracerInAppPrompt(
+    `Permanently delete "${PURGE_SCOPE_LABELS[scope]}" for ${ctrls.length} document(s) on Matter #${state.activeMatterCode}? This cannot be undone. Type PURGE to confirm.`,
+    ''
+  );
+  if (typed === null) return;
+  if (typed.trim().toUpperCase() !== 'PURGE') {
+    st.textContent = 'Nothing was deleted: type PURGE to confirm.';
+    return;
   }
-  const now = new Date();
-  const log = getPurgeAuditLog();
-  log.unshift({
-    ts: now.toISOString(),
-    date: now.toLocaleDateString(),
-    time: now.toLocaleTimeString(),
-    adminEmail: state.user?.email || 'admin@tracer.local',
-    adminRole: state.user?.role || 'Admin',
-    ticketId,
-    scope,
-    scopeLabel,
-    controls: rawCtrls,
-    removedCount: affected,
-    reason,
-  });
+  const btn = $('admin-purge-exec-btn');
+  btn.disabled = true;
+  st.textContent = 'Purging…';
   try {
-    localStorage.setItem(`tracer_purge_audit_${state.activeMatterCode || 'default'}`, JSON.stringify(log));
-  } catch {}
-  if ($('admin-purge-ctrl-input')) $('admin-purge-ctrl-input').value = '';
-  if (st) st.textContent = `Purged [${scopeLabel}] on ${affected} matching document(s) under ${ticketId} — logged to immutable Deletion Audit Trail.`;
-  renderPurgeAuditTable();
-  renderDocs();
+    const res = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/purge`, {
+      method: 'POST',
+      body: JSON.stringify({ control_numbers: ctrls, scope, ticket_id: ticketId, reason }),
+    });
+    const done = res.purged?.length || 0;
+    const missing = res.not_found || [];
+    st.textContent = `Purged ${done} document(s) under ${ticketId}.` +
+      (missing.length ? ` Not found in this matter: ${missing.join(', ')}.` : '');
+    if (done) $('admin-purge-ctrl-input').value = missing.join(', ');
+    await renderPurgeAuditTable();
+    await loadDocuments();
+  } catch (err) {
+    st.textContent = err.message || String(err);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
-$('admin-purge-export-audit')?.addEventListener('click', () => {
-  const log = getPurgeAuditLog();
+$('admin-purge-export-audit')?.addEventListener('click', async () => {
+  await renderPurgeAuditTable();
+  const log = state.purgeAudit || [];
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['Date', 'Time', 'Admin Email', 'Role', 'Desk Ticket', 'Purged Control Numbers', 'Reason'].map(esc).join(',')];
-  log.forEach((e) => lines.push([e.date, e.time, e.adminEmail, e.adminRole, e.ticketId, (e.controls || []).join('; '), e.reason].map(esc).join(',')));
+  const lines = [['Purged at', 'Purged by', 'Desk ticket', 'Scope', 'Control number', 'Document ID', 'File name', 'SHA-256', 'Reason', 'Result'].map(esc).join(',')];
+  log.forEach((e) => lines.push([e.purged_at, e.purged_by, e.ticket_id, e.scope, e.control_number, e.doc_id, e.filename, e.sha256, e.reason, e.outcome].map(esc).join(',')));
   const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `tracer_deletion_audit_${state.activeMatterCode || 'matter'}.csv`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
-setTimeout(renderPurgeAuditTable, 900);
-
-// ===== DYNAMIC USER PROVISIONING, ROLE PRESETS & EMAIL ONBOARDING STUDIO =====
-const IAM_ROLE_PRESETS = {
-  'Super Admin': { view: true, code: true, redact: true, pdf: true, admin: true, hint: 'Full platform & all-matter administrative control' },
-  'Lead Counsel (Matter Admin)': { view: true, code: true, redact: true, pdf: true, admin: true, hint: 'Matter Admin: full review, redactions, productions & settings' },
-  'Project Manager': { view: true, code: true, redact: true, pdf: true, admin: true, hint: 'Manages ingestion, batches, QC & productions' },
-  'Litigation Support': { view: true, code: true, redact: true, pdf: true, admin: true, hint: 'Full ingestion, overlays, imaging & export permissions' },
-  'Senior Associate': { view: true, code: true, redact: true, pdf: true, admin: false, hint: 'Full review, coding, redactions & PDF export' },
-  'Contract Reviewer': { view: true, code: true, redact: false, pdf: false, admin: false, hint: 'First-pass review & coding only (no redactions/exports)' },
-  'Paralegal': { view: true, code: true, redact: false, pdf: true, admin: false, hint: 'Review, coding & PDF export' },
-  'External Counsel (Read-Only)': { view: true, code: false, redact: false, pdf: true, admin: false, hint: 'Read-only document access & PDF export' },
-};
-
-function generateStrongPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
-  let out = '';
-  for (let i = 0; i < 16; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
-}
-
-$('mem-role')?.addEventListener('change', (e) => {
-  const preset = IAM_ROLE_PRESETS[e.target.value];
-  if (!preset) return;
-  if ($('mem-view')) $('mem-view').checked = preset.view;
-  if ($('mem-code')) $('mem-code').checked = preset.code;
-  if ($('mem-redact')) $('mem-redact').checked = preset.redact;
-  if ($('mem-pdf')) $('mem-pdf').checked = preset.pdf;
-  if ($('mem-admin')) $('mem-admin').checked = preset.admin;
-  if ($('mem-role-hint')) $('mem-role-hint').textContent = preset.hint;
-});
-
-$('mem-onboard-mode')?.addEventListener('change', (e) => {
-  const wrap = $('mem-temp-pw-wrap');
-  if (!wrap) return;
-  const isTemp = e.target.value === 'temp';
-  wrap.classList.toggle('hidden', !isTemp);
-  if (isTemp && $('mem-temp-pw') && !$('mem-temp-pw').value) {
-    $('mem-temp-pw').value = generateStrongPassword();
-  }
-});
-
-$('mem-gen-pw-btn')?.addEventListener('click', () => {
-  if ($('mem-temp-pw')) $('mem-temp-pw').value = generateStrongPassword();
-});
-
-function buildOnboardingEmailHtml({ type, email, name, role, org, mode, tempPw, requireMfa, forceReset }) {
-  const origin = window.location.origin;
-  const matter = state.activeMatterCode ? `Matter #${state.activeMatterCode}` : 'tracer Discovery';
-  const token = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
-  if (type === 'Password Reset') {
-    return {
-      subject: `[tracer Discovery] Password Reset Request for ${email}`,
-      html: `
-        <div style="font-size:12.5px;">
-          <div><strong>To:</strong> ${email}</div>
-          <div><strong>Subject:</strong> [tracer Discovery] Password Reset Request</div>
-          <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
-          <p>Hello,</p>
-          <p>An administrator initiated a password reset for your <strong>tracer Discovery</strong> account (<code>${email}</code>).</p>
-          <p><strong>Reset Link (expires in 24 hours):</strong><br/><code>${origin}/?reset_token=${token}&amp;email=${encodeURIComponent(email)}</code></p>
-          <p class="muted" style="font-size:11.5px;">If you did not request this reset, contact your Matter Administrator immediately.</p>
-        </div>`,
-    };
-  }
-  if (type === 'MFA Reset') {
-    return {
-      subject: `[tracer Discovery] MFA / 2FA Re-Enrollment Required`,
-      html: `
-        <div style="font-size:12.5px;">
-          <div><strong>To:</strong> ${email}</div>
-          <div><strong>Subject:</strong> [tracer Discovery] MFA / 2FA Re-Enrollment Required</div>
-          <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
-          <p>Your Multi-Factor Authentication (MFA) device binding has been reset by an administrator. You will be prompted to enroll a new Authenticator app on your next sign-in at <code>${origin}</code>.</p>
-        </div>`,
-    };
-  }
-  const credBlock = mode === 'temp'
-    ? `<p><strong>Temporary Password:</strong> <code>${tempPw || generateStrongPassword()}</code>${forceReset ? ' <em>(you will be required to change this on first sign-in)</em>' : ''}</p>`
-    : `<p><strong>Activate &amp; Set Password Link (expires in 72 hours):</strong><br/><code>${origin}/?invite_token=${token}&amp;email=${encodeURIComponent(email)}</code></p>`;
-  return {
-    subject: `Your tracer Discovery Account Has Been Created — ${matter}`,
-    html: `
-      <div style="font-size:12.5px;">
-        <div><strong>To:</strong> ${name || email} &lt;${email}&gt;</div>
-        <div><strong>Subject:</strong> Your tracer Discovery Account Has Been Created — ${matter}</div>
-        <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
-        <p>Welcome to <strong>tracer Discovery</strong>, ${name || 'Team Member'}!</p>
-        <p>Your account has been provisioned${org ? ` for <strong>${org}</strong>` : ''} with the role <strong>${role || 'Reviewer'}</strong> on <strong>${matter}</strong>.</p>
-        <p><strong>Portal URL:</strong> <code>${origin}</code></p>
-        ${credBlock}
-        ${requireMfa ? '<p><strong>Security Policy:</strong> Multi-Factor Authentication (MFA) enrollment is required on first login.</p>' : ''}
-      </div>`,
-  };
-}
-
-function getIamEmailLog() {
-  try {
-    const raw = localStorage.getItem('tracer_iam_email_log');
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return [];
-}
-
-function logIamEmail({ type, email, name, role, org, mode, tempPw, requireMfa, forceReset }) {
-  const built = buildOnboardingEmailHtml({ type, email, name, role, org, mode, tempPw, requireMfa, forceReset });
-  const now = new Date();
-  const log = getIamEmailLog();
-  log.unshift({
-    id: `eml-${Date.now()}`,
-    date: now.toLocaleDateString(),
-    time: now.toLocaleTimeString(),
-    type,
-    email,
-    subject: built.subject,
-    html: built.html,
-    status: 'Queued / Sent',
-    by: state.user?.email || 'admin@tracer.local',
-  });
-  try {
-    localStorage.setItem('tracer_iam_email_log', JSON.stringify(log.slice(0, 100)));
-  } catch {}
-  renderIamEmailLog();
-}
-
-function renderIamEmailLog() {
-  const wrap = $('iam-email-log-wrap');
-  if (!wrap) return;
-  const log = getIamEmailLog();
-  wrap.innerHTML = `
-    <table class="data-table compact-table" style="font-size:11.5px;">
-      <thead><tr><th>Date &amp; Time</th><th>Recipient</th><th>Type</th><th>Subject</th><th>Status</th><th>Action</th></tr></thead>
-      <tbody>
-        ${log.length ? log.map((e, i) => `
-          <tr>
-            <td style="white-space:nowrap;">${e.date} <span class="muted">${e.time}</span></td>
-            <td><strong>${(e.email || '').replace(/</g, '&lt;')}</strong></td>
-            <td><span class="badge badge-open" style="font-size:10px;">${(e.type || '').replace(/</g, '&lt;')}</span></td>
-            <td>${(e.subject || '').replace(/</g, '&lt;')}</td>
-            <td><span class="badge badge-ok" style="font-size:10px;">${e.status}</span></td>
-            <td><button type="button" class="btn-link iam-preview-log-btn" data-idx="${i}" style="font-size:11px;padding:0;">Preview</button></td>
-          </tr>
-        `).join('') : '<tr><td colspan="6" class="muted" style="text-align:center;padding:8px;">No account onboarding or password reset emails dispatched yet.</td></tr>'}
-      </tbody>
-    </table>
-  `;
-  wrap.querySelectorAll('.iam-preview-log-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const entry = getIamEmailLog()[Number(btn.dataset.idx)];
-      if (!entry) return;
-      if ($('mem-email-preview-body')) $('mem-email-preview-body').innerHTML = entry.html;
-      $('mem-email-preview-box')?.classList.remove('hidden');
-    });
-  });
-}
-
-$('mem-preview-email-btn')?.addEventListener('click', () => {
-  const built = buildOnboardingEmailHtml({
-    type: 'Welcome / Account Created',
-    email: ($('mem-email')?.value || 'new.user@lawfirm.example').trim(),
-    name: ($('mem-name')?.value || 'New User').trim(),
-    role: $('mem-role')?.value || 'Senior Associate',
-    org: ($('mem-org')?.value || '').trim(),
-    mode: $('mem-onboard-mode')?.value || 'invite',
-    tempPw: $('mem-temp-pw')?.value || '',
-    requireMfa: Boolean($('mem-require-mfa')?.checked),
-    forceReset: Boolean($('mem-force-reset')?.checked),
-  });
-  if ($('mem-email-preview-body')) $('mem-email-preview-body').innerHTML = built.html;
-  $('mem-email-preview-box')?.classList.remove('hidden');
-});
-$('mem-close-preview-btn')?.addEventListener('click', () => $('mem-email-preview-box')?.classList.add('hidden'));
-
-$('member-form')?.addEventListener('submit', () => {
-  if (!$('mem-send-welcome')?.checked) return;
-  const email = ($('mem-email')?.value || '').trim();
-  if (!email) return;
-  logIamEmail({
-    type: 'Welcome / Account Created',
-    email,
-    name: ($('mem-name')?.value || '').trim(),
-    role: $('mem-role')?.value || 'Senior Associate',
-    org: ($('mem-org')?.value || '').trim(),
-    mode: $('mem-onboard-mode')?.value || 'invite',
-    tempPw: $('mem-temp-pw')?.value || '',
-    requireMfa: Boolean($('mem-require-mfa')?.checked),
-    forceReset: Boolean($('mem-force-reset')?.checked),
-  });
-});
-
-$('iam-send-reset-btn')?.addEventListener('click', () => {
-  const email = ($('iam-reset-email-input')?.value || '').trim();
-  if (!email) return;
-  logIamEmail({ type: 'Password Reset', email });
-});
-$('iam-resend-welcome-btn')?.addEventListener('click', () => {
-  const email = ($('iam-reset-email-input')?.value || '').trim();
-  if (!email) return;
-  logIamEmail({ type: 'Welcome / Account Created', email, mode: 'invite', requireMfa: true, forceReset: true });
-});
-$('iam-reset-mfa-btn')?.addEventListener('click', () => {
-  const email = ($('iam-reset-email-input')?.value || '').trim();
-  if (!email) return;
-  logIamEmail({ type: 'MFA Reset', email });
-});
-setTimeout(renderIamEmailLog, 950);
 
 // ===== CLICKABLE ERROR CODE DIAGNOSTIC POPUP =====
 const ERROR_CODE_DOCS = {
@@ -11755,10 +11667,11 @@ $('ovl-run-job-btn')?.addEventListener('click', async () => {
 
 // ===== TAG TREE & CONDITIONAL LOGIC STUDIO =====
 function loadTagLogicRules() {
-  try { return JSON.parse(localStorage.getItem(`tracer_tag_rules_${state.activeMatterCode || 'global'}`) || '[]'); } catch { return []; }
+  const rules = matterSettingGet('tag_rules', []);
+  return Array.isArray(rules) ? rules : [];
 }
 function saveTagLogicRules(rules) {
-  try { localStorage.setItem(`tracer_tag_rules_${state.activeMatterCode || 'global'}`, JSON.stringify(rules)); } catch {}
+  matterSettingSet('tag_rules', rules);
 }
 function populateTagLogicDropdowns() {
   const ifSel = $('ts-rule-if');
