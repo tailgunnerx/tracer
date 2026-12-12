@@ -2217,6 +2217,9 @@ async fn put_matter_setting(
 
 #[derive(Debug, Deserialize)]
 struct PurgeRequest {
+    #[serde(default)]
+    doc_ids: Vec<String>,
+    #[serde(default)]
     control_numbers: Vec<String>,
     scope: String,
     ticket_id: String,
@@ -2263,7 +2266,12 @@ async fn purge_matter_documents(
     }
     let operator = claims.email.clone();
     let result = run_blocking(&state, move |e| {
-        e.purge_documents(&matter_code, &req.control_numbers, scope, &req.ticket_id, &req.reason, &operator)
+        let by_id = !req.doc_ids.is_empty();
+        if by_id && !req.control_numbers.is_empty() {
+            return Err(anyhow::anyhow!("Choose checked IDs or control numbers, not both."));
+        }
+        let ids = if by_id { &req.doc_ids } else { &req.control_numbers };
+        e.purge_documents(&matter_code, ids, by_id, scope, &req.ticket_id, &req.reason, &operator)
     })
     .await;
     match result {
@@ -2272,7 +2280,13 @@ async fn purge_matter_documents(
     }
 }
 
+#[derive(Deserialize)]
+struct PurgePage {
+    before: Option<i64>,
+}
+
 async fn list_purge_audit(
+    Query(page): Query<PurgePage>,
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
     AxumPath(matter_code): AxumPath<String>,
@@ -2284,7 +2298,7 @@ async fn list_purge_audit(
     if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::ManageUsers) {
         return resp;
     }
-    match run_blocking(&state, move |e| e.purge_audit(&matter_code, 1000)).await {
+    match run_blocking(&state, move |e| e.purge_audit_before(&matter_code, 1000, page.before)).await {
         Ok(list) => Json(list).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
