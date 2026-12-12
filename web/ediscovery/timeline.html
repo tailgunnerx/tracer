@@ -7,6 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/pdf-viewer.css?v=20261211-pdf1" />
+  <script src="/pdf-viewer.js?v=20261211-pdf1"></script>
   <style>
     :root {
       --bg: #f8f9fb;
@@ -1091,6 +1093,7 @@
       }
     });
 
+    let exhibitPreviewSeq = 0;
     async function previewExhibit(exhibitId) {
       const exh = _matterExhibits.find((x) => x.id === exhibitId);
       if (!exh) { showToast('Exhibit not found in this matter vault.'); return; }
@@ -1102,9 +1105,24 @@
       dl.href = fileUrl;
       dl.download = exh.filename;
       const body = $('preview-exh-body');
+      const seq = ++exhibitPreviewSeq;
+      $('exhibit-preview-modal').classList.remove('hidden');
       const ct = String(exh.content_type || '').toLowerCase();
       if (ct.includes('pdf')) {
-        body.innerHTML = `<iframe src="${fileUrl}" style="width:100%;height:520px;border:none;background:#fff;"></iframe>`;
+        // Drawn by tracer's own viewer, not the browser's PDF viewer or an Adobe plugin, whose
+        // comment and markup tools would work outside tracer and leave no record.
+        body.innerHTML = `<div style="padding:20px;color:#64748b;">Loading PDF exhibit...</div>`;
+        try {
+          if (!window.TracerPdfViewer) throw new Error('the PDF viewer did not load; reload the page');
+          const r = await fetch(fileUrl);
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const buf = await r.arrayBuffer();
+          if (seq !== exhibitPreviewSeq) return;
+          await window.TracerPdfViewer.mount(body, buf, { height: '520px' });
+        } catch (err) {
+          if (seq !== exhibitPreviewSeq) return;
+          body.innerHTML = `<div style="padding:20px;color:#991b1b;">Could not show this PDF exhibit: ${escHtml(err.message || String(err))}</div>`;
+        }
       } else if (ct.startsWith('image/')) {
         body.innerHTML = `<img src="${fileUrl}" alt="${escHtml(exh.title)}" style="max-width:100%;max-height:520px;object-fit:contain;padding:12px;" />`;
       } else if (ct.startsWith('text/')) {
@@ -1112,14 +1130,15 @@
         try {
           const r = await fetch(fileUrl);
           const txt = await r.text();
+          if (seq !== exhibitPreviewSeq) return;
           body.innerHTML = `<pre style="margin:0;padding:18px;width:100%;max-height:520px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;color:#0f172a;background:#fff;white-space:pre-wrap;">${escHtml(txt)}</pre>`;
         } catch {
+          if (seq !== exhibitPreviewSeq) return;
           body.innerHTML = `<div style="padding:24px;color:#dc2626;">Could not load exhibit preview. Use Download Copy above.</div>`;
         }
       } else {
         body.innerHTML = `<div style="padding:36px;text-align:center;color:#475569;"><div style="font-weight:700;margin-bottom:6px;">${escHtml(exh.filename)}</div><div style="font-size:12.5px;margin-bottom:14px;">Inline preview is unavailable for this file type.</div><a href="${fileUrl}" download="${escHtml(exh.filename)}" class="btn btn-primary btn-sm" style="text-decoration:none;">Download Exhibit File</a></div>`;
       }
-      $('exhibit-preview-modal').classList.remove('hidden');
     }
 
     async function deleteExhibit(exhibitId) {
