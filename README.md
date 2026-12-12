@@ -2,6 +2,8 @@
 
 **Tracer** is a modern, open-source Rust **eDiscovery & Legal Operations Suite** built for law firms, corporate legal departments, and litigation support teams. Engineered on Rust, SQLite, and Tantivy, Tracer delivers a fast, self-hostable alternative to legacy review platforms with strict gateway isolation, full-text search, native multi-format review, redactions, productions, legal holds, chronology building, ticketing, and secure file transfers.
 
+![The Tracer Workspace Hub: Desk, Discovery, Drop, Hold and Timeline](docs/screenshots/workspace-hub.png)
+
 ---
 
 ## Platform Suite & Architecture
