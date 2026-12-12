@@ -1250,7 +1250,7 @@ impl VaultEngine {
                 &opts.matter_code,
                 filename,
                 "CORRUPT_ARCHIVE",
-                "Maximum archive recursion depth exceeded (possible zip bomb).",
+                "Maximum archive recursion depth exceeded (deeply nested archives).",
                 "depth > 6 safeguard triggered",
             )?;
             return Ok(());
@@ -1800,7 +1800,7 @@ impl VaultEngine {
             if entry.is_dir() {
                 continue;
             }
-            let entry_name = format!("{archive_name}::{}", entry.name());
+            let entry_name = format!("{archive_name}::{}", zip_entry_name(&entry));
             let buf = match read_member_within_budget(&mut entry, counters) {
                 Ok(Some(buf)) => buf,
                 Ok(None) => {
@@ -4461,7 +4461,7 @@ impl VaultEngine {
     }
 }
 
-/// Cap on bytes expanded out of archives in one ingestion batch, so a small "zip bomb" cannot
+/// Cap on bytes expanded out of archives in one ingestion batch, so a small, highly compressed archive cannot
 /// exhaust memory. Override with `TRACER_MAX_EXPANDED_BYTES`; default 8 GiB.
 fn max_expanded_bytes() -> u64 {
     std::env::var("TRACER_MAX_EXPANDED_BYTES")
@@ -4869,6 +4869,20 @@ fn strip_rtf_to_plain_text(rtf: &str) -> String {
     out.trim().to_string()
 }
 
+/// Most text read from any single XML part of an Office/OpenDocument file.
+const OFFICE_XML_PART_LIMIT: u64 = 64 * 1024 * 1024;
+/// Most text read across all XML parts of one Office/OpenDocument file.
+const OFFICE_XML_TOTAL_LIMIT: u64 = 256 * 1024 * 1024;
+
+/// A ZIP member's name. Names that are not valid UTF-8 are kept (lossily)
+/// rather than dropped, so the member still appears in the evidence record.
+fn zip_entry_name<R: Read + ?Sized>(entry: &zip::read::ZipFile<'_, R>) -> String {
+    match entry.name() {
+        Ok(name) => name.into_owned(),
+        Err(_) => String::from_utf8_lossy(entry.name_raw()).into_owned(),
+    }
+}
+
 fn extract_office_or_pdf_text(ext: &str, magic_type: &str, bytes: &[u8]) -> (String, &'static str) {
     // 1. PDF: run pdftotext, falling back to pdftoppm + tesseract for image-only scanned PDFs
     if ext == "pdf" || magic_type == "PDF Document" || bytes.starts_with(b"%PDF-") {
@@ -4948,17 +4962,25 @@ fn extract_office_or_pdf_text(ext: &str, magic_type: &str, bytes: &[u8]) -> (Str
     if bytes.starts_with(b"PK\x03\x04") {
         if let Ok(mut z) = zip::ZipArchive::new(Cursor::new(bytes)) {
             let mut parts = Vec::new();
+            // A crafted document can declare a tiny compressed part that expands to
+            // gigabytes when decompressed. Cap what we decompress per part and per document.
+            let mut budget = OFFICE_XML_TOTAL_LIMIT;
             for i in 0..z.len() {
-                if let Ok(mut f) = z.by_index(i) {
-                    let name = f.name().to_string();
+                if budget == 0 {
+                    break;
+                }
+                if let Ok(f) = z.by_index(i) {
+                    let name = zip_entry_name(&f);
                     if name == "word/document.xml"
                         || name == "xl/sharedStrings.xml"
                         || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"))
                         || name == "content.xml"
                     {
-                        let mut xml = String::new();
-                        if f.read_to_string(&mut xml).is_ok() {
-                            let cleaned = strip_xml_to_text(&xml);
+                        let limit = budget.min(OFFICE_XML_PART_LIMIT);
+                        let mut raw = Vec::new();
+                        if f.take(limit).read_to_end(&mut raw).is_ok() {
+                            budget = budget.saturating_sub(raw.len() as u64);
+                            let cleaned = strip_xml_to_text(&String::from_utf8_lossy(&raw));
                             if !cleaned.is_empty() {
                                 parts.push(cleaned);
                             }
@@ -5095,6 +5117,69 @@ fn extract_eml_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn zip_with(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
+        use std::io::Write;
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(method)
+                .large_file(true);
+            for (name, data) in entries {
+                zw.start_file(*name, opts).unwrap();
+                zw.write_all(data).unwrap();
+            }
+            zw.finish().unwrap();
+        }
+        cursor.into_inner()
+    }
+
+    #[test]
+    fn office_text_extraction_reads_normal_documents() {
+        let xml = b"<w:document><w:body><w:p><w:r><w:t>Privileged and confidential</w:t></w:r></w:p></w:body></w:document>";
+        let docx = zip_with(&[("word/document.xml", xml)], zip::CompressionMethod::Deflated);
+        let (text, status) = extract_office_or_pdf_text("docx", "docx", &docx);
+        assert_eq!(status, "NOT_REQUIRED");
+        assert!(text.contains("Privileged and confidential"), "got: {text:?}");
+    }
+
+    #[test]
+    fn office_text_extraction_caps_oversized_parts() {
+        // ~80 MiB of text that deflates to well under 1 MiB: a small upload that
+        // used to be read into memory in full.
+        let huge = vec![b'a'; (OFFICE_XML_PART_LIMIT + 16 * 1024 * 1024) as usize];
+        let docx = zip_with(&[("word/document.xml", &huge)], zip::CompressionMethod::Deflated);
+        assert!(docx.len() < 2 * 1024 * 1024, "fixture should be a small compressed file, was {} bytes", docx.len());
+        drop(huge);
+        let (text, status) = extract_office_or_pdf_text("docx", "docx", &docx);
+        assert_eq!(status, "NOT_REQUIRED");
+        assert!(
+            text.len() as u64 <= OFFICE_XML_PART_LIMIT,
+            "extracted {} bytes, limit is {}",
+            text.len(),
+            OFFICE_XML_PART_LIMIT
+        );
+    }
+
+    #[test]
+    fn zip_entry_names_survive_non_utf8_bytes() {
+        let mut bytes = zip_with(&[("QQQQ.txt", b"hello")], zip::CompressionMethod::Stored);
+        // Swap the ASCII name for bytes that are not valid UTF-8, in both the local
+        // header and the central directory, as some legacy archivers produce.
+        let mut i = 0;
+        while i + 4 <= bytes.len() {
+            if &bytes[i..i + 4] == b"QQQQ" {
+                bytes[i..i + 4].copy_from_slice(&[0x8e, 0xe9, 0xff, 0x81]);
+            }
+            i += 1;
+        }
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let entry = archive.by_index(0).unwrap();
+        let name = zip_entry_name(&entry);
+        assert!(name.ends_with(".txt"), "got: {name:?}");
+        assert_eq!(name.chars().count(), 8);
+    }
 
     fn temp_engine() -> VaultEngine {
         let dir = std::env::temp_dir().join(format!("tracer-engine-test-{}", Uuid::new_v4()));
