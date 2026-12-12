@@ -1586,7 +1586,7 @@ async function performLogin() {
     $('password').value = '';
     state.token = res.token;
     localStorage.setItem('tracer_desk_token', res.token);
-    await bootAuthenticated();
+    await bootAuthenticated(_deskDirectLaunch);
   } catch (err) {
     $('login-error').textContent = err.message;
     $('login-error').classList.remove('hidden');
