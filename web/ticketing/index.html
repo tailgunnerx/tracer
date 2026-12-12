@@ -7,9 +7,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261201a" />
+  <link rel="stylesheet" href="/styles.css?v=20261212-setup" />
 </head>
 <body>
+  <div id="demo-banner" class="demo-banner hidden" role="status">
+    <strong>Demo mode.</strong> Sample accounts with a public password are active, so don't load real data.
+    An administrator can turn this off in Tracer Discovery → Super Admin Panel → Switch to real use.
+  </div>
   <section id="workspace-recovery" class="login-shell hidden" aria-label="Workspace unavailable">
     <div class="login-card">
       <p role="alert">Desk could not load your workspace. Please try again.</p>
@@ -35,65 +39,61 @@
       <div id="login-form" class="login-form" role="region" aria-label="Sign in">
         <label>
           <span>Work email</span>
-          <input id="email" type="text" inputmode="email" value="pm@ops.local" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
+          <input id="email" type="text" inputmode="email" placeholder="you@yourfirm.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
         </label>
         <label>
           <span>Password</span>
-          <input id="password" type="text" class="masked-secret" value="tracer-demo" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
+          <input id="password" type="text" class="masked-secret" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
         </label>
         <div id="login-error" class="alert-error hidden"></div>
         <button id="login-submit" type="button" class="btn-primary full-width">Sign in to Tracer Desk</button>
       </div>
 
-      <div class="sample-section">
-        <div class="sample-label">Tracer staff accounts (password: <code>tracer-demo</code>)</div>
-        <div class="sample-grid">
-          <button type="button" class="sample-card" data-email="pm@ops.local">
-            <strong>Morgan Vance (@pm)</strong>
-            <span>Project Manager · Dashboard &amp; PM Reports</span>
-          </button>
-          <button type="button" class="sample-card" data-email="cpu@tracerlegal.com">
-            <strong>Maya Lin (@cpu)</strong>
-            <span>CPU Ticket Maker · Intake &amp; Scanning</span>
-          </button>
-          <button type="button" class="sample-card" data-email="cpuboss@tracerlegal.com">
-            <strong>Derek Shaw (CPU Supervisor)</strong>
-            <span>CPU Supervisor · Intake QC</span>
-          </button>
-          <button type="button" class="sample-card" data-email="bruce@tracerlegal.com">
-            <strong>Bruce Miller (@bruce)</strong>
-            <span>Accounts Receivable · Clients &amp; SOWs</span>
-          </button>
-          <button type="button" class="sample-card" data-email="disco1@tracerlegal.com">
-            <strong>Alex Rivera (@disco1)</strong>
-            <span>eDiscovery Specialist #1 · Ingest &amp; Imaging</span>
-          </button>
-          <button type="button" class="sample-card" data-email="disco2@tracerlegal.com">
-            <strong>Taylor Kim (@disco2)</strong>
-            <span>eDiscovery Specialist #2 · QA</span>
-          </button>
-          <button type="button" class="sample-card" data-email="john@tracerlegal.com">
-            <strong>John Carter (@john)</strong>
-            <span>Discovery Production Lead</span>
-          </button>
-          <button type="button" class="sample-card" data-email="coord1@tracerlegal.com">
-            <strong>Casey Morales (@coord1)</strong>
-            <span>Project Coordinator · Final Sign-Off</span>
-          </button>
-          <button type="button" class="sample-card sample-blocked" data-email="reviewer@vault.local">
-            <strong>Jordan Brooks</strong>
-            <span class="text-danger">Client Reviewer · 403 Blocked here</span>
-          </button>
-          <button type="button" class="sample-card" data-email="it@tracerlegal.com">
-            <strong>Devon Park (@IT)</strong>
-            <span>IT &amp; Systems Admin · Clients, Staff &amp; IT Desk</span>
-          </button>
-          <button type="button" class="sample-card" data-email="admin@tracerlegal.com">
-            <strong>Sam Patel</strong>
-            <span>Administrator · Full access</span>
-          </button>
-        </div>
+      <div id="demo-section" class="sample-section hidden">
+        <div id="demo-label" class="sample-label"></div>
+        <div id="demo-grid" class="sample-grid"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- FIRST-RUN SETUP (shown only until this install is claimed) -->
+  <div id="setup-view" class="login-shell hidden">
+    <div class="login-card setup-card">
+      <div class="brand-row" style="margin-bottom:6px;">
+        <img src="/assets/logo-tracer-desk.png" alt="tracer Desk" class="product-logo-lg" style="height:40px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+      </div>
+      <h1 class="setup-title">Welcome to Tracer</h1>
+      <p class="lead">This server hasn't been set up yet. Prove you deployed it, then choose how to start.</p>
+
+      <form id="setup-form" class="login-form" novalidate>
+        <label>
+          <span>Setup code</span>
+          <input id="setup-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" maxlength="12" required />
+          <small class="field-hint">Printed in Tracer Desk's server log when it started (for example <code>docker compose logs ticketing-gateway</code>).</small>
+        </label>
+
+        <fieldset class="setup-choices">
+          <legend>How do you want to start?</legend>
+          <label class="choice-card">
+            <input type="radio" name="setup-mode" value="production" checked />
+            <span><strong>🔒 Set up for real use</strong><small>Create your administrator account. No demo accounts.</small></span>
+          </label>
+          <label class="choice-card">
+            <input type="radio" name="setup-mode" value="demo" />
+            <span><strong>🧪 Explore with demo accounts</strong><small>Sample logins with a public password. For trying Tracer out, never for real data. You can switch to real use later.</small></span>
+          </label>
+        </fieldset>
+
+        <div id="setup-admin-fields">
+          <label><span>Your name</span><input id="setup-name" type="text" autocomplete="name" placeholder="Jane Smith" /></label>
+          <label><span>Work email</span><input id="setup-email" type="email" autocomplete="username" placeholder="you@yourfirm.com" /></label>
+          <label><span>Password</span><input id="setup-password" type="password" autocomplete="new-password" placeholder="At least 12 characters" /></label>
+          <label><span>Confirm password</span><input id="setup-password2" type="password" autocomplete="new-password" /></label>
+        </div>
+
+        <div id="setup-error" class="alert-error hidden" role="alert"></div>
+        <button id="setup-submit" type="submit" class="btn-primary full-width">Create administrator and sign in</button>
+      </form>
     </div>
   </div>
 
@@ -918,11 +918,12 @@
               </div>
               <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('new-staff-modal')?.classList.add('hidden');">&times;</button>
             </div>
-            <form id="new-staff-form" class="modal-grid-2" style="overflow-y:auto;flex:1;padding:18px 24px 22px;" onsubmit="setTimeout(() => document.getElementById('new-staff-modal')?.classList.add('hidden'), 150);">
+            <form id="new-staff-form" class="modal-grid-2" style="overflow-y:auto;flex:1;padding:18px 24px 22px;">
               <label><span>Work Email *</span><input id="st-email" type="email" placeholder="e.g., specialist3@tracerlegal.com" required /></label>
               <label><span>Display Name *</span><input id="st-name" type="text" placeholder="e.g., Full Name (@handle)" required /></label>
               <label><span>Role Title *</span><input id="st-role" type="text" placeholder="e.g., eDiscovery Specialist" required /></label>
-              <label><span>Initial Password *</span><input id="st-pass" type="text" value="tracer-demo" required /></label>
+              <label><span>Initial Password *</span><input id="st-pass" type="password" autocomplete="new-password" placeholder="At least 12 characters" minlength="12" required /></label>
+              <p id="st-error" class="alert-error hidden" role="alert" style="grid-column:1/-1;margin:0;"></p>
               <div style="grid-column:1/-1;display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:8px 0;">
                 <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-desk" type="checkbox" checked style="width:auto;" /> <span>tracer Desk Access</span></label>
                 <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-disc" type="checkbox" style="width:auto;" /> <span>tracer Discovery Access</span></label>
@@ -1122,6 +1123,24 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261210-desk"></script>
+  <!-- CHANGE PASSWORD -->
+  <div id="change-password-modal" class="modal-backdrop hidden" style="z-index:95;">
+    <div class="modal-card" style="max-width:440px;">
+      <h2 style="margin:0 0 4px;font-size:18px;">Change your password</h2>
+      <p class="muted" style="margin:0 0 14px;font-size:12.5px;">Use at least 12 characters. Your new password works across Desk, Discovery and Drop.</p>
+      <form id="change-password-form" class="login-form">
+        <label><span>Current password</span><input id="cp-current" type="password" autocomplete="current-password" required /></label>
+        <label><span>New password</span><input id="cp-new" type="password" autocomplete="new-password" minlength="12" required /></label>
+        <label><span>Confirm new password</span><input id="cp-new2" type="password" autocomplete="new-password" minlength="12" required /></label>
+        <div id="cp-error" class="alert-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="button" id="cp-cancel" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Change password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js?v=20261212-setup"></script>
 </body>
 </html>

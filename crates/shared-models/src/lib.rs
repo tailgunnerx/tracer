@@ -127,27 +127,50 @@ pub fn verify_jwt(secret: &str, token: &str) -> Result<Claims, AuthError> {
 /// means those deployments pick up their generated secret instead of the public dev default.
 /// Empty values are treated as unset (docker-compose passes `""` for an unset `${VAR}`), so an
 /// empty HMAC key can never be used.
-pub fn secret_from_env(primary: &str, legacy: &str, dev_default: &str) -> String {
-    let read = |name: &str| {
-        std::env::var(name)
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    };
-    if let Some(v) = read(primary).or_else(|| read(legacy)) {
-        if v.starts_with("change-me") {
+///
+/// A missing or placeholder secret is refused so a deployment can never run on a value that is
+/// published in this repository. Set `TRACER_DEV_MODE=1` to fall back to `dev_default` for local
+/// development only.
+pub fn secret_from_env(primary: &str, legacy: &str, dev_default: &str) -> Result<String, String> {
+    resolve_secret(read_env(primary).or_else(|| read_env(legacy)), primary, dev_default, dev_mode())
+}
+
+fn read_env(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// `TRACER_DEV_MODE=1` (or `true`) enables development fallbacks such as public secrets.
+pub fn dev_mode() -> bool {
+    matches!(read_env("TRACER_DEV_MODE").as_deref(), Some("1") | Some("true") | Some("yes"))
+}
+
+fn resolve_secret(
+    value: Option<String>,
+    primary: &str,
+    dev_default: &str,
+    dev_mode: bool,
+) -> Result<String, String> {
+    match value {
+        Some(v) if !v.starts_with("change-me") => Ok(v),
+        _ if dev_mode => {
             eprintln!(
-                "WARNING: {primary} still holds the placeholder from .env.example. \
-                 Replace it with a long random string (e.g. `openssl rand -hex 32`)."
+                "WARNING: TRACER_DEV_MODE is on and {primary} is unset or a placeholder; using the \
+                 public development value. Never expose this service like this."
             );
+            Ok(dev_default.to_string())
         }
-        return v;
+        Some(_) => Err(format!(
+            "{primary} still holds the placeholder from .env.example. Set it to a long random \
+             string (for example `openssl rand -hex 32`), or set TRACER_DEV_MODE=1 for local development."
+        )),
+        None => Err(format!(
+            "{primary} is not set. Set it to a long random string (for example `openssl rand -hex 32`), \
+             or set TRACER_DEV_MODE=1 for local development."
+        )),
     }
-    eprintln!(
-        "WARNING: {primary} is not set; using the built-in development value. \
-         This value is public: set {primary} to a long random string before exposing this service."
-    );
-    dev_default.to_string()
 }
 
 /// Listen address for a gateway. `TRACER_BIND_ADDR` (an IP such as `127.0.0.1`) keeps the
@@ -256,20 +279,120 @@ pub struct DemoUser {
     pub scopes: Vec<Scope>,
 }
 
-/// Single bootstrap Administrator account for first-time deployment.
-/// Provision additional staff accounts via Tracer Desk → Staff Directory.
-pub fn demo_users() -> Vec<DemoUser> {
-    let email = std::env::var("TRACER_ADMIN_EMAIL")
-        .unwrap_or_else(|_| "admin@tracer.local".into());
-    let password = std::env::var("TRACER_ADMIN_PASSWORD")
-        .unwrap_or_else(|_| "tracer-admin".into());
-    vec![DemoUser {
-        email,
-        display_name: "System Administrator".into(),
-        role: "Administrator".into(),
-        password,
-        scopes: vec![Scope::AdminAll],
-    }]
+/// Shared password for the sample accounts created when an install is set up in demo mode.
+/// It is shown on the login page while demo mode is on, so it must never protect real data.
+pub const DEMO_PASSWORD: &str = "tracer-demo";
+
+/// Passwords that are published in this repository or its history and must never be accepted
+/// for a real account.
+pub const PUBLIC_DEFAULT_PASSWORDS: &[&str] = &["tracer-admin", "tracer-demo", "ChangeMe123!"];
+
+pub const MIN_PASSWORD_LEN: usize = 12;
+
+/// Checks a password chosen for a real (non-demo) account. Returns a message for the user when
+/// the password is not acceptable.
+pub fn validate_new_password(email: &str, password: &str) -> Result<(), String> {
+    if password.chars().count() < MIN_PASSWORD_LEN {
+        return Err(format!("Use a password of at least {MIN_PASSWORD_LEN} characters."));
+    }
+    if PUBLIC_DEFAULT_PASSWORDS.iter().any(|p| p.eq_ignore_ascii_case(password)) {
+        return Err("That password is published in Tracer's source code. Choose another.".into());
+    }
+    if password.trim().eq_ignore_ascii_case(email.trim()) {
+        return Err("Your password cannot be your email address.".into());
+    }
+    Ok(())
+}
+
+/// Sample staff created when an install is set up in demo mode. Each one shows a different
+/// level of access across Desk and Discovery. All share [`DEMO_PASSWORD`].
+pub fn demo_personas() -> Vec<DemoUser> {
+    let desk = || vec![Scope::TicketsRead, Scope::TicketsWrite];
+    let both = || {
+        vec![
+            Scope::TicketsRead,
+            Scope::TicketsWrite,
+            Scope::DataRead,
+            Scope::DataWrite,
+            Scope::DataOverlay,
+        ]
+    };
+    let persona = |email: &str, name: &str, role: &str, scopes: Vec<Scope>| DemoUser {
+        email: email.into(),
+        display_name: name.into(),
+        role: role.into(),
+        password: DEMO_PASSWORD.into(),
+        scopes,
+    };
+    vec![
+        persona("admin@tracerlegal.com", "Sam Patel", "Administrator", vec![Scope::AdminAll]),
+        persona("pm@ops.local", "Morgan Vance (@pm)", "Operations Manager", desk()),
+        persona("cpu@tracerlegal.com", "Maya Lin (@cpu)", "CPU Ticket Maker", desk()),
+        persona("cpuboss@tracerlegal.com", "Derek Shaw (@cpuboss)", "CPU Supervisor", desk()),
+        persona("bruce@tracerlegal.com", "Bruce Miller (@bruce)", "Accounts Receivable", desk()),
+        persona("disco1@tracerlegal.com", "Alex Rivera (@disco1)", "eDiscovery Specialist #1", both()),
+        persona("disco2@tracerlegal.com", "Taylor Kim (@disco2)", "eDiscovery Specialist #2 (QA)", both()),
+        persona("john@tracerlegal.com", "John Carter (@john)", "Discovery Production Lead", both()),
+        persona("coord1@tracerlegal.com", "Casey Morales (@coord1)", "Project Coordinator", both()),
+        persona(
+            "reviewer@vault.local",
+            "Jordan Brooks",
+            "Client Reviewer (Discovery Only)",
+            vec![Scope::DataRead, Scope::DataWrite, Scope::DataOverlay],
+        ),
+        persona("it@tracerlegal.com", "Devon Park (@IT)", "IT & Systems Admin", vec![Scope::AdminAll]),
+    ]
+}
+
+/// Whether an install still needs its first administrator, is a demo, or is in real use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupState {
+    Pending,
+    Demo,
+    Production,
+}
+
+/// A sample account listed on login pages while demo mode is on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DemoAccountCard {
+    pub email: String,
+    pub display_name: String,
+    pub role: String,
+    pub desk_access: bool,
+    pub discovery_access: bool,
+}
+
+/// Public answer to "how should the login page look?", served by every gateway.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetupStatus {
+    pub state: SetupState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demo_password: Option<String>,
+    #[serde(default)]
+    pub demo_accounts: Vec<DemoAccountCard>,
+}
+
+impl SetupStatus {
+    pub fn for_state(state: SetupState) -> Self {
+        if state != SetupState::Demo {
+            return Self { state, demo_password: None, demo_accounts: Vec::new() };
+        }
+        Self {
+            state,
+            demo_password: Some(DEMO_PASSWORD.into()),
+            demo_accounts: demo_personas()
+                .into_iter()
+                .map(|u| DemoAccountCard {
+                    desk_access: u.scopes.iter().any(|s| s.is_ticketing_scope()),
+                    discovery_access: u.scopes.iter().any(|s| s.is_data_scope()),
+                    email: u.email,
+                    display_name: u.display_name,
+                    role: u.role,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,16 +514,41 @@ mod tests {
         std::env::set_var("TRACER_TEST_LEGACY_SECRET", "legacy-value");
         assert_eq!(
             secret_from_env("TRACER_TEST_PRIMARY_SECRET", "TRACER_TEST_LEGACY_SECRET", "dev"),
-            "legacy-value"
+            Ok("legacy-value".to_string())
         );
         std::env::set_var("TRACER_TEST_PRIMARY_SECRET", "primary-value");
         assert_eq!(
             secret_from_env("TRACER_TEST_PRIMARY_SECRET", "TRACER_TEST_LEGACY_SECRET", "dev"),
-            "primary-value"
+            Ok("primary-value".to_string())
         );
         assert!(constant_time_eq("abc", "abc"));
         assert!(!constant_time_eq("abc", "abd"));
         assert!(!constant_time_eq("abc", "abcd"));
+    }
+
+    #[test]
+    fn missing_or_placeholder_secrets_are_refused_outside_dev_mode() {
+        assert!(resolve_secret(None, "S", "dev", false).is_err());
+        assert!(resolve_secret(Some("change-me-please".into()), "S", "dev", false).is_err());
+        assert_eq!(resolve_secret(None, "S", "dev", true), Ok("dev".into()));
+        assert_eq!(resolve_secret(Some("real".into()), "S", "dev", false), Ok("real".into()));
+    }
+
+    #[test]
+    fn new_passwords_reject_short_public_and_email_values() {
+        assert!(validate_new_password("a@b.test", "short").is_err());
+        assert!(validate_new_password("a@b.test", "TRACER-ADMIN").is_err());
+        assert!(validate_new_password("someone@firm.test", "someone@firm.test").is_err());
+        assert!(validate_new_password("a@b.test", "correct horse battery").is_ok());
+    }
+
+    #[test]
+    fn setup_status_only_lists_demo_accounts_in_demo_mode() {
+        let prod = SetupStatus::for_state(SetupState::Production);
+        assert!(prod.demo_password.is_none() && prod.demo_accounts.is_empty());
+        let demo = SetupStatus::for_state(SetupState::Demo);
+        assert_eq!(demo.demo_password.as_deref(), Some(DEMO_PASSWORD));
+        assert_eq!(demo.demo_accounts.len(), demo_personas().len());
     }
 
     #[test]

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
-  <link rel="stylesheet" href="/styles.css?v=20261210-discovery2" />
+  <link rel="stylesheet" href="/styles.css?v=20261212-setup" />
   <link rel="stylesheet" href="/external-load.css?v=20261212" />
   <link rel="stylesheet" href="/matter-directory.css?v=20261211a" />
 </head>
@@ -27,64 +27,22 @@
       <div id="login-form" class="login-form" role="region" aria-label="Sign in">
         <label>
           <span>Work email</span>
-          <input id="email" type="text" inputmode="email" value="disco1@tracerlegal.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
+          <input id="email" type="text" inputmode="email" placeholder="you@yourfirm.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
         </label>
         <label>
           <span>Password</span>
-          <input id="password" type="text" class="masked-secret" value="tracer-demo" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
+          <input id="password" type="text" class="masked-secret" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required />
         </label>
         <div id="login-error" class="alert-error hidden"></div>
         <button id="login-submit" type="button" class="btn-primary full-width">Sign in to Tracer Discovery</button>
       </div>
 
-      <div class="sample-section">
-        <div class="sample-label">Tracer staff &amp; client accounts (password: <code>tracer-demo</code>)</div>
-        <div class="sample-grid">
-          <button type="button" class="sample-card" data-email="disco1@tracerlegal.com">
-            <strong>Alex Rivera (@disco1)</strong>
-            <span>eDiscovery Specialist #1 · Desk + Discovery</span>
-          </button>
-          <button type="button" class="sample-card" data-email="disco2@tracerlegal.com">
-            <strong>Taylor Kim (@disco2)</strong>
-            <span>eDiscovery Specialist #2 (QA) · Desk + Discovery</span>
-          </button>
-          <button type="button" class="sample-card" data-email="john@tracerlegal.com">
-            <strong>John Carter (@john)</strong>
-            <span>Discovery Production Lead · Desk + Discovery</span>
-          </button>
-          <button type="button" class="sample-card" data-email="coord1@tracerlegal.com">
-            <strong>Casey Morales (@coord1)</strong>
-            <span>Project Coordinator · Desk + Discovery</span>
-          </button>
-          <button type="button" class="sample-card sample-blocked" data-email="cpuboss@tracerlegal.com">
-            <strong>Derek Shaw (@cpuboss)</strong>
-            <span class="text-danger">CPU Supervisor · 403 Blocked here</span>
-          </button>
-          <button type="button" class="sample-card" data-email="reviewer@vault.local">
-            <strong>Jordan Brooks</strong>
-            <span>Client Reviewer · Discovery only</span>
-          </button>
-          <button type="button" class="sample-card sample-blocked" data-email="cpu@tracerlegal.com">
-            <strong>Maya Lin (@cpu)</strong>
-            <span class="text-danger">CPU Intake · 403 Blocked here</span>
-          </button>
-          <button type="button" class="sample-card sample-blocked" data-email="bruce@tracerlegal.com">
-            <strong>Bruce Miller (@bruce)</strong>
-            <span class="text-danger">Accounts Receivable · 403 Blocked here</span>
-          </button>
-          <button type="button" class="sample-card sample-blocked" data-email="pm@ops.local">
-            <strong>Morgan Vance (@pm)</strong>
-            <span class="text-danger">Operations Manager · 403 Blocked here</span>
-          </button>
-          <button type="button" class="sample-card" data-email="it@tracerlegal.com">
-            <strong>Devon Park (@IT)</strong>
-            <span>IT &amp; Systems Admin · Matter Setup</span>
-          </button>
-          <button type="button" class="sample-card" data-email="admin@tracerlegal.com">
-            <strong>Sam Patel</strong>
-            <span>Administrator · Full access</span>
-          </button>
-        </div>
+      <div id="setup-pending" class="alert-error hidden" role="status" style="margin-top:16px;">
+        Tracer isn't set up yet. <a id="setup-pending-link" href="#">Open Tracer Desk</a> to finish first-run setup, then come back to sign in.
+      </div>
+      <div id="demo-section" class="sample-section hidden">
+        <div id="demo-label" class="sample-label"></div>
+        <div id="demo-grid" class="sample-grid"></div>
       </div>
     </div>
   </div>
@@ -2727,6 +2685,18 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
     </header>
     <div class="governance-content">
       <p class="governance-notice"><strong>Pausing a matter</strong> interrupts review access until an administrator resumes it.</p>
+      <section id="super-admin-demo" class="governance-demo hidden" aria-labelledby="demo-mode-title">
+        <h3 id="demo-mode-title">Demo mode is on</h3>
+        <p>Sample accounts with the public password are active, so anyone who can reach this server can sign in. To go live, create your own administrator account. Tracer then removes every demo account and signs out anyone using one.</p>
+        <form id="switch-real-form" class="login-form">
+          <label><span>Your name</span><input id="sr-name" type="text" autocomplete="name" placeholder="Jane Smith" /></label>
+          <label><span>Work email</span><input id="sr-email" type="email" autocomplete="username" placeholder="you@yourfirm.com" required /></label>
+          <label><span>Password</span><input id="sr-pass" type="password" autocomplete="new-password" minlength="12" placeholder="At least 12 characters" required /></label>
+          <label><span>Confirm password</span><input id="sr-pass2" type="password" autocomplete="new-password" minlength="12" required /></label>
+          <div id="sr-error" class="alert-error hidden" role="alert"></div>
+          <button type="submit" class="btn-discovery">Switch to real use</button>
+        </form>
+      </section>
       <div id="super-admin-banner" class="status-banner hidden" role="status"></div>
       <div id="super-admin-body"></div>
     </div>
@@ -2734,6 +2704,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-    <script src="/app.js?v=20261210-discovery2"></script>
+    <script src="/app.js?v=20261212-setup"></script>
 </body>
 </html>

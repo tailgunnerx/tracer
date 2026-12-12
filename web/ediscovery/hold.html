@@ -264,7 +264,7 @@
         <img src="/assets/logo-tracer-hold.jpg?v=4" alt="tracer Hold" style="height:40px;max-width:240px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
       </div>
       <form id="hold-login-form" autocomplete="off" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="field"><label>Work Email</label><input id="hl-email" type="email" placeholder="admin@tracer.local" required autocomplete="off" /></div>
+        <div class="field"><label>Work Email</label><input id="hl-email" type="email" placeholder="you@yourfirm.com" required autocomplete="off" /></div>
         <div class="field"><label>Password</label><input id="hl-pass" type="password" placeholder="Enter password" required autocomplete="new-password" /></div>
         <div id="hl-err" style="color:#dc2626;font-size:12px;display:none;"></div>
         <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Sign In to tracer Hold</button>
@@ -804,7 +804,7 @@
     let _apiMatters = [];
     let _mattersChecked = false;
     let _activeView = 'holds';
-    let _currentUser = { email: 'admin@tracer.local', name: 'System Administrator', role: 'Admin' };
+    let _currentUser = { email: '', name: '', role: '' };
     let _portalCtx = null; // { holdId, custIdx }
     let _itCtx = null; // { holdId, custIdx }
     let _portalSelectedSources = new Set();
@@ -887,7 +887,7 @@
           action: 'HOLD_ISSUED',
           holdId: 'HOLD-1001',
           custodian: '3 Custodians',
-          actor: 'admin@tracer.local',
+          actor: 'counsel@example.com',
           details: 'Issued initial SEC / Regulatory preservation notice with 7-day reminder cadence.',
         },
         {
@@ -911,7 +911,7 @@
         action,
         holdId: holdId || '—',
         custodian: custodian || '—',
-        actor: _currentUser?.email || 'admin@tracer.local',
+        actor: _currentUser?.email || 'unknown',
         details,
       });
       try { localStorage.setItem(AUDIT_KEY, JSON.stringify(list)); } catch {}

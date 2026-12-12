@@ -15,12 +15,14 @@ use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use shared_models::{
-    demo_users, sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload,
+    sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload,
     TicketValidationResponse, INTERNAL_SERVICE_KEY_HEADER,
 };
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tracing_subscriber::EnvFilter;
+
+mod setup;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
 static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
@@ -33,6 +35,24 @@ pub struct DeskState {
     pub db: Arc<Mutex<Connection>>,
     pub jwt_secret: String,
     pub internal_service_key: String,
+    /// One-time code that claims a new install. Present only while setup is pending.
+    pub setup_code: Arc<Mutex<Option<String>>>,
+    /// Mirrors the stored setup state so token checks need no database lock.
+    pub demo_active: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl DeskState {
+    /// Wraps an opened Desk database. Reads the stored setup state; issues no setup code.
+    pub fn new(conn: Connection, jwt_secret: String, internal_service_key: String) -> Self {
+        let demo = setup::read_setup_state(&conn).ok() == Some(shared_models::SetupState::Demo);
+        Self {
+            db: Arc::new(Mutex::new(conn)),
+            jwt_secret,
+            internal_service_key,
+            setup_code: Arc::new(Mutex::new(None)),
+            demo_active: Arc::new(std::sync::atomic::AtomicBool::new(demo)),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -434,22 +454,8 @@ fn initialize_staff_passwords(conn: &mut Connection) -> Result<()> {
         }
     }
 
-    let now = Utc::now().to_rfc3339();
-    for user in demo_users() {
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM staff_users WHERE email = ?)",
-            [&user.email],
-            |row| row.get(0),
-        )?;
-        if !exists {
-            tx.execute(
-                "INSERT INTO staff_users (email, display_name, role, password_hash, scopes_json, created_by, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'system', ?6)",
-                params![user.email, user.display_name, user.role, hash_password(&user.password)?,
-                        serde_json::to_string(&user.scopes)?, now],
-            )?;
-        }
-    }
+    // Accounts are no longer created here: first-run setup (see `setup.rs`) creates the first
+    // administrator or the demo accounts.
     tx.commit()?;
     Ok(())
 }
@@ -617,6 +623,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         tx.commit()?;
     }
     initialize_staff_passwords(&mut conn)?;
+    setup::migrate(&mut conn)?;
 
     // Seed 3 standard eDiscovery workflow templates if table is empty
     let tpl_count: i64 = conn
@@ -702,6 +709,12 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/health", get(health))
         .route("/api/auth/login", post(login))
         .route("/api/auth/me", get(me))
+        .route("/api/auth/change-password", post(setup::change_password))
+        .route("/api/setup/status", get(setup::setup_status))
+        .route("/api/setup/complete", post(setup::complete_setup))
+        .route("/api/admin/switch-to-production", post(setup::switch_to_production))
+        .route("/api/staff/reset-password", post(setup::reset_staff_password))
+        .route("/internal/admin/switch-to-production", post(setup::internal_switch_to_production))
         .route("/api/matters", get(list_matters))
         .route("/api/tickets", get(list_tickets).post(create_ticket))
         .route("/api/tickets/:ticket_id", patch(update_ticket))
@@ -764,15 +777,25 @@ fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(serde_json::json!({ "error": msg.into() }))).into_response()
 }
 
-fn extract_desk_claims(headers: &HeaderMap, secret: &str) -> Result<Claims, Response> {
+fn extract_desk_claims(headers: &HeaderMap, state: &DeskState) -> Result<Claims, Response> {
     let auth = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Missing Bearer token"))?;
 
-    let claims = verify_jwt(secret, auth)
+    let claims = verify_jwt(&state.jwt_secret, auth)
         .map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired JWT"))?;
+
+    // Sessions opened with a sample account end as soon as demo mode is turned off.
+    if setup::is_demo_email(&claims.email)
+        && !state.demo_active.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return Err(json_error(
+            StatusCode::UNAUTHORIZED,
+            "Demo accounts are turned off on this server. Sign in with your own account.",
+        ));
+    }
 
     if !claims.has_desk_access() {
         return Err(json_error(
@@ -826,23 +849,21 @@ async fn find_staff_user(
                         r.get::<_, String>(3)?, r.get::<_, String>(4)?)),
             ).optional()?
         };
-        if let Some((email, display_name, role, scopes, encoded)) = row {
-            let hash = PasswordHash::new(&encoded).map_err(|_| anyhow::anyhow!("Invalid staff password record"))?;
-            if Argon2::default().verify_password(req.password.as_bytes(), &hash).is_err() {
-                return Ok(None);
-            }
-            return Ok(Some(shared_models::DemoUser {
-                email, display_name, role, scopes: serde_json::from_str(&scopes)?,
-                // Older gateway clients require this field in the verification response.
-                password: String::new(),
-            }));
+        let Some((email, display_name, role, scopes, encoded)) = row else {
+            return Ok(None);
+        };
+        // A locked account (see `setup::lock_public_default_passwords`) holds no valid hash.
+        let Ok(hash) = PasswordHash::new(&encoded) else {
+            return Ok(None);
+        };
+        if Argon2::default().verify_password(req.password.as_bytes(), &hash).is_err() {
+            return Ok(None);
         }
-        let mut user = demo_users().into_iter().find(|u|
-            u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
-        if let Some(user) = &mut user {
-            user.password.clear();
-        }
-        Ok(user)
+        Ok(Some(shared_models::DemoUser {
+            email, display_name, role, scopes: serde_json::from_str(&scopes)?,
+            // Older gateway clients require this field in the verification response.
+            password: String::new(),
+        }))
     }).await?
 }
 
@@ -902,7 +923,7 @@ async fn login(
 }
 
 async fn me(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    match extract_desk_claims(&headers, &state.jwt_secret) {
+    match extract_desk_claims(&headers, &state) {
         Ok(c) => Json(UserView {
             email: c.email,
             display_name: c.display_name,
@@ -915,7 +936,7 @@ async fn me(State(state): State<DeskState>, headers: HeaderMap) -> Response {
 }
 
 async fn list_matters(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1017,7 +1038,7 @@ fn map_ticket_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Ticket> {
 }
 
 async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1056,7 +1077,7 @@ async fn create_ticket(
     headers: HeaderMap,
     Json(req): Json<CreateTicketRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1217,7 +1238,7 @@ async fn update_ticket(
     AxumPath(ticket_id): AxumPath<String>,
     Json(req): Json<UpdateTicketRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1443,7 +1464,7 @@ async fn export_ticket_audit(
     headers: HeaderMap,
     AxumPath(ticket_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1551,7 +1572,7 @@ async fn list_comments(
     headers: HeaderMap,
     AxumPath(ticket_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1586,7 +1607,7 @@ async fn create_comment(
     AxumPath(ticket_id): AxumPath<String>,
     Json(req): Json<CreateCommentRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1639,7 +1660,7 @@ fn map_receipt_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<StoredReceipt> {
 }
 
 async fn list_receipts(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1664,7 +1685,7 @@ async fn list_receipts(State(state): State<DeskState>, headers: HeaderMap) -> Re
 }
 
 async fn billing_summary(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1709,7 +1730,7 @@ async fn billing_summary(State(state): State<DeskState>, headers: HeaderMap) -> 
 }
 
 async fn list_sows(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1754,7 +1775,7 @@ async fn create_sow(
     headers: HeaderMap,
     Json(req): Json<CreateSowRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1843,7 +1864,7 @@ async fn update_sow(
     AxumPath(sow_id): AxumPath<String>,
     Json(req): Json<UpdateSowRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1890,7 +1911,7 @@ async fn update_sow(
 }
 
 async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -2073,7 +2094,7 @@ async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -
 }
 
 async fn list_templates(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -2107,7 +2128,7 @@ async fn create_template(
     headers: HeaderMap,
     Json(req): Json<CreateTemplateRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2148,7 +2169,7 @@ async fn delete_template(
     headers: HeaderMap,
     AxumPath(template_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2161,7 +2182,7 @@ async fn delete_template(
 }
 
 async fn list_clients(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -2199,7 +2220,7 @@ async fn create_client(
     headers: HeaderMap,
     Json(req): Json<CreateClientRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2250,7 +2271,7 @@ async fn create_client(
 }
 
 async fn list_it_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -2288,7 +2309,7 @@ async fn create_it_ticket(
     headers: HeaderMap,
     Json(req): Json<CreateItTicketRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2345,7 +2366,7 @@ async fn update_it_ticket(
     AxumPath(it_ticket_id): AxumPath<String>,
     Json(req): Json<UpdateItTicketRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2378,7 +2399,7 @@ async fn create_staff_user(
     headers: HeaderMap,
     Json(req): Json<CreateStaffRequest>,
 ) -> Response {
-    let claims = match extract_desk_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_desk_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2390,6 +2411,15 @@ async fn create_staff_user(
     }
     if req.email.trim().is_empty() || req.display_name.trim().is_empty() || req.password.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "email, display_name, and password are required");
+    }
+    if setup::is_demo_email(&req.email) {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "That address belongs to a built-in demo account. Use a real work email.",
+        );
+    }
+    if let Err(msg) = shared_models::validate_new_password(&req.email, &req.password) {
+        return json_error(StatusCode::BAD_REQUEST, msg);
     }
     let mut scopes = Vec::new();
     if req.is_admin.unwrap_or(false) {
@@ -2482,7 +2512,7 @@ async fn internal_verify_staff(
 }
 
 async fn list_directory(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -2718,11 +2748,17 @@ async fn internal_ingest_receipt(
 
     match res {
         Ok(_) => {
-            let actor = demo_users()
-                .into_iter()
-                .find(|u| u.email.eq_ignore_ascii_case(&payload.operator_email));
-            let actor_name = actor.as_ref().map(|u| u.display_name.as_str()).unwrap_or(&payload.operator_email);
-            let actor_role = actor.as_ref().map(|u| u.role.as_str()).unwrap_or("eDiscovery Specialist");
+            let actor: Option<(String, String)> = conn
+                .query_row(
+                    "SELECT display_name, role FROM staff_users WHERE lower(email) = lower(?1)",
+                    [&payload.operator_email],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .ok()
+                .flatten();
+            let actor_name = actor.as_ref().map(|u| u.0.as_str()).unwrap_or(&payload.operator_email);
+            let actor_role = actor.as_ref().map(|u| u.1.as_str()).unwrap_or("eDiscovery Specialist");
             log_activity(
                 &conn,
                 &payload.operator_email,
@@ -2757,26 +2793,41 @@ async fn main() -> Result<()> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(4001);
     let data_dir = std::env::var("TICKETING_DATA_DIR").unwrap_or_else(|_| "./data/ticketing".into());
+
+    // `ticketing-gateway --reset-admin <email>` recovers a locked-out install and exits.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--reset-admin") {
+        let Some(email) = args.get(pos + 1).filter(|e| !e.starts_with("--")) else {
+            anyhow::bail!("Usage: ticketing-gateway --reset-admin <email>");
+        };
+        let mut conn = init_desk_db(&data_dir)?;
+        let password = setup::reset_admin(&mut conn, email)?;
+        println!("\nAdministrator {email} can now sign in to Tracer Desk with this one-time password:\n");
+        println!("    {password}\n");
+        println!("Change it after signing in (your name, top right → Change password).");
+        return Ok(());
+    }
+
     let jwt_secret = shared_models::secret_from_env(
         "TRACER_JWT_SECRET",
         "JWT_SECRET",
         "tracer-dev-jwt-secret-change-in-prod",
-    );
+    )
+    .map_err(anyhow::Error::msg)?;
     let internal_key = shared_models::secret_from_env(
         "TRACER_INTERNAL_SERVICE_KEY",
         "INTERNAL_SERVICE_KEY",
         "tracer-dev-internal-key-change-in-prod",
-    );
+    )
+    .map_err(anyhow::Error::msg)?;
     let web_root = PathBuf::from(
         std::env::var("WEB_ROOT").unwrap_or_else(|_| "./web/ticketing".into()),
     );
 
-    let conn = init_desk_db(&data_dir)?;
-    let state = DeskState {
-        db: Arc::new(Mutex::new(conn)),
-        jwt_secret,
-        internal_service_key: internal_key,
-    };
+    let mut conn = init_desk_db(&data_dir)?;
+    setup::apply_env_bootstrap(&mut conn)?;
+    let state = DeskState::new(conn, jwt_secret, internal_key);
+    setup::issue_setup_code_if_pending(&state);
 
     let app = build_desk_router(state, Some(web_root));
     let addr = shared_models::bind_addr_from_env(port);
@@ -2800,11 +2851,7 @@ mod tests {
     #[tokio::test]
     async fn onboarding_fields_survive_database_reopen() {
         let dir = std::env::temp_dir().join(format!("tracer-client-test-{}", uuid::Uuid::new_v4()));
-        let open = || DeskState {
-            db: Arc::new(Mutex::new(init_desk_db(&dir).unwrap())),
-            jwt_secret: "test-secret".into(),
-            internal_service_key: "test-service".into(),
-        };
+        let open = || DeskState::new(init_desk_db(&dir).unwrap(), "test-secret".into(), "test-service".into());
         let token = sign_jwt("test-secret", "qa@example.test", "QA", "Admin",
             vec![shared_models::Scope::AdminAll], GatewayKind::Desk, 1).unwrap();
         let mut headers = HeaderMap::new();
@@ -2847,11 +2894,7 @@ mod tests {
         initialize_staff_passwords(&mut conn).unwrap();
         assert_eq!(hash, stored(&conn, "a@example.test"));
 
-        let state = DeskState {
-            db: Arc::new(Mutex::new(conn)),
-            jwt_secret: String::new(),
-            internal_service_key: String::new(),
-        };
+        let state = DeskState::new(conn, String::new(), String::new());
         let request = |email: &str, password: &str| LoginRequest {
             email: email.into(),
             password: password.into(),
@@ -2865,24 +2908,18 @@ mod tests {
             .await
             .unwrap()
             .is_none());
-        let demo = demo_users().remove(0);
-        assert!(
-            find_staff_user(&state, request(&demo.email, &demo.password))
-                .await
-                .unwrap()
-                .is_some()
-        );
+        // No account exists unless it is in the database: there is no built-in admin.
+        assert!(find_staff_user(&state, request("admin@tracer.local", "tracer-admin"))
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
     async fn discovery_only_user_blocked_with_403_on_desk() {
         let dir = std::env::temp_dir().join(format!("tracer-desk-test-{}", uuid::Uuid::new_v4()));
         let conn = init_desk_db(&dir).unwrap();
-        let state = DeskState {
-            db: Arc::new(Mutex::new(conn)),
-            jwt_secret: "secret".into(),
-            internal_service_key: "svc-key".into(),
-        };
+        let state = DeskState::new(conn, "secret".into(), "svc-key".into());
         let app = build_desk_router(state, None);
 
         let resp = app

@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY Cargo.toml ./
 COPY crates ./crates
 
-RUN cargo build --release --bin ticketing-gateway --bin ediscovery-gateway
+RUN cargo build --release --bin ticketing-gateway --bin ediscovery-gateway --bin transfer-gateway
 
 FROM debian:bookworm-slim AS runtime
 
@@ -21,10 +21,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=builder /app/target/release/ticketing-gateway /usr/local/bin/ticketing-gateway
 COPY --from=builder /app/target/release/ediscovery-gateway /usr/local/bin/ediscovery-gateway
+COPY --from=builder /app/target/release/transfer-gateway /usr/local/bin/transfer-gateway
 COPY web /app/web
 
-RUN mkdir -p /data/ticketing /data/ediscovery && chown -R tracer:tracer /data /app
+RUN mkdir -p /data/ticketing /data/ediscovery /data/drop && chown -R tracer:tracer /data /app
 USER tracer
 
-EXPOSE 4001 4002
+EXPOSE 4001 4002 4003
 CMD ["ticketing-gateway"]

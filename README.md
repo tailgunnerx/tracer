@@ -80,9 +80,13 @@ Interactive case chronology and witness storybuilder linked directly to matter e
 
 ## Running Locally
 
-Start the three Rust gateways (each in its own terminal). **tracer Hold** and **tracer Timeline** are served directly by `ediscovery-gateway` alongside **tracer Discovery**—they share the matter vault and do not require separate gateway processes:
+Start the three Rust gateways (each in its own terminal). **tracer Hold** and **tracer Timeline** are served directly by `ediscovery-gateway` alongside **tracer Discovery**—they share the matter vault and do not require separate gateway processes.
+
+`TRACER_DEV_MODE=1` lets the gateways start without real secrets, using public development values. Use it only on your own machine.
 
 ```bash
+export TRACER_DEV_MODE=1     # PowerShell: $env:TRACER_DEV_MODE = "1"
+
 # Terminal 1 — tracer Desk (http://127.0.0.1:4001)
 cargo run -p ticketing-gateway
 
@@ -96,23 +100,64 @@ cargo run -p ediscovery-gateway
 cargo run -p transfer-gateway
 ```
 
-### Demo Accounts (Seeded Automatically)
+Then open Desk and complete first-run setup (below). Desk prints the setup code in Terminal 1.
 
-| Email | Password | Role | Desk (`:4001`) | Discovery (`:4002`) |
-| --- | --- | --- | --- | --- |
-| `pm@ops.local` | `tracer-demo` | Legal Ops PM (Ticketing-Only) | Allowed | **403 Forbidden** |
-| `analyst@ediscovery.local` | `tracer-demo` | eDiscovery Analyst | Allowed | Allowed |
-| `admin@tracerlegal.com` | `tracer-demo` | Platform Admin | Allowed | Allowed |
+---
+
+## First-Run Setup
+
+Tracer ships with **no built-in accounts and no default password**. The first time Desk starts, it prints a one-time **setup code** to its log:
+
+```
+  Tracer is not set up yet.
+  Open Tracer Desk in your browser and enter this setup code:
+
+      7KQ2-MX9P
+```
+
+Open Tracer Desk, enter the code, and choose:
+
+- **Set up for real use**: create your administrator account (email + a password of at least 12 characters). You land in Desk, signed in. Add the rest of your team in **Staff Directory → Provision Staff Account**.
+- **Explore with demo accounts**: turns on a set of sample staff (project manager, specialists, reviewer, administrators) that share the public password `tracer-demo`. The login pages list them while demo mode is on. **Never load real data in demo mode.**
+
+The code works once, changes every time Desk restarts, and is rate-limited, so only someone who can read the server's log can claim the install.
+
+**Going live from demo mode:** sign in to Discovery with a demo administrator (for example `admin@tracerlegal.com`), open **Super Admin Panel → Switch to real use**, and create your own administrator. Tracer removes every demo account and ends their sessions (immediately in Desk, within about 10 seconds in Discovery and Drop).
+
+**Scripted installs** can skip the welcome screen. Set these only on Desk (`ticketing-gateway`):
+
+| Variable | Effect (only while setup is pending) |
+| --- | --- |
+| `TRACER_ADMIN_EMAIL` + `TRACER_ADMIN_PASSWORD` | Creates the first administrator. The password must be 12+ characters and not a published default. |
+| `TRACER_DEMO_MODE=1` | Turns on the demo accounts. |
+
+After setup these values are ignored. They are never used to sign in, so you can remove them.
+
+**Passwords and recovery**
+- Anyone can change their own password from their name (top right) → **Change password** in Desk.
+- Administrators can set a new password for a staff member from **Staff Directory** → click the person.
+- If the only administrator is locked out, run this on the server. It gives that account administrator access and prints a new one-time password:
+
+  ```bash
+  TICKETING_DATA_DIR=/data/ticketing ticketing-gateway --reset-admin you@yourfirm.com
+  # Docker: docker compose exec ticketing-gateway ticketing-gateway --reset-admin you@yourfirm.com
+  ```
+
+**Upgrading an existing install:** accounts are kept. Any account still using a password published in this repository (such as the old built-in `tracer-admin`) is locked on first start, and the log names it. Unlock it with `--reset-admin` or an administrator reset.
 
 ---
 
 ## Deployment
 
 ```bash
-cp .env.example .env
-# Configure JWT secrets, internal service key, and domains in .env
+bash scripts/generate-env.sh   # writes .env with fresh secrets; then set your domains in it
 docker compose up -d --build
+docker compose logs ticketing-gateway | grep -A3 "setup code"
 ```
+
+Then open your Desk domain and enter the setup code. The gateways refuse to start if `TRACER_JWT_SECRET` or `TRACER_INTERNAL_SERVICE_KEY` is missing or still holds the `change-me` placeholder.
+
+On a plain Ubuntu VM, `sudo DOMAIN=example.com bash scripts/install.sh` installs all three apps behind Caddy and prints the setup code when it finishes.
 
 Production deployments to Ubuntu/ARM64/x86_64 VMs are also automated via GitHub Actions in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
 

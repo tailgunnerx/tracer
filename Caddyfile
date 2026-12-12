@@ -7,3 +7,8 @@
     encode zstd gzip
     reverse_proxy ediscovery-gateway:4002
 }
+
+{$DROP_DOMAIN:drop.tracerlegal.com} {
+    encode zstd gzip
+    reverse_proxy transfer-gateway:4003
+}

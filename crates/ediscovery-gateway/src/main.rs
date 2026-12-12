@@ -16,7 +16,7 @@ use ediscovery_engine::{
 };
 use serde::{Deserialize, Serialize};
 use shared_models::{
-    demo_users, sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload, Scope,
+    sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload, Scope,
     TicketValidationResponse, INTERNAL_SERVICE_KEY_HEADER,
 };
 use tower_http::cors::CorsLayer;
@@ -31,6 +31,8 @@ pub struct DiscoveryState {
     pub desk_internal_url: String,
     pub http: reqwest::Client,
     pub timeline_exhibits_dir: PathBuf,
+    /// Whether Desk reports demo mode; see `spawn_demo_mode_watch`.
+    pub demo_active: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -121,6 +123,8 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/auth/login", post(login))
         .route("/api/admin/login-history", get(list_login_history))
         .route("/api/auth/me", get(me))
+        .route("/api/setup/status", get(setup_status))
+        .route("/api/admin/switch-to-production", post(switch_to_production))
         .route("/api/matters", get(list_matters).post(create_matter))
         .route("/api/matters/next-id", get(next_matter_id))
         .route("/api/matters/:matter_id", patch(update_matter_archive))
@@ -244,15 +248,22 @@ fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(serde_json::json!({ "error": msg.into() }))).into_response()
 }
 
-fn extract_discovery_claims(headers: &HeaderMap, secret: &str) -> Result<Claims, Response> {
+fn extract_discovery_claims(headers: &HeaderMap, state: &DiscoveryState) -> Result<Claims, Response> {
     let auth = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Missing Bearer token"))?;
 
-    let claims = verify_jwt(secret, auth)
+    let claims = verify_jwt(&state.jwt_secret, auth)
         .map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired JWT"))?;
+
+    if demo_session_ended(&claims, &state.demo_active) {
+        return Err(json_error(
+            StatusCode::UNAUTHORIZED,
+            "Demo accounts are turned off on this server. Sign in with your own account.",
+        ));
+    }
 
     if !claims.has_discovery_access() {
         return Err(json_error(
@@ -590,7 +601,7 @@ async fn list_login_history(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -644,27 +655,23 @@ async fn login(
             "Too many failed sign-in attempts. Please wait 15 minutes and try again.",
         );
     }
-    let mut matched = demo_users()
-        .into_iter()
-        .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
-
-    if matched.is_none() {
-        let url = format!(
-            "{}/internal/auth/verify",
-            state.desk_internal_url.trim_end_matches('/')
-        );
-        if let Ok(resp) = state
-            .http
-            .post(&url)
-            .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
-            .json(&serde_json::json!({ "email": req.email.trim(), "password": req.password }))
-            .send()
-            .await
-        {
-            if resp.status().is_success() {
-                if let Ok(u) = resp.json::<shared_models::DemoUser>().await {
-                    matched = Some(u);
-                }
+    // Desk is the only place passwords are checked.
+    let mut matched = None;
+    let url = format!(
+        "{}/internal/auth/verify",
+        state.desk_internal_url.trim_end_matches('/')
+    );
+    if let Ok(resp) = state
+        .http
+        .post(&url)
+        .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
+        .json(&serde_json::json!({ "email": req.email.trim(), "password": req.password }))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(u) = resp.json::<shared_models::DemoUser>().await {
+                matched = Some(u);
             }
         }
     }
@@ -731,8 +738,93 @@ async fn login(
     }
 }
 
+
+/// Asks Desk for the setup state every few seconds so sessions opened with demo accounts stop
+/// working soon after an administrator turns demo mode off. Until Desk answers, demo sessions are
+/// refused.
+fn spawn_demo_mode_watch(http: reqwest::Client, desk_url: String, demo_active: Arc<std::sync::atomic::AtomicBool>) {
+    tokio::spawn(async move {
+        let url = format!("{}/api/setup/status", desk_url.trim_end_matches('/'));
+        loop {
+            if let Ok(resp) = http.get(&url).timeout(std::time::Duration::from_secs(5)).send().await {
+                if let Ok(status) = resp.json::<shared_models::SetupStatus>().await {
+                    demo_active.store(
+                        status.state == shared_models::SetupState::Demo,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        }
+    });
+}
+
+/// `GET /api/setup/status`, answered by Desk, so this app's login page knows whether to show the
+/// demo accounts. Reports `pending` when Desk cannot be reached.
+async fn setup_status_proxy(http: &reqwest::Client, desk_url: &str) -> Response {
+    let url = format!("{}/api/setup/status", desk_url.trim_end_matches('/'));
+    let status = match http.get(&url).timeout(std::time::Duration::from_secs(5)).send().await {
+        Ok(resp) => resp.json::<shared_models::SetupStatus>().await.ok(),
+        Err(_) => None,
+    };
+    Json(status.unwrap_or_else(|| shared_models::SetupStatus::for_state(shared_models::SetupState::Pending)))
+        .into_response()
+}
+
+fn demo_session_ended(claims: &Claims, demo_active: &std::sync::atomic::AtomicBool) -> bool {
+    !demo_active.load(std::sync::atomic::Ordering::Relaxed)
+        && shared_models::demo_personas().iter().any(|p| p.email.eq_ignore_ascii_case(&claims.email))
+}
+
+async fn setup_status(State(state): State<DiscoveryState>) -> Response {
+    setup_status_proxy(&state.http, &state.desk_internal_url).await
+}
+
+/// Super Admin Panel → "Switch to real use". Desk creates the real administrator and removes the
+/// demo accounts; this gateway only checks that the caller is an administrator.
+async fn switch_to_production(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if !claims.has_scope(Scope::AdminAll) {
+        return json_error(StatusCode::FORBIDDEN, "Only an administrator can turn off demo mode.");
+    }
+    let mut payload = body;
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("actor_email".into(), serde_json::Value::String(claims.email.clone()));
+    } else {
+        return json_error(StatusCode::BAD_REQUEST, "Expected a JSON object");
+    }
+    let url = format!(
+        "{}/internal/admin/switch-to-production",
+        state.desk_internal_url.trim_end_matches('/')
+    );
+    let resp = match state
+        .http
+        .post(&url)
+        .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
+        .json(&payload)
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(_) => return json_error(StatusCode::BAD_GATEWAY, "Tracer Desk could not be reached. Try again."),
+    };
+    let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let body: serde_json::Value = resp.json().await.unwrap_or(serde_json::Value::Null);
+    if status.is_success() {
+        state.demo_active.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+    (status, Json(body)).into_response()
+}
+
 async fn me(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
-    match extract_discovery_claims(&headers, &state.jwt_secret) {
+    match extract_discovery_claims(&headers, &state) {
         Ok(c) => Json(UserView {
             email: c.email,
             display_name: c.display_name,
@@ -745,7 +837,7 @@ async fn me(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response
 }
 
 async fn list_matters(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -760,7 +852,7 @@ async fn list_matters(State(state): State<DiscoveryState>, headers: HeaderMap) -
 }
 
 async fn next_matter_id(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_discovery_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_discovery_claims(&headers, &state) {
         return resp;
     }
     match state.engine.next_matter_id_preview() {
@@ -774,7 +866,7 @@ async fn create_matter(
     headers: HeaderMap,
     Json(req): Json<CreateMatterInput>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -849,7 +941,7 @@ async fn update_matter_archive(
     AxumPath(matter_id): AxumPath<i64>,
     Json(req): Json<UpdateMatterArchiveRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -879,7 +971,7 @@ async fn list_documents(
     headers: HeaderMap,
     Query(q): Query<SearchQuery>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -898,7 +990,7 @@ async fn get_document(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -925,7 +1017,7 @@ async fn render_document_image(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -953,7 +1045,7 @@ async fn ocr_document(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -982,7 +1074,7 @@ async fn get_document_image_preview(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1008,7 +1100,7 @@ async fn get_document_image_tiff(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1034,7 +1126,7 @@ async fn get_document_family(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1052,7 +1144,7 @@ async fn get_filters(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1070,7 +1162,7 @@ async fn get_eca(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1088,7 +1180,7 @@ async fn export_concordance(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1117,7 +1209,7 @@ async fn get_document_native(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1149,7 +1241,7 @@ async fn export_document_pdf(
     headers: HeaderMap,
     AxumPath(doc_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1180,7 +1272,7 @@ async fn list_matter_members(
     headers: HeaderMap,
     AxumPath(matter_code): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1199,7 +1291,7 @@ async fn upsert_matter_member(
     AxumPath(matter_code): AxumPath<String>,
     Json(req): Json<UpsertMatterMemberInput>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1226,7 +1318,7 @@ async fn delete_matter_member(
     headers: HeaderMap,
     AxumPath((matter_code, member_id)): AxumPath<(String, i64)>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1253,7 +1345,7 @@ async fn list_productions(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1272,7 +1364,7 @@ async fn create_production(
     headers: HeaderMap,
     Json(req): Json<CreateProductionInput>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1300,7 +1392,7 @@ async fn image_production(
     headers: HeaderMap,
     AxumPath(prod_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1322,7 +1414,7 @@ async fn approve_production_qc(
     AxumPath(prod_id): AxumPath<String>,
     Json(req): Json<CounselQcRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1347,7 +1439,7 @@ async fn run_production(
     headers: HeaderMap,
     AxumPath(prod_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1377,7 +1469,7 @@ async fn export_production_opt(
     AxumPath(prod_id): AxumPath<String>,
     Query(p): Query<ExportFormatParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1413,7 +1505,7 @@ async fn set_doc_production_tag(
     AxumPath(doc_id): AxumPath<String>,
     Json(req): Json<ProductionTagRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1442,7 +1534,7 @@ async fn list_production_tagged(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1462,7 +1554,7 @@ async fn export_production_csv(
     AxumPath(prod_id): AxumPath<String>,
     Query(p): Query<ExportFormatParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1493,7 +1585,7 @@ async fn export_production_package(
     AxumPath(prod_id): AxumPath<String>,
     Query(p): Query<ExportFormatParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1519,7 +1611,7 @@ async fn export_production_package(
 }
 
 async fn list_views(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1534,7 +1626,7 @@ async fn create_view(
     headers: HeaderMap,
     Json(req): Json<CreateGridViewInput>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1552,7 +1644,7 @@ async fn delete_view(
     headers: HeaderMap,
     AxumPath(view_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1569,7 +1661,7 @@ async fn list_batches(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1588,7 +1680,7 @@ async fn publish_batch(
     headers: HeaderMap,
     AxumPath(batch_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1614,7 +1706,7 @@ async fn list_exceptions(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1634,7 +1726,7 @@ async fn retry_exception(
     AxumPath(exception_id): AxumPath<String>,
     Json(req): Json<RetryExceptionRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1651,7 +1743,7 @@ async fn retry_exception(
 }
 
 async fn list_jobs(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1667,7 +1759,7 @@ async fn get_job(
     headers: HeaderMap,
     AxumPath(job_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1687,7 +1779,7 @@ async fn ingest_multipart(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1843,7 +1935,7 @@ async fn ingest_from_drop(
     headers: HeaderMap,
     Json(req): Json<IngestFromDropRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1921,7 +2013,7 @@ async fn ingest_json(
     headers: HeaderMap,
     Json(req): Json<JsonIngestRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1968,7 +2060,7 @@ async fn list_overlays(
     headers: HeaderMap,
     Query(p): Query<FilterParams>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -1987,7 +2079,7 @@ async fn apply_overlay(
     headers: HeaderMap,
     Json(req): Json<ApplyOverlayRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2030,7 +2122,7 @@ async fn rollback_overlay(
     AxumPath(overlay_id): AxumPath<String>,
     Json(req): Json<RollbackOverlayRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2073,12 +2165,14 @@ async fn main() -> Result<()> {
         "TRACER_JWT_SECRET",
         "JWT_SECRET",
         "tracer-dev-jwt-secret-change-in-prod",
-    );
+    )
+    .map_err(anyhow::Error::msg)?;
     let internal_key = shared_models::secret_from_env(
         "TRACER_INTERNAL_SERVICE_KEY",
         "INTERNAL_SERVICE_KEY",
         "tracer-dev-internal-key-change-in-prod",
-    );
+    )
+    .map_err(anyhow::Error::msg)?;
     let web_root = PathBuf::from(
         std::env::var("WEB_ROOT").unwrap_or_else(|_| "./web/ediscovery".into()),
     );
@@ -2099,7 +2193,9 @@ async fn main() -> Result<()> {
         desk_internal_url: desk_url,
         http: reqwest::Client::new(),
         timeline_exhibits_dir,
+        demo_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
+    spawn_demo_mode_watch(state.http.clone(), state.desk_internal_url.clone(), state.demo_active.clone());
 
     let app = build_discovery_router(state, Some(web_root));
     let addr = shared_models::bind_addr_from_env(port);
@@ -2143,7 +2239,7 @@ fn require_companion_app(
 /// The `modules` setting of every matter the caller can see, for the Matters Directory and the
 /// Hold / Timeline matter pickers.
 async fn list_matter_modules(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2167,7 +2263,7 @@ async fn get_matter_settings(
     headers: HeaderMap,
     AxumPath(matter_code): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2191,7 +2287,7 @@ async fn put_matter_setting(
     AxumPath((matter_code, key)): AxumPath<(String, String)>,
     Json(req): Json<PutMatterSettingRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2229,7 +2325,7 @@ async fn purge_matter_documents(
     AxumPath(matter_code): AxumPath<String>,
     Json(req): Json<PurgeRequest>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2277,7 +2373,7 @@ async fn list_purge_audit(
     headers: HeaderMap,
     AxumPath(matter_code): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2310,6 +2406,7 @@ mod tests {
             desk_internal_url: "http://127.0.0.1:4001".into(),
             http: reqwest::Client::new(),
             timeline_exhibits_dir: dir.join("timeline_exhibits"),
+            demo_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let app = build_discovery_router(state.clone(), None);
 
@@ -2331,7 +2428,7 @@ mod tests {
 
         let desk_jwt = sign_jwt(
             "secret",
-            "pm@ops.local",
+            "ops@firm.test",
             "Maya Lin",
             "Project Manager",
             vec![Scope::TicketsRead, Scope::TicketsWrite],
@@ -2352,6 +2449,34 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(replay_resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn demo_account_sessions_end_when_demo_mode_is_off() {
+        let dir =
+            std::env::temp_dir().join(format!("tracer-disc-demo-{}", uuid::Uuid::new_v4()));
+        let state = DiscoveryState {
+            engine: Arc::new(VaultEngine::open(&dir).unwrap()),
+            jwt_secret: "secret".into(),
+            internal_service_key: "svc-key".into(),
+            desk_internal_url: "http://127.0.0.1:9".into(),
+            http: reqwest::Client::new(),
+            timeline_exhibits_dir: dir.join("timeline_exhibits"),
+            demo_active: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        };
+        let token = sign_jwt("secret", "disco1@tracerlegal.com", "Alex", "Specialist",
+            vec![Scope::DataRead], GatewayKind::Discovery, 1).unwrap();
+        let me = |app: Router| {
+            let auth = format!("Bearer {token}");
+            async move {
+                app.oneshot(Request::builder().uri("/api/auth/me")
+                    .header("authorization", auth)
+                    .body(Body::empty()).unwrap()).await.unwrap().status()
+            }
+        };
+        assert_eq!(me(build_discovery_router(state.clone(), None)).await, StatusCode::OK);
+        state.demo_active.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(me(build_discovery_router(state, None)).await, StatusCode::UNAUTHORIZED);
     }
 
     fn matter_input(name: &str) -> CreateMatterInput {
@@ -2465,6 +2590,7 @@ mod tests {
             desk_internal_url: "http://127.0.0.1:4001".into(),
             http: reqwest::Client::new(),
             timeline_exhibits_dir: dir.join("timeline_exhibits"),
+            demo_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let app = build_discovery_router(state, None);
         let reviewer = sign_jwt(
@@ -2588,7 +2714,7 @@ async fn list_review_layouts(
     headers: HeaderMap,
     Query(q): Query<ReviewWorkspaceQuery>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2606,7 +2732,7 @@ async fn list_review_queues(
     headers: HeaderMap,
     Query(q): Query<ReviewWorkspaceQuery>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2625,7 +2751,7 @@ async fn create_review_queue(
     headers: HeaderMap,
     Json(input): Json<ediscovery_engine::review_workflow::CreateQueueInput>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2644,7 +2770,7 @@ async fn update_review_queue_status(
     AxumPath(queue_id): AxumPath<String>,
     Json(body): Json<QueueStatusBody>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2662,7 +2788,7 @@ async fn list_review_batches(
     headers: HeaderMap,
     AxumPath(queue_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2680,7 +2806,7 @@ async fn checkout_review_batch(
     headers: HeaderMap,
     AxumPath(batch_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2699,7 +2825,7 @@ async fn checkin_review_batch(
     AxumPath(batch_id): AxumPath<String>,
     Json(body): Json<BatchCheckinBody>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2717,7 +2843,7 @@ async fn next_linear_queue_doc(
     headers: HeaderMap,
     AxumPath(queue_id): AxumPath<String>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2736,7 +2862,7 @@ async fn code_document_workflow(
     AxumPath(doc_id): AxumPath<String>,
     Json(input): Json<ediscovery_engine::review_workflow::CodeDocumentInput>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2760,7 +2886,7 @@ async fn record_review_audit(
     headers: HeaderMap,
     Json(input): Json<ediscovery_engine::review_workflow::AuditEventInput>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -2778,7 +2904,7 @@ async fn get_review_metrics(
     headers: HeaderMap,
     Query(q): Query<ReviewMetricsQuery>,
 ) -> Response {
-    let claims = match extract_discovery_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
