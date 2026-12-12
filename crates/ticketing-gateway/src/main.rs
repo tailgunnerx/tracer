@@ -16,13 +16,14 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use shared_models::{
     sign_jwt, verify_jwt, Claims, GatewayKind, OperationalReceiptPayload,
-    TicketValidationResponse, INTERNAL_SERVICE_KEY_HEADER,
+    Scope, TicketValidationResponse, INTERNAL_SERVICE_KEY_HEADER,
 };
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tracing_subscriber::EnvFilter;
 
 mod setup;
+mod it_templates;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
 static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
@@ -168,6 +169,7 @@ struct CreateClientRequest {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ItTicket {
+    pub intake: Option<it_templates::Intake>,
     pub it_ticket_id: String,
     pub title: String,
     pub category: String,
@@ -183,6 +185,14 @@ pub struct ItTicket {
 
 #[derive(Debug, Deserialize)]
 struct CreateItTicketRequest {
+    template_id: Option<String>,
+    template_revision: Option<u32>,
+    #[serde(default)]
+    answers: Vec<String>,
+    #[serde(default)]
+    location: String,
+    #[serde(default)]
+    asset: String,
     title: String,
     category: String,
     priority: Option<String>,
@@ -192,6 +202,8 @@ struct CreateItTicketRequest {
 
 #[derive(Debug, Deserialize)]
 struct UpdateItTicketRequest {
+    step_index: Option<usize>,
+    step_done: Option<bool>,
     status: Option<String>,
     assignee_email: Option<String>,
     resolution_notes: Option<String>,
@@ -206,6 +218,14 @@ struct CreateStaffRequest {
     desk_access: bool,
     discovery_access: bool,
     is_admin: Option<bool>,
+    #[serde(default)]
+    it_manage: bool,
+}
+
+#[derive(Deserialize)]
+struct ItAccessRequest {
+    email: String,
+    it_manage: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -410,6 +430,9 @@ struct DirectoryEntry {
     role: String,
     desk_access: bool,
     discovery_access: bool,
+    is_admin: bool,
+    it_manage: bool,
+    can_edit_it_access: bool,
 }
 
 const DEFAULT_SEC_CHECKLIST: &str = r#"[
@@ -593,7 +616,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
             status TEXT NOT NULL DEFAULT 'Open',
             description TEXT NOT NULL,
             requester_email TEXT NOT NULL,
-            assignee_email TEXT NOT NULL DEFAULT 'it@tracerlegal.com',
+            assignee_email TEXT NOT NULL DEFAULT '',
             resolution_notes TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
@@ -620,6 +643,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         if !has_onboarding {
             tx.execute_batch("ALTER TABLE clients ADD COLUMN onboarding_json TEXT NOT NULL DEFAULT '{}'")?;
         }
+        it_templates::migrate(&tx)?;
         tx.commit()?;
     }
     initialize_staff_passwords(&mut conn)?;
@@ -729,8 +753,10 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/sows/:sow_id", patch(update_sow))
         .route("/api/clients", get(list_clients).post(create_client))
         .route("/api/it-tickets", get(list_it_tickets).post(create_it_ticket))
+        .route("/api/it-templates", get(it_templates::list).post(it_templates::save))
         .route("/api/it-tickets/:it_ticket_id", patch(update_it_ticket))
         .route("/api/staff", post(create_staff_user))
+        .route("/api/staff/it-access", patch(set_it_access))
         .route("/api/templates", get(list_templates).post(create_template))
         .route("/api/templates/:template_id", delete(delete_template))
         .route("/api/reports/operations", get(operations_report))
@@ -2008,7 +2034,7 @@ async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -
         }
     }
 
-    // Employee daily activity summary
+    // Client Operations totals and its audit feed share the same workspace boundary.
     let employee_daily_stats: Vec<EmployeeActivityRow> = conn
         .prepare(
             r#"SELECT actor_email, actor_name, actor_role,
@@ -2020,6 +2046,7 @@ async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -
                       COUNT(*),
                       MAX(created_at)
                FROM activity_events
+               WHERE action_type NOT GLOB 'IT_*'
                GROUP BY actor_email
                ORDER BY COUNT(*) DESC"#,
         )
@@ -2045,7 +2072,8 @@ async fn operations_report(State(state): State<DeskState>, headers: HeaderMap) -
     let recent_activity: Vec<ActivityEvent> = conn
         .prepare(
             r#"SELECT event_id, actor_email, actor_name, actor_role, action_type, ticket_id, matter_code, summary, created_at
-               FROM activity_events ORDER BY event_id DESC LIMIT 50"#,
+               FROM activity_events WHERE action_type NOT GLOB 'IT_*'
+               ORDER BY event_id DESC LIMIT 50"#,
         )
         .and_then(|mut s| {
             s.query_map([], |r| {
@@ -2270,13 +2298,64 @@ async fn create_client(
     }
 }
 
+// A signed token alone must not retain queue access after a grant is revoked.
+fn staff_scopes(conn: &Connection, email: &str) -> Result<Option<Vec<Scope>>> {
+    let raw: Option<String> = conn.query_row(
+        "SELECT scopes_json FROM staff_users WHERE email = ?1", [email], |row| row.get(0),
+    ).optional()?;
+    Ok(raw.map(|s| serde_json::from_str(&s)).transpose()?)
+}
+
+fn has_current_scope(conn: &Connection, claims: &Claims, scope: Scope) -> bool {
+    claims.has_scope(scope) && staff_scopes(conn, &claims.email).ok().flatten()
+        .is_some_and(|scopes| scopes.contains(&scope) || scopes.contains(&Scope::AdminAll))
+}
+
+async fn set_it_access(
+    State(state): State<DeskState>, headers: HeaderMap, Json(req): Json<ItAccessRequest>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    if !has_current_scope(&conn, &claims, Scope::AdminAll) {
+        return json_error(StatusCode::FORBIDDEN, "Only administrators can change IT access");
+    }
+    let email = req.email.trim();
+    let mut scopes = match staff_scopes(&conn, email) {
+        Ok(Some(s)) => s,
+        Ok(None) => return json_error(StatusCode::NOT_FOUND, "Staff member not found"),
+        Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not read staff permissions"),
+    };
+    if setup::is_demo_email(email) || scopes.contains(&Scope::AdminAll)
+        || !scopes.iter().any(|s| s.is_ticketing_scope()) {
+        return json_error(StatusCode::BAD_REQUEST, "IT management requires a non-admin Desk staff account");
+    }
+    scopes.retain(|s| *s != Scope::ItManage);
+    if req.it_manage {
+        scopes.push(Scope::ItManage);
+    }
+    let Ok(encoded) = serde_json::to_string(&scopes) else {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not encode permissions");
+    };
+    if !matches!(conn.execute("UPDATE staff_users SET scopes_json = ?1 WHERE email = ?2",
+        params![encoded, email]), Ok(1)) {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save IT permissions");
+    }
+    log_activity(&conn, &claims.email, &claims.display_name, &claims.role,
+        "IT_ACCESS_CHANGED", None, None, &format!("IT management for {email}: {}", req.it_manage));
+    Json(serde_json::json!({"email":email, "it_manage":req.it_manage})).into_response()
+}
+
 async fn list_it_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Response {
     if let Err(resp) = extract_desk_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
-        "SELECT it_ticket_id, title, category, priority, status, description, requester_email, assignee_email, resolution_notes, created_at, updated_at FROM it_tickets ORDER BY it_ticket_id DESC",
+        "SELECT it_ticket_id, title, category, priority, status, description, requester_email, assignee_email, resolution_notes, created_at, updated_at, intake_json
+         FROM it_tickets ORDER BY created_at DESC, it_ticket_id DESC",
     ) {
         Ok(s) => s,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -2284,6 +2363,7 @@ async fn list_it_tickets(State(state): State<DeskState>, headers: HeaderMap) -> 
     let rows = stmt
         .query_map([], |r| {
             Ok(ItTicket {
+                intake: it_templates::read(r, 11)?,
                 it_ticket_id: r.get(0)?,
                 title: r.get(1)?,
                 category: r.get(2)?,
@@ -2317,14 +2397,23 @@ async fn create_it_ticket(
         return json_error(StatusCode::BAD_REQUEST, "IT ticket title is required");
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let (category, intake) = match it_templates::snapshot(&conn, &req) {
+        Ok(data) => data,
+        Err(resp) => return resp,
+    };
+    let Ok(intake_json) = intake.as_ref().map(serde_json::to_string).transpose() else {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not encode IT ticket");
+    };
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM it_tickets", [], |r| r.get(0)).unwrap_or(0);
     let it_ticket_id = format!("IT-{}", 1001 + count);
     let now = Utc::now().to_rfc3339();
     let priority = req.priority.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Standard".into());
-    let assignee = req.assignee_email.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "it@tracerlegal.com".into());
+    let assignee = req.assignee_email
+        .filter(|s| !s.trim().is_empty() && has_current_scope(&conn, &claims, Scope::ItManage))
+        .unwrap_or_default();
     let res = conn.execute(
-        "INSERT INTO it_tickets (it_ticket_id, title, category, priority, status, description, requester_email, assignee_email, resolution_notes, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'Open', ?5, ?6, ?7, '', ?8, ?8)",
-        params![it_ticket_id, req.title.trim(), req.category.trim(), priority, req.description.trim(), claims.email, assignee, now],
+        "INSERT INTO it_tickets (it_ticket_id, title, category, priority, status, description, requester_email, assignee_email, resolution_notes, created_at, updated_at, intake_json) VALUES (?1, ?2, ?3, ?4, 'Open', ?5, ?6, ?7, '', ?8, ?8, ?9)",
+        params![it_ticket_id, req.title.trim(), category, priority, req.description.trim(), claims.email, assignee, now, intake_json],
     );
     match res {
         Ok(_) => {
@@ -2336,14 +2425,15 @@ async fn create_it_ticket(
                 "IT_TICKET_CREATED",
                 Some(&it_ticket_id),
                 None,
-                &format!("Submitted IT ticket {} ({}) — {}", it_ticket_id, req.category.trim(), req.title.trim()),
+                &format!("Submitted IT ticket {} ({}) — {}", it_ticket_id, category, req.title.trim()),
             );
             (
                 StatusCode::CREATED,
                 Json(ItTicket {
                     it_ticket_id,
+                    intake,
                     title: req.title.trim().into(),
-                    category: req.category.trim().into(),
+                    category,
                     priority,
                     status: "Open".into(),
                     description: req.description.trim().into(),
@@ -2371,15 +2461,32 @@ async fn update_it_ticket(
         Err(resp) => return resp,
     };
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    if !has_current_scope(&conn, &claims, Scope::ItManage) {
+        return json_error(StatusCode::FORBIDDEN, "IT management permission required");
+    }
+    if let Some(status) = &req.status {
+        if !matches!(status.as_str(), "Open" | "In Progress" | "Resolved" | "Closed") {
+            return json_error(StatusCode::BAD_REQUEST, "Invalid IT ticket status");
+        }
+    }
+    let intake = match it_templates::updated_intake(&conn, &it_ticket_id, req.step_index, req.step_done) {
+        Ok(value) => value,
+        Err(resp) => return resp,
+    };
+    let Ok(intake_json) = intake.as_ref().map(serde_json::to_string).transpose() else {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not encode IT ticket");
+    };
     let now = Utc::now().to_rfc3339();
-    if let Some(ref st) = req.status {
-        let _ = conn.execute("UPDATE it_tickets SET status = ?1, updated_at = ?2 WHERE it_ticket_id = ?3", params![st, now, it_ticket_id]);
-    }
-    if let Some(ref asg) = req.assignee_email {
-        let _ = conn.execute("UPDATE it_tickets SET assignee_email = ?1, updated_at = ?2 WHERE it_ticket_id = ?3", params![asg, now, it_ticket_id]);
-    }
-    if let Some(ref notes) = req.resolution_notes {
-        let _ = conn.execute("UPDATE it_tickets SET resolution_notes = ?1, updated_at = ?2 WHERE it_ticket_id = ?3", params![notes, now, it_ticket_id]);
+    match conn.execute(
+        "UPDATE it_tickets SET status = COALESCE(?1, status),
+         assignee_email = COALESCE(?2, assignee_email),
+         resolution_notes = COALESCE(?3, resolution_notes), updated_at = ?4, intake_json = ?6
+         WHERE it_ticket_id = ?5",
+        params![req.status, req.assignee_email, req.resolution_notes, now, it_ticket_id, intake_json],
+    ) {
+        Ok(0) => return json_error(StatusCode::NOT_FOUND, "IT ticket not found"),
+        Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not update IT ticket"),
+        Ok(_) => {}
     }
     log_activity(
         &conn,
@@ -2391,7 +2498,7 @@ async fn update_it_ticket(
         None,
         &format!("Updated IT ticket {} (status: {})", it_ticket_id, req.status.as_deref().unwrap_or("updated")),
     );
-    Json(serde_json::json!({ "it_ticket_id": it_ticket_id, "updated_at": now })).into_response()
+    Json(serde_json::json!({ "it_ticket_id": it_ticket_id, "updated_at": now, "intake": intake })).into_response()
 }
 
 async fn create_staff_user(
@@ -2425,9 +2532,15 @@ async fn create_staff_user(
     if req.is_admin.unwrap_or(false) {
         scopes.push(shared_models::Scope::AdminAll);
     } else {
+        if req.it_manage && !req.desk_access {
+            return json_error(StatusCode::BAD_REQUEST, "IT management requires Desk access");
+        }
         if req.desk_access {
             scopes.push(shared_models::Scope::TicketsRead);
             scopes.push(shared_models::Scope::TicketsWrite);
+            if req.it_manage {
+                scopes.push(Scope::ItManage);
+            }
         }
         if req.discovery_access {
             scopes.push(shared_models::Scope::DataRead);
@@ -2488,6 +2601,9 @@ async fn create_staff_user(
                     role: req.role.trim().into(),
                     desk_access: scopes.iter().any(|s| s.is_ticketing_scope()),
                     discovery_access: scopes.iter().any(|s| s.is_data_scope()),
+                    is_admin: scopes.contains(&Scope::AdminAll),
+                    it_manage: scopes.contains(&Scope::ItManage) || scopes.contains(&Scope::AdminAll),
+                    can_edit_it_access: req.desk_access && !scopes.contains(&Scope::AdminAll),
                 }),
             )
                 .into_response()
@@ -2522,11 +2638,17 @@ async fn list_directory(State(state): State<DeskState>, headers: HeaderMap) -> R
             s.query_map([], |r| {
                 let sj: String = r.get(3)?;
                 let scopes: Vec<shared_models::Scope> = serde_json::from_str(&sj).unwrap_or_default();
+                let email: String = r.get(0)?;
+                let is_admin = scopes.contains(&Scope::AdminAll);
+                let desk_access = scopes.iter().any(|sc| sc.is_ticketing_scope());
                 Ok(DirectoryEntry {
-                    email: r.get(0)?,
+                    can_edit_it_access: desk_access && !is_admin && !setup::is_demo_email(&email),
+                    is_admin,
+                    it_manage: is_admin || scopes.contains(&Scope::ItManage),
+                    email,
                     display_name: r.get(1)?,
                     role: r.get(2)?,
-                    desk_access: scopes.iter().any(|sc| sc.is_ticketing_scope()),
+                    desk_access,
                     discovery_access: scopes.iter().any(|sc| sc.is_data_scope()),
                 })
             })
@@ -2847,6 +2969,54 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn client_activity_excludes_it_tickets_but_preserves_events() {
+        let dir = std::env::temp_dir().join(format!("desk-workspaces-{}", uuid::Uuid::new_v4()));
+        let conn = init_desk_db(&dir).unwrap();
+        conn.execute("INSERT INTO staff_users (email, display_name, role, password_hash, scopes_json, created_at)
+            VALUES ('qa@example.test', 'QA', 'Admin', '', ?1, '')", [r#"["admin:all"]"#]).unwrap();
+        log_activity(&conn, "qa@example.test", "QA", "Admin", "TICKET_CREATED", None, None, "Client work");
+        let state = DeskState::new(conn, "test-secret".into(), "test-service".into());
+        let token = sign_jwt("test-secret", "qa@example.test", "QA", "Admin",
+            vec![shared_models::Scope::AdminAll], GatewayKind::Desk, 1).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+        let request = serde_json::from_value(serde_json::json!({
+            "title":"Laptop dock", "category":"Workstation / Hardware", "description":"Display flickers"
+        })).unwrap();
+        let created = create_it_ticket(State(state.clone()), headers.clone(), Json(request)).await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let body = axum::body::to_bytes(created.into_body(), 65536).await.unwrap();
+        let ticket: ItTicket = serde_json::from_slice(&body).unwrap();
+        let change = serde_json::from_value(serde_json::json!({
+            "status":"Resolved", "resolution_notes":"Replaced cable"
+        })).unwrap();
+        let saved = update_it_ticket(State(state.clone()), headers.clone(),
+            AxumPath(ticket.it_ticket_id), Json(change)).await;
+        assert_eq!(saved.status(), StatusCode::OK);
+        let listed = list_it_tickets(State(state.clone()), headers.clone()).await;
+        let body = axum::body::to_bytes(listed.into_body(), 65536).await.unwrap();
+        let rows: Vec<ItTicket> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, "Resolved");
+        assert_eq!(rows[0].resolution_notes, "Replaced cable");
+        let patch = serde_json::from_value(serde_json::json!({"status":"Closed"})).unwrap();
+        let missing = update_it_ticket(State(state.clone()), headers.clone(),
+            AxumPath("IT-missing".into()), Json(patch)).await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        let response = operations_report(State(state.clone()), headers).await;
+        let body = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(report["company_kpis"]["total_tickets"], 0);
+        assert_eq!(report["employee_daily_stats"][0]["total_actions"], 1);
+        assert_eq!(report["recent_activity"].as_array().unwrap().len(), 1);
+        assert_eq!(report["recent_activity"][0]["action_type"], "TICKET_CREATED");
+        assert_eq!(state.db.lock().unwrap().query_row("SELECT COUNT(*) FROM activity_events",
+            [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn onboarding_fields_survive_database_reopen() {

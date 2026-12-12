@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261212-pwmatch" />
+  <link rel="stylesheet" href="/styles.css?v=20261212-it-templates" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -203,14 +203,15 @@
         <button type="button" id="sidebar-home-btn" class="brand-btn" title="Back to Tracer Home">
           <img src="/assets/logo-tracer-desk.png" alt="tracer Desk" style="height:28px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
         </button>
-        <button type="button" id="desk-back-btn" class="btn-secondary btn-sm">Workspace Hub</button>
-        <button type="button" id="topbar-new-ticket" class="btn-primary btn-sm">+ Create</button>
       </div>
-      <div class="desk-topbar-center">
-        <select id="global-matter-select" class="global-matter-select" title="Filter workspace by Matter">
-          <option value="">All Matters</option>
+      <label class="desk-workspace-switch">
+        <span>Workspace</span>
+        <select id="desk-workspace" autocomplete="off">
+          <option value="client">Client Operations</option>
+          <option value="it">Internal IT</option>
         </select>
-      </div>
+      </label>
+      <button type="button" id="topbar-new-ticket" class="btn-primary btn-sm">+ Create</button>
       <div class="home-user-bar">
         <div style="text-align:right;line-height:1.25;">
           <div id="user-name" class="user-name"></div>
@@ -223,19 +224,19 @@
     <div class="desk-body">
       <!-- Slim Left Icon Rail (Zero emojis — crisp PNG icons) -->
       <aside class="icon-rail" aria-label="Primary Navigation">
-        <button type="button" class="rail-btn active" data-rail="dashboard">
+        <button type="button" class="rail-btn active" data-rail="dashboard" aria-current="page">
           <img src="/assets/icons/dashboard.png" alt="" />
           <span>Dashboard</span>
         </button>
-        <button type="button" class="rail-btn" data-rail="workspace">
+        <button type="button" class="rail-btn" data-rail="workspace" aria-expanded="false" aria-controls="flyout-workspace">
           <img src="/assets/icons/workspace.png" alt="" />
-          <span>Workspace</span>
+          <span>Work</span>
         </button>
         <button type="button" class="rail-btn" data-rail="reports">
           <img src="/assets/icons/reports.png" alt="" />
           <span>Reports</span>
         </button>
-        <button type="button" class="rail-btn" data-rail="accounting">
+        <button type="button" class="rail-btn" data-rail="accounting" aria-expanded="false" aria-controls="flyout-accounting">
           <img src="/assets/icons/accounting.png" alt="" />
           <span>Accounting</span>
         </button>
@@ -250,9 +251,9 @@
       </aside>
 
       <!-- Flyout Mega-Menu: Workspace -->
-      <div id="flyout-workspace" class="flyout-menu hidden">
+      <div id="flyout-workspace" data-owner="workspace" class="flyout-menu hidden">
         <div class="flyout-col">
-          <div class="flyout-heading">My Workspace</div>
+          <div class="flyout-heading">Client Operations</div>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="all">All Jobs / Tickets <span id="badge-requests" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="mine">My Assigned Jobs</button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="qa">Pending QA &amp; Sign-Off</button>
@@ -260,7 +261,6 @@
           <button type="button" class="flyout-link" data-go-tab="templates">Workflow Templates <span id="badge-templates" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="clients">Client Organizations <span id="badge-clients" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="sows">Clients &amp; SOWs <span id="badge-sows" class="nav-badge">0</span></button>
-          <button type="button" class="flyout-link" data-go-tab="it">Internal IT Helpdesk <span id="badge-it" class="nav-badge">0</span></button>
         </div>
         <div class="flyout-col">
           <div class="flyout-heading">Assets &amp; Connected Portals</div>
@@ -272,7 +272,7 @@
       </div>
 
       <!-- Flyout Mega-Menu: Accounting -->
-      <div id="flyout-accounting" class="flyout-menu flyout-narrow hidden">
+      <div id="flyout-accounting" data-owner="accounting" class="flyout-menu flyout-narrow hidden">
         <div class="flyout-col">
           <div class="flyout-heading">Billing &amp; Cost Recovery</div>
           <button type="button" class="flyout-link" data-go-tab="sows">Client SOWs &amp; Rate Cards</button>
@@ -287,15 +287,12 @@
           <button type="button" class="wtab active" data-wtab="dashboard">Dashboard - All Matters</button>
           <button type="button" class="wtab" data-wtab="requests">Jobs &amp; Tickets</button>
           <button type="button" class="wtab" data-wtab="clients">Clients</button>
-          <button type="button" class="wtab" data-wtab="it">IT Helpdesk</button>
           <button type="button" class="wtab" data-wtab="templates">Workflow Builder</button>
           <button type="button" class="wtab" data-wtab="reports">PM &amp; Ops Reports</button>
           <div id="open-ticket-tabs" class="chrome-ticket-tabs"></div>
         </div>
 
         <main class="main-canvas">
-          <!-- Hidden legacy rail mount point for compatibility -->
-          <div id="matters-rail" class="hidden"></div>
 
           <!-- TAB 1: COMMAND DASHBOARD (With SVG Donut & Phase Curve Charts) -->
           <section id="tab-dashboard" class="tab-panel subpage-scroll">
@@ -368,7 +365,7 @@
               <h1>Service Request Queue</h1>
               <p class="muted">Click any ticket row or board card to open the full structured ticket record, 5-stage workflow stepper, and properties inspector.</p>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;">
+            <div class="queue-actions">
               <div class="view-switch">
                 <button type="button" id="view-table-btn" class="view-btn active">Queue Table</button>
                 <button type="button" id="view-kanban-btn" class="view-btn">Kanban Board</button>
@@ -388,6 +385,9 @@
 
           <div class="filter-bar">
             <input id="filter-search" type="text" placeholder="Search Task ID, title, tracking #, seal #, box ID..." autocomplete="off" />
+            <select id="filter-matter" aria-label="Filter jobs and tickets by matter">
+              <option value="">All Matters</option>
+            </select>
             <select id="filter-status">
               <option value="">All Statuses</option>
               <option value="Open">Open</option>
@@ -582,7 +582,7 @@
         <div class="page-header">
           <div>
             <h1>Project Manager &amp; Operations Reports</h1>
-            <p class="muted">Real-time team daily activity, task QA throughput, and SOW-backed revenue metrics prepared for Project Managers.</p>
+            <p class="muted">Review recorded team activity, QA throughput and estimated SOW revenue.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="refresh-reports" class="btn-secondary">Refresh</button>
@@ -598,12 +598,12 @@
             <div id="ops-revenue-chart"></div>
           </div>
           <div class="card">
-            <h3 style="margin:0 0 10px;font-size:15px;">Daily Employee Activity &amp; Throughput</h3>
+            <h3 style="margin:0 0 10px;font-size:15px;">Employee Activity (All Recorded Actions)</h3>
             <div id="ops-employee-chart"></div>
           </div>
         </div>
         <div class="card table-card" style="margin-bottom:18px;">
-          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Employee Daily Scorecard (Who Created, Signed QA, &amp; Completed What)</h3>
+          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Employee Scorecard (All Recorded Activity)</h3>
           <table class="data-table">
             <thead>
               <tr>
@@ -638,8 +638,8 @@
             <tbody id="ops-profit-tbody"></tbody>
           </table>
         </div>
-        <div class="card table-card">
-          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Live Daily Activity Log (Audit Trail)</h3>
+        <div class="card table-card" id="audit-trail">
+          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Recent Activity Log (Audit Trail)</h3>
           <table class="data-table">
             <thead>
               <tr>
@@ -833,69 +833,102 @@
       <section id="tab-it" class="tab-panel subpage-scroll hidden">
         <div class="page-header">
           <div>
-            <h1>Internal IT Helpdesk (<code>@IT</code>)</h1>
-            <p class="muted">Dedicated internal support queue for Tracer staff (software installs, workstation troubleshooting, SFTP mounts). Excluded from client matters &amp; SOW billing.</p>
+            <h1>Internal IT support</h1>
+            <p class="muted">Staff requests for workstations, software, connectivity and access.</p>
+          </div>
+          <div class="it-support-actions">
+            <button type="button" id="manage-it-templates" class="btn-secondary hidden">Manage templates</button>
+            <button type="button" id="refresh-it" class="btn-secondary">Refresh</button>
           </div>
         </div>
-        <div class="card" style="margin-bottom:18px;max-width:960px;">
-          <h3 style="margin:0 0 10px;font-size:15px;">Submit Internal IT Support Ticket</h3>
-        <div class="page-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-          <div>
-            <h1>Internal IT Help Desk</h1>
-            <p class="muted">Track workstation provisioning, VPN/SFTP mounts, software installs, and internal access requests. Click any ticket row to inspect full details.</p>
-          </div>
-          <button type="button" id="open-new-it-btn" class="btn-primary" onclick="document.getElementById('new-it-modal')?.classList.remove('hidden'); document.getElementById('it-title')?.focus();">+ New IT Ticket</button>
+        <div id="it-filters" role="group" aria-label="Filter support tickets">
+          <button type="button" data-it-filter="All" aria-pressed="true">All tickets<strong>—</strong></button>
+          <button type="button" data-it-filter="Open">Open<strong>—</strong></button>
+          <button type="button" data-it-filter="In Progress">In progress<strong>—</strong></button>
+          <button type="button" data-it-filter="Resolved">Resolved<strong>—</strong></button>
+          <button type="button" data-it-filter="Closed">Closed<strong>—</strong></button>
+          <button type="button" data-it-filter="Critical">Critical open<strong>—</strong></button>
         </div>
-        <div id="new-it-modal" class="modal-backdrop hidden" style="z-index:90;">
-          <div class="modal-card" style="max-width:680px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 24px 14px;background:#ffffff;flex-shrink:0;">
-              <div>
-                <h2 style="margin:0;font-size:18px;color:#0f172a;">Submit Internal IT Support Ticket</h2>
-                <p class="muted" style="margin:3px 0 0;font-size:12.5px;">Route workstation, VPN/SFTP, software, or access requests to internal IT.</p>
-              </div>
-              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('new-it-modal')?.classList.add('hidden');">&times;</button>
-            </div>
-            <form id="new-it-form" class="modal-grid-2" style="overflow-y:auto;flex:1;padding:18px 24px 22px;" onsubmit="setTimeout(() => document.getElementById('new-it-modal')?.classList.add('hidden'), 150);">
-              <label><span>Summary *</span><input id="it-title" type="text" placeholder="e.g., Install SSHFS-Win &amp; OCR utility on Specialist Workstation" required /></label>
-              <label><span>Category</span>
-                <select id="it-cat">
-                  <option>Software Install</option>
-                  <option>Workstation / Hardware</option>
-                  <option>VPN / SFTP Mount</option>
-                  <option>Access &amp; Permissions</option>
-                  <option>Troubleshooting</option>
-                </select>
-              </label>
-              <label><span>Priority</span>
-                <select id="it-pri"><option>Standard</option><option>Rush / Same-Day</option><option>Critical Outage</option></select>
-              </label>
-              <label><span>Assigned IT Tech</span><input id="it-asg" type="text" value="it@tracerlegal.com" /></label>
-              <label style="grid-column:1/-1;"><span>Details *</span><textarea id="it-desc" rows="3" placeholder="Describe the software needed or issue encountered..." required></textarea></label>
-              <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e2e8f0;padding-top:14px;">
-                <button type="button" class="btn-secondary" onclick="document.getElementById('new-it-modal')?.classList.add('hidden');">Cancel</button>
-                <button type="submit" class="btn-primary">Submit IT Ticket</button>
-              </div>
-            </form>
-          </div>
+        <div class="it-queue-header">
+          <h2 id="it-queue-title">Support queue</h2>
+          <span id="it-message" role="status"></span>
         </div>
-        <div id="it-detail-modal" class="modal-backdrop hidden" style="z-index:92;">
-          <div class="modal-card" style="max-width:660px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 24px 14px;background:#ffffff;flex-shrink:0;">
-              <div>
-                <h2 id="it-detail-title" style="margin:0;font-size:18px;color:#0f172a;">IT Ticket Details</h2>
-                <p id="it-detail-sub" class="muted" style="margin:3px 0 0;font-size:12.5px;"></p>
-              </div>
-              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('it-detail-modal')?.classList.add('hidden');">&times;</button>
-            </div>
-            <div id="it-detail-body" style="overflow-y:auto;flex:1;padding:18px 24px 22px;"></div>
-          </div>
-        </div>
-        <div class="card table-card" style="overflow-x:auto;">
-          <table class="data-table" style="min-width:980px;">
-            <thead><tr><th style="width:82px;">IT ID</th><th>Summary</th><th style="width:140px;">Category</th><th style="width:130px;">Priority</th><th style="width:155px;">Requester</th><th style="width:130px;">Status</th><th style="width:290px;">Resolution Notes</th></tr></thead>
+        <div class="card table-card">
+          <table class="data-table" aria-labelledby="it-queue-title">
+            <thead><tr><th>Ticket</th><th>Summary</th><th>Priority</th><th>Requester</th><th>Status</th><th>Resolution notes</th></tr></thead>
             <tbody id="it-tbody"></tbody>
           </table>
         </div>
+        <dialog id="it-template-modal" class="modal-card modal-wide hidden" aria-labelledby="it-template-heading">
+          <div class="modal-header">
+            <h2 id="it-template-heading">IT request templates</h2>
+            <button type="button" class="btn-ghost-sm" aria-label="Close" data-it-dismiss>&times;</button>
+          </div>
+          <form id="it-template-form" class="modal-form">
+            <label><span>Create or edit</span><select id="it-template-picker" autofocus></select></label>
+            <label><span>Template name</span><input id="it-template-name" required maxlength="80" placeholder="e.g. New employee setup" /></label>
+            <div class="it-editor-section">
+              <h3>Questions for staff</h3>
+              <button type="button" class="btn-secondary btn-sm" id="add-it-field">+ Add question</button>
+            </div>
+            <ol id="it-template-fields" class="it-editor-list"></ol>
+            <div class="it-editor-section">
+              <h3>IT workflow</h3>
+              <button type="button" class="btn-secondary btn-sm" id="add-it-step">+ Add step</button>
+            </div>
+            <ol id="it-template-steps" class="it-editor-list"></ol>
+            <p class="muted">Use 1–10 questions and 1–10 steps. Changes apply to new requests only.</p>
+            <div id="it-template-error" role="alert" class="it-error"></div>
+            <div class="modal-actions">
+              <button type="button" class="btn-secondary" data-it-dismiss>Cancel</button>
+              <button type="submit" class="btn-primary" id="save-it-template">Save template</button>
+            </div>
+          </form>
+        </dialog>
+        <datalist id="it-technicians"></datalist>
+        <dialog id="new-it-modal" class="modal-card modal-wide hidden" aria-labelledby="new-it-heading">
+          <div class="modal-header">
+            <h2 id="new-it-heading">New IT ticket</h2>
+            <button type="button" class="btn-ghost-sm" aria-label="Close" data-it-dismiss>&times;</button>
+          </div>
+          <form id="new-it-form" class="modal-form modal-grid-2">
+              <p class="it-full it-visibility">All Desk staff can see this request, including its details and resolution notes. Leave out passwords and private information.</p>
+              <label><span>Request type *</span><select id="it-cat" required autofocus></select></label>
+              <label><span>Priority</span>
+                <select id="it-pri"><option>Standard</option><option>Rush / Same-Day</option><option>Critical Outage</option></select>
+              </label>
+              <label class="it-full"><span>Summary *</span><input id="it-title" type="text" placeholder="What do you need help with?" required /></label>
+              <label><span>Work location *</span><input id="it-location" maxlength="160" placeholder="Office and desk, or Remote" required /></label>
+              <label><span>Device or asset tag</span><input id="it-asset" maxlength="100" placeholder="Optional" /></label>
+              <div id="it-answers" class="it-full"></div>
+              <label class="it-full"><span>Details *</span><textarea id="it-desc" rows="3" placeholder="Describe the issue and any troubleshooting steps." required></textarea></label>
+              <label id="it-assignment" class="hidden it-full"><span>Assigned IT tech</span><input id="it-asg" type="email" list="it-technicians" placeholder="Unassigned" /></label>
+              <div class="it-full" id="it-form-error" role="alert"></div>
+              <div class="modal-actions it-full">
+                <button type="button" class="btn-secondary" data-it-dismiss>Cancel</button>
+                <button type="submit" class="btn-primary">Submit IT Ticket</button>
+              </div>
+          </form>
+        </dialog>
+        <dialog id="it-detail-modal" class="modal-card modal-wide hidden" aria-labelledby="it-detail-title">
+          <div class="modal-header">
+            <div>
+              <h2 id="it-detail-title">IT ticket details</h2>
+              <p id="it-detail-sub" class="muted"></p>
+            </div>
+            <button type="button" class="btn-ghost-sm" aria-label="Close" data-it-dismiss>&times;</button>
+          </div>
+          <dl id="it-detail-body"></dl>
+          <div id="it-workflow"></div>
+          <form id="it-reassign-form" class="hidden">
+            <label for="it-reassign">Assigned IT tech</label>
+            <div class="it-notes">
+              <input type="email" id="it-reassign" list="it-technicians" placeholder="Unassigned" />
+              <button type="submit" class="btn-secondary">Reassign</button>
+            </div>
+          </form>
+          <div id="it-detail-message" role="status"></div>
+        </dialog>
       </section>
 
       <!-- TAB 8: STAFF DIRECTORY + LIVE ACCOUNT PROVISIONING (@IT) -->
@@ -905,7 +938,7 @@
             <h1>Staff Access Directory &amp; Provisioning (<code>@IT</code>)</h1>
             <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault). Click any staff member to inspect their access profile.</p>
           </div>
-          <button type="button" id="open-new-staff-btn" class="btn-primary" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
+          <button type="button" id="open-new-staff-btn" class="btn-primary hidden" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
         </div>
 
         <!-- Provision New Staff Account Modal (Pinned Header + Close X) -->
@@ -926,8 +959,10 @@
               <p id="st-error" class="alert-error hidden" role="alert" style="grid-column:1/-1;margin:0;"></p>
               <div style="grid-column:1/-1;display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:8px 0;">
                 <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-desk" type="checkbox" checked style="width:auto;" /> <span>tracer Desk Access</span></label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-it" type="checkbox" style="width:auto;" /> <span>Manage Internal IT tickets</span></label>
                 <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-disc" type="checkbox" style="width:auto;" /> <span>tracer Discovery Access</span></label>
                 <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="st-admin" type="checkbox" style="width:auto;" /> <span>Full Admin Scope</span></label>
+                <p class="muted" style="margin:0;">Managing IT tickets requires Desk access. Administrators can manage all IT tickets.</p>
               </div>
               <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e2e8f0;padding-top:14px;">
                 <button type="button" class="btn-secondary" onclick="document.getElementById('new-staff-modal')?.classList.add('hidden');">Cancel</button>
@@ -1141,6 +1176,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261212-pwmatch"></script>
+  <script src="/app.js?v=20261212-it-templates"></script>
 </body>
 </html>
