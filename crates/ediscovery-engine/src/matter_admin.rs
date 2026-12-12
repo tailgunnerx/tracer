@@ -116,6 +116,7 @@ pub struct PurgeResult {
     pub purged: Vec<PurgeAuditEntry>,
     /// Requested identifiers that matched no document in this matter.
     pub not_found: Vec<String>,
+    pub failed_cleanup: Vec<String>,
 }
 
 pub(crate) fn init_matter_admin_schema(conn: &Connection) -> Result<()> {
@@ -266,14 +267,18 @@ impl VaultEngine {
     }
 
     pub fn purge_audit(&self, matter_code: &str, limit: usize) -> Result<Vec<PurgeAuditEntry>> {
+        self.purge_audit_before(matter_code, limit, None)
+    }
+
+    pub fn purge_audit_before(&self, matter_code: &str, limit: usize, before: Option<i64>) -> Result<Vec<PurgeAuditEntry>> {
         let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             r#"SELECT purge_id, matter_code, doc_id, control_number, filename, sha256, scope,
                       ticket_id, reason, outcome, purged_by, purged_at
-               FROM document_purge_audit WHERE matter_code = ?1
+               FROM document_purge_audit WHERE matter_code = ?1 AND purge_id < ?3
                ORDER BY purge_id DESC LIMIT ?2"#,
         )?;
-        let rows = stmt.query_map(params![matter_code.trim(), limit as i64], read_audit_row)?;
+        let rows = stmt.query_map(params![matter_code.trim(), limit as i64, before.unwrap_or(i64::MAX)], read_audit_row)?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
@@ -284,6 +289,7 @@ impl VaultEngine {
         &self,
         matter_code: &str,
         identifiers: &[String],
+        by_doc_id: bool,
         scope: PurgeScope,
         ticket_id: &str,
         reason: &str,
@@ -320,31 +326,34 @@ impl VaultEngine {
 
         {
             let mut conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
-            for id in &wanted {
-                let found = conn
-                    .query_row(
-                        r#"SELECT doc_id, control_number, filename, sha256 FROM documents
-                           WHERE matter_code = ?1 AND (doc_id = ?2 OR control_number = ?2 COLLATE NOCASE)
-                           LIMIT 1"#,
-                        params![matter_code, id],
-                        |r| {
-                            Ok(PurgeTarget {
-                                doc_id: r.get(0)?,
-                                control_number: r.get(1)?,
-                                filename: r.get(2)?,
-                                sha256: r.get(3)?,
-                            })
-                        },
-                    )
-                    .optional()?;
-                match found {
-                    Some(t) if !targets.iter().any(|x| x.doc_id == t.doc_id) => targets.push(t),
-                    Some(_) => {}
-                    None => not_found.push(id.clone()),
+            let tx = conn.transaction()?;
+            let field = if by_doc_id { "doc_id" } else { "control_number COLLATE NOCASE" };
+            {
+                let mut stmt = tx.prepare(&format!(
+                    "SELECT doc_id, control_number, filename, sha256 FROM documents
+                     WHERE matter_code = ?1 AND {field} = ?2 LIMIT 2"
+                ))?;
+                for id in &wanted {
+                    let mut rows = stmt.query_map(params![matter_code, id], |r| {
+                        Ok(PurgeTarget {
+                            doc_id: r.get(0)?,
+                            control_number: r.get(1)?,
+                            filename: r.get(2)?,
+                            sha256: r.get(3)?,
+                        })
+                    })?;
+                    match rows.next().transpose()? {
+                        Some(t) => targets.push(t),
+                        None => not_found.push(id.clone()),
+                    }
+                    if rows.next().transpose()?.is_some() {
+                        return Err(anyhow!("Ambiguous control number {id}. Use checked documents instead."));
+                    }
                 }
             }
-
-            let tx = conn.transaction()?;
+            if !not_found.is_empty() {
+                return Ok(PurgeResult { purged, not_found, failed_cleanup: Vec::new() });
+            }
             for t in &targets {
                 let mut outcome: Vec<&str> = Vec::new();
                 if scope == PurgeScope::All {
@@ -369,7 +378,7 @@ impl VaultEngine {
                     outcome.push("extracted text cleared");
                 }
                 if scope.clears_images() {
-                    outcome.push("rendered images deleted");
+                    outcome.push("image cleanup pending");
                 }
                 let mut native_note = String::new();
                 if scope.clears_native() {
@@ -383,7 +392,7 @@ impl VaultEngine {
                         format!("native file kept: shared with {still_used} other document(s)")
                     } else {
                         blobs_to_delete.push((purged.len(), t.sha256.clone()));
-                        "native file deleted".to_string()
+                        "native cleanup pending".to_string()
                     };
                 }
                 if !native_note.is_empty() {
@@ -443,50 +452,65 @@ impl VaultEngine {
 
         // Files, after the database change is committed.
         let img_dir = self.blobs_dir.parent().unwrap_or(&self.blobs_dir).join("rendered_images");
-        if scope.clears_images() {
-            for t in targets.iter().filter(|t| Self::is_safe_doc_id(&t.doc_id)) {
-                for ext in ["tif", "bmp", "png"] {
-                    let _ = fs::remove_file(img_dir.join(format!("{}.{ext}", t.doc_id)));
+        let mut failed_cleanup = Vec::new();
+        let remove = |path: std::path::PathBuf| match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        };
+        for (idx, entry) in purged.iter_mut().enumerate() {
+            let mut errors = Vec::new();
+            if scope.clears_images() {
+                if Self::is_safe_doc_id(&entry.doc_id) {
+                    for ext in ["tif", "bmp", "png"] {
+                        if let Err(e) = remove(img_dir.join(format!("{}.{ext}", entry.doc_id))) {
+                            errors.push(format!("{ext}: {e}"));
+                        }
+                    }
+                } else {
+                    errors.push("invalid image identifier".to_owned());
                 }
+                let note = if errors.is_empty() { "rendered images deleted" } else { "image cleanup incomplete" };
+                entry.outcome = entry.outcome.replace("image cleanup pending", note);
             }
-        }
-        for (idx, sha) in blobs_to_delete {
-            let failure = if !is_hex_digest(&sha) {
-                Some("unexpected storage name".to_string())
+            let blob = blobs_to_delete.iter().find(|(i, _)| *i == idx);
+            if !scope.clears_images() && blob.is_none() {
+                continue;
+            }
+            if let Some((_, sha)) = blob {
+                let result = if is_hex_digest(sha) {
+                    remove(self.blobs_dir.join(sha))
+                } else {
+                    Err("unexpected storage name".to_owned())
+                };
+                let note = match result {
+                    Ok(()) => "native file deleted",
+                    Err(e) => {
+                        errors.push(format!("native: {e}"));
+                        "native file NOT deleted"
+                    }
+                };
+                entry.outcome = entry.outcome.replace("native cleanup pending", note);
+            }
+            let event = if errors.is_empty() {
+                "cleanup"
             } else {
-                match fs::remove_file(self.blobs_dir.join(&sha)) {
-                    Ok(()) => None,
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(e) => Some(e.to_string()),
-                }
+                failed_cleanup.push(entry.control_number.clone());
+                entry.outcome.push_str(&format!(" ({})", errors.join(", ")));
+                "file-error"
             };
-            if let Some(err) = failure {
-                // The audit trail is append-only, so record the failure as a follow-up row.
-                let entry = &mut purged[idx];
-                entry.outcome = entry.outcome.replace("native file deleted", &format!("native file NOT deleted: {err}"));
-                let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
-                conn.execute(
-                    r#"INSERT INTO document_purge_audit
-                       (matter_code, doc_id, control_number, filename, sha256, scope, ticket_id,
-                        reason, outcome, purged_by, purged_at)
-                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
-                    params![
-                        entry.matter_code,
-                        entry.doc_id,
-                        entry.control_number,
-                        entry.filename,
-                        entry.sha256,
-                        format!("{}:file-error", entry.scope),
-                        entry.ticket_id,
-                        entry.reason,
-                        format!("native file NOT deleted: {err}"),
-                        entry.purged_by,
-                        Utc::now().to_rfc3339()
-                    ],
-                )?;
-            }
+            // Keep the original intent immutable. Record completion only after file I/O.
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+            conn.execute(
+                "INSERT INTO document_purge_audit
+                 (matter_code, doc_id, control_number, filename, sha256, scope, ticket_id,
+                  reason, outcome, purged_by, purged_at)
+                 SELECT matter_code, doc_id, control_number, filename, sha256, ?1, ticket_id,
+                        reason, ?2, purged_by, ?3 FROM document_purge_audit WHERE purge_id = ?4",
+                params![format!("{}:{event}", entry.scope), entry.outcome, Utc::now().to_rfc3339(), entry.purge_id],
+            )?;
         }
-        Ok(PurgeResult { purged, not_found })
+        Ok(PurgeResult { purged, not_found, failed_cleanup })
     }
 }
 

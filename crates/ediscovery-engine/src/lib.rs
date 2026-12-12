@@ -5259,7 +5259,7 @@ mod tests {
 
         // Another matter cannot purge this matter's documents.
         let other = engine
-            .purge_documents("MTR-B", &[drop_doc.control_number.clone()], PurgeScope::All, "TKT-1", "test", "x@example.com")
+            .purge_documents("MTR-B", &[drop_doc.control_number.clone()], false, PurgeScope::All, "TKT-1", "test", "x@example.com")
             .unwrap();
         assert!(other.purged.is_empty());
         assert_eq!(other.not_found.len(), 1);
@@ -5268,21 +5268,27 @@ mod tests {
             .purge_documents(
                 "MTR-A",
                 &[drop_doc.control_number.clone(), "NO-SUCH-DOC".into()],
+                false,
                 PurgeScope::All,
                 "TKT-1",
                 "Clawback",
                 "admin@example.com",
             )
             .unwrap();
-        assert_eq!(res.purged.len(), 1);
+        assert!(res.purged.is_empty());
         assert_eq!(res.not_found, vec!["NO-SUCH-DOC".to_string()]);
+        assert!(blob.exists());
+        assert!(engine.purge_audit("MTR-A", 100).unwrap().is_empty());
+        let res = engine.purge_documents("MTR-A", &[drop_doc.doc_id.clone()], true,
+            PurgeScope::All, "TKT-1", "Clawback", "admin@example.com").unwrap();
+        assert_eq!(res.purged.len(), 1);
         assert!(res.purged[0].outcome.contains("native file deleted"));
         assert!(engine.get_document(&drop_doc.doc_id).unwrap().is_none());
         assert!(!blob.exists());
         assert_eq!(search("pricing").len(), 0);
 
         engine
-            .purge_documents("MTR-A", &[text_doc.doc_id.clone()], PurgeScope::Text, "TKT-1", "Re-OCR", "admin@example.com")
+            .purge_documents("MTR-A", &[text_doc.doc_id.clone()], true, PurgeScope::Text, "TKT-1", "Re-OCR", "admin@example.com")
             .unwrap();
         let (_, text) = engine.get_document(&text_doc.doc_id).unwrap().unwrap();
         assert!(text.is_empty());
@@ -5290,8 +5296,16 @@ mod tests {
         assert_eq!(search("walrus").len(), 1);
 
         let audit = engine.purge_audit("MTR-A", 100).unwrap();
-        assert_eq!(audit.len(), 2);
+        assert_eq!(audit.len(), 3);
         assert_eq!(audit[0].scope, "text");
+        assert_eq!(audit[1].scope, "all:cleanup");
+        assert_eq!(engine.purge_audit_before("MTR-A", 1, Some(audit[0].purge_id)).unwrap()[0].purge_id, audit[1].purge_id);
+        let blocked = engine.blobs_dir.parent().unwrap().join("rendered_images").join(format!("{}.png", text_doc.doc_id));
+        std::fs::create_dir_all(&blocked).unwrap();
+        let partial = engine.purge_documents("MTR-A", &[text_doc.doc_id.clone()], true,
+            PurgeScope::Image, "TKT-1", "Re-render", "admin@example.com").unwrap();
+        assert_eq!(partial.failed_cleanup, vec![text_doc.control_number.clone()]);
+        assert_eq!(engine.purge_audit("MTR-A", 1).unwrap()[0].scope, "image:file-error");
         assert_eq!(audit[1].reason, "Clawback");
         let conn = engine.db.lock().unwrap();
         assert!(conn.execute("DELETE FROM document_purge_audit", []).is_err());
