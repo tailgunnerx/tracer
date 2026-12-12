@@ -7,6 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/pdf-viewer.css?v=20261211-pdf1" />
+  <script src="/pdf-viewer.js?v=20261211-pdf1"></script>
   <style>
     :root {
       --bg: #f8f9fb;
@@ -1104,7 +1106,19 @@
       const body = $('preview-exh-body');
       const ct = String(exh.content_type || '').toLowerCase();
       if (ct.includes('pdf')) {
-        body.innerHTML = `<iframe src="${fileUrl}" style="width:100%;height:520px;border:none;background:#fff;"></iframe>`;
+        // Drawn by tracer's own viewer, not the browser's PDF viewer or an Adobe plugin, whose
+        // comment and markup tools would work outside tracer and leave no record.
+        body.innerHTML = `<div style="padding:20px;color:#64748b;">Loading PDF exhibit...</div>`;
+        try {
+          if (!window.TracerPdfViewer) throw new Error('the PDF viewer did not load; reload the page');
+          const r = await fetch(fileUrl);
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const buf = await r.arrayBuffer();
+          if ($('preview-exh-title').textContent !== `${exh.bates_label} — ${exh.title}`) return;
+          await window.TracerPdfViewer.mount(body, buf, { height: '520px' });
+        } catch (err) {
+          body.innerHTML = `<div style="padding:20px;color:#991b1b;">Could not show this PDF exhibit: ${escHtml(err.message || String(err))}</div>`;
+        }
       } else if (ct.startsWith('image/')) {
         body.innerHTML = `<img src="${fileUrl}" alt="${escHtml(exh.title)}" style="max-width:100%;max-height:520px;object-fit:contain;padding:12px;" />`;
       } else if (ct.startsWith('text/')) {
