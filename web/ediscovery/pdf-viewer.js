@@ -141,7 +141,7 @@
         if (Number.isFinite(n)) this.goToPage(n);
         else this.pageIn.value = String(this.current);
       });
-      this.pageIn.addEventListener('blur', () => { this.pageIn.value = String(this.current); });
+      this.pageIn.addEventListener('blur', () => { this.pageIn.value = String(this.pendingPage || this.current); });
       let ticking = false;
       this.scroller.addEventListener('scroll', () => {
         if (ticking) return;
@@ -228,14 +228,14 @@
 
     async layout(keepPage) {
       const gen = ++this.gen;
-      const targetPage = keepPage ? this.current : 1;
+      this.pendingPage = keepPage ? (this.pendingPage || this.current) : null;
       this.teardownPages();
       this.setBarEnabled(false);
       const pdf = this.pdf;
       const first = await pdf.getPage(1);
       if (gen !== this.gen || this.gone()) return;
       if (this.scaleMode === 'fit') {
-        const base = first.getViewport({ scale: 1, rotation: this.rotation });
+        const base = first.getViewport({ scale: 1, rotation: (first.rotate + this.rotation) % 360 });
         this.fitWidth = this.scroller.clientWidth;
         const avail = Math.max(200, this.fitWidth - 30);
         this.scale = Math.min(4, Math.max(0.25, avail / base.width));
@@ -258,7 +258,6 @@
 
       let frag = this.doc.createDocumentFragment();
       let batch = [];
-      let restored = targetPage <= 1;
       for (let n = 1; n <= pdf.numPages; n++) {
         const page = n === 1 ? first : await pdf.getPage(n);
         if (gen !== this.gen || this.gone()) return;
@@ -277,10 +276,7 @@
           frag = this.doc.createDocumentFragment();
           batch = [];
           if (n === FIRST_BATCH || n === pdf.numPages) this.setBarEnabled(true);
-          if (!restored && n >= targetPage) {
-            restored = true;
-            this.goToPage(targetPage);
-          }
+          if (this.pendingPage && n >= this.pendingPage) this.goToPage(this.pendingPage);
           this.updateCurrent();
         }
       }
@@ -288,7 +284,7 @@
 
     makePage(page, n) {
       const d = this.doc;
-      const vp = page.getViewport({ scale: this.scale, rotation: this.rotation });
+      const vp = page.getViewport({ scale: this.scale, rotation: (page.rotate + this.rotation) % 360 });
       const shell = d.createElement('div');
       shell.className = 'tracer-pdf-page';
       shell.dataset.pageNumber = String(n);
@@ -384,7 +380,7 @@
         }
       }
       this.current = found + 1;
-      if (this.doc.activeElement !== this.pageIn) this.pageIn.value = String(this.current);
+      if (this.doc.activeElement !== this.pageIn) this.pageIn.value = String(this.pendingPage || this.current);
       const prev = this.bar.querySelector('[data-act="prev"]');
       const next = this.bar.querySelector('[data-act="next"]');
       if (prev && !this.pageIn.disabled) prev.disabled = this.current <= 1;
@@ -396,9 +392,11 @@
       const target = Math.min(this.pdf.numPages, Math.max(1, n));
       const p = this.pages[target - 1];
       if (!p || !p.shell.isConnected) {
-        this.pageIn.value = String(this.current);
+        this.pendingPage = target;
+        this.pageIn.value = String(target);
         return;
       }
+      this.pendingPage = null;
       this.scroller.scrollTop = p.shell.offsetTop - 14;
       this.current = target;
       this.pageIn.value = String(target);

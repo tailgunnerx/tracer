@@ -7076,6 +7076,7 @@ if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
   _hlViewerEl.addEventListener('tracerpdf:pagesadded', () => {
     applyHighlightsToDocViewer();
     applyActiveSearchQueryHighlight();
+    if ($('viewer-find-input')?.value.trim()) runInlineViewerFind(false);
   });
 }
 
