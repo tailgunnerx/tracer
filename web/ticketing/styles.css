@@ -1275,3 +1275,17 @@ input:focus, select:focus, textarea:focus {
     gap: 12px !important;
   }
 }
+
+/* First-run setup and demo mode */
+.setup-card { max-width: 520px; }
+.setup-title { margin: 8px 0 6px; font-size: 22px; color: var(--text); }
+.field-hint { display: block; margin-top: 4px; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.setup-choices { border: none; padding: 0; margin: 4px 0 12px; display: grid; gap: 8px; }
+.setup-choices legend { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; padding: 0; }
+.choice-card { display: flex !important; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; background: #fff; }
+.choice-card:has(input:checked) { border-color: var(--indigo); background: var(--indigo-soft); }
+.choice-card input { width: auto !important; margin-top: 3px; }
+.choice-card strong { display: block; font-size: 13.5px; color: var(--text); }
+.choice-card small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.demo-banner { background: var(--amber-bg); color: var(--amber-text); border-bottom: 1px solid var(--amber-border); padding: 8px 16px; font-size: 12.5px; text-align: center; }
+.sample-card.sample-blocked strong { color: var(--muted); }

@@ -3054,12 +3054,84 @@ $('login-form').addEventListener('keydown', (e) => {
   }
 });
 
-document.querySelectorAll('.sample-card').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    $('email').value = btn.dataset.email;
-    $('password').value = 'tracer-demo';
-  });
+// ---------------------------------------------------------------------------
+// Demo accounts and first-run status (Desk owns accounts; this gateway relays its answer)
+// ---------------------------------------------------------------------------
+let setupStatus = { state: 'production', demo_accounts: [] };
+
+async function loadSetupStatus() {
+  try {
+    setupStatus = await api('/api/setup/status');
+  } catch {
+    setupStatus = { state: 'production', demo_accounts: [] };
+  }
+  const pending = setupStatus.state === 'pending';
+  $('setup-pending')?.classList.toggle('hidden', !pending);
+  if ($('setup-pending-link')) $('setup-pending-link').href = siblingUrl('desk');
+  renderDemoCards();
+}
+
+function renderDemoCards() {
+  const section = $('demo-section');
+  const grid = $('demo-grid');
+  if (!section || !grid) return;
+  const accounts = setupStatus.state === 'demo' ? setupStatus.demo_accounts || [] : [];
+  section.classList.toggle('hidden', accounts.length === 0);
+  grid.replaceChildren();
+  if (!accounts.length) return;
+  $('demo-label').textContent = `Demo accounts (password: ${setupStatus.demo_password}). Click one to fill the form.`;
+  for (const a of accounts) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sample-card' + (a.discovery_access ? '' : ' sample-blocked');
+    const name = document.createElement('strong');
+    name.textContent = a.display_name;
+    const role = document.createElement('span');
+    role.textContent = a.discovery_access ? a.role : `${a.role} · no Discovery access`;
+    if (!a.discovery_access) role.className = 'text-danger';
+    btn.append(name, role);
+    btn.addEventListener('click', () => {
+      $('email').value = a.email;
+      $('password').value = setupStatus.demo_password;
+    });
+    grid.append(btn);
+  }
+}
+
+function renderDemoModePanel() {
+  const panel = $('super-admin-demo');
+  if (!panel) return;
+  const isAdmin = (state.user?.scopes || []).includes('admin:all');
+  panel.classList.toggle('hidden', !(isAdmin && setupStatus.state === 'demo'));
+}
+
+$('switch-real-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('sr-error');
+  err.classList.add('hidden');
+  if ($('sr-pass').value !== $('sr-pass2').value) {
+    err.textContent = 'The two passwords do not match.';
+    err.classList.remove('hidden');
+    return;
+  }
+  const email = $('sr-email').value.trim();
+  if (!confirm(`Create administrator ${email}, remove every demo account, and sign out anyone using one (including you)?`)) return;
+  try {
+    await api('/api/admin/switch-to-production', {
+      method: 'POST',
+      body: JSON.stringify({ display_name: $('sr-name').value.trim(), email, password: $('sr-pass').value }),
+    });
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.classList.remove('hidden');
+    return;
+  }
+  alert(`Demo mode is off. Sign in as ${email} with your new password.`);
+  localStorage.removeItem('tracer_discovery_token');
+  location.reload();
 });
+
+loadSetupStatus();
 
 $('toggle-new-ingest-btn')?.addEventListener('click', () => {
   $('new-ingest-panel')?.classList.toggle('hidden');
@@ -10143,6 +10215,7 @@ function renderSuperAdminModal() {
 
 $('open-super-admin-btn')?.addEventListener('click', () => {
   $('super-admin-banner')?.classList.add('hidden');
+  loadSetupStatus().then(renderDemoModePanel);
   renderSuperAdminModal();
   $('super-admin-modal')?.showModal();
 });

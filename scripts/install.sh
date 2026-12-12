@@ -2,14 +2,36 @@
 # ==============================================================================
 # Tracer eDiscovery Suite — One-Command Ubuntu 24.04 Installer
 # Installs: tracer Desk (4001), tracer Discovery (4002), tracer Drop (4003)
-# Usage: sudo DOMAIN=example.com ADMIN_EMAIL=admin@example.com ADMIN_PASS=ChangeMe123! bash scripts/install.sh
+# Usage: sudo DOMAIN=example.com bash scripts/install.sh
+#   Then open https://desk.example.com and enter the setup code printed at the end.
+# Optional, to skip the welcome screen:
+#   ADMIN_EMAIL=you@example.com ADMIN_PASS='a long unique password'  creates the first administrator
+#   DEMO=1                                                             turns on demo accounts instead
 # ==============================================================================
 set -euo pipefail
 
 DOMAIN="${DOMAIN:-localhost}"
-ADMIN_EMAIL="${ADMIN_EMAIL:-admin@tracer.local}"
-ADMIN_PASS="${ADMIN_PASS:-tracer-admin}"
+ADMIN_EMAIL="${ADMIN_EMAIL:-}"
+ADMIN_PASS="${ADMIN_PASS:-}"
+DEMO="${DEMO:-}"
 INSTALL_DIR="/opt/tracer"
+
+if { [ -n "${ADMIN_EMAIL}" ] && [ -z "${ADMIN_PASS}" ]; } || { [ -z "${ADMIN_EMAIL}" ] && [ -n "${ADMIN_PASS}" ]; }; then
+  echo "ERROR: set both ADMIN_EMAIL and ADMIN_PASS, or neither (then finish setup in the browser)."
+  exit 1
+fi
+if [ -n "${ADMIN_PASS}" ] && [ "${#ADMIN_PASS}" -lt 12 ]; then
+  echo "ERROR: ADMIN_PASS must be at least 12 characters."
+  exit 1
+fi
+
+DESK_BOOTSTRAP_ENV=""
+if [ -n "${ADMIN_EMAIL}" ]; then
+  DESK_BOOTSTRAP_ENV="Environment=TRACER_ADMIN_EMAIL=${ADMIN_EMAIL}
+Environment=TRACER_ADMIN_PASSWORD=${ADMIN_PASS}"
+elif [ -n "${DEMO}" ]; then
+  DESK_BOOTSTRAP_ENV="Environment=TRACER_DEMO_MODE=1"
+fi
 DATA_DIR="/data"
 
 echo "==> [1/6] Installing system dependencies (OCR, PST/MSG/7z/EnCase unpackers, Caddy)..."
@@ -66,8 +88,7 @@ Environment=WEB_ROOT=${INSTALL_DIR}/web/ticketing
 Environment=TICKETING_DATA_DIR=${DATA_DIR}/ticketing
 Environment=TRACER_JWT_SECRET=${JWT_SECRET}
 Environment=TRACER_INTERNAL_SERVICE_KEY=${SVC_KEY}
-Environment=TRACER_ADMIN_EMAIL=${ADMIN_EMAIL}
-Environment=TRACER_ADMIN_PASSWORD=${ADMIN_PASS}
+${DESK_BOOTSTRAP_ENV}
 ExecStart=/usr/local/bin/ticketing-gateway
 Restart=always
 
@@ -91,8 +112,6 @@ Environment=TRANSFER_DATA_DIR=${DATA_DIR}/transfer_staging
 Environment=DESK_INTERNAL_URL=http://127.0.0.1:4001
 Environment=TRACER_JWT_SECRET=${JWT_SECRET}
 Environment=TRACER_INTERNAL_SERVICE_KEY=${SVC_KEY}
-Environment=TRACER_ADMIN_EMAIL=${ADMIN_EMAIL}
-Environment=TRACER_ADMIN_PASSWORD=${ADMIN_PASS}
 ExecStart=/usr/local/bin/ediscovery-gateway
 Restart=always
 
@@ -114,8 +133,6 @@ Environment=WEB_ROOT=${INSTALL_DIR}/web/drop
 Environment=TRANSFER_DATA_DIR=${DATA_DIR}/transfer_staging
 Environment=TRACER_JWT_SECRET=${JWT_SECRET}
 Environment=TRACER_INTERNAL_SERVICE_KEY=${SVC_KEY}
-Environment=TRACER_ADMIN_EMAIL=${ADMIN_EMAIL}
-Environment=TRACER_ADMIN_PASSWORD=${ADMIN_PASS}
 ExecStart=/usr/local/bin/transfer-gateway
 Restart=always
 
@@ -186,5 +203,16 @@ echo " Tracer Suite Installed Successfully!"
 echo "  - tracer Desk:      https://desk.${DOMAIN}"
 echo "  - tracer Discovery: https://discovery.${DOMAIN}"
 echo "  - tracer Drop:      https://drop.${DOMAIN}"
-echo "  - Bootstrap Admin:  ${ADMIN_EMAIL}"
+if [ -n "${ADMIN_EMAIL}" ]; then
+  echo "  - Administrator:    ${ADMIN_EMAIL} (sign in at tracer Desk)"
+elif [ -n "${DEMO}" ]; then
+  echo "  - Demo mode is on:  sample accounts are listed on the login pages."
+  echo "    Switch to real use in Discovery > Super Admin Panel before loading real data."
+else
+  sleep 3
+  SETUP_CODE="$(journalctl -u tracer-desk --no-pager -n 200 2>/dev/null | grep -oE '\b[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}\b' | tail -1 || true)"
+  echo "  - Finish setup:     open https://desk.${DOMAIN} and enter setup code ${SETUP_CODE:-<see below>}"
+  echo "    (to see the code again: journalctl -u tracer-desk | grep -A3 'setup code')"
+fi
+echo "  - Locked out?       sudo -u tracer TICKETING_DATA_DIR=${DATA_DIR}/ticketing ticketing-gateway --reset-admin you@example.com"
 echo "=================================================================="

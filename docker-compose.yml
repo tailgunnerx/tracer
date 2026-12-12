@@ -8,6 +8,7 @@ services:
     environment:
       DESK_DOMAIN: ${DESK_DOMAIN:-desk.tracerlegal.com}
       DISCOVERY_DOMAIN: ${DISCOVERY_DOMAIN:-discovery.tracerlegal.com}
+      DROP_DOMAIN: ${DROP_DOMAIN:-drop.tracerlegal.com}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -15,6 +16,7 @@ services:
     depends_on:
       - ticketing-gateway
       - ediscovery-gateway
+      - transfer-gateway
     networks:
       - tracer_net
 
@@ -31,6 +33,10 @@ services:
       TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY:?set TRACER_INTERNAL_SERVICE_KEY in .env (see .env.example)}
       WEB_ROOT: /app/web/ticketing
       RUST_LOG: ${RUST_LOG:-info}
+      # Optional: skip the first-run welcome screen (see README "First-run setup").
+      TRACER_ADMIN_EMAIL: ${TRACER_ADMIN_EMAIL:-}
+      TRACER_ADMIN_PASSWORD: ${TRACER_ADMIN_PASSWORD:-}
+      TRACER_DEMO_MODE: ${TRACER_DEMO_MODE:-}
     volumes:
       - ticketing_data:/data/ticketing
     networks:
@@ -57,11 +63,33 @@ services:
     networks:
       - tracer_net
 
+  transfer-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["transfer-gateway"]
+    restart: unless-stopped
+    environment:
+      TRANSFER_PORT: 4003
+      TRANSFER_DATA_DIR: /data/drop
+      DESK_INTERNAL_URL: http://ticketing-gateway:4001
+      TRACER_JWT_SECRET: ${TRACER_JWT_SECRET:?set TRACER_JWT_SECRET in .env (see .env.example)}
+      TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY:?set TRACER_INTERNAL_SERVICE_KEY in .env (see .env.example)}
+      WEB_ROOT: /app/web/drop
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - drop_data:/data/drop
+    depends_on:
+      - ticketing-gateway
+    networks:
+      - tracer_net
+
 volumes:
   caddy_data:
   caddy_config:
   ticketing_data:
   ediscovery_data:
+  drop_data:
 
 networks:
   tracer_net:

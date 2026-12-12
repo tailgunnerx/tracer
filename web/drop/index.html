@@ -209,12 +209,16 @@
     <section id="tab-queue" class="tab-panel hidden">
       <div id="staff-login-gate" class="card" style="max-width:440px;margin:24px auto;">
         <h2 style="margin:0 0 6px;font-size:18px;">Internal eDiscovery FTP Explorer Sign-In</h2>
-        <p class="muted" style="margin-bottom:14px;">External counsel cannot access the multi-firm directory tree. Sign in with your Tracer staff account (<code>@cpu</code>, <code>@cpuboss</code>, <code>@disco1</code>, <code>@pm</code>) to browse firm folders and convert drops to Desk tickets.</p>
+        <p class="muted" style="margin-bottom:14px;">External counsel cannot access the multi-firm directory tree. Sign in with your Tracer staff account (one with Desk access) to browse firm folders and convert drops to Desk tickets.</p>
         <div style="display:flex;flex-direction:column;gap:10px;">
-          <label><span>Staff Email</span><input id="staff-email" type="text" value="cpu@tracerlegal.com" autocomplete="off" /></label>
-          <label><span>Password</span><input id="staff-pass" type="text" style="-webkit-text-security:disc;" value="tracer-demo" autocomplete="off" /></label>
+          <label><span>Staff Email</span><input id="staff-email" type="text" placeholder="you@yourfirm.com" autocomplete="off" /></label>
+          <label><span>Password</span><input id="staff-pass" type="text" style="-webkit-text-security:disc;" autocomplete="off" /></label>
           <div id="staff-login-err" class="muted" style="color:#b91c1c;"></div>
           <button type="button" id="staff-login-btn" class="btn-primary">Connect to Staff FTP Explorer</button>
+          <div id="drop-demo" class="hidden" style="border-top:1px solid var(--border);padding-top:10px;">
+            <div id="drop-demo-label" class="muted" style="font-size:12px;margin-bottom:6px;"></div>
+            <div id="drop-demo-list" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+          </div>
         </div>
       </div>
 

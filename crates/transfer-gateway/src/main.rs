@@ -15,7 +15,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use shared_models::{
-    demo_users, sign_jwt, verify_jwt, Claims, GatewayKind, INTERNAL_SERVICE_KEY_HEADER,
+    sign_jwt, verify_jwt, Claims, GatewayKind, INTERNAL_SERVICE_KEY_HEADER,
 };
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
@@ -52,6 +52,8 @@ pub struct DropState {
     pub jwt_secret: String,
     pub internal_service_key: String,
     pub http: reqwest::Client,
+    /// Whether Desk reports demo mode; see `spawn_demo_mode_watch`.
+    pub demo_active: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -183,6 +185,7 @@ pub fn build_drop_router(state: DropState, web_root: Option<PathBuf>) -> Router 
     let api = Router::new()
         .route("/health", get(health))
         .route("/api/auth/login", post(staff_login))
+        .route("/api/setup/status", get(setup_status))
         .route("/api/drops", get(list_drops).post(upload_drop))
         .route("/api/drops/:drop_id", get(get_drop))
         .route("/api/drops/:drop_id/convert-ticket", post(convert_to_ticket))
@@ -221,14 +224,62 @@ fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(serde_json::json!({ "error": msg.into() }))).into_response()
 }
 
-fn extract_staff_claims(headers: &HeaderMap, secret: &str) -> Result<Claims, Response> {
+
+/// Asks Desk for the setup state every few seconds so sessions opened with demo accounts stop
+/// working soon after an administrator turns demo mode off. Until Desk answers, demo sessions are
+/// refused.
+fn spawn_demo_mode_watch(http: reqwest::Client, desk_url: String, demo_active: Arc<std::sync::atomic::AtomicBool>) {
+    tokio::spawn(async move {
+        let url = format!("{}/api/setup/status", desk_url.trim_end_matches('/'));
+        loop {
+            if let Ok(resp) = http.get(&url).timeout(std::time::Duration::from_secs(5)).send().await {
+                if let Ok(status) = resp.json::<shared_models::SetupStatus>().await {
+                    demo_active.store(
+                        status.state == shared_models::SetupState::Demo,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        }
+    });
+}
+
+/// `GET /api/setup/status`, answered by Desk, so this app's login page knows whether to show the
+/// demo accounts. Reports `pending` when Desk cannot be reached.
+async fn setup_status_proxy(http: &reqwest::Client, desk_url: &str) -> Response {
+    let url = format!("{}/api/setup/status", desk_url.trim_end_matches('/'));
+    let status = match http.get(&url).timeout(std::time::Duration::from_secs(5)).send().await {
+        Ok(resp) => resp.json::<shared_models::SetupStatus>().await.ok(),
+        Err(_) => None,
+    };
+    Json(status.unwrap_or_else(|| shared_models::SetupStatus::for_state(shared_models::SetupState::Pending)))
+        .into_response()
+}
+
+fn demo_session_ended(claims: &Claims, demo_active: &std::sync::atomic::AtomicBool) -> bool {
+    !demo_active.load(std::sync::atomic::Ordering::Relaxed)
+        && shared_models::demo_personas().iter().any(|p| p.email.eq_ignore_ascii_case(&claims.email))
+}
+
+async fn setup_status(State(state): State<DropState>) -> Response {
+    setup_status_proxy(&state.http, &state.desk_internal_url).await
+}
+
+fn extract_staff_claims(headers: &HeaderMap, state: &DropState) -> Result<Claims, Response> {
     let auth = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Internal staff authentication required to view Incoming Drops Queue."))?;
-    let claims = verify_jwt(secret, auth)
+    let claims = verify_jwt(&state.jwt_secret, auth)
         .map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired staff JWT"))?;
+    if demo_session_ended(&claims, &state.demo_active) {
+        return Err(json_error(
+            StatusCode::UNAUTHORIZED,
+            "Demo accounts are turned off on this server. Sign in with your own account.",
+        ));
+    }
     if !claims.has_desk_access() {
         return Err(json_error(
             StatusCode::FORBIDDEN,
@@ -280,27 +331,23 @@ async fn staff_login(
             "Too many failed sign-in attempts from this address. Try again in 15 minutes.",
         );
     }
-    let mut matched = demo_users()
-        .into_iter()
-        .find(|u| u.email.eq_ignore_ascii_case(req.email.trim()) && u.password == req.password);
-
-    if matched.is_none() {
-        let url = format!(
-            "{}/internal/auth/verify",
-            state.desk_internal_url.trim_end_matches('/')
-        );
-        if let Ok(resp) = state
-            .http
-            .post(&url)
-            .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
-            .json(&serde_json::json!({ "email": req.email.trim(), "password": req.password }))
-            .send()
-            .await
-        {
-            if resp.status().is_success() {
-                if let Ok(u) = resp.json::<shared_models::DemoUser>().await {
-                    matched = Some(u);
-                }
+    // Desk is the only place passwords are checked.
+    let mut matched = None;
+    let url = format!(
+        "{}/internal/auth/verify",
+        state.desk_internal_url.trim_end_matches('/')
+    );
+    if let Ok(resp) = state
+        .http
+        .post(&url)
+        .header(INTERNAL_SERVICE_KEY_HEADER, &state.internal_service_key)
+        .json(&serde_json::json!({ "email": req.email.trim(), "password": req.password }))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(u) = resp.json::<shared_models::DemoUser>().await {
+                matched = Some(u);
             }
         }
     }
@@ -618,7 +665,7 @@ const SELECT_DROPS_SQL: &str = r#"
 "#;
 
 async fn list_drops(State(state): State<DropState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_staff_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_staff_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -645,7 +692,7 @@ async fn get_drop(
     headers: HeaderMap,
     AxumPath(drop_id): AxumPath<String>,
 ) -> Response {
-    if let Err(resp) = extract_staff_claims(&headers, &state.jwt_secret) {
+    if let Err(resp) = extract_staff_claims(&headers, &state) {
         return resp;
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -673,7 +720,7 @@ async fn convert_to_ticket(
     AxumPath(drop_id): AxumPath<String>,
     Json(req): Json<ConvertToTicketRequest>,
 ) -> Response {
-    let claims = match extract_staff_claims(&headers, &state.jwt_secret) {
+    let claims = match extract_staff_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
@@ -780,12 +827,14 @@ async fn main() -> Result<()> {
         "TRACER_JWT_SECRET",
         "JWT_SECRET",
         "tracer-dev-jwt-secret-change-in-prod",
-    );
+    )
+    .map_err(anyhow::Error::msg)?;
     let internal_key = shared_models::secret_from_env(
         "TRACER_INTERNAL_SERVICE_KEY",
         "INTERNAL_SERVICE_KEY",
         "tracer-dev-internal-key-change-in-prod",
-    );
+    )
+    .map_err(anyhow::Error::msg)?;
     let web_root = PathBuf::from(
         std::env::var("WEB_ROOT").unwrap_or_else(|_| "./web/drop".into()),
     );
@@ -798,7 +847,9 @@ async fn main() -> Result<()> {
         jwt_secret,
         internal_service_key: internal_key,
         http: reqwest::Client::new(),
+        demo_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
+    spawn_demo_mode_watch(state.http.clone(), state.desk_internal_url.clone(), state.demo_active.clone());
 
     let app = build_drop_router(state, Some(web_root));
     let addr = shared_models::bind_addr_from_env(port);
@@ -830,6 +881,7 @@ mod tests {
             jwt_secret: "secret".into(),
             internal_service_key: "svc".into(),
             http: reqwest::Client::new(),
+            demo_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let app = build_drop_router(state, None);
         let resp = app

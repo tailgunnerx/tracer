@@ -1414,8 +1414,36 @@ function openStaffDetailModal(u) {
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Desk Access</div><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Discovery Access</div><span class="badge ${u.discovery_access ? 'badge-closed' : 'badge-blocked'}">${u.discovery_access ? 'Allowed' : '403 Blocked'}</span></div>
     </div>
+    ${canResetPassword(u) ? `
+    <form id="staff-reset-form" class="login-form" style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:14px;">
+      <strong style="font-size:13px;">Reset password</strong>
+      <label><span>New password for ${escapeHtml(u.email)}</span><input id="staff-reset-pass" type="password" autocomplete="new-password" minlength="12" placeholder="At least 12 characters" required /></label>
+      <div id="staff-reset-msg" class="hidden" role="status" style="font-size:12.5px;"></div>
+      <button type="submit" class="btn-secondary">Set new password</button>
+    </form>` : ''}
   `;
+  $('staff-reset-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('staff-reset-msg');
+    try {
+      await api('/api/staff/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: u.email, new_password: $('staff-reset-pass').value }),
+      });
+      msg.className = 'badge badge-closed';
+      msg.textContent = 'Password changed. Share it with them securely.';
+      $('staff-reset-pass').value = '';
+    } catch (ex) {
+      msg.className = 'alert-error';
+      msg.textContent = ex.message;
+    }
+  });
   $('staff-detail-modal')?.classList.remove('hidden');
+}
+
+function canResetPassword(u) {
+  const isAdmin = (state.user?.scopes || []).includes('admin:all');
+  return isAdmin && !isDemoAccount(u.email) && u.email.toLowerCase() !== String(state.user?.email || '').toLowerCase();
 }
 
 function renderDirectory() {
@@ -1568,9 +1596,7 @@ async function bootAuthenticated(goDirectlyToWorkspace = false) {
     }
     localStorage.removeItem('tracer_desk_token');
     state.token = null;
-    $('login-view').classList.remove('hidden');
-    $('home-view').classList.add('hidden');
-    $('app-view').classList.add('hidden');
+    await showSignedOut();
   }
 }
 
@@ -1601,11 +1627,148 @@ $('login-form').addEventListener('keydown', (e) => {
     performLogin();
   }
 });
-document.querySelectorAll('.sample-card').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    $('email').value = btn.dataset.email;
-    $('password').value = 'tracer-demo';
-  });
+// ---------------------------------------------------------------------------
+// First-run setup, demo accounts and the signed-out screen
+// ---------------------------------------------------------------------------
+let setupStatus = { state: 'production', demo_accounts: [] };
+
+async function loadSetupStatus() {
+  try {
+    setupStatus = await api('/api/setup/status');
+  } catch {
+    setupStatus = { state: 'production', demo_accounts: [] };
+  }
+  $('demo-banner')?.classList.toggle('hidden', setupStatus.state !== 'demo');
+  return setupStatus;
+}
+
+function isDemoAccount(email) {
+  return (setupStatus.demo_accounts || []).some((a) => a.email.toLowerCase() === String(email || '').toLowerCase());
+}
+
+function renderDemoCards() {
+  const section = $('demo-section');
+  const grid = $('demo-grid');
+  if (!section || !grid) return;
+  const accounts = setupStatus.state === 'demo' ? setupStatus.demo_accounts || [] : [];
+  section.classList.toggle('hidden', accounts.length === 0);
+  grid.replaceChildren();
+  if (!accounts.length) return;
+  $('demo-label').textContent = `Demo accounts (password: ${setupStatus.demo_password}). Click one to fill the form.`;
+  for (const a of accounts) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sample-card' + (a.desk_access ? '' : ' sample-blocked');
+    const name = document.createElement('strong');
+    name.textContent = a.display_name;
+    const role = document.createElement('span');
+    role.textContent = a.desk_access ? a.role : `${a.role} · no Desk access`;
+    if (!a.desk_access) role.className = 'text-danger';
+    btn.append(name, role);
+    btn.addEventListener('click', () => {
+      $('email').value = a.email;
+      $('password').value = setupStatus.demo_password;
+    });
+    grid.append(btn);
+  }
+}
+
+async function showSignedOut() {
+  for (const id of ['home-view', 'app-view', 'workspace-recovery']) $(id).classList.add('hidden');
+  await loadSetupStatus();
+  if (setupStatus.state === 'pending') {
+    $('login-view').classList.add('hidden');
+    $('setup-view').classList.remove('hidden');
+    $('setup-code')?.focus();
+    return;
+  }
+  $('setup-view').classList.add('hidden');
+  renderDemoCards();
+  $('login-view').classList.remove('hidden');
+}
+
+function selectedSetupMode() {
+  return document.querySelector('input[name="setup-mode"]:checked')?.value || 'production';
+}
+
+function syncSetupMode() {
+  const real = selectedSetupMode() === 'production';
+  $('setup-admin-fields').classList.toggle('hidden', !real);
+  $('setup-submit').textContent = real ? 'Create administrator and sign in' : 'Turn on demo accounts';
+}
+document.querySelectorAll('input[name="setup-mode"]').forEach((r) => r.addEventListener('change', syncSetupMode));
+
+$('setup-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('setup-error');
+  err.classList.add('hidden');
+  const mode = selectedSetupMode();
+  const body = { code: $('setup-code').value.trim(), mode };
+  if (!body.code) {
+    err.textContent = 'Enter the setup code from the server log.';
+    err.classList.remove('hidden');
+    return;
+  }
+  if (mode === 'production') {
+    body.display_name = $('setup-name').value.trim();
+    body.email = $('setup-email').value.trim();
+    body.password = $('setup-password').value;
+    if (body.password !== $('setup-password2').value) {
+      err.textContent = 'The two passwords do not match.';
+      err.classList.remove('hidden');
+      return;
+    }
+  }
+  const submit = $('setup-submit');
+  submit.disabled = true;
+  try {
+    const res = await api('/api/setup/complete', { method: 'POST', body: JSON.stringify(body) });
+    $('setup-password').value = '';
+    $('setup-password2').value = '';
+    if (mode === 'production') {
+      state.token = res.token;
+      localStorage.setItem('tracer_desk_token', res.token);
+      $('setup-view').classList.add('hidden');
+      await loadSetupStatus();
+      await bootAuthenticated();
+    } else {
+      await showSignedOut();
+    }
+  } catch (ex) {
+    err.textContent = ex.status === 409 ? 'Tracer is already set up. Reload the page to sign in.' : ex.message;
+    err.classList.remove('hidden');
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+function openChangePassword() {
+  $('change-password-form').reset();
+  $('cp-error').classList.add('hidden');
+  $('change-password-modal').classList.remove('hidden');
+  $('cp-current').focus();
+}
+$('cp-cancel')?.addEventListener('click', () => $('change-password-modal').classList.add('hidden'));
+$('change-password-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('cp-error');
+  err.classList.add('hidden');
+  if ($('cp-new').value !== $('cp-new2').value) {
+    err.textContent = 'The two new passwords do not match.';
+    err.classList.remove('hidden');
+    return;
+  }
+  try {
+    await api('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: $('cp-current').value, new_password: $('cp-new').value }),
+    });
+    $('change-password-modal').classList.add('hidden');
+    alert('Your password has been changed.');
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.classList.remove('hidden');
+  }
 });
 // Slim Icon Rail + Flyout Mega-Menus + Workspace Tab Strip
 document.querySelectorAll('.rail-btn').forEach((btn) => {
@@ -2149,20 +2312,28 @@ $('new-it-form')?.addEventListener('submit', async (e) => {
 });
 $('new-staff-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await api('/api/staff', {
-    method: 'POST',
-    body: JSON.stringify({
-      email: $('st-email').value.trim(),
-      display_name: $('st-name').value.trim(),
-      role: $('st-role').value.trim(),
-      password: $('st-pass').value,
-      desk_access: $('st-desk').checked,
-      discovery_access: $('st-disc').checked,
-      is_admin: $('st-admin').checked,
-    }),
-  });
+  const err = $('st-error');
+  err.classList.add('hidden');
+  try {
+    await api('/api/staff', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: $('st-email').value.trim(),
+        display_name: $('st-name').value.trim(),
+        role: $('st-role').value.trim(),
+        password: $('st-pass').value,
+        desk_access: $('st-desk').checked,
+        discovery_access: $('st-disc').checked,
+        is_admin: $('st-admin').checked,
+      }),
+    });
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.classList.remove('hidden');
+    return;
+  }
   $('new-staff-form').reset();
-  $('st-pass').value = 'tracer-demo';
+  $('new-staff-modal')?.classList.add('hidden');
   await refreshData();
 });
 $('new-sow-form')?.addEventListener('submit', async (e) => {
@@ -2235,10 +2406,12 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
 });
 
 const _deskDirectLaunch = new URLSearchParams(window.location.search).get('view') === 'desk';
+syncSetupMode();
 if (state.token) {
+  loadSetupStatus();
   bootAuthenticated(_deskDirectLaunch);
 } else {
-  $('login-view').classList.remove('hidden');
+  showSignedOut();
 }
 
 // Enterprise Top-Right User Avatar Dropdown (Click-triggered, Esc & click-outside close)
@@ -2268,6 +2441,7 @@ function mountEnterpriseUserMenus() {
         </div>
         <button type="button" class="user-pop-item" role="menuitem" data-upop="hub">Workspace Hub</button>
         <button type="button" class="user-pop-item" role="menuitem" data-upop="drop">Open tracer Drop</button>
+        ${isDemoAccount(state.user.email) ? '' : '<button type="button" class="user-pop-item" role="menuitem" data-upop="password">Change password</button>'}
         <div class="user-pop-sep"></div>
         <button type="button" class="user-pop-item user-pop-danger" role="menuitem" data-upop="logout">Sign out</button>
       </div>
@@ -2286,6 +2460,10 @@ function mountEnterpriseUserMenus() {
     wrap.querySelector('[data-upop="drop"]').addEventListener('click', () => {
       pop.classList.add('hidden');
       window.open(siblingUrl('drop'), 'tracer_drop');
+    });
+    wrap.querySelector('[data-upop="password"]')?.addEventListener('click', () => {
+      pop.classList.add('hidden');
+      openChangePassword();
     });
     wrap.querySelector('[data-upop="logout"]').addEventListener('click', () => {
       localStorage.removeItem('tracer_desk_token');

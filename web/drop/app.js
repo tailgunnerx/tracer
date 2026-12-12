@@ -531,3 +531,31 @@ $('drop-form').addEventListener('submit', async (e) => {
 });
 
 updateLiveFtpPreview();
+
+// Demo accounts: listed only while Desk reports demo mode.
+(async function renderDropDemoAccounts() {
+  let status;
+  try {
+    status = await (await fetch('/api/setup/status')).json();
+  } catch {
+    return;
+  }
+  const accounts = status.state === 'demo' ? (status.demo_accounts || []).filter((a) => a.desk_access) : [];
+  if (!accounts.length) return;
+  $('drop-demo-label').textContent = `Demo accounts (password: ${status.demo_password}):`;
+  const list = $('drop-demo-list');
+  for (const a of accounts) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-secondary';
+    btn.style.fontSize = '12px';
+    btn.textContent = a.display_name;
+    btn.title = a.email;
+    btn.addEventListener('click', () => {
+      $('staff-email').value = a.email;
+      $('staff-pass').value = status.demo_password;
+    });
+    list.append(btn);
+  }
+  $('drop-demo').classList.remove('hidden');
+})();
