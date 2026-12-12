@@ -3105,13 +3105,40 @@ function renderDemoModePanel() {
   panel.classList.toggle('hidden', !(isAdmin && setupStatus.state === 'demo'));
 }
 
+// Live "passwords don't match" feedback under a confirm-password field.
+// Returns a check() that also runs on submit; true when the two fields agree.
+function wirePasswordConfirm(passwordId, confirmId) {
+  const pw = $(passwordId);
+  const confirmInput = $(confirmId);
+  if (!pw || !confirmInput) return () => true;
+  const hint = document.createElement('div');
+  hint.id = `${confirmId}-mismatch`;
+  hint.className = 'field-error hidden';
+  hint.setAttribute('aria-live', 'polite');
+  hint.textContent = "Passwords don't match.";
+  confirmInput.closest('label').insertAdjacentElement('afterend', hint);
+  confirmInput.setAttribute('aria-describedby', hint.id);
+  const check = (force = false) => {
+    const typed = confirmInput.value.length > 0 || force;
+    const bad = typed && confirmInput.value !== pw.value;
+    hint.classList.toggle('hidden', !bad);
+    confirmInput.classList.toggle('input-invalid', bad);
+    confirmInput.setAttribute('aria-invalid', bad ? 'true' : 'false');
+    return !bad;
+  };
+  pw.addEventListener('input', () => check());
+  confirmInput.addEventListener('input', () => check());
+  confirmInput.form?.addEventListener('reset', () => setTimeout(() => check(), 0));
+  return check;
+}
+const switchPasswordsMatch = wirePasswordConfirm('sr-pass', 'sr-pass2');
+
 $('switch-real-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = $('sr-error');
   err.classList.add('hidden');
-  if ($('sr-pass').value !== $('sr-pass2').value) {
-    err.textContent = 'The two passwords do not match.';
-    err.classList.remove('hidden');
+  if (!switchPasswordsMatch(true)) {
+    $('sr-pass2').focus();
     return;
   }
   const email = $('sr-email').value.trim();

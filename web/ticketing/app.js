@@ -1829,6 +1829,35 @@ function syncSetupMode() {
 }
 document.querySelectorAll('input[name="setup-mode"]').forEach((r) => r.addEventListener('change', syncSetupMode));
 
+// Live "passwords don't match" feedback under a confirm-password field.
+// Returns a check() that also runs on submit; true when the two fields agree.
+function wirePasswordConfirm(passwordId, confirmId) {
+  const pw = $(passwordId);
+  const confirmInput = $(confirmId);
+  if (!pw || !confirmInput) return () => true;
+  const hint = document.createElement('div');
+  hint.id = `${confirmId}-mismatch`;
+  hint.className = 'field-error hidden';
+  hint.setAttribute('aria-live', 'polite');
+  hint.textContent = "Passwords don't match.";
+  confirmInput.closest('label').insertAdjacentElement('afterend', hint);
+  confirmInput.setAttribute('aria-describedby', hint.id);
+  const check = (force = false) => {
+    const typed = confirmInput.value.length > 0 || force;
+    const bad = typed && confirmInput.value !== pw.value;
+    hint.classList.toggle('hidden', !bad);
+    confirmInput.classList.toggle('input-invalid', bad);
+    confirmInput.setAttribute('aria-invalid', bad ? 'true' : 'false');
+    return !bad;
+  };
+  pw.addEventListener('input', () => check());
+  confirmInput.addEventListener('input', () => check());
+  confirmInput.form?.addEventListener('reset', () => setTimeout(() => check(), 0));
+  return check;
+}
+const setupPasswordsMatch = wirePasswordConfirm('setup-password', 'setup-password2');
+const newPasswordsMatch = wirePasswordConfirm('cp-new', 'cp-new2');
+
 $('setup-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = $('setup-error');
@@ -1844,9 +1873,8 @@ $('setup-form')?.addEventListener('submit', async (e) => {
     body.display_name = $('setup-name').value.trim();
     body.email = $('setup-email').value.trim();
     body.password = $('setup-password').value;
-    if (body.password !== $('setup-password2').value) {
-      err.textContent = 'The two passwords do not match.';
-      err.classList.remove('hidden');
+    if (!setupPasswordsMatch(true)) {
+      $('setup-password2').focus();
       return;
     }
   }
@@ -1884,9 +1912,8 @@ $('change-password-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = $('cp-error');
   err.classList.add('hidden');
-  if ($('cp-new').value !== $('cp-new2').value) {
-    err.textContent = 'The two new passwords do not match.';
-    err.classList.remove('hidden');
+  if (!newPasswordsMatch(true)) {
+    $('cp-new2').focus();
     return;
   }
   try {
