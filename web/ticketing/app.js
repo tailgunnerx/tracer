@@ -8,10 +8,11 @@ const state = {
   sows: [],
   clients: [],
   itTickets: [],
+  itTemplates: [],
   templates: [],
   opsReport: null,
   directory: [],
-  activeMatterFilter: '',
+  itLoadError: '',
   activeQuickView: 'all',
   queueViewMode: 'table',
   selectedTicketId: null,
@@ -76,9 +77,9 @@ function statusClass(s) {
 }
 
 function priorityBadge(p) {
-  if (p === 'Court/SEC Deadline') return `<span class="badge badge-deadline">${p}</span>`;
-  if (p === 'Rush / Same-Day') return `<span class="badge badge-rush">${p}</span>`;
-  return `<span class="badge" style="background:#f3f4f6;color:#4b5563;">Standard</span>`;
+  if (p === 'Court/SEC Deadline' || p === 'Critical Outage') return `<span class="badge badge-deadline">${escapeHtml(p)}</span>`;
+  if (p === 'Rush / Same-Day') return `<span class="badge badge-rush">${escapeHtml(p)}</span>`;
+  return `<span class="badge" style="background:#f3f4f6;color:#4b5563;">${escapeHtml(p || 'Standard')}</span>`;
 }
 
 function displayStatus(s) {
@@ -116,28 +117,42 @@ function initials(email) {
 }
 
 function closeFlyouts() {
-  $('flyout-workspace')?.classList.add('hidden');
-  $('flyout-accounting')?.classList.add('hidden');
+  document.querySelectorAll('.rail-btn[aria-expanded="true"]').forEach((btn) => {
+    $(btn.getAttribute('aria-controls')).classList.add('hidden');
+    btn.setAttribute('aria-expanded', 'false');
+  });
 }
 
-function switchTab(tabName) {
+const tabRail = {
+  requests: 'workspace', templates: 'workspace', clients: 'workspace',
+  sows: 'accounting', billing: 'accounting', receipts: 'accounting',
+};
+
+function switchTab(tabName, rail = tabRail[tabName] || tabName) {
   closeFlyouts();
+  state.selectedTicketId = null;
   document.querySelectorAll('.rail-btn').forEach((b) => {
-    const r = b.dataset.rail;
-    const match =
-      r === tabName ||
-      (r === 'workspace' && (tabName === 'requests' || tabName === 'templates')) ||
-      (r === 'accounting' && (tabName === 'sows' || tabName === 'billing' || tabName === 'receipts')) ||
-      (r === 'audit' && tabName === 'reports');
-    b.classList.toggle('active', match);
+    const current = b.dataset.rail === rail;
+    b.classList.toggle('active', current);
+    if (current) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
   });
   document.querySelectorAll('.wtab[data-wtab]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.wtab === tabName);
+    b.classList.toggle('active', rail !== 'audit' && b.dataset.wtab === tabName);
   });
-  $('wtab-active-ticket')?.classList.remove('active');
+  document.querySelector('.wtab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   document.querySelectorAll('.chrome-ticket-tab').forEach((el) => el.classList.remove('active'));
-  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+  document.querySelectorAll('.tab-panel:not(#tab-it)').forEach((p) => p.classList.add('hidden'));
   $(`tab-${tabName}`)?.classList.remove('hidden');
+  if (tabName === 'reports') {
+    renderOpsWeeklyChanges();
+    // Audit is a shortcut into the same scrolling panel as Reports.
+    const reports = $('tab-reports');
+    reports.scrollLeft = 0;
+    reports.scrollTop = rail === 'audit'
+      ? reports.scrollTop + $('audit-trail').getBoundingClientRect().top - reports.getBoundingClientRect().top
+      : 0;
+  }
   if (tabName === 'requests') {
     $('issue-shell').classList.add('hidden');
     $('queue-shell').classList.remove('hidden');
@@ -145,43 +160,16 @@ function switchTab(tabName) {
 }
 
 function renderMatters() {
-  const rail = $('matters-rail');
-  const select = $('nt-matter');
-  rail.innerHTML =
-    `<button type="button" class="matter-chip ${state.activeMatterFilter === '' ? 'active' : ''}" data-mfilter="">
-      <span class="matter-dot"></span><span>All Matters (${state.matters.length})</span>
-    </button>` +
-    state.matters
-      .map(
-        (m) => `<button type="button" class="matter-chip ${state.activeMatterFilter === m.matter_code ? 'active' : ''}" data-mfilter="${escapeHtml(m.matter_code)}">
-          <span class="matter-dot"></span><span>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.name)}</span>
-        </button>`
-      )
-      .join('');
-
-  rail.querySelectorAll('.matter-chip').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.activeMatterFilter = btn.dataset.mfilter;
-      renderMatters();
-      renderDashboard();
-      renderQueue();
-      renderReceiptsTable();
-    });
-  });
-
-  const globalSel = $('global-matter-select');
-  if (globalSel) {
-    const prev = state.activeMatterFilter;
-    globalSel.innerHTML =
-      `<option value="">All Matters (${state.matters.length})</option>` +
-      state.matters.map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)}</option>`).join('');
-    globalSel.value = prev;
-  }
-  if (select) {
-    select.innerHTML = state.matters
-      .map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)}</option>`)
-      .join('');
-  }
+  const filter = $('filter-matter');
+  const previous = filter.value;
+  const options = state.matters
+    .map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)}</option>`)
+    .join('');
+  filter.innerHTML = `<option value="">All Matters (${state.matters.length})</option>` + options;
+  if (state.matters.some((m) => m.matter_code === previous)) filter.value = previous;
+  const draftMatter = $('nt-matter').value;
+  $('nt-matter').innerHTML = options;
+  if (ticketDraft && draftMatter) $('nt-matter').value = draftMatter;
   const sowSelect = $('sow-matter');
   if (sowSelect) {
     sowSelect.innerHTML = state.matters
@@ -194,11 +182,13 @@ function populateAssigneeDropdowns() {
   const eligible = state.directory.filter((u) => u.desk_access || u.discovery_access);
   const ntAssignee = $('nt-assignee');
   if (ntAssignee) {
+    const previous = ntAssignee.value;
     ntAssignee.innerHTML = eligible
       .map(
         (u) => `<option value="${escapeHtml(u.email)}" ${u.email === 'disco1@tracerlegal.com' ? 'selected' : ''}>${escapeHtml(u.display_name)} (${escapeHtml(u.role)})</option>`
       )
       .join('');
+    if (ticketDraft && previous) ntAssignee.value = previous;
   }
   const fAssignee = $('filter-assignee');
   if (fAssignee) {
@@ -210,9 +200,11 @@ function populateAssigneeDropdowns() {
   }
   const ntTpl = $('nt-template');
   if (ntTpl) {
+    const previous = ntTpl.value;
     ntTpl.innerHTML =
       `<option value="">Custom / Ad-Hoc Request</option>` +
       state.templates.map((t) => `<option value="${escapeHtml(t.template_id)}">${escapeHtml(t.name)} (${escapeHtml(t.category)})</option>`).join('');
+    if (ticketDraft && previous) ntTpl.value = previous;
   }
 }
 
@@ -316,9 +308,7 @@ function renderPhaseCurve(containerId, points) {
 }
 
 function renderDashboard() {
-  const tickets = state.activeMatterFilter
-    ? state.tickets.filter((t) => t.matter_code === state.activeMatterFilter)
-    : state.tickets;
+  const tickets = state.tickets;
   const openOnly = tickets.filter((t) => t.status === 'Open').length;
   const inProg = tickets.filter((t) => t.status === 'In Progress').length;
   const closedCount = tickets.filter((t) => t.status === 'Closed').length;
@@ -393,12 +383,13 @@ function renderDashboard() {
 
 function getFilteredTickets() {
   const q = ($('filter-search')?.value || '').trim().toLowerCase();
+  const matter = $('filter-matter').value;
   const st = $('filter-status')?.value || '';
   const cat = $('filter-category')?.value || '';
   const pri = $('filter-priority')?.value || '';
   const asg = $('filter-assignee')?.value || '';
   return state.tickets.filter((t) => {
-    if (state.activeMatterFilter && t.matter_code !== state.activeMatterFilter) return false;
+    if (matter && t.matter_code !== matter) return false;
     if (state.activeQuickView === 'active' && t.status === 'Closed') return false;
     if (state.activeQuickView === 'closed' && t.status !== 'Closed') return false;
     if (state.activeQuickView === 'mine' && t.assignee_email !== state.user?.email) return false;
@@ -524,6 +515,7 @@ function renderOpenTicketTabs(activeTicketId = null) {
     })
     .join('');
 
+  host.querySelector('.chrome-ticket-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   host.querySelectorAll('.chrome-ticket-tab').forEach((tab) => {
     const tid = tab.dataset.tabTid;
     tab.addEventListener('click', (e) => {
@@ -585,12 +577,13 @@ function renderOpenTicketTabs(activeTicketId = null) {
 }
 
 async function openTicketIssue(ticketId) {
-  state.selectedTicketId = ticketId;
   if (!openTicketTabs.includes(ticketId)) {
     openTicketTabs.push(ticketId);
     persistOpenTicketTabs();
   }
   switchTab('requests');
+  state.selectedTicketId = ticketId;
+  $('ticket-detail').textContent = 'Loading ticket...';
   $('queue-shell').classList.add('hidden');
   $('issue-shell').classList.remove('hidden');
   document.querySelectorAll('.wtab').forEach((b) => b.classList.remove('active'));
@@ -598,15 +591,21 @@ async function openTicketIssue(ticketId) {
   await renderTicketDetail();
 }
 
+let ticketRenderId = 0;
 async function renderTicketDetail() {
+  const renderId = ++ticketRenderId;
   const t = state.tickets.find((x) => x.ticket_id === state.selectedTicketId);
   const panel = $('ticket-detail');
-  if (!t) return;
+  if (!t) {
+    panel.textContent = 'Ticket unavailable. Return to Jobs & Tickets to select another ticket.';
+    return;
+  }
 
   const linkedReceipts = state.receipts.filter(
     (r) => r.ticket_id === t.ticket_id || r.reference_ticket_id === t.ticket_id
   );
   const comments = await api(`/api/tickets/${t.ticket_id}/comments`).catch(() => []);
+  if (renderId !== ticketRenderId || state.selectedTicketId !== t.ticket_id) return;
   let checklist = [];
   try {
     checklist = JSON.parse(t.sec_checklist_json || '[]');
@@ -885,10 +884,7 @@ async function renderTicketDetail() {
     </div>
   `;
 
-  $('back-to-queue-btn').addEventListener('click', () => {
-    $('issue-shell').classList.add('hidden');
-    $('queue-shell').classList.remove('hidden');
-  });
+  $('back-to-queue-btn').addEventListener('click', () => switchTab('requests'));
   $('copy-source-path-btn')?.addEventListener('click', async () => {
     const btn = $('copy-source-path-btn');
     try {
@@ -1103,9 +1099,7 @@ function renderWorkflowBuilder() {
 }
 
 function renderReceiptsTable() {
-  const list = state.activeMatterFilter
-    ? state.receipts.filter((r) => r.matter_code === state.activeMatterFilter)
-    : state.receipts;
+  const list = state.receipts;
   $('badge-receipts').textContent = state.receipts.length;
   const tbody = $('receipts-tbody');
   if (list.length === 0) {
@@ -1189,6 +1183,7 @@ function renderSows() {
 }
 
 function renderOperationsReport() {
+  renderOpsWeeklyChanges();
   const rep = state.opsReport;
   if (!rep || !$('ops-kpis')) return;
   const k = rep.company_kpis;
@@ -1232,7 +1227,7 @@ function renderOperationsReport() {
           </tr>`
         )
         .join('')
-    : `<tr><td colspan="8" class="muted">No employee activity logged yet today.</td></tr>`;
+    : `<tr><td colspan="8" class="muted">No employee activity recorded.</td></tr>`;
 
   $('ops-profit-tbody').innerHTML = (rep.matter_profitability || []).length
     ? rep.matter_profitability
@@ -1252,8 +1247,9 @@ function renderOperationsReport() {
         .join('')
     : `<tr><td colspan="8" class="muted">No matters synced yet.</td></tr>`;
 
-  $('ops-activity-tbody').innerHTML = (rep.recent_activity || []).length
-    ? rep.recent_activity
+  const clientActivity = (rep.recent_activity || []).filter((a) => !a.action_type?.startsWith('IT_'));
+  $('ops-activity-tbody').innerHTML = clientActivity.length
+    ? clientActivity
         .map(
           (a) => `
           <tr>
@@ -1265,7 +1261,7 @@ function renderOperationsReport() {
           </tr>`
         )
         .join('')
-    : `<tr><td colspan="5" class="muted">No daily activity events recorded yet.</td></tr>`;
+    : `<tr><td colspan="5" class="muted">No activity events recorded.</td></tr>`;
 }
 
 function getClientExtras(key) {
@@ -1347,61 +1343,147 @@ function renderClients() {
   });
 }
 
-function renderItTickets() {
-  if ($('badge-it')) $('badge-it').textContent = state.itTickets.filter((x) => x.status !== 'Closed').length;
-  const tbody = $('it-tbody');
-  if (!tbody) return;
-  if (!state.itTickets.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="muted">No internal IT support tickets yet.</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = state.itTickets
-    .map(
-      (it) => `
-      <tr>
-        <td><strong>${it.it_ticket_id}</strong></td>
-        <td><strong>${escapeHtml(it.title)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(it.description)}</div></td>
-        <td>${it.category}</td>
-        <td>${priorityBadge(it.priority)}</td>
-        <td>${it.requester_email}</td>
-        <td>
-          <select data-it-status="${it.it_ticket_id}" style="padding:5px 8px;font-size:12px;width:120px;min-width:120px;">
-            ${['Open', 'In Progress', 'Resolved', 'Closed'].map((s) => `<option ${it.status === s ? 'selected' : ''}>${s}</option>`).join('')}
-          </select>
-        </td>
-        <td>
-          <div style="display:flex;gap:6px;align-items:center;min-width:260px;">
-            <input type="text" data-it-notes="${it.it_ticket_id}" value="${(it.resolution_notes || '').replace(/"/g, '&quot;')}" placeholder="Resolution notes..." style="padding:5px 8px;font-size:12px;flex:1;min-width:190px;" />
-            <button type="button" class="btn-secondary btn-sm" style="flex-shrink:0;" data-it-save="${it.it_ticket_id}">Save</button>
-          </div>
-        </td>
-      </tr>`
-    )
-    .join('');
+const itStatuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
+let itFilter = 'All';
 
-  tbody.querySelectorAll('select[data-it-status]').forEach((sel) => {
-    sel.addEventListener('change', async () => {
-      await api(`/api/it-tickets/${sel.dataset.itStatus}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: sel.value }),
-      });
-      await refreshData();
-    });
+function canManageIt() {
+  const scopes = state.user?.scopes || [];
+  return scopes.includes('it:manage') || scopes.includes('admin:all');
+}
+
+function itMessage(text, error = false) {
+  $('it-message').textContent = text;
+  $('it-message').classList.toggle('it-error', error);
+}
+
+function applyItFilter() {
+  const tickets = state.itTickets;
+  const counts = { All: tickets.length, Critical: 0 };
+  const byId = new Map();
+  for (const ticket of tickets) {
+    const critical = ticket.priority === 'Critical Outage' && ['Open', 'In Progress'].includes(ticket.status);
+    if (critical) counts.Critical++;
+    counts[ticket.status] = (counts[ticket.status] || 0) + 1;
+    byId.set(ticket.it_ticket_id, itFilter === 'All' || itFilter === ticket.status || (itFilter === 'Critical' && critical));
+  }
+  document.querySelectorAll('[data-it-filter]').forEach((button) => {
+    const name = button.dataset.itFilter;
+    button.setAttribute('aria-pressed', String(itFilter === name));
+    button.querySelector('strong').textContent = state.itLoadError ? '—' : counts[name] || 0;
   });
-  tbody.querySelectorAll('button[data-it-save]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.dataset.itSave;
-      const inp = tbody.querySelector(`input[data-it-notes="${id}"]`);
-      await api(`/api/it-tickets/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ resolution_notes: inp?.value.trim() || '' }),
-      });
-      await refreshData();
-    });
+  $('it-tbody').querySelectorAll('[data-it-row]').forEach(row => {
+    row.classList.toggle('hidden', !byId.get(row.dataset.itRow));
   });
+  $('it-empty').classList.toggle('hidden', Boolean(counts[itFilter]));
+  $('it-empty').firstElementChild.textContent = state.itLoadError || (tickets.length
+    ? 'No tickets match this filter.' : 'No support tickets yet. Use New IT Ticket to submit a request.');
+}
+
+function renderItTickets() {
+  const tbody = $('it-tbody');
+  const manage = canManageIt();
+  $('manage-it-templates')?.classList.toggle('hidden', !manage);
+  $('it-assignment').classList.toggle('hidden', !manage);
+  const drafts = new Map();
+  for (const input of tbody.querySelectorAll('[data-it-notes]')) {
+    if (input.value !== input.defaultValue) drafts.set(input.dataset.itNotes, input.value);
+  }
+  tbody.innerHTML = state.itTickets.map((it) => {
+    const id = escapeHtml(it.it_ticket_id);
+    return `
+      <tr data-it-row="${id}">
+        <td><button type="button" class="it-link" data-it-open="${id}">${id}</button></td>
+        <td><strong>${escapeHtml(it.title)}</strong><div class="muted">${escapeHtml(it.category)}</div></td>
+        <td>${priorityBadge(it.priority)}</td>
+        <td>${escapeHtml(it.requester_email)}</td>
+        <td>${manage ? `<select data-it-status="${id}" aria-label="Status for ${id}">
+          ${itStatuses.map(s => `<option ${s === it.status ? 'selected' : ''}>${s}</option>`).join('')}
+        </select>` : `<span class="badge ${statusClass(it.status)}">${escapeHtml(it.status)}</span>`}</td>
+        <td>${manage ? `<div class="it-notes">
+          <input data-it-notes="${id}" aria-label="Resolution notes for ${id}" value="${escapeHtml(it.resolution_notes)}" placeholder="Resolution notes" />
+          <button type="button" class="btn-secondary btn-sm" data-it-save="${id}">Save</button>
+        </div>` : escapeHtml(it.resolution_notes || 'No resolution notes yet.')}</td>
+      </tr>`;
+  }).join('') + '<tr id="it-empty"><td colspan="6"></td></tr>';
+  for (const input of tbody.querySelectorAll('[data-it-notes]')) {
+    if (drafts.has(input.dataset.itNotes)) input.value = drafts.get(input.dataset.itNotes);
+  }
+  applyItFilter();
+}
+
+$('it-filters').addEventListener('click', (event) => {
+  const filter = event.target.closest('[data-it-filter]');
+  if (!filter) return;
+  itFilter = filter.dataset.itFilter;
+  applyItFilter();
+});
+
+$('refresh-it').addEventListener('click', async () => {
+  $('refresh-it').disabled = true;
+  $('it-tbody').inert = true;
+  itMessage('Refreshing…');
+  try {
+    const previous = state.itTickets;
+    const [tickets, templates] = await Promise.all([
+      api('/api/it-tickets'), api('/api/it-templates').catch(() => null),
+    ]);
+    if (state.itTickets !== previous) return;
+    state.itTickets = tickets;
+    if (templates) {
+      state.itTemplates = templates;
+      renderItTemplateOptions();
+    }
+    state.itLoadError = '';
+    renderItTickets();
+    itMessage(templates ? 'Queue updated.' : 'Queue updated. Could not refresh request types.', !templates);
+  } catch (error) {
+    itMessage('Refresh failed. ' + error.message, true);
+  } finally {
+    $('it-tbody').inert = false;
+    $('refresh-it').disabled = false;
+  }
+});
+
+async function saveItTicket(row, changes) {
+  if (!canManageIt()) return;
+  const id = row.dataset.itRow;
+  const ticket = state.itTickets.find(t => t.it_ticket_id === id);
+  const controls = row.querySelectorAll('select, input, button');
+  controls.forEach(control => { control.disabled = true; });
+  $('refresh-it').disabled = true;
+  itMessage('Saving ' + id + '…');
+  try {
+    const saved = await api('/api/it-tickets/' + encodeURIComponent(id), {
+      method: 'PATCH', body: JSON.stringify(changes),
+    });
+    Object.assign(ticket, changes, { updated_at: saved.updated_at });
+    if ('resolution_notes' in changes) {
+      const input = row.querySelector('input');
+      input.defaultValue = input.value = changes.resolution_notes;
+    }
+    applyItFilter();
+    itMessage(id + ' saved.');
+  } catch (error) {
+    row.querySelector('select').value = ticket.status;
+    itMessage('Could not save ' + id + '. ' + error.message, true);
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    $('refresh-it').disabled = Boolean($('it-tbody').querySelector('select:disabled'));
+  }
+}
+
+$('it-tbody').addEventListener('change', (event) => {
+  if (event.target.matches('[data-it-status]')) {
+    saveItTicket(event.target.closest('tr'), { status: event.target.value });
+  }
+});
+
+function canProvisionStaff() {
+  return (state.user?.scopes || []).includes('admin:all');
 }
 
 function openStaffDetailModal(u) {
+  const canEditIT = canProvisionStaff() && u.desk_access && !u.is_admin && u.can_edit_it_access;
   const assignedCount = (state.tickets || []).filter((t) => t.assignee_email === u.email && t.status !== 'Closed').length;
   $('staff-detail-title').textContent = u.display_name || u.email;
   $('staff-detail-sub').textContent = `${u.role || 'Staff Member'} · ${u.email}`;
@@ -1414,6 +1496,15 @@ function openStaffDetailModal(u) {
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Desk Access</div><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Discovery Access</div><span class="badge ${u.discovery_access ? 'badge-closed' : 'badge-blocked'}">${u.discovery_access ? 'Allowed' : '403 Blocked'}</span></div>
     </div>
+    ${canEditIT ? `
+    <form id="staff-it-form" style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;">
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+        <input id="staff-it-manage" type="checkbox" style="width:auto;" ${u.it_manage ? 'checked' : ''} />
+        Manage Internal IT tickets
+      </label>
+      <button type="submit" class="btn-secondary" disabled>Save IT access</button>
+      <p id="staff-it-msg" class="muted" role="status"></p>
+    </form>` : ''}
     ${canResetPassword(u) ? `
     <form id="staff-reset-form" class="login-form" style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:14px;">
       <strong style="font-size:13px;">Reset password</strong>
@@ -1422,6 +1513,39 @@ function openStaffDetailModal(u) {
       <button type="submit" class="btn-secondary">Set new password</button>
     </form>` : ''}
   `;
+  if (canEditIT) {
+    const checkbox = $('staff-it-manage');
+    const save = $('staff-it-form').querySelector('button');
+    const status = $('staff-it-msg');
+    checkbox.addEventListener('change', () => {
+      save.disabled = checkbox.checked === u.it_manage;
+      status.textContent = '';
+    });
+    $('staff-it-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (save.disabled) return;
+      const grant = checkbox.checked;
+      save.disabled = checkbox.disabled = true;
+      status.className = 'muted';
+      status.textContent = 'Saving...';
+      try {
+        await api('/api/staff/it-access', {
+          method: 'PATCH',
+          body: JSON.stringify({ email: u.email, it_manage: grant }),
+        });
+        u.it_manage = grant;
+        status.textContent = grant
+          ? 'Access granted. Ask this staff member to sign out and sign in again.'
+          : 'IT management access removed.';
+      } catch (error) {
+        status.className = 'alert-error';
+        status.textContent = error.message;
+        save.disabled = false;
+      } finally {
+        checkbox.disabled = false;
+      }
+    });
+  }
   $('staff-reset-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const msg = $('staff-reset-msg');
@@ -1442,11 +1566,11 @@ function openStaffDetailModal(u) {
 }
 
 function canResetPassword(u) {
-  const isAdmin = (state.user?.scopes || []).includes('admin:all');
-  return isAdmin && !isDemoAccount(u.email) && u.email.toLowerCase() !== String(state.user?.email || '').toLowerCase();
+  return canProvisionStaff() && !isDemoAccount(u.email) && u.email.toLowerCase() !== String(state.user?.email || '').toLowerCase();
 }
 
 function renderDirectory() {
+  $('open-new-staff-btn').classList.toggle('hidden', !canProvisionStaff());
   const tbody = $('directory-tbody');
   if (!tbody) return;
   tbody.innerHTML = state.directory
@@ -1470,14 +1594,18 @@ function renderDirectory() {
 }
 
 async function refreshData() {
-  const [matters, tickets, receipts, billing, sows, clients, itTickets, templates, opsReport, directory] = await Promise.all([
+  const [matters, tickets, receipts, billing, sows, clients, itResult, itTemplates, templates, opsReport, directory] = await Promise.all([
     api('/api/matters'),
     api('/api/tickets'),
     api('/api/receipts'),
     api('/api/billing/summary'),
     api('/api/sows').catch(() => []),
     api('/api/clients').catch(() => []),
-    api('/api/it-tickets').catch(() => []),
+    api('/api/it-tickets').then(
+      (tickets) => ({ tickets, error: '' }),
+      (err) => ({ tickets: [], error: err.message || 'Unable to load IT tickets.' })
+    ),
+    api('/api/it-templates').catch(() => []),
     api('/api/templates').catch(() => []),
     api('/api/reports/operations').catch(() => null),
     api('/api/directory'),
@@ -1488,7 +1616,10 @@ async function refreshData() {
   state.billing = billing;
   state.sows = sows;
   state.clients = clients;
-  state.itTickets = itTickets;
+  state.itTickets = itResult.tickets;
+  state.itTemplates = itTemplates;
+  renderItTemplateOptions();
+  state.itLoadError = itResult.error;
   state.templates = templates;
   state.opsReport = opsReport;
   state.directory = directory;
@@ -1504,7 +1635,7 @@ async function refreshData() {
   renderItTickets();
   renderOperationsReport();
   renderDirectory();
-  if (state.selectedTicketId && !$('issue-shell').classList.contains('hidden')) {
+  if ($('desk-workspace').value === 'client' && state.selectedTicketId && !$('issue-shell').classList.contains('hidden')) {
     await renderTicketDetail();
   }
 }
@@ -1773,26 +1904,28 @@ $('change-password-form')?.addEventListener('submit', async (e) => {
 // Slim Icon Rail + Flyout Mega-Menus + Workspace Tab Strip
 document.querySelectorAll('.rail-btn').forEach((btn) => {
   btn.addEventListener('click', (e) => {
-    e.stopPropagation();
     const rail = btn.dataset.rail;
-    if (rail === 'workspace') {
-      const wasOpen = !$('flyout-workspace').classList.contains('hidden');
+    const flyout = $(btn.getAttribute('aria-controls'));
+    if (flyout) {
+      const wasOpen = !flyout.classList.contains('hidden');
       closeFlyouts();
-      if (!wasOpen) $('flyout-workspace').classList.remove('hidden');
+      if (!wasOpen) {
+        btn.setAttribute('aria-expanded', 'true');
+        flyout.classList.remove('hidden');
+        if (e.detail === 0) flyout.querySelector('.flyout-link')?.focus();
+      }
       return;
     }
-    if (rail === 'accounting') {
-      const wasOpen = !$('flyout-accounting').classList.contains('hidden');
-      closeFlyouts();
-      if (!wasOpen) $('flyout-accounting').classList.remove('hidden');
-      return;
-    }
-    if (rail === 'audit') {
-      switchTab('reports');
-      return;
-    }
-    switchTab(rail);
+    switchTab(rail === 'audit' ? 'reports' : rail, rail);
   });
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const trigger = document.querySelector('.rail-btn[aria-expanded="true"]');
+  if (trigger) {
+    closeFlyouts();
+    trigger.focus();
+  }
 });
 document.querySelectorAll('.flyout-link[data-go-tab]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1804,7 +1937,7 @@ document.querySelectorAll('.flyout-link[data-go-tab]').forEach((btn) => {
       });
     }
     if ($('filter-category')) $('filter-category').value = btn.dataset.cat || '';
-    switchTab(tab);
+    switchTab(tab, btn.closest('.flyout-menu').dataset.owner);
     renderQueue();
   });
 });
@@ -1822,22 +1955,37 @@ document.addEventListener('click', (e) => {
 document.querySelectorAll('.wtab[data-wtab]').forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.wtab));
 });
-$('wtab-active-ticket')?.addEventListener('click', () => {
-  if (state.selectedTicketId) openTicketIssue(state.selectedTicketId);
+// Keep the client panel mounted so returning preserves its filters, tabs and drafts.
+$('desk-workspace').addEventListener('change', (e) => {
+  closeFlyouts();
+  const isIT = e.target.value === 'it';
+  $('app-view').classList.toggle('it-workspace', isIT);
+  $('tab-it').classList.toggle('hidden', !isIT);
+  $('topbar-new-ticket').textContent = isIT ? '+ New IT Ticket' : '+ Create';
 });
-$('global-matter-select')?.addEventListener('change', (e) => {
-  state.activeMatterFilter = e.target.value;
-  renderDashboard();
-  renderQueue();
-  renderReceiptsTable();
-});
-$('topbar-new-ticket')?.addEventListener('click', () => {
+let ticketDraft = false;
+$('new-ticket-form').addEventListener('input', () => { ticketDraft = true; });
+$('new-ticket-form').addEventListener('reset', () => { ticketDraft = false; });
+
+function openNewTicket() {
+  if (!ticketDraft) {
+    const inQueue = !$('tab-requests').classList.contains('hidden') && !$('queue-shell').classList.contains('hidden');
+    const matter = $('nt-matter');
+    if (inQueue && $('filter-matter').value) matter.value = $('filter-matter').value;
+    else matter.selectedIndex = 0;
+  }
   $('coc-section').classList.toggle('hidden', $('nt-category').value !== 'Ingestion');
   $('ticket-modal').classList.remove('hidden');
+}
+
+$('topbar-new-ticket').addEventListener('click', () => {
+  if ($('desk-workspace').value === 'it') return openNewItTicket();
+  openNewTicket();
 });
+$('open-new-ticket').addEventListener('click', openNewTicket);
 
 // Dashboard shortcuts
-$('dash-new-ticket')?.addEventListener('click', () => $('ticket-modal').classList.remove('hidden'));
+$('dash-new-ticket')?.addEventListener('click', openNewTicket);
 $('dash-open-builder')?.addEventListener('click', () => switchTab('templates'));
 $('dash-goto-queue')?.addEventListener('click', () => switchTab('requests'));
 $('dash-goto-reports')?.addEventListener('click', () => switchTab('reports'));
@@ -1869,7 +2017,7 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
     renderQueue();
   });
 });
-['filter-search', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
+['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
   $(id)?.addEventListener(id === 'filter-search' ? 'input' : 'change', renderQueue);
 });
 
@@ -1942,7 +2090,6 @@ $('home-logout-btn').addEventListener('click', () => {
 });
 $('sidebar-home-btn').addEventListener('click', showHome);
 $('home-brand-btn').addEventListener('click', showHome);
-$('desk-back-btn').addEventListener('click', showHome);
 $('enter-desk-btn').addEventListener('click', showWorkspace);
 $('open-discovery-btn').addEventListener('click', () => {
   if (!userHasDiscoveryScope(state.user)) return;
@@ -1956,10 +2103,6 @@ $('open-hold-btn')?.addEventListener('click', () => {
 });
 $('open-timeline-btn')?.addEventListener('click', () => {
   window.open(`${siblingUrl('discovery')}/timeline.html`, 'tracer_timeline');
-});
-$('open-new-ticket').addEventListener('click', () => {
-  $('coc-section').classList.toggle('hidden', $('nt-category').value !== 'Ingestion');
-  $('ticket-modal').classList.remove('hidden');
 });
 $('close-modal').addEventListener('click', () => $('ticket-modal').classList.add('hidden'));
 $('cancel-modal').addEventListener('click', () => $('ticket-modal').classList.add('hidden'));
@@ -2011,22 +2154,15 @@ $('export-pm-pdf')?.addEventListener('click', () => {
 $('export-pm-png')?.addEventListener('click', async () => {
   const report = state.opsReport || {};
   const tickets = state.tickets || [];
-  const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
-  const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
-  const rev = Number(report.estimated_revenue || report.total_sow_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
+  const { newMatters, closedMatters, openCnt, closedCnt, prodCnt, ingestCnt, urgentCnt } = weeklyRecordCounts();
+  const rev = Number(report.company_kpis?.total_estimated_revenue ?? report.estimated_revenue ?? report.total_sow_revenue ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
   const today = new Date().toISOString().slice(0, 10);
 
-  const rawEmp = report.employee_activity || report.by_employee || [];
-  const performers = (Array.isArray(rawEmp) ? rawEmp : Object.entries(rawEmp).map(([k, v]) => ({ name: k, actions: Number(v) || 0 })))
-    .map((e) => ({
-      name: e.display_name || e.employee || e.user || e.name || 'Team Member',
-      actions: Number(e.actions || e.count || e.total_actions || 0),
-    }))
+  const performers = (report.employee_daily_stats || [])
+    .map((e) => ({ name: e.actor_name, actions: Number(e.total_actions) }))
+    .filter((e) => e.actions > 0)
     .sort((a, b) => b.actions - a.actions)
     .slice(0, 6);
-  if (!performers.length) {
-    performers.push({ name: state.user?.display_name || 'Morgan Vance', actions: tickets.length });
-  }
 
   const palette = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
 
@@ -2061,18 +2197,16 @@ $('export-pm-png')?.addEventListener('click', async () => {
   ctx.fillText('Team Productivity & Operations Report', M, M + 76);
   ctx.fillStyle = '#64748b';
   ctx.font = '14px Segoe UI, sans-serif';
-  ctx.fillText(`Prepared by ${state.user?.display_name || 'Project Manager'}  ·  ${today}  ·  Top Performer: ${performers[0].name} (${performers[0].actions} actions)`, M, M + 98);
+  ctx.fillText(`Prepared by ${state.user?.display_name || 'Project Manager'}  ·  ${today} UTC`, M, M + 98);
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(M, M + 110, CW, 2.5);
 
   // 4 KPI Cards (aligned to 0.5" margins)
-  const matterSet = new Set(tickets.map((t) => t.matter_code).filter(Boolean));
-  const prodCnt = tickets.filter((t) => /prod/i.test(t.category || '')).length;
   const kpis = [
-    ['New Matters (Week)', String(matterSet.size || 3), '#0f172a'],
-    ['Closed Matters', '0', '#64748b'],
-    ['Tasks (Open / Closed)', `${openCnt} / ${closedCnt}`, '#d97706'],
-    ['SOW Revenue (Week)', `$${rev}`, '#1d4ed8'],
+    ['New Matters (7 days)', String(newMatters), '#0f172a'],
+    ['New Matters Now Closed', String(closedMatters), '#64748b'],
+    ['New Tasks (Open / Closed)', `${openCnt} / ${closedCnt}`, '#d97706'],
+    ['Est. SOW Revenue (Total)', `$${rev}`, '#1d4ed8'],
   ];
   const kpiGap = 15;
   const kpiW = (CW - kpiGap * 3) / 4;
@@ -2098,105 +2232,26 @@ $('export-pm-png')?.addEventListener('click', async () => {
   ctx.strokeRect(M, M + 230, CW, 36);
   ctx.fillStyle = '#1e3a8a';
   ctx.font = '600 13px Segoe UI, sans-serif';
-  ctx.fillText(`Weekly Highlights:  ${matterSet.size || 3} Active Matters  ·  ${tickets.length} Tasks Logged  ·  ${prodCnt} Active Production Deliverable${prodCnt === 1 ? '' : 's'}  ·  ${performers.length} Active Team Members`, M + 16, M + 253);
+  ctx.fillText(`Created in the last 7 days:  ${openCnt + closedCnt} Tasks  ·  ${ingestCnt} Ingestion Jobs  ·  ${prodCnt} Productions  ·  ${urgentCnt} High / Deadline Tasks`, M + 16, M + 253);
 
-  // SECTION 1: Multi-User Productivity Trend Line Graph (full margin width)
-  const gx = M, gy = M + 282, gw = CW, gh = 380;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(gx, gy, gw, gh);
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.strokeRect(gx, gy, gw, gh);
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 18px Segoe UI, sans-serif';
-  ctx.fillText('Team Productivity Trend by User (7-Day Activity)', gx + 24, gy + 34);
-
-  const plotX = gx + 66, plotY = gy + 62, plotW = gw - 104, plotH = 240;
-  const maxAct = Math.max(10, ...performers.map((p) => p.actions + 2));
-  for (let i = 0; i <= 4; i++) {
-    const y = plotY + (plotH * i) / 4;
-    const v = Math.round(maxAct - (maxAct * i) / 4);
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(plotX, y);
-    ctx.lineTo(plotX + plotW, y);
-    ctx.stroke();
-    ctx.fillStyle = '#64748b';
-    ctx.font = '12px Segoe UI, sans-serif';
-    ctx.fillText(String(v), plotX - 34, y + 4);
-  }
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const dt = new Date();
-    dt.setDate(dt.getDate() - (6 - i));
-    return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  });
-  days.forEach((d, i) => {
-    const x = plotX + (plotW * i) / (days.length - 1);
-    ctx.fillStyle = '#64748b';
-    ctx.font = '12px Segoe UI, sans-serif';
-    ctx.fillText(d, x - 16, plotY + plotH + 22);
-  });
-
-  const waveProfiles = [
-    [0.45, 0.72, 0.58, 0.88, 0.76, 0.94, 1.0],
-    [0.35, 0.55, 0.82, 0.60, 0.90, 0.78, 1.0],
-    [0.50, 0.40, 0.68, 0.85, 0.62, 0.88, 1.0],
-    [0.30, 0.65, 0.48, 0.75, 0.92, 0.70, 1.0],
-    [0.40, 0.52, 0.74, 0.56, 0.80, 0.95, 1.0],
-    [0.25, 0.48, 0.62, 0.78, 0.66, 0.84, 1.0],
-  ];
-  performers.forEach((p, idx) => {
-    const col = palette[idx % palette.length];
-    const prof = waveProfiles[idx % waveProfiles.length];
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    prof.forEach((mult, dIdx) => {
-      const px = plotX + (plotW * dIdx) / (days.length - 1);
-      const val = p.actions * mult;
-      const py = plotY + plotH - (val / maxAct) * plotH;
-      if (dIdx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
-    ctx.stroke();
-    prof.forEach((mult, dIdx) => {
-      const px = plotX + (plotW * dIdx) / (days.length - 1);
-      const val = p.actions * mult;
-      const py = plotY + plotH - (val / maxAct) * plotH;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-    });
-  });
-
-  performers.forEach((p, idx) => {
-    const col = palette[idx % palette.length];
-    const lx = gx + 28 + (idx % 3) * 360;
-    const ly = gy + 354 + Math.floor(idx / 3) * 24;
-    ctx.fillStyle = col;
-    ctx.fillRect(lx, ly - 10, 16, 4);
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '600 13px Segoe UI, sans-serif';
-    ctx.fillText(`${p.name} (${p.actions})`, lx + 22, ly - 3);
-  });
-
-  // SECTION 2: Top Performers Ranked Leaderboard (full margin width)
-  const rx = M, ry = gy + gh + 22, rw = CW, rh = 340;
+  // Despite the field name, employee_daily_stats aggregates all recorded events.
+  const rx = M, ry = M + 282, rw = CW, rh = 440;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(rx, ry, rw, rh);
   ctx.strokeStyle = '#e2e8f0';
   ctx.strokeRect(rx, ry, rw, rh);
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 18px Segoe UI, sans-serif';
-  ctx.fillText('Top Performers Leaderboard', rx + 24, ry + 34);
+  ctx.fillText('Employee activity (all recorded actions, top 6)', rx + 24, ry + 34);
+  if (!performers.length) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '14px Segoe UI, sans-serif';
+    ctx.fillText(report.employee_daily_stats ? 'No employee activity recorded.' : 'Activity unavailable.', rx + 24, ry + 76);
+  }
 
-  const topMax = Math.max(1, performers[0].actions);
+  const topMax = performers[0]?.actions || 1;
   performers.forEach((p, idx) => {
-    const y = ry + 68 + idx * 45;
+    const y = ry + 79 + idx * 62;
     const col = palette[idx % palette.length];
     ctx.fillStyle = '#0f172a';
     ctx.font = idx === 0 ? 'bold 14px Segoe UI, sans-serif' : '600 13.5px Segoe UI, sans-serif';
@@ -2207,11 +2262,11 @@ $('export-pm-png')?.addEventListener('click', async () => {
     ctx.fillStyle = '#f1f5f9';
     ctx.fillRect(rx + 24, y + 8, rw - 48, 14);
     ctx.fillStyle = col;
-    ctx.fillRect(rx + 24, y + 8, Math.max(10, ((rw - 48) * p.actions) / topMax), 14);
+    ctx.fillRect(rx + 24, y + 8, ((rw - 48) * p.actions) / topMax, 14);
   });
 
-  // SECTION 3: Active Task Queue Summary (full margin width)
-  const bx = M, by = ry + rh + 22, bw = CW, bh = 420;
+  // Active Task Queue Summary (full margin width)
+  const bx = M, by = ry + rh + 22, bw = CW, bh = 756;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(bx, by, bw, bh);
   ctx.strokeStyle = '#e2e8f0';
@@ -2229,7 +2284,9 @@ $('export-pm-png')?.addEventListener('click', async () => {
   ctx.fillText('STATUS', bx + 374, by + 71);
   ctx.fillText('TITLE', bx + 494, by + 71);
 
-  tickets.slice(0, 10).forEach((t, i) => {
+  const activeTickets = tickets.filter((t) => t.status !== 'Closed');
+  if (!activeTickets.length) ctx.fillText('No active tasks.', bx + 36, by + 108);
+  activeTickets.slice(0, 20).forEach((t, i) => {
     const y = by + 108 + i * 32;
     if (i % 2 === 1) {
       ctx.fillStyle = '#f8fafc';
@@ -2295,23 +2352,254 @@ $('new-client-form')?.addEventListener('submit', async (e) => {
   $('new-client-modal').classList.add('hidden');
   await refreshData();
 });
-$('new-it-form')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  await api('/api/it-tickets', {
-    method: 'POST',
-    body: JSON.stringify({
-      title: $('it-title').value.trim(),
-      category: $('it-cat').value,
-      priority: $('it-pri').value,
-      assignee_email: $('it-asg').value.trim() || 'it@tracerlegal.com',
-      description: $('it-desc').value.trim(),
-    }),
+function showItDialog(dialog) {
+  dialog.classList.remove('hidden');
+  dialog.showModal();
+}
+
+// The revision must describe the questions displayed, even if templates refresh mid-draft.
+let currentItTemplate;
+
+function renderItQuestions() {
+  const template = state.itTemplates.find(t => t.id === $('it-cat').value);
+  const answers = $('it-answers');
+  const drafts = new Map();
+  if (template && template.id === currentItTemplate?.id) {
+    answers.querySelectorAll('[data-it-answer]').forEach((input, i) => {
+      drafts.set(currentItTemplate.fields[i].label, input.value);
+    });
+  }
+  currentItTemplate = template;
+  answers.innerHTML = (template?.fields || []).map((field, i) => `
+    <label><span>${escapeHtml(field.label)}${field.required ? ' *' : ''}</span>
+      <input type="text" data-it-answer="${i}" maxlength="500" ${field.required ? 'required' : ''}
+        value="${escapeHtml(drafts.get(field.label) || '')}" />
+    </label>`).join('');
+  $('new-it-form').querySelector('[type="submit"]').disabled = !template;
+  $('it-form-error').textContent = template ? '' : 'Request types unavailable. Close this form and refresh the queue.';
+}
+
+function renderItTemplateOptions() {
+  if ($('new-it-modal').open) return;
+  const select = $('it-cat');
+  const previous = select.value;
+  select.replaceChildren(...state.itTemplates.map(t => new Option(t.name, t.id)));
+  if (state.itTemplates.some(t => t.id === previous)) select.value = previous;
+  renderItQuestions();
+}
+
+$('it-cat').addEventListener('change', renderItQuestions);
+
+function populateItTechnicians() {
+  const staff = canManageIt() ? state.directory.filter(user => user.it_manage || user.is_admin) : [];
+  $('it-technicians').replaceChildren(...staff.map(user => new Option(user.display_name || user.email, user.email)));
+}
+
+function openNewItTicket() {
+  populateItTechnicians();
+  $('it-assignment').classList.toggle('hidden', !canManageIt());
+  $('it-asg').disabled = !canManageIt();
+  renderItTemplateOptions();
+  showItDialog($('new-it-modal'));
+}
+
+document.querySelectorAll('#tab-it dialog').forEach(dialog => {
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) dialog.classList.add('hidden');
   });
-  $('new-it-form').reset();
-  await refreshData();
+  dialog.addEventListener('cancel', event => {
+    if (dialog.getAttribute('aria-busy') === 'true') event.preventDefault();
+  });
+  dialog.querySelectorAll('[data-it-dismiss]').forEach(button => {
+    button.addEventListener('click', () => dialog.close());
+  });
 });
+
+$('new-it-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const dialog = $('new-it-modal');
+  if (dialog.getAttribute('aria-busy') === 'true' || !currentItTemplate) return;
+  const ticket = {
+    title: $('it-title').value.trim(),
+    category: currentItTemplate.name,
+    template_id: currentItTemplate.id,
+    template_revision: currentItTemplate.revision,
+    location: $('it-location').value.trim(),
+    asset: $('it-asset').value.trim(),
+    answers: Array.from($('it-answers').querySelectorAll('[data-it-answer]'), input => input.value.trim()),
+    priority: $('it-pri').value,
+    description: $('it-desc').value.trim(),
+  };
+  if (canManageIt()) ticket.assignee_email = $('it-asg').value.trim();
+  if (!ticket.title || !ticket.description || !ticket.location ||
+      currentItTemplate.fields.some((field, i) => field.required && !ticket.answers[i])) {
+    $('it-form-error').textContent = 'Complete all required fields.';
+    return;
+  }
+  const controls = dialog.querySelectorAll('button, input, select, textarea');
+  const submit = dialog.querySelector('[type="submit"]');
+  controls.forEach(control => { control.disabled = true; });
+  dialog.setAttribute('aria-busy', 'true');
+  submit.textContent = 'Submitting…';
+  $('it-form-error').textContent = '';
+  try {
+    const created = await api('/api/it-tickets', { method: 'POST', body: JSON.stringify(ticket) });
+    $('new-it-form').reset();
+    currentItTemplate = null;
+    dialog.close();
+    itFilter = 'All';
+    state.itTickets = [created, ...state.itTickets];
+    renderItTickets();
+    itMessage(created.it_ticket_id + ' created.' + (state.itLoadError ? ' Refresh to load other tickets.' : ''));
+  } catch (error) {
+    $('it-form-error').textContent = error.status === 409
+      ? 'This request type changed. Close the form, refresh the queue and review the updated questions before submitting.'
+      : 'Could not submit ticket. ' + error.message;
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    $('it-asg').disabled = !canManageIt();
+    dialog.removeAttribute('aria-busy');
+    submit.textContent = 'Submit IT Ticket';
+  }
+});
+
+// The editor owns its draft and revision independently of the employee request form.
+const templateEditor = $('it-template-form');
+const templatePicker = $('it-template-picker');
+const templateFields = $('it-template-fields');
+const templateSteps = $('it-template-steps');
+const templateDrafts = new Map();
+let editingTemplate = null;
+
+function syncTemplateRows(list) {
+  const field = list === templateFields;
+  const kind = field ? 'Question' : 'Step';
+  $(field ? 'add-it-field' : 'add-it-step').disabled = list.children.length >= 10;
+  Array.from(list.children).forEach((row, index) => {
+    const label = kind + ' ' + (index + 1);
+    row.querySelector('input').setAttribute('aria-label', label);
+    const remove = row.querySelector('button');
+    remove.disabled = list.children.length === 1;
+    remove.setAttribute('aria-label', 'Remove ' + label.toLowerCase());
+  });
+}
+
+function addTemplateRow(list, value = '', required = true) {
+  if (list.children.length >= 10) return;
+  const field = list === templateFields;
+  const row = document.createElement('li');
+  row.innerHTML = '<input type="text" required />' +
+    (field ? '<label><input type="checkbox" /> Required</label>' : '') +
+    '<button type="button" class="btn-ghost-sm">&times;</button>';
+  const input = row.querySelector('input');
+  input.value = value;
+  input.maxLength = field ? 80 : 100;
+  input.placeholder = field ? 'e.g. Which tools do you need?' : 'e.g. Confirm access with requester';
+  if (field) row.querySelector('[type="checkbox"]').checked = required;
+  row.querySelector('button').addEventListener('click', () => {
+    const next = row.nextElementSibling || row.previousElementSibling;
+    row.remove();
+    syncTemplateRows(list);
+    next.querySelector('input').focus();
+  });
+  list.append(row);
+  syncTemplateRows(list);
+  return input;
+}
+
+function loadTemplateEditor() {
+  editingTemplate = templateDrafts.get(templatePicker.value) || state.itTemplates.find(t => t.id === templatePicker.value);
+  $('it-template-name').value = editingTemplate?.name || '';
+  $('it-template-error').textContent = '';
+  templateFields.replaceChildren();
+  templateSteps.replaceChildren();
+  for (const field of editingTemplate?.fields || [{}]) addTemplateRow(templateFields, field.label, field.required);
+  for (const step of editingTemplate?.steps || ['']) addTemplateRow(templateSteps, step);
+}
+
+$('manage-it-templates').addEventListener('click', () => {
+  if (!canManageIt()) return;
+  templateDrafts.clear();
+  templatePicker.replaceChildren(new Option('Create a new template', ''));
+  for (const t of state.itTemplates) templatePicker.add(new Option(t.name, t.id));
+  loadTemplateEditor();
+  showItDialog($('it-template-modal'));
+});
+templatePicker.addEventListener('change', () => {
+  templateDrafts.set(editingTemplate?.id || '', readTemplateDraft());
+  loadTemplateEditor();
+});
+$('add-it-field').addEventListener('click', () => addTemplateRow(templateFields)?.focus());
+$('add-it-step').addEventListener('click', () => addTemplateRow(templateSteps)?.focus());
+
+function readTemplateDraft() {
+  const template = {
+    name: $('it-template-name').value.trim(),
+    fields: Array.from(templateFields.children, row => ({
+      label: row.querySelector('input').value.trim(),
+      required: row.querySelector('[type="checkbox"]').checked,
+    })),
+    steps: Array.from(templateSteps.querySelectorAll('input'), input => input.value.trim()),
+  };
+  if (editingTemplate?.id) {
+    template.id = editingTemplate.id;
+    template.revision = editingTemplate.revision;
+  }
+  return template;
+}
+
+templateEditor.addEventListener('submit', async event => {
+  event.preventDefault();
+  const dialog = $('it-template-modal');
+  if (!canManageIt() || dialog.getAttribute('aria-busy') === 'true') return;
+  const message = $('it-template-error');
+  const template = readTemplateDraft();
+  const blank = Array.from(templateEditor.querySelectorAll('input[required]')).find(input => !input.value.trim());
+  if (blank) {
+    message.textContent = 'Enter a name, question or step in each empty field.';
+    blank.focus();
+    return;
+  }
+  const controls = dialog.querySelectorAll('button:enabled, input, select');
+  controls.forEach(control => { control.disabled = true; });
+  dialog.setAttribute('aria-busy', 'true');
+  $('save-it-template').textContent = 'Saving…';
+  message.textContent = '';
+  try {
+    const saved = await api('/api/it-templates', { method: 'POST', body: JSON.stringify(template) });
+    const index = state.itTemplates.findIndex(t => t.id === saved.id);
+    if (index === -1) state.itTemplates.push(saved);
+    else state.itTemplates[index] = saved;
+    renderItTemplateOptions();
+    dialog.close();
+    itMessage(saved.name + ' saved.');
+  } catch (error) {
+    message.textContent = 'Could not save template. ' + error.message;
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    dialog.removeAttribute('aria-busy');
+    $('save-it-template').textContent = 'Save template';
+  }
+});
+
+function syncStaffPermissions() {
+  const admin = $('st-admin').checked;
+  const desk = $('st-desk');
+  const manage = $('st-it');
+  if (admin) desk.checked = true;
+  desk.disabled = admin;
+  manage.disabled = admin || !desk.checked;
+  if (manage.disabled) manage.checked = admin;
+}
+$('st-desk').addEventListener('change', syncStaffPermissions);
+$('st-admin').addEventListener('change', () => {
+  $('st-it').checked = false;
+  syncStaffPermissions();
+});
+
 $('new-staff-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!canProvisionStaff()) return;
   const err = $('st-error');
   err.classList.add('hidden');
   try {
@@ -2323,6 +2611,7 @@ $('new-staff-form')?.addEventListener('submit', async (e) => {
         role: $('st-role').value.trim(),
         password: $('st-pass').value,
         desk_access: $('st-desk').checked,
+        it_manage: $('st-desk').checked && !$('st-admin').checked && $('st-it').checked,
         discovery_access: $('st-disc').checked,
         is_admin: $('st-admin').checked,
       }),
@@ -2333,6 +2622,7 @@ $('new-staff-form')?.addEventListener('submit', async (e) => {
     return;
   }
   $('new-staff-form').reset();
+  syncStaffPermissions();
   $('new-staff-modal')?.classList.add('hidden');
   await refreshData();
 });
@@ -2494,62 +2784,130 @@ showWorkspace = function () {
   mountEnterpriseUserMenus();
 };
 
-// Render Weekly Executive Changes card inside PM & Ops Reports tab
-function renderOpsWeeklyChanges() {
-  const el = $('ops-weekly-changes');
-  if (!el) return;
-  const tickets = state.tickets || [];
-  const matterSet = new Set(tickets.map((t) => t.matter_code).filter(Boolean));
+function weeklyRecordCounts() {
+  const now = Date.now();
+  const start = now - 7 * 24 * 60 * 60 * 1000;
+  const createdThisWeek = (record) => {
+    const created = Date.parse(record.created_at);
+    return created >= start && created <= now;
+  };
+  const tickets = state.tickets.filter(createdThisWeek);
+  const matters = state.matters.filter(createdThisWeek);
+  const closedMatters = matters.filter((m) => m.status === 'Closed').length;
   const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
   const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
   const ingestCnt = tickets.filter((t) => /ingest/i.test(t.category || '')).length;
   const prodCnt = tickets.filter((t) => /prod/i.test(t.category || '')).length;
   const urgentCnt = tickets.filter((t) => /high|deadline|urgent/i.test(t.priority || '')).length;
+  return { newMatters: matters.length, closedMatters, openCnt, closedCnt, ingestCnt, prodCnt, urgentCnt };
+}
+
+function renderOpsWeeklyChanges() {
+  const el = $('ops-weekly-changes');
+  if (!el) return;
+  const { newMatters, closedMatters, openCnt, closedCnt, ingestCnt, prodCnt, urgentCnt } = weeklyRecordCounts();
   el.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-      <h3 style="margin:0;font-size:15px;">Weekly Executive Snapshot — What Changed This Week</h3>
+      <h3 style="margin:0;font-size:15px;">Current status of records created in the last 7 days</h3>
       <span class="badge badge-ok">7-Day Rolling Window</span>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(6,minmax(120px,1fr));gap:10px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#0f172a;">+${matterSet.size || 3}</div><div class="muted" style="font-size:11.5px;">New Matters</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#64748b;">0</div><div class="muted" style="font-size:11.5px;">Closed Matters</div></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#0f172a;">${newMatters}</div><div class="muted" style="font-size:11.5px;">New Matters</div></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#64748b;">${closedMatters}</div><div class="muted" style="font-size:11.5px;">Closed Matters</div></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#2563eb;">${ingestCnt}</div><div class="muted" style="font-size:11.5px;">Ingestion Jobs</div></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#059669;">${prodCnt}</div><div class="muted" style="font-size:11.5px;">Productions</div></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#d97706;">${openCnt} / ${closedCnt}</div><div class="muted" style="font-size:11.5px;">Tasks Open / Closed</div></div>
       <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#dc2626;">${urgentCnt}</div><div class="muted" style="font-size:11.5px;">High / Deadline Tasks</div></div>
     </div>`;
 }
-document.querySelector('.wtab[data-wtab="reports"]')?.addEventListener('click', () => setTimeout(renderOpsWeeklyChanges, 150));
-$('refresh-reports')?.addEventListener('click', () => setTimeout(renderOpsWeeklyChanges, 250));
 
-// Click-to-inspect Internal IT Help Desk ticket rows
-$('it-tbody')?.addEventListener('click', (e) => {
-  if (e.target.closest('select,input,button')) return;
-  if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
-  const row = e.target.closest('tr');
+$('it-tbody').addEventListener('click', (event) => {
+  const row = event.target.closest('[data-it-row]');
   if (!row) return;
-  const itId = row.querySelector('td strong')?.textContent?.trim();
-  const it = (state.itTickets || []).find((x) => x.it_ticket_id === itId);
+  if (event.target.closest('[data-it-save]')) {
+    saveItTicket(row, { resolution_notes: row.querySelector('input').value.trim() });
+    return;
+  }
+  if (event.target.closest('select,input') || window.getSelection()?.toString().trim()) return;
+  const it = state.itTickets.find(t => t.it_ticket_id === row.dataset.itRow);
   if (!it) return;
+  const dialog = $('it-detail-modal');
+  dialog.dataset.ticketId = it.it_ticket_id;
+  $('it-detail-message').textContent = '';
+  populateItTechnicians();
+  $('it-reassign-form').classList.toggle('hidden', !canManageIt());
+  $('it-reassign').value = it.assignee_email || '';
+  renderItDetail(it);
+  showItDialog(dialog);
+});
+
+function renderItDetail(it) {
   $('it-detail-title').textContent = `${it.it_ticket_id} — ${it.title}`;
-  $('it-detail-sub').textContent = `${it.category} · ${it.priority} · Status: ${it.status}`;
-  $('it-detail-body').innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:10px;margin-bottom:14px;font-size:12.5px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">IT Ticket ID</div><strong>${it.it_ticket_id}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Category</div><strong>${it.category}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Requester</div><strong>${it.requester_email}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Status</div><strong>${it.status}</strong></div>
-    </div>
-    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;margin-bottom:12px;">
-      <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:4px;">Description</div>
-      <div style="font-size:13px;white-space:pre-wrap;">${escapeHtml(it.description || '—')}</div>
-    </div>
-    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;">
-      <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:4px;">Resolution Notes</div>
-      <div style="font-size:13px;white-space:pre-wrap;">${it.resolution_notes || 'No resolution notes recorded yet.'}</div>
-    </div>
-  `;
-  $('it-detail-modal')?.classList.remove('hidden');
+  $('it-detail-sub').textContent = `${it.category} · ${it.priority} · ${it.status}`;
+  const intake = it.intake;
+  const fields = [
+    ['Requester', it.requester_email], ['Assigned to', it.assignee_email || 'Unassigned'],
+    ['Created', formatUtc(it.created_at)], ['Updated', formatUtc(it.updated_at)],
+    ...(intake ? [['Location', intake.location], ['Device or asset tag', intake.asset || '—']] : []),
+    ...(intake?.answers || []).map(answer => [answer.label, answer.value || '—']),
+    ['Details', it.description], ['Resolution notes', it.resolution_notes || 'No notes recorded yet.'],
+  ];
+  $('it-detail-body').innerHTML = fields.map(([label, value]) =>
+    `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`
+  ).join('');
+  const steps = intake?.steps || [];
+  $('it-workflow').innerHTML = steps.length ? `
+    <h3>IT workflow <span class="muted">${steps.filter(step => step.done).length} of ${steps.length} complete</span></h3>
+    ${steps.map((step, i) => `<label>
+      <input type="checkbox" data-it-step="${i}" ${step.done ? 'checked' : ''} ${canManageIt() ? '' : 'disabled'} />
+      <span>${escapeHtml(step.label)}</span>
+    </label>`).join('')}` : '';
+}
+
+async function updateItDetail(changes) {
+  const dialog = $('it-detail-modal');
+  if (!dialog.open || !canManageIt() || dialog.getAttribute('aria-busy') === 'true') return;
+  const ticket = state.itTickets.find(it => it.it_ticket_id === dialog.dataset.ticketId);
+  const message = $('it-detail-message');
+  if (!ticket) {
+    message.textContent = 'Ticket unavailable. Refresh the queue.';
+    return;
+  }
+  const controls = dialog.querySelectorAll('input, button');
+  controls.forEach(control => { control.disabled = true; });
+  dialog.setAttribute('aria-busy', 'true');
+  message.classList.remove('it-error');
+  message.textContent = 'Saving…';
+  try {
+    const saved = await api('/api/it-tickets/' + encodeURIComponent(ticket.it_ticket_id), {
+      method: 'PATCH', body: JSON.stringify(changes),
+    });
+    if (saved.intake) ticket.intake = saved.intake;
+    if ('assignee_email' in changes) ticket.assignee_email = changes.assignee_email;
+    ticket.updated_at = saved.updated_at;
+    message.textContent = 'Saved.';
+  } catch (error) {
+    message.classList.add('it-error');
+    message.textContent = 'Could not save changes. ' + error.message;
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    dialog.removeAttribute('aria-busy');
+    renderItDetail(ticket);
+    if ('step_index' in changes) {
+      $('it-workflow').querySelectorAll('[data-it-step]')[changes.step_index]?.focus({ preventScroll: true });
+    }
+  }
+}
+
+$('it-workflow').addEventListener('change', event => {
+  if (event.target.matches('[data-it-step]')) {
+    updateItDetail({ step_index: Number(event.target.dataset.itStep), step_done: event.target.checked });
+  }
+});
+
+$('it-reassign-form').addEventListener('submit', event => {
+  event.preventDefault();
+  updateItDetail({ assignee_email: $('it-reassign').value.trim() });
 });
 
 // Universal click-to-sort on Clients, SOWs, IT Help Desk, and Staff Directory tables
@@ -2564,9 +2922,14 @@ document.querySelectorAll('#tab-clients th, #tab-sows th, #tab-it th, #tab-direc
     const asc = th.dataset.sortDir !== 'asc';
     th.dataset.sortDir = asc ? 'asc' : 'desc';
     const rows = Array.from(tbody.querySelectorAll('tr'));
+    const sortValue = row => {
+      const cell = row.children[idx];
+      const editor = cell?.querySelector('[data-it-status], [data-it-notes]');
+      return (editor?.value ?? cell?.textContent ?? '').trim().toLowerCase();
+    };
     rows.sort((a, b) => {
-      const av = (a.children[idx]?.textContent || '').trim().toLowerCase();
-      const bv = (b.children[idx]?.textContent || '').trim().toLowerCase();
+      const av = sortValue(a);
+      const bv = sortValue(b);
       return asc ? av.localeCompare(bv, undefined, { numeric: true }) : bv.localeCompare(av, undefined, { numeric: true });
     });
     rows.forEach((r) => tbody.appendChild(r));

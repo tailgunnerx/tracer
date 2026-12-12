@@ -23,6 +23,8 @@ pub enum Scope {
     TicketsRead,
     #[serde(rename = "tickets:write")]
     TicketsWrite,
+    #[serde(rename = "it:manage")]
+    ItManage,
     #[serde(rename = "data:read")]
     DataRead,
     #[serde(rename = "data:write")]

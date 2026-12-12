@@ -798,6 +798,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_it_and_admins_manage_the_support_queue() {
+        use serde_json::{json, Value};
+        let (state, dir) = new_state();
+        let setup = json!({"code":code(&state), "mode":"production",
+            "email":"owner@firm.test","password":"first password here"});
+        let admin = call(&state, "POST", "/api/setup/complete", setup, None).await.1["token"]
+            .as_str().unwrap().to_owned();
+        let staff = json!({"email":"pat@firm.test", "display_name":"Pat", "role":"IT Admin",
+            "password":"pats first password", "desk_access":true, "discovery_access":false});
+        assert_eq!(call(&state, "POST", "/api/staff", staff, Some(&admin)).await.0, StatusCode::CREATED);
+        let employee = login(&state, "pat@firm.test", "pats first password").await.1["token"]
+            .as_str().unwrap().to_owned();
+        let access = "/api/staff/it-access";
+        let grant = json!({"email":"pat@firm.test", "it_manage":true});
+        assert_eq!(call(&state, "PATCH", access, grant.clone(), Some(&employee)).await.0, StatusCode::FORBIDDEN);
+        let queue = "/api/it-tickets";
+        let request = json!({"title":"Display issue","category":"Hardware","description":"Laptop screen",
+            "assignee_email":"pat@firm.test"});
+        let (status, created) = call(&state, "POST", queue, request.clone(), Some(&employee)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_ne!(created["assignee_email"], "pat@firm.test");
+        let path = format!("{queue}/{}", created["it_ticket_id"].as_str().unwrap());
+        let patch = json!({"status":"In Progress"});
+        assert_eq!(call(&state, "PATCH", &path, patch.clone(), Some(&employee)).await.0, StatusCode::FORBIDDEN);
+        let other = json!({"title":"WiFi","category":"Network","description":"Other private details"});
+        assert_eq!(call(&state, "POST", queue, other, Some(&admin)).await.0, StatusCode::CREATED);
+        let shared = call(&state, "GET", queue, Value::Null, Some(&employee)).await.1;
+        assert_eq!(shared.as_array().unwrap().len(), 2);
+        assert!(shared.to_string().contains("Other private details"));
+        let templates = "/api/it-templates";
+        let draft = json!({"name":"Desk move", "fields":[{"label":"New location", "required":true}],
+            "steps":["Reconnect equipment"]});
+        assert_eq!(call(&state, "POST", templates, draft.clone(), Some(&employee)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&state, "PATCH", access, grant, Some(&admin)).await.0, StatusCode::OK);
+        let manager = login(&state, "pat@firm.test", "pats first password").await.1["token"]
+            .as_str().unwrap().to_owned();
+        let tickets = call(&state, "GET", queue, Value::Null, Some(&manager)).await.1;
+        assert_eq!(tickets.as_array().unwrap().len(), 2);
+        assert!(tickets.to_string().contains("Other private details"));
+        assert_eq!(call(&state, "PATCH", &path, patch.clone(), Some(&manager)).await.0, StatusCode::OK);
+        let (status, saved) = call(&state, "POST", templates, draft, Some(&manager)).await;
+        assert_eq!(status, StatusCode::OK);
+        let mut guided = json!({"title":"Desk move", "category":"Desk move", "description":"Move desk",
+            "location":"East", "template_id":saved["id"], "template_revision":saved["revision"], "answers":[""]});
+        assert_eq!(call(&state, "POST", queue, guided.clone(), Some(&employee)).await.0, StatusCode::BAD_REQUEST);
+        guided["answers"] = json!(["West"]);
+        assert_eq!(call(&state, "POST", queue, guided.clone(), Some(&employee)).await.0, StatusCode::CREATED);
+        assert_eq!(call(&state, "POST", templates, saved.clone(), Some(&admin)).await.0, StatusCode::OK);
+        assert_eq!(call(&state, "POST", templates, saved.clone(), Some(&manager)).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(&state, "POST", queue, guided, Some(&employee)).await.0, StatusCode::CONFLICT);
+        let revoke = json!({"email":"pat@firm.test", "it_manage":false});
+        assert_eq!(call(&state, "PATCH", access, revoke, Some(&admin)).await.0, StatusCode::OK);
+        assert_eq!(call(&state, "PATCH", &path, patch.clone(), Some(&manager)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&state, "POST", templates, saved, Some(&manager)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&state, "PATCH", &path, patch, Some(&admin)).await.0, StatusCode::OK);
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn staff_change_their_password_and_admins_reset_others() {
         let (state, dir) = new_state();
         let body = serde_json::json!({"code": code(&state), "mode": "production",
