@@ -24,7 +24,7 @@ Four-pane review workspace with smart facet filters, saved searches, customizabl
 ![tracer Discovery — Document Review Workbench](docs/screenshots/discovery-review.png)
 
 ### 2. tracer Discovery — 9-Stage Ingest Holding & Overlays
-Automated ingestion holding environment with live WebSocket stage telemetry, NIST NSRL de-NISTing, MD5/SHA-256 deduplication, quarantine exception remediation, External Load (`.DAT` / `.OPT`), Cloud Connectors, and the CSV Metadata Overlay Studio with 1-click rollback.
+Automated ingestion holding environment with live WebSocket stage telemetry, NIST NSRL de-NISTing, MD5/SHA-256 deduplication, quarantine exception remediation, External Load (`.DAT` / `.OPT` / CSV, plus Bates-named PDFs), Cloud Connectors, and the CSV Metadata Overlay Studio with 1-click rollback.
 
 ![tracer Discovery — Ingest Holding](docs/screenshots/discovery-ingest.png)
 
@@ -59,7 +59,7 @@ Interactive case chronology and witness storybuilder linked directly to matter e
 - **9-Stage Forensic Pipeline**: Unpacking, magic-byte file identification, MD5 & SHA-256 hashing, NIST NSRL de-NISTing, Global or Custodian-level deduplication, OCR/text extraction, per-matter Control Number & UniqueID assignment, Tantivy indexing, and exception quarantine.
 - **Broad Container & File Support**: Outlook `.pst` / `.ost` (`readpst`), `.msg`, `.mbox`, `.eml`, `.zip`, `.7z`, EnCase `.E01` (`tsk_recover`), PDFs (`pdftotext` + `pdftoppm`/`tesseract` OCR fallback), Office documents (`.docx`, `.xlsx`, `.pptx`, `.doc`, `.xls`, `.ppt`, `.rtf`, `.odt`, `.ods`), raster images (`.png`, `.jpg`, `.tif`, `.gif`, `.bmp`, `.webp`, `.heic`), and native audio/video playback (`.mp4`, `.webm`, `.mov`, `.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`).
 - **Clean Extracted Text & On-Demand OCR**: Stores authentic extracted or OCR text (`POST /api/documents/:id/ocr`) without injecting internal container paths into `text_body` or exported `.TXT` production files.
-- **External Load Files & Overlays**: Import `.DAT` / `.OPT` load files and apply atomic CSV metadata overlays with exact `old_value -> new_value` diffs and deterministic 1-click rollback.
+- **External Load Files & Overlays**: Import Concordance `.DAT`, multipage `.OPT`, and CSV load files (or derive records from Bates-named PDF filenames) with live field mapping, duplicate-destination checks, and custom delimiters. The importer creates metadata records only; it does not upload original PDFs or extract archives. Apply atomic CSV metadata overlays with exact `old_value -> new_value` diffs and deterministic 1-click rollback.
 
 ### Search, Analytics & Review
 - **Hybrid Tantivy + Metadata Search**: Full-text Boolean queries, Control Number / Bates / UniqueID lookup, persistent keyword highlighting, smart facets, saved searches, and Matter Volume & Inventory reporting.
