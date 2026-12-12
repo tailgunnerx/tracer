@@ -1,0 +1,205 @@
+/*
+ * tracer's own PDF viewer (pdf-viewer.js).
+ * The .textLayer rules are adapted from PDF.js web/pdf_viewer.css (Mozilla, Apache-2.0),
+ * flattened and scoped to .tracer-pdf.
+ */
+.tracer-pdf {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  align-self: stretch;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #e2e8f0;
+  overflow: hidden;
+  text-align: left;
+}
+.tracer-pdf-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: #f8fafc;
+  border-bottom: 1px solid #cbd5e1;
+  font: 12px/1.3 -apple-system, 'Segoe UI', Inter, sans-serif;
+  color: #334155;
+}
+.tracer-pdf-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tracer-pdf-bar button {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1e293b;
+  border-radius: 6px;
+  padding: 3px 9px;
+  min-width: 28px;
+  font: 600 13px/1.3 -apple-system, 'Segoe UI', Inter, sans-serif;
+  cursor: pointer;
+}
+.tracer-pdf-bar button:hover:not(:disabled) {
+  border-color: #1e40af;
+  color: #1e40af;
+  background: #eff6ff;
+}
+.tracer-pdf-bar button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.tracer-pdf-pagein {
+  width: 42px;
+  text-align: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 4px;
+  font-size: 12px;
+}
+.tracer-pdf-zoom {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tracer-pdf-scroll {
+  position: relative;
+  overflow: auto;
+  height: var(--tracer-pdf-height, 70vh);
+  padding: 14px;
+  box-sizing: border-box;
+}
+.tracer-pdf-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  min-width: min-content;
+}
+.tracer-pdf-page {
+  position: relative;
+  flex: none;
+  isolation: isolate;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18);
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+.tracer-pdf-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* Empty layer above each page, reserved for tracer's own annotation tools. */
+.tracer-pdf-markup {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.tracer-pdf-msg {
+  margin: 24px auto;
+  padding: 20px 24px;
+  max-width: 520px;
+  text-align: center;
+  color: #475569;
+  font: 13px/1.5 -apple-system, 'Segoe UI', Inter, sans-serif;
+  background: #fff;
+  border-radius: 8px;
+}
+.tracer-pdf-msg.err {
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+/* ---- Text layer: invisible, selectable words positioned over the drawn page ---- */
+.tracer-pdf .textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 1;
+  /* Highlight colours multiply with the drawn page, so the words stay readable under them. */
+  mix-blend-mode: multiply;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.tracer-pdf .textLayer span,
+.tracer-pdf .textLayer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.tracer-pdf .textLayer > :not(.markedContent),
+.tracer-pdf .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.tracer-pdf .textLayer .markedContent {
+  display: contents;
+}
+.tracer-pdf .textLayer span[role='img'] {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+.tracer-pdf .textLayer ::selection {
+  background: rgba(0, 0, 255, 0.25);
+  color: transparent;
+}
+.tracer-pdf .textLayer br::selection {
+  background: transparent;
+}
+.tracer-pdf .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tracer-pdf .textLayer.selecting .endOfContent {
+  top: 0;
+}
+.tracer-pdf [data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.tracer-pdf [data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.tracer-pdf [data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+/* tracer's Find, search-hit and term highlights wrap words in <mark>; keep them aligned. */
+.tracer-pdf .textLayer mark {
+  color: transparent !important;
+  padding: 0 !important;
+  border-radius: 2px;
+}

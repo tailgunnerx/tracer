@@ -1261,6 +1261,17 @@ function highlightKeywords(escapedHtml) {
   return { html, count, terms };
 }
 
+// Native PDFs are drawn by tracer's own viewer (pdf-viewer.js), never handed to the browser's PDF
+// viewer or a plugin such as Adobe Reader: their comment, markup, download and print tools work
+// outside tracer, so nothing done with them is recorded. Markup goes through tracer's own tools.
+function mountTracerPdf(host, buf, opts) {
+  if (!window.TracerPdfViewer) {
+    host.innerHTML = `<div class="empty-box" style="padding:24px;">The PDF viewer did not load. Reload the page, or use the Text or Image tab.</div>`;
+    return Promise.resolve(null);
+  }
+  return window.TracerPdfViewer.mount(host, buf, opts);
+}
+
 function renderDocumentPreview() {
   const d = state.selectedDoc;
   if (!d) return;
@@ -1496,6 +1507,8 @@ function renderDocumentPreview() {
                 </div>`;
               return;
             }
+            mountTracerPdf($('doc-viewer'), buf, { height: '70vh' });
+            return;
           }
           const mediaMimeMap = {
             mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', ogv: 'video/ogg', mkv: 'video/x-matroska',
@@ -1530,8 +1543,8 @@ function renderDocumentPreview() {
                 <img src="${url}" alt="${directoryText(d.filename)}" style="max-width:100%;max-height:72vh;height:auto;background:#fff;border:1px solid #cbd5e1;border-radius:4px;box-shadow:0 4px 14px rgba(15,23,42,0.1);" />
               </div>`;
           } else {
-            $('doc-viewer').innerHTML = `
-              <iframe src="${url}" title="${directoryText(d.filename)}" style="width:100%;height:70vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
+            URL.revokeObjectURL(url);
+            $('doc-viewer').innerHTML = `<div class="empty-box" style="padding:24px;">No native preview is available for this ${directoryText(ext.toUpperCase())} file here. Use the Text or Image tab.</div>`;
           }
         })
         .catch(() => {
@@ -4041,6 +4054,9 @@ function renderPopoutWindow() {
             r.innerHTML = `${popParentBar}<pre>${txt.replace(/</g, '&lt;')}</pre>`;
             return;
           }
+          r.innerHTML = `${popParentBar}<div id="pop-pdf-host"></div>`;
+          mountTracerPdf(popoutWin.document.getElementById('pop-pdf-host'), buf, { height: '78vh' });
+          return;
         }
         const mediaMimeMap = {
           mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', ogv: 'video/ogg', mkv: 'video/x-matroska',
@@ -4058,7 +4074,8 @@ function renderPopoutWindow() {
         } else if (isNativeImage) {
           r.innerHTML = `${popParentBar}<div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;"><img src="${url}" style="max-width:100%;max-height:78vh;height:auto;background:#fff;border:1px solid #cbd5e1;" /></div>`;
         } else {
-          r.innerHTML = `${popParentBar}<iframe src="${url}" style="width:100%;height:78vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
+          URL.revokeObjectURL(url);
+          r.innerHTML = `${popParentBar}<div style="padding:24px;color:#64748b;">No native preview is available for this file here. Use the Text or Image tab.</div>`;
         }
       })
       .catch(() => {
@@ -4099,6 +4116,7 @@ function openOrInitPopoutShell(initialMode = 'native') {
     if (!popoutWin) return null;
     popoutWin.document.open();
     popoutWin.document.write(`<!doctype html><html><head><title>tracer Discovery Preview</title>
+    <link rel="stylesheet" href="${window.location.origin}/pdf-viewer.css?v=20261211-pdf1" />
     <style>
       body{font-family:-apple-system,Segoe UI,Inter,sans-serif;margin:0;background:#f4f6f8;color:#111827;}
       .top{position:sticky;top:0;background:#fff;border-bottom:1px solid #e5e7eb;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;z-index:10;}
@@ -6887,7 +6905,7 @@ function applyHighlightsToDocViewer() {
         const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
           acceptNode(node) {
             const p = node.parentElement;
-            if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar')) return NodeFilter.FILTER_REJECT;
+            if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar,.tracer-pdf-bar,.tracer-pdf-msg')) return NodeFilter.FILTER_REJECT;
             if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_SKIP;
             return NodeFilter.FILTER_ACCEPT;
           },
@@ -7047,9 +7065,19 @@ document.addEventListener('click', () => $('viewer-highlights-popover')?.classLi
 
 const _hlViewerEl = $('doc-viewer');
 if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
+  // One watcher runs both passes: with a watcher each, the first pass paused the second, so search
+  // terms were never highlighted in the Native view. (applyActiveSearchQueryHighlight is defined below.)
   new MutationObserver(() => {
-    if (!_hlObserverPaused) applyHighlightsToDocViewer();
+    if (_hlObserverPaused) return;
+    applyHighlightsToDocViewer();
+    applyActiveSearchQueryHighlight();
   }).observe(_hlViewerEl, { childList: true, subtree: true });
+  // The PDF viewer adds pages in quick batches, some during the pause above; highlight each batch.
+  _hlViewerEl.addEventListener('tracerpdf:pagesadded', () => {
+    applyHighlightsToDocViewer();
+    applyActiveSearchQueryHighlight();
+    if ($('viewer-find-input')?.value.trim()) runInlineViewerFind(false);
+  });
 }
 
 // ===== REVIEW ERGONOMICS: READ-ONLY / EDIT MODE, COPY PREVIOUS, SAVE & NEXT =====
@@ -7266,7 +7294,7 @@ function runInlineViewerFind(jumpFirst = true) {
     const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const p = node.parentElement;
-        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar')) return NodeFilter.FILTER_REJECT;
+        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar,.tracer-pdf-bar,.tracer-pdf-msg')) return NodeFilter.FILTER_REJECT;
         return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       },
     });
@@ -8321,7 +8349,7 @@ function applyActiveSearchQueryHighlight() {
     const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const p = node.parentElement;
-        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar,mark')) return NodeFilter.FILTER_REJECT;
+        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar,.tracer-pdf-bar,.tracer-pdf-msg,mark')) return NodeFilter.FILTER_REJECT;
         return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       },
     });
@@ -8355,11 +8383,6 @@ function applyActiveSearchQueryHighlight() {
   }
 }
 
-if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
-  new MutationObserver(() => {
-    if (!_hlObserverPaused) applyActiveSearchQueryHighlight();
-  }).observe(_hlViewerEl, { childList: true, subtree: true });
-}
 
 // ===== PIVOT / INLINE GRID DASHBOARDS (CROSS-FILTERING) =====
 let _pivotFilter = null;
@@ -9108,7 +9131,7 @@ $('redact-auto-pii')?.addEventListener('click', () => {
     const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const p = node.parentElement;
-        if (!p || p.closest('script,style,button,input,select,textarea,.tracer-redact-box,.tracer-pii-mask')) return NodeFilter.FILTER_REJECT;
+        if (!p || p.closest('script,style,button,input,select,textarea,.tracer-redact-box,.tracer-pii-mask,.tracer-pdf-bar,.tracer-pdf-msg')) return NodeFilter.FILTER_REJECT;
         return node.nodeValue && piiRe.test(node.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       },
     });
