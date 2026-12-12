@@ -1,0 +1,151 @@
+// Run from the repository root with Chrome and playwright-core installed.
+// All requests are intercepted. The test never connects to a Tracer gateway.
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+
+const file = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+const dat = file('HARBOR_VOL001.dat', [
+  ['BegBates', 'EndBates', 'Custodian', 'FileName', 'Subject', 'Date', 'Time'],
+  ['HBR000001', 'HBR000002', 'Jordan Park', 'Forecast.xlsx', 'Quarterly forecast', '2026-07-16', '11:42'],
+  ['HBR000003', 'HBR000003', 'Sam Lee', 'Memo.docx', 'Budget review', '2026-07-18', '09:20'],
+].map(row => row.map(x => 'þ' + x + 'þ').join('\x14')).join('\r\n'));
+const opt = file('HARBOR_VOL001.opt', [
+  'HBR000001,VOL001,IMAGES/001.tif,Y,,,2',
+  'HBR000002,VOL001,IMAGES/002.tif,,,,',
+  'HBR000003,VOL001,IMAGES/003.tif,Y,,,1',
+].join('\r\n'));
+
+async function check(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 880 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  const posts = [];
+  let outcome = 'success';
+  page.on('pageerror', err => errors.push(err.message));
+  await page.route('**/*', route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.host !== 'localhost') return route.abort();
+    if (url.pathname.startsWith('/api/')) {
+      if (req.method() === 'POST') posts.push([url.pathname, req.postDataJSON()]);
+      if (url.pathname === '/api/ingest/json') {
+        const json = outcome === 'missing' ? { receipt: { receipt_id: 'R1' } } : { batch: { batch_id: 'B1' } };
+        return route.fulfill({ status: 201, json });
+      }
+      if (url.pathname.endsWith('/publish')) {
+        return outcome === 'failure' ? route.fulfill({ status: 400, json: { error: 'Not ready' } })
+          : route.fulfill({ json: { batch_id: 'B1', docs_published: 1 } });
+      }
+      return route.fulfill({ json: [] });
+    }
+    const asset = path.join('web/ediscovery', url.pathname === '/' ? 'index.html' : url.pathname);
+    return fs.existsSync(asset) ? route.fulfill({ path: asset }) : route.abort();
+  });
+  await page.goto('http://localhost/');
+  await page.evaluate(() => {
+    state.activeMatterCode = 'HBR-26';
+    state.activeMatterName = 'Harbor';
+    state.batches = [{ ticket_id: 'TKT-123' }];
+    $('ing-ticket').value = 'TKT-123';
+    connectLogWebSocket = () => {};
+    refreshAll = async () => {};
+    tracerInAppAlert = () => {};
+    showWorkspace();
+    switchMatterApp('ingest');
+  });
+  const el = id => page.locator('#ext-' + id);
+  const expectCount = (key, n) => page.waitForFunction(([key, n]) =>
+    document.getElementById('ext-stat-' + key).textContent.trim() === String(n), [key, n]);
+  const fits = async () => {
+    const overflow = await page.locator('#tab-ingest').evaluate(panel => panel.scrollWidth - panel.clientWidth);
+    assert.ok(overflow <= 1, width + 'px viewport overflows by ' + overflow + 'px');
+  };
+  await page.locator('#open-ext-load-tab-btn').click();
+  assert.ok(await el('run-import-btn').isDisabled());
+  await fits();
+  await el('vol-name').fill('HARBOR_VOL001');
+  await el('delim-select').selectOption('custom');
+  await el('custom-col-delim').fill('|');
+  await fits();
+  await el('dat-file').setInputFiles(file('Pipe.txt', 'BegBates|Subject\nP1|Example'));
+  await expectCount('records', 1);
+  assert.equal(await page.locator('.ext-map-sel').count(), 2);
+  await el('reset').click();
+  await expectCount('records', 0);
+  await el('delim-select').selectOption('auto');
+  await el('dat-file').setInputFiles(dat);
+  await expectCount('records', 2);
+  await el('opt-file').evaluate((input, text) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([text], 'HARBOR_VOL001.opt'));
+    input.closest('label').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+  }, opt.buffer.toString());
+  await expectCount('opt', 3);
+  const fields = page.locator('#ext-mapping-table-wrap .ext-map-sel');
+  assert.equal(await fields.count(), 7);
+  assert.equal(await fields.first().inputValue(), 'beg_bates');
+  await fields.nth(6).selectOption('beg_bates');
+  assert.ok(await el('run-import-btn').isDisabled());
+  await fields.nth(6).selectOption('author');
+  await expectCount('mapped', 7);
+  await fields.nth(6).selectOption('');
+  await expectCount('mapped', 6);
+  await fits();
+  await page.locator('#ext-merge summary').click();
+  await el('merge-date-col').selectOption('5');
+  await el('merge-time-col').selectOption('6');
+  await el('merge-dt-btn').click();
+  assert.equal(await fields.count(), 8);
+  assert.match(await el('mapping-table-wrap').innerText(), /2026-07-16 11:42/);
+  await el('scan-verify-btn').click();
+  assert.ok(await el('load-status-msg').isVisible());
+  await el('run-import-btn').click();
+  await page.waitForFunction(() => !document.getElementById('ext-run-import-btn').disabled);
+  assert.deepEqual(posts.map(p => p[0]), ['/api/ingest/json', '/api/batches/B1/publish']);
+  const payload = posts[0][1];
+  assert.equal(payload.matter_code, 'HBR-26');
+  assert.equal(payload.files.length, 2);
+  assert.match(payload.files[0].content_utf8, /X-BegBates: HBR000001/);
+  assert.match(payload.files[0].content_utf8, /X-EndBates: HBR000002/);
+  assert.equal(payload.control_prefix, 'HARBOR_VOL001');
+  await page.locator('input[name="ext-load-mode"][value="pdf"]').evaluate(radio => radio.click());
+  assert.ok(await el('run-import-btn').isDisabled());
+  await expectCount('records', 0);
+  await fits();
+  await el('pdf-files').setInputFiles(file('ABC001-ABC002.pdf', '%PDF-1.4\n/Type /Page\n/Type /Page\n%%EOF'));
+  await expectCount('records', 1);
+  assert.match(await el('mapping-table-wrap').innerText(), /ABC001/);
+  await page.locator('input[name="ext-load-mode"][value="edrm"]').evaluate(radio => radio.click());
+  await el('dat-file').setInputFiles(file('Supplement_'.repeat(12) + '.csv', 'BegBates,Subject\nS001,"Price, final"'));
+  await expectCount('records', 1);
+  assert.match(await el('mapping-table-wrap').innerText(), /Price, final/);
+  await fits();
+  for (outcome of ['failure', 'missing']) {
+    posts.length = 0;
+    await el('run-import-btn').click();
+    await page.waitForFunction(() => !document.getElementById('ext-run-import-btn').disabled);
+    assert.equal(posts.length, outcome === 'failure' ? 2 : 1);
+    assert.match(await el('load-status-msg').innerText(), /unconfirmed|could not be confirmed|check ingest jobs/i);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tracer_prod_sets')).length), 1);
+  }
+  await page.evaluate(() => {
+    state.activeMatterCode = 'HBR-27';
+    switchMatterApp('ingest');
+  });
+  await expectCount('records', 0);
+  assert.ok(await el('run-import-btn').isDisabled());
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('PASS External Load at ' + width + 'px');
+}
+
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    for (const width of [1440, 1024, 390]) await check(browser, width);
+  } finally {
+    await browser.close();
+  }
+})();

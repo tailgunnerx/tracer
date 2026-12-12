@@ -2559,7 +2559,14 @@ function switchMatterApp(tabName) {
     badge.className = `app-ctx-badge ${meta[1]}`;
   }
   if (target === 'eca') loadEca();
-  if (target === 'ingest') connectLogWebSocket();
+  if (target === 'ingest') {
+    if (extSourceMatter !== state.activeMatterCode) {
+      resetExtLoad();
+      $('ext-vol-name').value = $('ext-vol-name').defaultValue;
+      extSourceMatter = state.activeMatterCode;
+    }
+    connectLogWebSocket();
+  }
   if (target === 'productions') loadProductions();
   if (target === 'members') loadMatterMembers();
 }
@@ -11174,169 +11181,259 @@ function parseExtLoadText(text, delimMode) {
   return { headers, rows };
 }
 
-function renderExtMappingStudio() {
+const extPanel = $('ext-load-panel');
+const extImportFields = new Set(['beg_bates', 'end_bates', 'custodian', 'filename', 'subject', 'author', 'sent_date', 'confidentiality']);
+let extSourceMatter = state.activeMatterCode;
+let extReadId = 0;
+let extBrokenRows = 0;
+let extReading = false;
+let extBusy = false;
+let extPdfWarnings = [];
+const extIsPdf = () => !$('ext-pdf-load-card').classList.contains('hidden');
+const extMappings = () => Array.from(extPanel.querySelectorAll('.ext-map-sel'), el => el.value);
+
+function extMessage(text = '', tone = '') {
+  const msg = $('ext-load-status-msg');
+  msg.textContent = text;
+  msg.className = text ? tone : 'hidden';
+}
+
+function updateExtSummary() {
+  const mapped = extMappings().filter(Boolean);
+  const duplicates = new Set(mapped.filter((key, idx) => mapped.indexOf(key) !== idx));
+  extPanel.querySelectorAll('.ext-map-sel').forEach(sel => {
+    const status = sel.closest('tr').querySelector('.ext-match');
+    const duplicate = duplicates.has(sel.value);
+    const imported = extImportFields.has(sel.value);
+    status.textContent = duplicate ? 'Duplicate' : imported ? 'Mapped' : sel.value ? 'Preview only' : 'Skipped';
+    status.className = 'ext-match' + (duplicate ? ' warn' : imported ? ' mapped' : '');
+  });
+  $('ext-stat-records').textContent = _extParsedRows.length.toLocaleString();
+  $('ext-stat-mapped').textContent = new Set(mapped.filter(key => extImportFields.has(key))).size;
+  $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
+  $('ext-page-label').textContent = extIsPdf() ? 'Est. PDF pages' : 'Index pages';
+  const warningCount = duplicates.size + extPdfWarnings.length;
+  $('ext-stat-warn').textContent = warningCount || '—';
+  $('ext-stat-warn').classList.toggle('warn', !!warningCount);
+  const empty = extReading || !_extParsedRows.length;
+  $('ext-scan-verify-btn').disabled = empty;
+  $('ext-reset').disabled = !extPanel.querySelector('.chosen');
+  $('ext-run-import-btn').disabled = empty || extBusy || !!duplicates.size || !$('ext-vol-name').value.trim();
+  if (duplicates.size) extMessage('Choose each destination once. Skip or remap duplicate fields.', 'warn');
+  else if (extPdfWarnings.length) extMessage(extPdfWarnings[0], 'warn');
+  else if (_extParsedHeaders.length && !_extParsedRows.length) extMessage('Only a header was found. Choose a file with data rows.', 'warn');
+  else extMessage();
+  return warningCount;
+}
+
+function renderExtMappingStudio(mappings = _extParsedHeaders.map(autoMapExtHeader)) {
   const wrap = $('ext-mapping-table-wrap');
-  if (!wrap) return;
-  if (!_extParsedHeaders.length) {
-    wrap.innerHTML = '<div class="muted" style="padding:20px;text-align:center;font-size:12.5px;">Upload a <code>.DAT</code> or <code>.CSV</code> load file above to inspect columns and auto-map fields.</div>';
-    return;
-  }
   const sample = _extParsedRows[0] || [];
-  let mappedCount = 0;
-  wrap.innerHTML = `
-    <table class="data-table compact-table">
-      <thead><tr><th>Incoming Load Column</th><th>Sample Value (Row 1)</th><th>Map to Tracer Field</th><th>Status</th></tr></thead>
-      <tbody>
-        ${_extParsedHeaders.map((h, i) => {
-          const auto = autoMapExtHeader(h);
-          if (auto) mappedCount += 1;
-          return `<tr>
-            <td><code>${String(h).replace(/</g, '&lt;')}</code></td>
-            <td class="muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;">${String(sample[i] || '—').replace(/</g, '&lt;')}</td>
-            <td>
-              <select class="ext-map-sel" data-col-idx="${i}" style="margin:0;padding:3px 6px;font-size:11.5px;">
-                ${EXT_TARGET_FIELDS.map(([k, lbl]) => `<option value="${k}" ${k === auto ? 'selected' : ''}>${lbl}</option>`).join('')}
-              </select>
-            </td>
-            <td><span class="badge ${auto ? 'badge-ok' : 'badge-warn'}">${auto ? 'Auto-Matched' : 'Unmapped'}</span></td>
-          </tr>`;
-        }).join('')}
-      </tbody>
-    </table>
-  `;
-  if ($('ext-stat-records')) $('ext-stat-records').textContent = _extParsedRows.length.toLocaleString();
-  if ($('ext-stat-mapped')) $('ext-stat-mapped').textContent = String(mappedCount);
-  if ($('ext-stat-opt')) $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
-  if ($('ext-stat-warn')) $('ext-stat-warn').textContent = String(_extParsedHeaders.length - mappedCount);
-  if ($('ext-run-import-btn')) $('ext-run-import-btn').disabled = _extParsedRows.length === 0;
-  const dateSel = $('ext-merge-date-col');
-  const timeSel = $('ext-merge-time-col');
-  if (dateSel && timeSel) {
-    const opts = '<option value="">Select column...</option>' + _extParsedHeaders.map((h, i) => `<option value="${i}">${String(h).replace(/</g, '&lt;')}</option>`).join('');
-    dateSel.innerHTML = opts;
-    timeSel.innerHTML = opts;
+  const options = EXT_TARGET_FIELDS.map(([key, label]) => '<option value="' + key + '">' + directoryText(label) + '</option>').join('');
+  if (!_extParsedHeaders.length) {
+    const hint = extIsPdf() ? 'Choose Bates-stamped PDFs to preview filename ranges.' : 'Add a metadata file to review sample values and match fields.';
+    wrap.innerHTML = `<div class="ext-empty"><svg aria-hidden="true"><use href="#ext-columns"/></svg>
+      <strong>${extReading ? 'Reading files…' : 'No columns to map yet'}</strong><p>${extReading ? 'Preparing your preview.' : hint}</p></div>`;
+  } else {
+    wrap.innerHTML = `<table>
+      <thead><tr><th>Source column</th><th>Sample · row 1</th><th>Tracer field</th><th>Status</th></tr></thead>
+      <tbody>${_extParsedHeaders.map((header, i) => {
+        const name = directoryText(header || 'Column ' + (i + 1));
+        const value = directoryText(sample[i] || '—');
+        return `<tr><td title="${name}">${name}</td><td title="${value}">${value}</td>
+          <td><select class="ext-map-sel" data-col-idx="${i}" aria-label="Map ${name}">${options}</select></td>
+          <td><span class="ext-match"></span></td></tr>`;
+      }).join('')}</tbody></table>`;
+    wrap.querySelectorAll('select').forEach((el, i) => { el.value = mappings[i]; });
+  }
+  const columns = '<option value="">Choose…</option>' + _extParsedHeaders.map((h, i) => `<option value="${i}">${directoryText(h)}</option>`).join('');
+  $('ext-merge-date-col').innerHTML = columns;
+  $('ext-merge-time-col').innerHTML = columns;
+  $('ext-merge').classList.toggle('hidden', extIsPdf() || !_extParsedRows.length);
+  updateExtSummary();
+}
+
+$('ext-mapping-table-wrap').addEventListener('change', updateExtSummary);
+$('ext-vol-name').addEventListener('input', updateExtSummary);
+
+async function readExtSource() {
+  const id = ++extReadId;
+  const pdf = extIsPdf();
+  const files = pdf ? Array.from($('ext-pdf-files').files) : [];
+  const dat = !pdf && $('ext-dat-file').files[0];
+  _extParsedHeaders = [];
+  _extParsedRows = [];
+  extBrokenRows = 0;
+  extPdfWarnings = [];
+  extReading = !!(dat || files.length);
+  if (pdf) _extOptPages = 0;
+  renderExtMappingStudio();
+  if (!extReading) return;
+  try {
+    if (pdf) {
+      const warnings = [];
+      let pages = 0;
+      const rows = [];
+      for (const file of files) {
+        const stem = file.name.replace(/\.pdf$/i, '');
+        const m = stem.match(/^([A-Za-z_]+?)(\d+)[-_\s]+([A-Za-z_]*?)(\d+)$/);
+        const beg = m ? m[1] + m[2] : stem;
+        const end = m ? (m[3] || m[1]) + m[4] : stem;
+        const expected = m ? Math.max(1, Number(m[4]) - Number(m[2]) + 1) : 1;
+        const raw = new TextDecoder('latin1').decode(await file.arrayBuffer());
+        if (id !== extReadId) return;
+        const actual = Math.max(1, (raw.match(/\/Type\s*\/Page\b/g) || []).length);
+        if (actual !== expected) warnings.push(`${file.name} · Expected ${expected} pages, estimated ${actual}.`);
+        pages += actual;
+        rows.push([beg, end, file.name, actual + ' / ' + expected]);
+      }
+      _extParsedHeaders = ['BegBates', 'EndBates', 'FileName', 'Pages (est. / expected)'];
+      _extParsedRows = rows;
+      _extOptPages = pages;
+      extPdfWarnings = warnings;
+    } else {
+      const text = new TextDecoder($('ext-encoding-select').value).decode(await dat.arrayBuffer());
+      if (id !== extReadId) return;
+      const parsed = parseExtLoadText(text, $('ext-delim-select').value);
+      if (!parsed.headers.length) throw new Error('The metadata file is empty.');
+      _extParsedHeaders = parsed.headers;
+      _extParsedRows = parsed.rows;
+      // Preserve original row-width checks even after adding derived date columns.
+      extBrokenRows = parsed.rows.filter(row => row.length !== parsed.headers.length).length;
+    }
+    extReading = false;
+    renderExtMappingStudio();
+  } catch (err) {
+    if (id !== extReadId) return;
+    extReading = false;
+    renderExtMappingStudio();
+    extMessage('Could not read the selected files. ' + err.message, 'err');
   }
 }
 
-document.querySelectorAll('input[name="ext-load-mode"]').forEach((r) => {
-  r.addEventListener('change', () => {
-    const isPdf = r.value === 'pdf' && r.checked;
-    $('ext-edrm-cards')?.classList.toggle('hidden', isPdf);
-    $('ext-pdf-load-card')?.classList.toggle('hidden', !isPdf);
-  });
-});
+let extIndexId = 0;
+async function readExtIndex() {
+  const id = ++extIndexId;
+  const file = $('ext-opt-file').files[0];
+  _extOptPages = 0;
+  updateExtSummary();
+  if (!file) return;
+  try {
+    const text = new TextDecoder($('ext-encoding-select').value).decode(await file.arrayBuffer());
+    if (id !== extIndexId) return;
+    _extOptPages = text.split(/\r\n?|\n/).filter(line => line.trim()).length;
+    updateExtSummary();
+  } catch (err) {
+    if (id === extIndexId) extMessage('Could not read the image index. ' + err.message, 'err');
+  }
+}
 
-let _extPdfPageWarnings = [];
-$('ext-pdf-files')?.addEventListener('change', async (e) => {
-  const files = Array.from(e.target.files || []);
-  if (!files.length) return;
-  _extPdfPageWarnings = [];
-  _extParsedHeaders = ['BegBates', 'EndBates', 'FileName', 'Pages (Actual / Expected)'];
-  let totalActualPages = 0;
-  _extParsedRows = await Promise.all(files.map(async (f) => {
-    const stem = f.name.replace(/\.pdf$/i, '');
-    const m = stem.match(/^([A-Za-z_]+?)(\d+)[-_\s]+([A-Za-z_]*?)(\d+)$/);
-    const beg = m ? `${m[1]}${m[2]}` : stem;
-    const end = m ? `${m[3] || m[1]}${m[4]}` : stem;
-    const expectedPages = m ? Math.max(1, Number(m[4]) - Number(m[2]) + 1) : 1;
-    const buf = await f.arrayBuffer();
-    const rawStr = new TextDecoder('latin1').decode(buf);
-    const actualPages = Math.max(1, (rawStr.match(/\/Type\s*\/Page\b(?!s)/g) || []).length);
-    totalActualPages += actualPages;
-    if (actualPages !== expectedPages) {
-      _extPdfPageWarnings.push(`${f.name}: expected ${expectedPages} page(s) from Bates range, found ${actualPages}`);
+extPanel.querySelectorAll('.ext-source').forEach(source => {
+  const input = source.querySelector('input');
+  const zone = source.querySelector('.ext-drop');
+  const status = zone.querySelector('span');
+  const remove = source.querySelector('.ext-remove');
+  const prompt = status.textContent;
+  const refresh = () => {
+    const files = input.files;
+    status.textContent = !files.length ? prompt : files.length === 1 ? files[0].name : files.length + ' PDFs';
+    zone.title = status.textContent;
+    zone.classList.toggle('chosen', !!files.length);
+    remove.classList.toggle('hidden', !files.length);
+    zone.querySelector('b').textContent = files.length ? 'Replace' : 'Browse';
+    if (source.dataset.source === 'opt') readExtIndex();
+    else if (source.dataset.source !== 'zip') readExtSource();
+    else $('ext-reset').disabled = !extPanel.querySelector('.chosen');
+  };
+  input.addEventListener('change', refresh);
+  remove.addEventListener('click', () => { input.value = ''; refresh(); input.focus(); });
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragging'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('dragging'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('dragging');
+    const files = Array.from(e.dataTransfer.files);
+    if (!files.length || (!input.multiple && files.length !== 1) ||
+        files.some(file => !input.accept.split(',').some(ext => file.name.toLowerCase().endsWith(ext)))) {
+      extMessage('Choose ' + (input.multiple ? 'files' : 'one file') + ' matching ' + input.accept + '.', 'err');
+      return;
     }
-    return [beg, end, f.name, `${actualPages} / ${expectedPages}`];
-  }));
-  _extOptPages = totalActualPages;
-  if ($('ext-pdf-status')) {
-    $('ext-pdf-status').textContent = _extPdfPageWarnings.length
-      ? `Parsed ${files.length} PDF(s) (${totalActualPages} pages) — ${_extPdfPageWarnings.length} Bates page-count mismatch(es) detected!`
-      : `Parsed ${files.length} Bates-stamped PDF(s) (${totalActualPages} pages) — all PDF page counts match Bates ranges.`;
-  }
-  renderExtMappingStudio();
-  if ($('ext-stat-warn')) $('ext-stat-warn').textContent = String(_extPdfPageWarnings.length);
-});
-
-$('ext-merge-dt-btn')?.addEventListener('click', () => {
-  const dIdx = Number($('ext-merge-date-col')?.value);
-  const tIdx = Number($('ext-merge-time-col')?.value);
-  const hdr = ($('ext-merge-header')?.value || 'SentDateTime').trim();
-  if (Number.isNaN(dIdx) || Number.isNaN(tIdx) || $('ext-merge-date-col')?.value === '' || $('ext-merge-time-col')?.value === '') {
-    tracerInAppAlert('Select both a Date column and a Time column to merge.');
-    return;
-  }
-  _extParsedHeaders.push(hdr);
-  _extParsedRows = _extParsedRows.map((row) => [...row, `${row[dIdx] || ''} ${row[tIdx] || ''}`.trim()]);
-  renderExtMappingStudio();
-  tracerInAppAlert(`Merged into "${hdr}" (${_extParsedRows.length} rows updated).`);
-});
-
-$('ext-scan-verify-btn')?.addEventListener('click', () => {
-  const msg = $('ext-load-status-msg');
-  if (!_extParsedRows.length) {
-    tracerInAppAlert('Upload a .DAT/.CSV or PDF load first before scanning.');
-    return;
-  }
-  const colMap = {};
-  document.querySelectorAll('#ext-mapping-table-wrap .ext-map-sel').forEach((sel) => {
-    if (sel.value) colMap[sel.value] = Number(sel.dataset.colIdx);
+    input.files = e.dataTransfer.files;
+    refresh();
   });
-  const countNonEmpty = (key) => (colMap[key] != null ? _extParsedRows.filter((r) => String(r[colMap[key]] || '').trim().length > 0).length : 0);
-  const nativeCnt = countNonEmpty('native_path');
-  const textCnt = countNonEmpty('text_path');
-  const imgColCnt = countNonEmpty('image_path');
-  const colLen = _extParsedHeaders.length;
-  const brokenRows = _extParsedRows.filter((r) => r.length !== colLen).length;
-  const optDiff = _extOptPages > 0 ? Math.abs(_extOptPages - _extParsedRows.length) : 0;
-  const warnings = brokenRows + (optDiff > 0 ? 1 : 0);
-  if ($('ext-stat-warn')) $('ext-stat-warn').textContent = String(warnings);
-  if (msg) {
-    const readout = `Records: ${_extParsedRows.length.toLocaleString()} · Natives: ${nativeCnt.toLocaleString()} · Text/OCR: ${textCnt.toLocaleString()} · Images: ${Math.max(imgColCnt, _extOptPages).toLocaleString()} (${_extOptPages.toLocaleString()} OPT pages)`;
-    msg.textContent = warnings === 0
-      ? `Pre-Flight Scan PASSED — ${readout} · 0 broken rows.`
-      : `Pre-Flight Scan (${warnings} warning${warnings === 1 ? '' : 's'}) — ${readout} · ${brokenRows} row mismatch(es), OPT delta = ${optDiff}.`;
-    msg.className = `status-banner ${warnings === 0 ? 'ok' : 'warn'}`;
-    msg.classList.remove('hidden');
-  }
 });
 
-$('ext-delim-select')?.addEventListener('change', (e) => {
-  const isCustom = e.target.value === 'custom';
-  $('ext-custom-col-delim')?.classList.toggle('hidden', !isCustom);
-  $('ext-custom-quote-delim')?.classList.toggle('hidden', !isCustom);
+function resetExtLoad() {
+  ++extIndexId;
+  _extOptPages = 0;
+  extPanel.querySelectorAll('input[type=file]').forEach(el => {
+    if (!el.files.length) return;
+    el.value = '';
+    el.dispatchEvent(new Event('change'));
+  });
+  $('ext-merge').open = false;
+  readExtSource();
+}
+$('ext-reset').addEventListener('click', resetExtLoad);
+extPanel.querySelectorAll('input[name="ext-load-mode"]').forEach(radio => radio.addEventListener('change', () => {
+  $('ext-edrm-cards').classList.toggle('hidden', radio.value === 'pdf');
+  $('ext-pdf-load-card').classList.toggle('hidden', radio.value !== 'pdf');
+  resetExtLoad();
+}));
+$('ext-delim-select').addEventListener('change', e => {
+  $('ext-custom').classList.toggle('hidden', e.target.value !== 'custom');
+  readExtSource();
+});
+$('ext-encoding-select').addEventListener('change', () => { readExtSource(); readExtIndex(); });
+$('ext-custom').addEventListener('input', readExtSource);
+renderExtMappingStudio();
+
+$('ext-merge-dt-btn').addEventListener('click', () => {
+  const d = $('ext-merge-date-col').value;
+  const t = $('ext-merge-time-col').value;
+  const name = $('ext-merge-header').value.trim();
+  if (!d || !t || d === t || !name) return extMessage('Choose different date and time columns and enter a new column name.', 'warn');
+  const mappings = extMappings().map(key => key === 'sent_date' ? '' : key);
+  const column = _extParsedHeaders.length;
+  _extParsedHeaders.push(name);
+  _extParsedRows.forEach(row => { row[column] = [row[d], row[t]].filter(Boolean).join(' '); });
+  renderExtMappingStudio([...mappings, 'sent_date']);
+  $('ext-mapping-table-wrap').scrollTop = $('ext-mapping-table-wrap').scrollHeight;
+  $('ext-merge').open = false;
 });
 
-$('ext-dat-file')?.addEventListener('change', async (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  const enc = $('ext-encoding-select')?.value || 'utf-8';
-  const buf = await f.arrayBuffer();
-  const txt = new TextDecoder(enc, { fatal: false }).decode(buf);
-  const parsed = parseExtLoadText(txt, $('ext-delim-select')?.value || 'auto');
-  _extParsedHeaders = parsed.headers;
-  _extParsedRows = parsed.rows;
-  if ($('ext-dat-status')) $('ext-dat-status').textContent = `Loaded: ${f.name} (${parsed.rows.length} records · ${enc.toUpperCase()})`;
-  renderExtMappingStudio();
+$('ext-scan-verify-btn').addEventListener('click', () => {
+  const mapped = extMappings();
+  const count = key => {
+    const index = mapped.indexOf(key);
+    return index < 0 ? 0 : _extParsedRows.filter(row => row[index]?.trim()).length;
+  };
+  // A single metadata record can reference many OPT pages.
+  const warnings = updateExtSummary() + extBrokenRows;
+  $('ext-stat-warn').textContent = warnings;
+  $('ext-stat-warn').classList.toggle('warn', !!warnings);
+  const details = extIsPdf() ? extPdfWarnings.join(' ') :
+    `Path references · ${count('native_path')} native, ${count('text_path')} text, ${count('image_path')} image. ${extBrokenRows} rows with a different column count.`;
+  const previous = $('ext-load-status-msg').textContent;
+  extMessage([warnings ? 'Check mappings and source data.' : 'Scan complete.', !extIsPdf() && previous, details].filter(Boolean).join(' '), warnings ? 'warn' : 'ok');
 });
 
-$('ext-opt-file')?.addEventListener('change', async (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  const enc = $('ext-encoding-select')?.value || 'utf-8';
-  const buf = await f.arrayBuffer();
-  const txt = new TextDecoder(enc, { fatal: false }).decode(buf);
-  _extOptPages = txt.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
-  if ($('ext-opt-status')) $('ext-opt-status').textContent = `Loaded: ${f.name} (${_extOptPages} image pages · ${enc.toUpperCase()})`;
-  if ($('ext-stat-opt')) $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
-});
 
-$('ext-run-import-btn')?.addEventListener('click', async () => {
-  const volName = ($('ext-vol-name')?.value || 'OPPOSING_VOL001').trim();
-  const msg = $('ext-load-status-msg');
-  if (!_extParsedRows.length) return;
+$('ext-run-import-btn').addEventListener('click', async () => {
+  const volName = $('ext-vol-name').value.trim();
   const btn = $('ext-run-import-btn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Importing External Production...'; }
+  if (btn.disabled || extBusy || !volName || !_extParsedRows.length) return;
+  const matter = state.activeMatterCode;
+  if (!matter || matter !== extSourceMatter) {
+    resetExtLoad();
+    extSourceMatter = matter;
+    return extMessage('Select the source files again for this matter.', 'warn');
+  }
+  extBusy = true;
+  btn.disabled = true;
+  btn.textContent = 'Importing…';
+  extPanel.querySelectorAll('.ext-workspace, .ext-head, .ext-footer label').forEach(el => { el.inert = true; });
+  extMessage('Sending metadata records…');
   try {
     const colMap = {};
     document.querySelectorAll('#ext-mapping-table-wrap .ext-map-sel').forEach((sel) => {
@@ -11385,35 +11482,49 @@ $('ext-run-import-btn')?.addEventListener('click', async () => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    const batchId = data.batch?.batch_id || data.receipt?.receipt_id || data.receipt?.batch_id || data.batch_id;
-    if (batchId) {
-      await fetch(`/api/batches/${encodeURIComponent(batchId)}/publish`, {
+    const batchId = data.batch?.batch_id || data.receipt?.batch_id || data.batch_id;
+    if (!batchId) {
+      extMessage('Import accepted without a batch ID. Check Ingest Jobs before retrying. Publication is unconfirmed.', 'warn');
+      return;
+    }
+    let publishedCount;
+    btn.textContent = 'Publishing…';
+    try {
+      const published = await fetch(`/api/batches/${encodeURIComponent(batchId)}/publish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}) },
         body: '{}',
       });
+      if (!published.ok) throw new Error(`HTTP ${published.status}`);
+      const result = await published.json().catch(() => null);
+      if (Number.isSafeInteger(result?.docs_published)) publishedCount = result.docs_published;
+    } catch (err) {
+      extMessage(`Batch ${batchId} was imported. Publication could not be confirmed (${err.message}). Check Ingest Jobs before retrying.`, 'warn');
+      return;
     }
     if ($('ext-register-prod-chk')?.checked) {
       try {
         const sets = JSON.parse(localStorage.getItem('tracer_prod_sets') || '[]');
         sets.unshift({ name: volName, prefix: volName, type: 'External Load', count: files.length, created_at: new Date().toISOString() });
         localStorage.setItem('tracer_prod_sets', JSON.stringify(sets.slice(0, 50)));
-      } catch {}
+      } catch {
+        extMessage(`Batch ${batchId} published, but the local registry could not be updated.`, 'warn');
+        return;
+      }
     }
-    if (msg) {
-      msg.textContent = `External Production Load "${volName}" imported & published (${files.length} mapped records, ${_extOptPages} OPT pages — zero raw .OPT/.CSV artifacts).`;
-      msg.className = 'status-banner ok';
-      msg.classList.remove('hidden');
+    const total = publishedCount === undefined ? '' : ' · ' + publishedCount.toLocaleString() + ' records';
+    extMessage(`Published batch ${batchId} for ${volName}${total}.`, 'ok');
+    try { await refreshAll(); } catch {
+      extMessage(`Batch ${batchId} published. Refresh Ingest Jobs to see the latest data.`, 'warn');
     }
-    await refreshAll();
   } catch (err) {
-    if (msg) {
-      msg.textContent = `External Load import failed: ${err.message}`;
-      msg.className = 'status-banner err';
-      msg.classList.remove('hidden');
-    }
+    extMessage('Import failed. ' + err.message, 'err');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Import External Production Load'; }
+    extPanel.querySelectorAll('.ext-workspace, .ext-head, .ext-footer label').forEach(el => { el.inert = false; });
+    extBusy = false;
+    btn.disabled = false;
+    btn.textContent = 'Import & publish';
+    if (matter !== state.activeMatterCode) resetExtLoad();
   }
 });
 
