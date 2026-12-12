@@ -1774,6 +1774,7 @@ async function openDocument(docId) {
     _gridPage = Math.floor(targetRowIdx / pageSize) + 1;
   }
   state.currentFamilyNodes = [];
+  $('family-tree-list')?.replaceChildren();
   renderDocs();
   if (typeof applyGridPagination === 'function' && !_inlineColFiltersEnabled) applyGridPagination();
   const activeTr = $('docs-tbody')?.querySelector(`tr[data-id="${CSS.escape(String(d.doc_id))}"]`);

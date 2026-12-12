@@ -51,12 +51,14 @@ const path = require('node:path');
       const label = $('coding-doc-id').textContent;
       $('save-coding-btn').click();
       await new Promise(r => setTimeout(r, 30));
+      state.currentFamilyNodes = [{ doc_id: 'prior' }];
       await openDocument('D');
+      const cleared = state.currentFamilyNodes.length === 0;
       family([{ doc_id: 'old', filename: 'old.txt', byte_size: 12 }]);
       await new Promise(r => setTimeout(r, 0));
-      return [empty, disabled, label, target, state.currentFamilyNodes.length];
+      return [empty, disabled, cleared, label, target, state.currentFamilyNodes.length];
     });
-    assert.deepEqual(result, [true, true, 'A', '/api/review/documents/A/code', 0]);
+    assert.deepEqual(result, [true, true, true, 'A', '/api/review/documents/A/code', 0]);
     assert.deepEqual(errors, []);
     console.log('PASS review');
   } finally {
