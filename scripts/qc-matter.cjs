@@ -34,6 +34,10 @@ const path = require('node:path');
       await openDocument('1');
       $('save-coding-btn').click();
       await new Promise(resolve => setTimeout(resolve, 30));
+      await openDocument('1');
+      $('code-priv').value = 'None';
+      $('save-coding-btn').click();
+      await new Promise(resolve => setTimeout(resolve, 30));
       const control = '2026 ACME_00000001';
       state.docs = [{ doc_id: '2', matter_code: 'M', control_number: control }];
       state.selectedDocIds = new Set(['2']);
@@ -57,10 +61,10 @@ const path = require('node:path');
       $('admin-purge-export-audit').click();
       state._matterSettings = { code: 'B', values: { exclusions: 'old' } };
       await putMatterSetting('B', 'exclusions', 'new', { immediate: true });
-      return [posts[0].decisions.privilege_tag, posts[1].doc_ids, posts[2].control_numbers,
+      return [posts[0].decisions.privilege_tag, posts[1].decisions.privilege_tag, posts[2].doc_ids, posts[3].control_numbers,
         rows.length, downloaded, matterSettingGet('exclusions')];
     });
-    assert.deepEqual(results, ['Potentially Privileged', ['2'], ['2026 ACME_00000001'], 1001, false, 'old']);
+    assert.deepEqual(results, ['Potentially Privileged', 'None', ['2'], ['2026 ACME_00000001'], 1001, false, 'old']);
     assert.deepEqual(errors, []);
     console.log('PASS matter');
   } finally {

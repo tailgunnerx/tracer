@@ -5207,6 +5207,35 @@ mod tests {
     }
 
     #[test]
+    fn purge_preserves_control_boundaries_and_rejects_ambiguous_matches() {
+        let engine = temp_engine();
+        engine.ingest_files(
+            "TKT-1", "MTR-A", "ops@example.com", "Custodian",
+            vec![
+                ("first.txt".into(), b"first letter".to_vec()),
+                ("second.txt".into(), b"second letter".to_vec()),
+            ],
+        ).unwrap();
+        let set_control = |file: &str, control: &str| {
+            let conn = engine.db.lock().unwrap();
+            assert_eq!(conn.execute("UPDATE documents SET control_number = ?1 WHERE filename = ?2",
+                params![control, file]).unwrap(), 1);
+        };
+        let purge = |control: &str| engine.purge_documents(
+            "MTR-A", &[control.into()], false, PurgeScope::Text, "TKT-1", "Re-OCR", "ops@example.com",
+        );
+        set_control("first.txt", "ACME_00000001");
+        set_control("second.txt", "acme_00000001");
+        assert!(purge("ACME_00000001").is_err());
+        assert!(engine.purge_audit("MTR-A", 10).unwrap().is_empty());
+        set_control("second.txt", "2026 ACME_00000001");
+        let result = purge("2026 ACME_00000001").unwrap();
+        assert_eq!(result.purged.len(), 1);
+        assert_eq!(result.purged[0].filename, "second.txt");
+        assert_eq!(engine.purge_audit("MTR-A", 10).unwrap().len(), 1);
+    }
+
+    #[test]
     fn purge_removes_documents_files_and_index_entries_and_keeps_an_append_only_audit() {
         let engine = temp_engine();
         engine
