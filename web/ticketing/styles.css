@@ -1289,3 +1289,7 @@ input:focus, select:focus, textarea:focus {
 .choice-card small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 2px; }
 .demo-banner { background: var(--amber-bg); color: var(--amber-text); border-bottom: 1px solid var(--amber-border); padding: 8px 16px; font-size: 12.5px; text-align: center; }
 .sample-card.sample-blocked strong { color: var(--muted); }
+
+/* Inline field validation (password confirmation) */
+.field-error { color: var(--danger); font-size: 12.5px; margin: -8px 0 14px; }
+.login-form input.input-invalid { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-bg); }
