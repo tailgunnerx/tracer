@@ -1626,8 +1626,11 @@ function renderDocumentPreview() {
 
 async function loadFamilyTree(docId) {
   const el = $('family-tree-list');
+  const selected = state.selectedDoc;
+  const current = () => selected && selected === state.selectedDoc && String(selected.doc_id) === String(docId);
   try {
     const nodes = await api(`/api/documents/${docId}/family`);
+    if (!current()) return;
     state.currentFamilyNodes = Array.isArray(nodes) ? nodes : [];
     if (state.selectedDoc && String(state.selectedDoc.doc_id) === String(docId) && state.viewerTab === 'native') {
       const ext = String(state.selectedDoc.file_ext || '').toLowerCase();
@@ -1655,27 +1658,27 @@ async function loadFamilyTree(docId) {
       node.addEventListener('click', () => openAttachmentInDatabaseAndPopout(node.dataset.fdoc, false));
     });
   } catch {
+    if (!current()) return;
     state.currentFamilyNodes = [];
     if (el) el.innerHTML = `<div class="muted" style="font-size:12px;">Could not load family tree.</div>`;
   }
 }
 
-async function fetchRenderedImagePreviewUrl(docId) {
-  if (state.selectedDocImageUrl) {
-    URL.revokeObjectURL(state.selectedDocImageUrl);
-    state.selectedDocImageUrl = '';
-  }
-  const res = await fetch(`/api/documents/${encodeURIComponent(docId)}/image-preview`, {
-    headers: { Authorization: `Bearer ${state.token}` },
+async function fetchPreviewBlob(docId) {
+  const res = await fetch('/api/documents/' + encodeURIComponent(docId) + '/image-preview', {
+    headers: { Authorization: 'Bearer ' + state.token },
   });
-  if (!res.ok) return '';
-  const blob = await res.blob();
-  state.selectedDocImageUrl = URL.createObjectURL(blob);
-  return state.selectedDocImageUrl;
+  return res.ok ? res.blob() : null;
+}
+
+function replacePreviewImage(blob) {
+  if (state.selectedDocImageUrl) URL.revokeObjectURL(state.selectedDocImageUrl);
+  state.selectedDocImageUrl = blob ? URL.createObjectURL(blob) : '';
 }
 
 async function triggerRenderDocumentImage(docId) {
-  if (!docId) return;
+  const selected = state.selectedDoc;
+  if (!selected || String(selected.doc_id) !== String(docId)) return;
   const banner = $('preview-action-banner');
   if (banner) {
     banner.classList.remove('hidden', 'err');
@@ -1683,8 +1686,10 @@ async function triggerRenderDocumentImage(docId) {
   }
   try {
     const out = await api(`/api/documents/${encodeURIComponent(docId)}/render-image`, { method: 'POST' });
+    const preview = await fetchPreviewBlob(docId);
+    if (selected !== state.selectedDoc) return;
+    replacePreviewImage(preview);
     state.selectedDocHasImage = true;
-    await fetchRenderedImagePreviewUrl(docId);
     state.viewerTab = 'image';
     document.querySelectorAll('.viewer-tab').forEach((t) => t.classList.toggle('active', t.dataset.vtab === 'image'));
     renderDocumentPreview();
@@ -1692,6 +1697,7 @@ async function triggerRenderDocumentImage(docId) {
       banner.textContent = `Prepared 300 DPI TIFF (${out.filename}, ${(out.tiff_bytes / 1024).toFixed(0)} KB) on backend for production.`;
     }
   } catch (err) {
+    if (selected !== state.selectedDoc) return;
     if (banner) {
       banner.classList.remove('hidden');
       banner.classList.add('err');
@@ -1700,19 +1706,33 @@ async function triggerRenderDocumentImage(docId) {
   }
 }
 
+// Clicking quickly through documents overlaps requests; only the last click may fill the viewer.
+let _openDocSeq = 0;
+let _workspaceSeq = 0;
 async function openDocument(docId) {
-  const res = await api(`/api/documents/${docId}`);
+  const seq = ++_openDocSeq;
+  const matter = state.activeMatterCode;
+  const save = $('save-coding-btn');
+  save.disabled = true;
+  let res, preview = null;
+  try {
+    res = await api('/api/documents/' + encodeURIComponent(docId));
+    if (seq !== _openDocSeq) return;
+    if (matter && res.document.matter_code !== matter) throw new Error('Document belongs to another matter.');
+    if (res.has_rendered_image) preview = await fetchPreviewBlob(docId);
+  } catch (err) {
+    if (seq === _openDocSeq) tracerInAppAlert('Could not open document ' + docId + ': ' + (err.message || err));
+    return;
+  } finally {
+    if (seq === _openDocSeq) save.disabled = _codingReadOnly;
+  }
+  if (seq !== _openDocSeq || matter !== state.activeMatterCode) return;
+  // No awaits between selecting the record and populating its coding controls.
   const d = res.document;
+  replacePreviewImage(preview);
   state.selectedDoc = d;
   state.selectedDocText = res.full_text;
   state.selectedDocHasImage = Boolean(res.has_rendered_image);
-  if (state.selectedDocImageUrl) {
-    URL.revokeObjectURL(state.selectedDocImageUrl);
-    state.selectedDocImageUrl = '';
-  }
-  if (state.selectedDocHasImage) {
-    await fetchRenderedImagePreviewUrl(d.doc_id);
-  }
   $('preview-action-banner').classList.add('hidden');
   $('ov-doc').value = d.doc_id;
 
@@ -2074,7 +2094,13 @@ function hydratePersistedProductionMetadata(docs) {
   });
 }
 
+// Many actions reload the list (search box, folders, filters, saved searches, opening a matter).
+// Requests can overlap and finish out of order, so only the newest one may update the grid;
+// otherwise a slow whole-matter load could replace the results of the search typed after it.
+let _docsLoadSeq = 0;
+let _allDocsLoadSeq = 0;
 async function loadDocuments() {
+  const seq = ++_docsLoadSeq;
   const params = new URLSearchParams();
   const q = ($('left-search-q')?.value || '').trim();
   if (q) params.set('q', q);
@@ -2086,14 +2112,19 @@ async function loadDocuments() {
   params.set('published_only', 'true');
   params.set('limit', '10000');
   let fetched = await api(`/api/documents?${params.toString()}`);
+  if (seq !== _docsLoadSeq) return;
   hydratePersistedProductionMetadata(fetched);
   const isUnfilteredServerFetch = !q && !state.activeCustodian && !state.activeFileExt && !state.activeReviewStatus && !state.activePrivilege;
   if (isUnfilteredServerFetch) {
+    _allDocsLoadSeq++;
     state.allDocs = [...fetched];
   } else if (!state.allDocs || !state.allDocs.length || (state.activeMatterCode && state.allDocs[0]?.matter_code !== state.activeMatterCode)) {
     const baseParams = new URLSearchParams({ published_only: 'true', limit: '10000' });
     if (state.activeMatterCode) baseParams.set('matter_code', state.activeMatterCode);
+    const allSeq = ++_allDocsLoadSeq;
+    const forMatter = state.activeMatterCode;
     api(`/api/documents?${baseParams.toString()}`).then((all) => {
+      if (allSeq !== _allDocsLoadSeq || forMatter !== state.activeMatterCode) return;
       hydratePersistedProductionMetadata(all);
       state.allDocs = all;
     }).catch(() => {});
@@ -2567,8 +2598,24 @@ function switchMatterApp(tabName) {
 async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab = 'search') {
   state.activeMatterCode = matterCode || '';
   state.activeMatterName = matterName || 'All Matters';
+  const workspace = ++_workspaceSeq;
+  ++_openDocSeq;
+  ++_docsLoadSeq;
+  ++_allDocsLoadSeq;
   state.allDocs = [];
+  state.docs = [];
+  state.selectedDocIds.clear();
   state.selectedDoc = null;
+  state.selectedDocText = '';
+  state.selectedDocHasImage = false;
+  state.currentFamilyNodes = [];
+  replacePreviewImage(null);
+  $('coding-doc-id').textContent = '';
+  $('save-coding-btn').disabled = true;
+  $('doc-viewer').replaceChildren();
+  $('family-tree-list')?.replaceChildren();
+  if (popoutWin && !popoutWin.closed) popoutWin.document.getElementById('pop-root')?.replaceChildren();
+  renderDocs();
   $('active-matter-name').textContent = state.activeMatterCode
     ? `#${state.activeMatterCode} — ${state.activeMatterName}`
     : 'All Matters';
@@ -2579,7 +2626,9 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
     $('ing-prefix').value = batesPrefix.replace(/[-_]\d+$/, '').trim() || 'CUST01';
   }
   await loadMatterSettings(state.activeMatterCode);
+  if (workspace !== _workspaceSeq) return;
   await refreshAll();
+  if (workspace !== _workspaceSeq) return;
   if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
   syncAdminEcaToggle();
   if (typeof syncAdminCompanionModulesUI === 'function') syncAdminCompanionModulesUI();
