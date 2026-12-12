@@ -3170,3 +3170,7 @@ kbd {
 .governance-demo .login-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .governance-demo .login-form .alert-error, .governance-demo .login-form button { grid-column: 1 / -1; }
 .sample-card.sample-blocked strong { color: var(--muted, #6b7280); }
+
+/* Inline field validation (password confirmation) */
+.field-error { color: var(--danger); font-size: 12.5px; margin: -8px 0 14px; }
+.login-form input.input-invalid { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-bg); }
