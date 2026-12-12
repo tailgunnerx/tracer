@@ -158,7 +158,7 @@ pub const DEFAULT_CODING_LAYOUT_JSON: &str = r#"{
       "label": "Privilege",
       "type": "radio",
       "required": true,
-      "options": ["None", "Attorney-Client Privileged", "Work Product", "Confidential"]
+      "options": ["None", "Potentially Privileged", "Attorney-Client Privileged", "Work Product", "Confidential"]
     },
     {
       "id": "privilege_reason",

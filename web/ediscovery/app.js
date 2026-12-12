@@ -1261,6 +1261,17 @@ function highlightKeywords(escapedHtml) {
   return { html, count, terms };
 }
 
+// Native PDFs are drawn by tracer's own viewer (pdf-viewer.js), never handed to the browser's PDF
+// viewer or a plugin such as Adobe Reader: their comment, markup, download and print tools work
+// outside tracer, so nothing done with them is recorded. Markup goes through tracer's own tools.
+function mountTracerPdf(host, buf, opts) {
+  if (!window.TracerPdfViewer) {
+    host.innerHTML = `<div class="empty-box" style="padding:24px;">The PDF viewer did not load. Reload the page, or use the Text or Image tab.</div>`;
+    return Promise.resolve(null);
+  }
+  return window.TracerPdfViewer.mount(host, buf, opts);
+}
+
 function renderDocumentPreview() {
   const d = state.selectedDoc;
   if (!d) return;
@@ -1496,6 +1507,8 @@ function renderDocumentPreview() {
                 </div>`;
               return;
             }
+            mountTracerPdf($('doc-viewer'), buf, { height: '70vh' });
+            return;
           }
           const mediaMimeMap = {
             mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', ogv: 'video/ogg', mkv: 'video/x-matroska',
@@ -1530,8 +1543,8 @@ function renderDocumentPreview() {
                 <img src="${url}" alt="${directoryText(d.filename)}" style="max-width:100%;max-height:72vh;height:auto;background:#fff;border:1px solid #cbd5e1;border-radius:4px;box-shadow:0 4px 14px rgba(15,23,42,0.1);" />
               </div>`;
           } else {
-            $('doc-viewer').innerHTML = `
-              <iframe src="${url}" title="${directoryText(d.filename)}" style="width:100%;height:70vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
+            URL.revokeObjectURL(url);
+            $('doc-viewer').innerHTML = `<div class="empty-box" style="padding:24px;">No native preview is available for this ${directoryText(ext.toUpperCase())} file here. Use the Text or Image tab.</div>`;
           }
         })
         .catch(() => {
@@ -1626,8 +1639,11 @@ function renderDocumentPreview() {
 
 async function loadFamilyTree(docId) {
   const el = $('family-tree-list');
+  const selected = state.selectedDoc;
+  const current = () => selected && selected === state.selectedDoc && String(selected.doc_id) === String(docId);
   try {
     const nodes = await api(`/api/documents/${docId}/family`);
+    if (!current()) return;
     state.currentFamilyNodes = Array.isArray(nodes) ? nodes : [];
     if (state.selectedDoc && String(state.selectedDoc.doc_id) === String(docId) && state.viewerTab === 'native') {
       const ext = String(state.selectedDoc.file_ext || '').toLowerCase();
@@ -1655,27 +1671,27 @@ async function loadFamilyTree(docId) {
       node.addEventListener('click', () => openAttachmentInDatabaseAndPopout(node.dataset.fdoc, false));
     });
   } catch {
+    if (!current()) return;
     state.currentFamilyNodes = [];
     if (el) el.innerHTML = `<div class="muted" style="font-size:12px;">Could not load family tree.</div>`;
   }
 }
 
-async function fetchRenderedImagePreviewUrl(docId) {
-  if (state.selectedDocImageUrl) {
-    URL.revokeObjectURL(state.selectedDocImageUrl);
-    state.selectedDocImageUrl = '';
-  }
-  const res = await fetch(`/api/documents/${encodeURIComponent(docId)}/image-preview`, {
-    headers: { Authorization: `Bearer ${state.token}` },
+async function fetchPreviewBlob(docId) {
+  const res = await fetch('/api/documents/' + encodeURIComponent(docId) + '/image-preview', {
+    headers: { Authorization: 'Bearer ' + state.token },
   });
-  if (!res.ok) return '';
-  const blob = await res.blob();
-  state.selectedDocImageUrl = URL.createObjectURL(blob);
-  return state.selectedDocImageUrl;
+  return res.ok ? res.blob() : null;
+}
+
+function replacePreviewImage(blob) {
+  if (state.selectedDocImageUrl) URL.revokeObjectURL(state.selectedDocImageUrl);
+  state.selectedDocImageUrl = blob ? URL.createObjectURL(blob) : '';
 }
 
 async function triggerRenderDocumentImage(docId) {
-  if (!docId) return;
+  const selected = state.selectedDoc;
+  if (!selected || String(selected.doc_id) !== String(docId)) return;
   const banner = $('preview-action-banner');
   if (banner) {
     banner.classList.remove('hidden', 'err');
@@ -1683,8 +1699,10 @@ async function triggerRenderDocumentImage(docId) {
   }
   try {
     const out = await api(`/api/documents/${encodeURIComponent(docId)}/render-image`, { method: 'POST' });
+    const preview = await fetchPreviewBlob(docId);
+    if (selected !== state.selectedDoc) return;
+    replacePreviewImage(preview);
     state.selectedDocHasImage = true;
-    await fetchRenderedImagePreviewUrl(docId);
     state.viewerTab = 'image';
     document.querySelectorAll('.viewer-tab').forEach((t) => t.classList.toggle('active', t.dataset.vtab === 'image'));
     renderDocumentPreview();
@@ -1692,6 +1710,7 @@ async function triggerRenderDocumentImage(docId) {
       banner.textContent = `Prepared 300 DPI TIFF (${out.filename}, ${(out.tiff_bytes / 1024).toFixed(0)} KB) on backend for production.`;
     }
   } catch (err) {
+    if (selected !== state.selectedDoc) return;
     if (banner) {
       banner.classList.remove('hidden');
       banner.classList.add('err');
@@ -1700,26 +1719,48 @@ async function triggerRenderDocumentImage(docId) {
   }
 }
 
+// Clicking quickly through documents overlaps requests; only the last click may fill the viewer.
+let _openDocSeq = 0;
+let _workspaceSeq = 0;
 async function openDocument(docId) {
-  const res = await api(`/api/documents/${docId}`);
+  const seq = ++_openDocSeq;
+  const matter = state.activeMatterCode;
+  const save = $('save-coding-btn');
+  save.disabled = true;
+  let res, preview = null;
+  try {
+    res = await api('/api/documents/' + encodeURIComponent(docId));
+    if (seq !== _openDocSeq) return;
+    if (matter && res.document.matter_code !== matter) throw new Error('Document belongs to another matter.');
+    if (res.has_rendered_image) preview = await fetchPreviewBlob(docId);
+  } catch (err) {
+    if (seq === _openDocSeq) tracerInAppAlert('Could not open document ' + docId + ': ' + (err.message || err));
+    return;
+  } finally {
+    if (seq === _openDocSeq) save.disabled = _codingReadOnly;
+  }
+  if (seq !== _openDocSeq || matter !== state.activeMatterCode) return;
+  // No awaits between selecting the record and populating its coding controls.
   const d = res.document;
+  replacePreviewImage(preview);
   state.selectedDoc = d;
   state.selectedDocText = res.full_text;
   state.selectedDocHasImage = Boolean(res.has_rendered_image);
-  if (state.selectedDocImageUrl) {
-    URL.revokeObjectURL(state.selectedDocImageUrl);
-    state.selectedDocImageUrl = '';
-  }
-  if (state.selectedDocHasImage) {
-    await fetchRenderedImagePreviewUrl(d.doc_id);
-  }
   $('preview-action-banner').classList.add('hidden');
   $('ov-doc').value = d.doc_id;
 
   $('coding-doc-id').textContent = d.control_number || d.doc_id;
   $('code-status').value = d.review_status || 'Unreviewed';
   $('code-resp').value = d.responsiveness || 'Pending';
-  $('code-priv').value = d.privilege_tag || 'None';
+  const privilege = $('code-priv');
+  const tag = d.privilege_tag || 'None';
+  privilege.querySelector('[data-original]')?.remove();
+  if (![...privilege.options].some(option => option.value === tag)) {
+    const original = new Option(tag, tag);
+    original.dataset.original = 'true';
+    privilege.add(original);
+  }
+  privilege.value = tag;
   $('coding-status-msg').classList.add('hidden');
 
   if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
@@ -1754,6 +1795,7 @@ async function openDocument(docId) {
     _gridPage = Math.floor(targetRowIdx / pageSize) + 1;
   }
   state.currentFamilyNodes = [];
+  $('family-tree-list')?.replaceChildren();
   renderDocs();
   if (typeof applyGridPagination === 'function' && !_inlineColFiltersEnabled) applyGridPagination();
   const activeTr = $('docs-tbody')?.querySelector(`tr[data-id="${CSS.escape(String(d.doc_id))}"]`);
@@ -2074,7 +2116,13 @@ function hydratePersistedProductionMetadata(docs) {
   });
 }
 
+// Many actions reload the list (search box, folders, filters, saved searches, opening a matter).
+// Requests can overlap and finish out of order, so only the newest one may update the grid;
+// otherwise a slow whole-matter load could replace the results of the search typed after it.
+let _docsLoadSeq = 0;
+let _allDocsLoadSeq = 0;
 async function loadDocuments() {
+  const seq = ++_docsLoadSeq;
   const params = new URLSearchParams();
   const q = ($('left-search-q')?.value || '').trim();
   if (q) params.set('q', q);
@@ -2086,14 +2134,19 @@ async function loadDocuments() {
   params.set('published_only', 'true');
   params.set('limit', '10000');
   let fetched = await api(`/api/documents?${params.toString()}`);
+  if (seq !== _docsLoadSeq) return;
   hydratePersistedProductionMetadata(fetched);
   const isUnfilteredServerFetch = !q && !state.activeCustodian && !state.activeFileExt && !state.activeReviewStatus && !state.activePrivilege;
   if (isUnfilteredServerFetch) {
+    _allDocsLoadSeq++;
     state.allDocs = [...fetched];
   } else if (!state.allDocs || !state.allDocs.length || (state.activeMatterCode && state.allDocs[0]?.matter_code !== state.activeMatterCode)) {
     const baseParams = new URLSearchParams({ published_only: 'true', limit: '10000' });
     if (state.activeMatterCode) baseParams.set('matter_code', state.activeMatterCode);
+    const allSeq = ++_allDocsLoadSeq;
+    const forMatter = state.activeMatterCode;
     api(`/api/documents?${baseParams.toString()}`).then((all) => {
+      if (allSeq !== _allDocsLoadSeq || forMatter !== state.activeMatterCode) return;
       hydratePersistedProductionMetadata(all);
       state.allDocs = all;
     }).catch(() => {});
@@ -2449,7 +2502,6 @@ async function loadMatterSettings(code) {
   const legacy = legacyMatterSettings(cache.code);
   for (const [key, value] of Object.entries(legacy)) {
     if (cache.values[key] !== undefined) continue;
-    cache.values[key] = value;
     // Only matter administrators can save most settings; for others this quietly does nothing.
     putMatterSetting(cache.code, key, value, { quiet: true });
   }
@@ -2463,26 +2515,48 @@ function matterSettingGet(key, fallback) {
   return v === undefined || v === null ? fallback : cloneJson(v);
 }
 
-const _settingSaveTimers = {};
+// Serialize writes per setting, preserving the last acknowledged value on failure.
+const settingWrites = new Map();
 function putMatterSetting(code, key, value, opts = {}) {
   const c = String(code || '');
   if (!c) return Promise.resolve(false);
-  if (c === msCache().code) msCache().values[key] = cloneJson(value);
-  const timerKey = `${c}:${key}`;
-  clearTimeout(_settingSaveTimers[timerKey]);
-  return new Promise((resolve) => {
-    _settingSaveTimers[timerKey] = setTimeout(async () => {
-      try {
-        await api(`/api/matters/${encodeURIComponent(c)}/settings/${encodeURIComponent(key)}`, {
-          method: 'PUT',
-          body: JSON.stringify({ value }),
-        });
-        resolve(true);
-      } catch (err) {
-        if (!opts.quiet) tracerInAppAlert(`Could not save this change for Matter #${c}: ${err.message || err}`);
-        resolve(false);
-      }
+  const id = JSON.stringify([c, key]);
+  const values = c === msCache().code ? msCache().values : null;
+  let queue = settingWrites.get(id);
+  if (!queue) {
+    queue = { tail: Promise.resolve(), saved: cloneJson(values?.[key]), modules: state.matterModulesByCode?.[c] };
+    settingWrites.set(id, queue);
+  }
+  const snapshot = cloneJson(value);
+  if (values) values[key] = cloneJson(snapshot);
+  if (key === 'modules') state.matterModulesByCode = { ...state.matterModulesByCode, [c]: snapshot };
+  clearTimeout(queue.timer);
+  queue.cancel?.(false);
+  return new Promise(resolve => {
+    queue.cancel = resolve;
+    queue.timer = setTimeout(() => {
+      queue.cancel = null;
+      queue.tail = queue.tail.then(async () => {
+        let ok = false;
+        try {
+          await api('/api/matters/' + encodeURIComponent(c) + '/settings/' + encodeURIComponent(key), {
+            method: 'PUT', body: JSON.stringify({ value: snapshot }),
+          });
+          queue.saved = snapshot;
+          queue.modules = snapshot;
+          ok = true;
+        } catch (err) {
+          if (!opts.quiet) tracerInAppAlert('Could not save this change for Matter #' + c + ': ' + err.message);
+        }
+        if (queue.latest === resolve) {
+          if (!ok && values && values === msCache().values) values[key] = cloneJson(queue.saved);
+          if (!ok && key === 'modules') state.matterModulesByCode[c] = queue.modules;
+          settingWrites.delete(id);
+        }
+        resolve(ok);
+      });
     }, opts.immediate ? 0 : 250);
+    queue.latest = resolve;
   });
 }
 
@@ -2515,7 +2589,6 @@ function saveMatterModules(code, mutate) {
   if (!c) return Promise.resolve(false);
   const next = cloneJson(matterModules(c)) || {};
   mutate(next);
-  state.matterModulesByCode = { ...(state.matterModulesByCode || {}), [c]: next };
   return putMatterSetting(c, 'modules', next, { immediate: true });
 }
 
@@ -2572,10 +2645,32 @@ function switchMatterApp(tabName) {
 }
 
 async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab = 'search') {
+  if (state.activeMatterCode !== matterCode) {
+    checkedPurge = null;
+    $('admin-purge-ctrl-input').value = '';
+    $('admin-purge-status').textContent = '';
+    $('admin-purge-audit-wrap').replaceChildren();
+  }
   state.activeMatterCode = matterCode || '';
   state.activeMatterName = matterName || 'All Matters';
+  const workspace = ++_workspaceSeq;
+  ++_openDocSeq;
+  ++_docsLoadSeq;
+  ++_allDocsLoadSeq;
   state.allDocs = [];
+  state.docs = [];
+  state.selectedDocIds.clear();
   state.selectedDoc = null;
+  state.selectedDocText = '';
+  state.selectedDocHasImage = false;
+  state.currentFamilyNodes = [];
+  replacePreviewImage(null);
+  $('coding-doc-id').textContent = '';
+  $('save-coding-btn').disabled = true;
+  $('doc-viewer').replaceChildren();
+  $('family-tree-list')?.replaceChildren();
+  if (popoutWin && !popoutWin.closed) popoutWin.document.getElementById('pop-root')?.replaceChildren();
+  renderDocs();
   $('active-matter-name').textContent = state.activeMatterCode
     ? `#${state.activeMatterCode} — ${state.activeMatterName}`
     : 'All Matters';
@@ -2586,7 +2681,9 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
     $('ing-prefix').value = batesPrefix.replace(/[-_]\d+$/, '').trim() || 'CUST01';
   }
   await loadMatterSettings(state.activeMatterCode);
+  if (workspace !== _workspaceSeq) return;
   await refreshAll();
+  if (workspace !== _workspaceSeq) return;
   if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
   syncAdminEcaToggle();
   if (typeof syncAdminCompanionModulesUI === 'function') syncAdminCompanionModulesUI();
@@ -4120,6 +4217,9 @@ function renderPopoutWindow() {
             r.innerHTML = `${popParentBar}<pre>${txt.replace(/</g, '&lt;')}</pre>`;
             return;
           }
+          r.innerHTML = `${popParentBar}<div id="pop-pdf-host"></div>`;
+          mountTracerPdf(popoutWin.document.getElementById('pop-pdf-host'), buf, { height: '78vh' });
+          return;
         }
         const mediaMimeMap = {
           mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', ogv: 'video/ogg', mkv: 'video/x-matroska',
@@ -4137,7 +4237,8 @@ function renderPopoutWindow() {
         } else if (isNativeImage) {
           r.innerHTML = `${popParentBar}<div style="background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;"><img src="${url}" style="max-width:100%;max-height:78vh;height:auto;background:#fff;border:1px solid #cbd5e1;" /></div>`;
         } else {
-          r.innerHTML = `${popParentBar}<iframe src="${url}" style="width:100%;height:78vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></iframe>`;
+          URL.revokeObjectURL(url);
+          r.innerHTML = `${popParentBar}<div style="padding:24px;color:#64748b;">No native preview is available for this file here. Use the Text or Image tab.</div>`;
         }
       })
       .catch(() => {
@@ -4178,6 +4279,7 @@ function openOrInitPopoutShell(initialMode = 'native') {
     if (!popoutWin) return null;
     popoutWin.document.open();
     popoutWin.document.write(`<!doctype html><html><head><title>tracer Discovery Preview</title>
+    <link rel="stylesheet" href="${window.location.origin}/pdf-viewer.css?v=20261211-pdf1" />
     <style>
       body{font-family:-apple-system,Segoe UI,Inter,sans-serif;margin:0;background:#f4f6f8;color:#111827;}
       .top{position:sticky;top:0;background:#fff;border-bottom:1px solid #e5e7eb;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;z-index:10;}
@@ -4320,7 +4422,7 @@ $('save-coding-btn').addEventListener('click', async () => {
 
   const statusVal = $('code-status').value || 'Reviewed';
   const respVal = $('code-resp').value || 'Pending';
-  const privVal = $('code-priv').value || 'None';
+  const privVal = $('code-priv').value || d.privilege_tag || 'None';
   const propagate = Boolean($('coding-propagate-family')?.checked);
   const tagsJoined = checkedTags.join('; ');
 
@@ -6966,7 +7068,7 @@ function applyHighlightsToDocViewer() {
         const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
           acceptNode(node) {
             const p = node.parentElement;
-            if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar')) return NodeFilter.FILTER_REJECT;
+            if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar,.tracer-pdf-bar,.tracer-pdf-msg')) return NodeFilter.FILTER_REJECT;
             if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_SKIP;
             return NodeFilter.FILTER_ACCEPT;
           },
@@ -7126,9 +7228,19 @@ document.addEventListener('click', () => $('viewer-highlights-popover')?.classLi
 
 const _hlViewerEl = $('doc-viewer');
 if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
+  // One watcher runs both passes: with a watcher each, the first pass paused the second, so search
+  // terms were never highlighted in the Native view. (applyActiveSearchQueryHighlight is defined below.)
   new MutationObserver(() => {
-    if (!_hlObserverPaused) applyHighlightsToDocViewer();
+    if (_hlObserverPaused) return;
+    applyHighlightsToDocViewer();
+    applyActiveSearchQueryHighlight();
   }).observe(_hlViewerEl, { childList: true, subtree: true });
+  // The PDF viewer adds pages in quick batches, some during the pause above; highlight each batch.
+  _hlViewerEl.addEventListener('tracerpdf:pagesadded', () => {
+    applyHighlightsToDocViewer();
+    applyActiveSearchQueryHighlight();
+    if ($('viewer-find-input')?.value.trim()) runInlineViewerFind(false);
+  });
 }
 
 // ===== REVIEW ERGONOMICS: READ-ONLY / EDIT MODE, COPY PREVIOUS, SAVE & NEXT =====
@@ -7345,7 +7457,7 @@ function runInlineViewerFind(jumpFirst = true) {
     const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const p = node.parentElement;
-        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar')) return NodeFilter.FILTER_REJECT;
+        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar,.tracer-pdf-bar,.tracer-pdf-msg')) return NodeFilter.FILTER_REJECT;
         return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       },
     });
@@ -8400,7 +8512,7 @@ function applyActiveSearchQueryHighlight() {
     const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const p = node.parentElement;
-        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar,mark')) return NodeFilter.FILTER_REJECT;
+        if (!p || p.closest('script,style,button,input,select,textarea,.empty-box,.xl-toolbar,.tracer-pdf-bar,.tracer-pdf-msg,mark')) return NodeFilter.FILTER_REJECT;
         return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       },
     });
@@ -8434,11 +8546,6 @@ function applyActiveSearchQueryHighlight() {
   }
 }
 
-if (_hlViewerEl && typeof MutationObserver !== 'undefined') {
-  new MutationObserver(() => {
-    if (!_hlObserverPaused) applyActiveSearchQueryHighlight();
-  }).observe(_hlViewerEl, { childList: true, subtree: true });
-}
 
 // ===== PIVOT / INLINE GRID DASHBOARDS (CROSS-FILTERING) =====
 let _pivotFilter = null;
@@ -9187,7 +9294,7 @@ $('redact-auto-pii')?.addEventListener('click', () => {
     const walker = document.createTreeWalker(viewer, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const p = node.parentElement;
-        if (!p || p.closest('script,style,button,input,select,textarea,.tracer-redact-box,.tracer-pii-mask')) return NodeFilter.FILTER_REJECT;
+        if (!p || p.closest('script,style,button,input,select,textarea,.tracer-redact-box,.tracer-pii-mask,.tracer-pdf-bar,.tracer-pdf-msg')) return NodeFilter.FILTER_REJECT;
         return node.nodeValue && piiRe.test(node.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       },
     });
@@ -10773,22 +10880,41 @@ const PURGE_SCOPE_LABELS = {
   native: 'Native file only',
 };
 
+async function fetchPurgeAudit(code, complete = false) {
+  const rows = [];
+  let before = null;
+  do {
+    const suffix = before === null ? '' : '?before=' + before;
+    const page = await api('/api/matters/' + encodeURIComponent(code) + '/purge-audit' + suffix);
+    if (code !== state.activeMatterCode || !Array.isArray(page) || page.some(row => row.matter_code !== code)) {
+      throw new Error('Matter changed or invalid audit response. Download cancelled.');
+    }
+    rows.push(...page);
+    if (!complete || page.length < 1000) break;
+    const next = page.at(-1).purge_id;
+    if (!Number.isSafeInteger(next) || (before !== null && next >= before)) throw new Error('Invalid audit cursor.');
+    before = next;
+  } while (true);
+  return rows;
+}
+
 async function renderPurgeAuditTable() {
   const wrap = $('admin-purge-audit-wrap');
-  if (!wrap || !state.activeMatterCode) return;
-  let log = [];
+  const code = state.activeMatterCode;
+  if (!wrap || !code) return;
+  let log;
   try {
-    log = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/purge-audit`);
+    log = await fetchPurgeAudit(code);
   } catch (err) {
-    wrap.innerHTML = `<p class="muted" style="padding:8px;">${directoryText(err.message || String(err))}</p>`;
+    if (code === state.activeMatterCode) wrap.textContent = err.message || String(err);
     return;
   }
-  state.purgeAudit = Array.isArray(log) ? log : [];
+  if (code !== state.activeMatterCode) return;
   wrap.innerHTML = `
     <table class="data-table compact-table">
       <thead><tr><th>When</th><th>By</th><th>Ticket</th><th>Deleted</th><th>Document</th><th>Reason</th><th>Result</th></tr></thead>
       <tbody>
-        ${state.purgeAudit.length ? state.purgeAudit.map((e) => `
+        ${log.length ? log.map((e) => `
           <tr>
             <td style="white-space:nowrap;">${directoryText(new Date(e.purged_at).toLocaleString())}</td>
             <td>${directoryText(e.purged_by)}</td>
@@ -10803,9 +10929,13 @@ async function renderPurgeAuditTable() {
   `;
 }
 
+let checkedPurge = null;
+$('admin-purge-ctrl-input')?.addEventListener('input', () => { checkedPurge = null; });
 $('admin-purge-load-sel')?.addEventListener('click', () => {
   const selIds = new Set(state.selectedDocIds || []);
-  const ctrls = (state.docs || []).filter((d) => selIds.has(d.doc_id)).map((d) => d.control_number || d.doc_id);
+  const selected = (state.docs || []).filter(d => selIds.has(d.doc_id) && d.matter_code === state.activeMatterCode);
+  const ctrls = selected.map(d => d.control_number || d.doc_id);
+  checkedPurge = { code: state.activeMatterCode, ids: selected.map(d => d.doc_id), text: ctrls.join(', ') };
   const ta = $('admin-purge-ctrl-input');
   if (ta) ta.value = ctrls.join(', ');
   const st = $('admin-purge-status');
@@ -10813,12 +10943,16 @@ $('admin-purge-load-sel')?.addEventListener('click', () => {
 });
 
 $('admin-purge-exec-btn')?.addEventListener('click', async () => {
-  const ctrls = ($('admin-purge-ctrl-input')?.value || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const code = state.activeMatterCode;
+  const input = $('admin-purge-ctrl-input').value;
+  const checked = checkedPurge?.code === code && checkedPurge.text === input;
+  const ctrls = checked ? checkedPurge.ids : input.split(/[,\r\n]+/).map(x => x.trim()).filter(Boolean);
+  const targets = checked ? { doc_ids: ctrls } : { control_numbers: ctrls };
   const scope = $('admin-purge-scope')?.value || 'all';
   const ticketId = ($('admin-purge-ticket-input')?.value || '').trim();
   const reason = ($('admin-purge-reason-input')?.value || '').trim();
   const st = $('admin-purge-status');
-  if (!ctrls.length || !ticketId || !reason) {
+  if (!code || !ctrls.length || !ticketId || !reason) {
     st.textContent = 'Enter control numbers, a Desk ticket and a reason.';
     return;
   }
@@ -10826,7 +10960,7 @@ $('admin-purge-exec-btn')?.addEventListener('click', async () => {
     `Permanently delete "${PURGE_SCOPE_LABELS[scope]}" for ${ctrls.length} document(s) on Matter #${state.activeMatterCode}? This cannot be undone. Type PURGE to confirm.`,
     ''
   );
-  if (typed === null) return;
+  if (typed === null || code !== state.activeMatterCode || input !== $('admin-purge-ctrl-input').value) return;
   if (typed.trim().toUpperCase() !== 'PURGE') {
     st.textContent = 'Nothing was deleted: type PURGE to confirm.';
     return;
@@ -10837,13 +10971,19 @@ $('admin-purge-exec-btn')?.addEventListener('click', async () => {
   try {
     const res = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/purge`, {
       method: 'POST',
-      body: JSON.stringify({ control_numbers: ctrls, scope, ticket_id: ticketId, reason }),
+      body: JSON.stringify({ ...targets, scope, ticket_id: ticketId, reason }),
     });
+    if (code !== state.activeMatterCode) return;
     const done = res.purged?.length || 0;
     const missing = res.not_found || [];
-    st.textContent = `Purged ${done} document(s) under ${ticketId}.` +
-      (missing.length ? ` Not found in this matter: ${missing.join(', ')}.` : '');
-    if (done) $('admin-purge-ctrl-input').value = missing.join(', ');
+    const failed = res.failed_cleanup || [];
+    st.textContent = missing.length ? 'Nothing deleted. Unresolved targets: ' + missing.join(', ')
+      : failed.length ? 'Partial purge. File cleanup failed for ' + failed.join(', ') + '. Check the audit.'
+      : 'Purged ' + done + ' document(s) under ' + ticketId + '.';
+    if (done) {
+      checkedPurge = null;
+      $('admin-purge-ctrl-input').value = '';
+    }
     await renderPurgeAuditTable();
     await loadDocuments();
   } catch (err) {
@@ -10854,8 +10994,16 @@ $('admin-purge-exec-btn')?.addEventListener('click', async () => {
 });
 
 $('admin-purge-export-audit')?.addEventListener('click', async () => {
-  await renderPurgeAuditTable();
-  const log = state.purgeAudit || [];
+  const code = state.activeMatterCode;
+  if (!code) return;
+  let log;
+  try {
+    log = await fetchPurgeAudit(code, true);
+  } catch (err) {
+    if (code === state.activeMatterCode) tracerInAppAlert('Audit download failed. ' + err.message);
+    return;
+  }
+  if (code !== state.activeMatterCode) return;
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [['Purged at', 'Purged by', 'Desk ticket', 'Scope', 'Control number', 'Document ID', 'File name', 'SHA-256', 'Reason', 'Result'].map(esc).join(',')];
   log.forEach((e) => lines.push([e.purged_at, e.purged_by, e.ticket_id, e.scope, e.control_number, e.doc_id, e.filename, e.sha256, e.reason, e.outcome].map(esc).join(',')));
