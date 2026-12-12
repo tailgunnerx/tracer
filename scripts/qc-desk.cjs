@@ -6,7 +6,12 @@ const path = require('node:path');
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
-    for (const [query, expected] of [['?view=desk', 'workspace'], ['', 'home'], ['?view=desk&ticket=T1', 'T1']]) {
+    for (const [query, expected] of [
+      ['?view=desk', 'workspace'],
+      ['', 'home'],
+      ['?view=desk&ticket=T1', 'T1'],
+      ['?view=desk&ticket=unknown', 'workspace'],
+    ]) {
       const page = await browser.newPage();
       await page.route('**/*', route => {
         const url = new URL(route.request().url());
