@@ -324,6 +324,15 @@ input, select {
 .badge-ok { background: var(--emerald-soft); color: var(--emerald); }
 .badge-warn { background: var(--amber-bg); color: var(--amber-text); }
 .badge-err { background: var(--danger-bg); color: var(--danger); }
+.processing-tag { font-size: 11px; line-height: 1.4; white-space: nowrap; }
+.processing-info { background: #eff6ff; color: #1e40af; }
+.processing-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.processing-notice {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  padding: 6px 12px; font-size: 12px; border-bottom: 1px solid var(--border);
+  max-height: 94px; overflow-y: auto;
+}
+.processing-notice > span:last-child { flex: 1 1 240px; }
 
 /* Workspace Hub Landing Page & Clickable Brand */
 .brand-btn {

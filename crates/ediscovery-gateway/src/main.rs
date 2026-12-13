@@ -1056,10 +1056,11 @@ async fn ocr_document(
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to run OCR.");
     }
     match run_blocking(&state, { let id = doc_id.clone(); move |e| e.ocr_document(&id) }).await {
-        Ok(Some((control_number, ocr_status, chars, extracted_text))) => Json(serde_json::json!({
+        Ok(Some((control_number, ocr_status, chars, extracted_text, processing_tags))) => Json(serde_json::json!({
             "doc_id": doc_id,
             "control_number": control_number,
             "ocr_status": ocr_status,
+            "processing_tags": processing_tags,
             "characters": chars,
             "extracted_text": extracted_text,
         }))
