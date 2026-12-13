@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261213-pm-preview" />
+  <link rel="stylesheet" href="/styles.css?v=native-time-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -364,6 +364,7 @@
           <header class="mt-row mt-heading">
             <h1>Time Entries <span class="mt-preview">Preview</span></h1>
             <div class="mt-row">
+              <button id="time-invoices" class="btn-secondary" hidden>Invoices</button>
               <button id="time-team" class="btn-secondary">Team review</button>
               <button id="time-review" class="btn-primary">Review day</button>
             </div>
@@ -427,6 +428,12 @@
                 <button class="btn-primary" id="time-save">Save entry</button>
               </div>
             </form>
+          </dialog>
+          <dialog id="time-finance">
+            <div class="mt-row"><h2>Invoices</h2><button class="btn-secondary" data-dismiss>Close</button></div>
+            <label>Month <input type="month" id="finance-month"></label>
+            <p class="mt-notice">Unbilled hours by work month · Issued invoices by issue month (UTC). Review client details before issuing. No email is sent.</p>
+            <div id="finance-message" role="status"></div><div id="finance-list"></div>
           </dialog>
           <dialog id="time-recap" aria-labelledby="time-recap-title">
             <div class="mt-row"><h2 id="time-recap-title"></h2><button class="btn-secondary" data-dismiss>Close</button></div>
@@ -999,7 +1006,7 @@
 
         <details id="billing-settings" class="hidden">
           <summary>Time &amp; billing settings</summary>
-          <p>Save to share settings with Desk users on their next reload. Time entries and approvals remain session previews.</p>
+          <p>Save to share settings with Desk users on their next reload. Time entries are saved to Desk. Demo accounts use temporary data.</p>
           <div class="bt-actions">
             <button id="bt-save" type="button" class="btn-primary" disabled>Save team settings</button>
             <button id="bt-import" type="button" class="btn-secondary">Import ERPNext project settings</button>
@@ -1016,9 +1023,9 @@
               <div class="bt-grid">
                 <label><input id="bt-user" type="checkbox"> Ignore user time overlap</label>
                 <label><input id="bt-employee" type="checkbox"> Ignore employee time overlap</label>
-                <label><input id="bt-invoice" type="checkbox"> Fetch timesheet in sales invoice</label>
+                <label><input id="bt-invoice" type="checkbox"> Include billable time in Desk invoices</label>
               </div>
-              <small>Invoice eligibility appears in team review after approval. No invoices are created.</small>
+              <small>Enable Accounting handoff and set hourly rates before invoicing. This applies to future submissions.</small>
             </details>
             <details>
               <summary>Timesheet defaults &amp; entry rules</summary>
@@ -1071,7 +1078,7 @@
               <label><span>Work Email *</span><input id="st-email" type="email" placeholder="e.g., specialist3@tracerlegal.com" required /></label>
               <label><span>Display Name *</span><input id="st-name" type="text" placeholder="e.g., Full Name (@handle)" required /></label>
               <label><span>Role Title *</span><input id="st-role" type="text" list="staff-roles" placeholder="e.g., eDiscovery Specialist" required aria-describedby="role-access-hint" />
-                <small id="role-access-hint" class="field-hint">Role determines which ticket stages this person can update.</small>
+                <small id="role-access-hint" class="field-hint">Role controls ticket stages. Project Managers review time. Accounting can issue invoices.</small>
                 <datalist id="staff-roles">
                   <option value="CPU Ticket Maker"></option>
                   <option value="CPU Supervisor"></option>
@@ -1081,6 +1088,7 @@
                   <option value="Project Coordinator"></option>
                   <option value="Operations Manager"></option>
                   <option value="Project Manager"></option>
+                  <option value="Accounting"></option>
                   <option value="Lead Counsel"></option>
                 </datalist>
               </label>
@@ -1305,6 +1313,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261213-pm-preview"></script>
+  <script src="/app.js?v=native-time-1"></script>
 </body>
 </html>

@@ -1647,3 +1647,16 @@ input:focus, select:focus, textarea:focus {
 #time-editor { overflow-y:auto; max-height:90vh; }
 .bt-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 #bt-message { font-size:13px; color:#31466a; }
+
+#time-finance { width:min(760px,95vw); overflow:auto; }
+#time-finance > .mt-row { justify-content:space-between; }
+#time-finance h2 { font-size:18px; margin:0; }
+#time-finance label { display:flex; align-items:center; gap:12px; margin:16px 0 8px; }
+#time-finance input { padding:7px 10px; border:1px solid var(--border); border-radius:6px; }
+#finance-list { display:grid; gap:14px; margin-top:14px; }
+#finance-message { font-weight:600; color:#29416a; }
+#time-finance .mt-review-row > div:last-child { flex-shrink:0; }
+@media(max-width:520px) {
+  #time-finance { padding:14px; }
+  #time-finance .mt-review-row { display:grid; gap:6px; }
+}
