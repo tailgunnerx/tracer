@@ -453,6 +453,36 @@ const { chromium } = require('playwright-core');
       assert.equal(await page.locator('.kanban-card').count(), 1);
       await page.selectOption('#desk-workspace', 'it');
       assert.ok(await strip.isHidden());
+      // Import is a draft. Only an explicit admin save publishes it.
+      await page.selectOption('#desk-workspace','client');
+      await page.evaluate(async () => {
+        state.user.scopes = ['admin:all'];
+        window.savedSettings = {revision:0,settings:null};
+        api = async (url,opts={})=>{
+          if (url==='/api/billing/erpnext') return {user:true,employee:false,invoice:true};
+          if (url!=='/api/billing/settings') return [];
+          if (opts.method==='PUT') {
+            const data=JSON.parse(opts.body);
+            window.savedSettings={revision:data.revision+1,settings:data.settings};
+          }
+          return window.savedSettings;
+        };
+        await timePreview.loadSettings();
+        switchTab('directory');
+      });
+      if (!await page.locator('#bt-import').isVisible()) await click('#billing-settings > summary');
+      await click('#bt-import');
+      assert.equal(await page.evaluate(()=>window.savedSettings.revision),0);
+      assert.ok(await page.isChecked('#bt-invoice'));
+      await click('#bt-admin details:nth-child(4) summary');
+      await click('#bt-add-field');
+      await page.fill('#bt-fields [name=title]','Batch ID');
+      await click('#bt-save');
+      assert.equal(await page.evaluate(()=>window.savedSettings.revision),1);
+      await page.fill('#bt-fields [name=title]','Unsaved');
+      await page.evaluate(()=>timePreview.loadSettings());
+      assert.equal(await page.inputValue('#bt-fields [name=title]'),'Batch ID');
+      assert.ok(await page.isChecked('#bt-invoice'));
       assert.deepEqual(errors, []);
       await page.close();
       console.log('PASS Desk navigation', mobile ? 'mobile' : 'desktop');

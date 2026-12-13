@@ -998,8 +998,14 @@
         </div>
 
         <details id="billing-settings" class="hidden">
-          <summary>Time &amp; billing settings <span class="mt-preview">Preview</span></summary>
-          <p>Changes apply in this session only. Submitted days keep their original approval settings.</p>
+          <summary>Time &amp; billing settings</summary>
+          <p>Save to share settings with Desk users on their next reload. Time entries and approvals remain session previews.</p>
+          <div class="bt-actions">
+            <button id="bt-save" type="button" class="btn-primary" disabled>Save team settings</button>
+            <button id="bt-import" type="button" class="btn-secondary">Import ERPNext project settings</button>
+            <span id="bt-message" role="status"></span>
+          </div>
+          <p>Import replaces the three project switches in this draft. Review them before saving.</p>
           <div id="billing-switches"></div>
           <h3>Approval route</h3>
           <div id="billing-route" role="status"></div>
@@ -1034,7 +1040,7 @@
             </details>
             <details>
               <summary>Activity types &amp; hourly rates</summary>
-              <p>Leave email blank for the default rate. An employee rate takes priority for the same activity. Use sample data only.</p>
+              <p>Leave email blank for the default rate. An employee rate takes priority for the same activity. Only admins receive the saved rate amounts.</p>
               <div id="bt-rates"></div>
               <button class="btn-secondary" type="button" id="bt-add-rate">+ Add activity or override</button>
             </details>

@@ -1645,3 +1645,5 @@ input:focus, select:focus, textarea:focus {
 #time-fields { margin:0; }
 #time-form { min-width:0; }
 #time-editor { overflow-y:auto; max-height:90vh; }
+.bt-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+#bt-message { font-size:13px; color:#31466a; }
