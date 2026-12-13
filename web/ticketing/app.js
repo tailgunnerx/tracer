@@ -1730,6 +1730,7 @@ async function bootAuthenticated(goDirectlyToWorkspace = false) {
   recovery.classList.add('hidden');
   try {
     state.user = await api('/api/auth/me');
+    await timePreview.loadSettings();
     $('user-name').textContent = state.user.display_name;
     $('user-role').textContent = state.user.role;
     await refreshData();
@@ -3025,7 +3026,7 @@ const timePreview = (() => {
   for (const key of ['services','units']) {
     bt(key).value = Array.from($('mt-'+key).options,o=>o.value).join(', ');
   }
-  function addRule(kind) {
+  function addRule(kind, saved) {
     const row = document.createElement('div');
     row.className = 'bt-grid bt-rule';
     row.innerHTML = (kind==='rates' ?
@@ -3041,11 +3042,86 @@ const timePreview = (() => {
       '<button type="button" class="btn-secondary">Remove</button>';
     bt(kind).append(row);
     row.querySelector('button').onclick = () => { row.remove(); validateSetup(); };
-    row.querySelector('input').focus();
+    if (!saved) return row.querySelector('input').focus();
+    for (const el of row.querySelectorAll('[name]')) {
+      if (el.type==='checkbox') el.checked = saved[el.name];
+      else el.value = saved[el.name];
+    }
   }
-  const rules = kind => Array.from(bt(kind).children,row=>Object.fromEntries(
+  const rules = (kind,all=false) => Array.from(bt(kind).children,row=>Object.fromEntries(
     Array.from(row.querySelectorAll('input,select'),el=>[el.name,el.type==='checkbox'?el.checked:el.value.trim()])))
-    .filter(r=>r.active);
+    .filter(r=>all || r.active);
+  let revision = null;
+  const controls = [...bt('admin').querySelectorAll('input[id]')];
+  const message = text => bt('message').textContent = text;
+  function snapshot() {
+    return {switches:{...config},defaults:Object.fromEntries(controls.map(el=>[
+      el.id.slice(3),el.type==='checkbox'?el.checked:el.value.trim()])),
+      rates:rules('rates',true),fields:rules('fields',true)};
+  }
+  const initial = snapshot();
+  function applySettings(data) {
+    Object.assign(config,data.switches);
+    for (const el of controls) {
+      const saved=data.defaults[el.id.slice(3)];
+      if (el.type==='checkbox') el.checked=saved;
+      else el.value=saved;
+    }
+    for (const kind of ['rates','fields']) {
+      bt(kind).replaceChildren();
+      data[kind].forEach(row=>addRule(kind,row));
+    }
+    validateSetup();
+    document.querySelector('[data-wtab="time"]').classList.toggle('hidden', !config.enabled);
+    settings();
+  }
+  async function loadSettings() {
+    revision=null;
+    bt('save').disabled=true;
+    days.clear();
+    try {
+      const result=await api('/api/billing/settings',{cache:'no-store'});
+      if (!Number.isInteger(result.revision)) throw new Error('Invalid settings response');
+      applySettings(result.settings || initial);
+      revision=result.revision;
+      bt('import').disabled=!!result.demo;
+      bt('save').disabled=!canProvisionStaff() || !!result.demo;
+      if (result.demo) return message('Demo settings are session only.');
+      message(revision?'Team settings loaded.':'Using Desk defaults.');
+    } catch {
+      applySettings(initial);
+      message('Team settings unavailable. Using preview defaults. Reload to retry.');
+    }
+  }
+  bt('save').onclick=async ()=>{
+    if (!canProvisionStaff() || revision===null) return;
+    const error=validateSetup();
+    if (error) return message(error);
+    bt('save').disabled=true;
+    const draft=snapshot();
+    try {
+      const result=await api('/api/billing/settings',{method:'PUT',body:JSON.stringify({revision,settings:draft})});
+      revision=result.revision;
+      message(JSON.stringify(snapshot())===JSON.stringify(draft)?'Team settings saved.':'Saved. New edits are still unsaved.');
+    } catch(err) { message(err.message); }
+    finally { bt('save').disabled=false; }
+  };
+  bt('import').onclick=async ()=>{
+    if (!canProvisionStaff()) return;
+    bt('import').disabled=true;
+    message('Reading ERPNext project settings…');
+    try {
+      const flags=await api('/api/billing/erpnext',{cache:'no-store'});
+      for (const key of ['user','employee','invoice']) bt(key).checked=flags[key];
+      bt('admin').querySelector('details').open=true;
+      message('Imported three project settings. Review and save to share.');
+    } catch(err) { message(err.message); }
+    finally { bt('import').disabled=false; }
+  };
+  $('billing-settings').addEventListener('input',()=>message('Unsaved changes'));
+  bt('admin').addEventListener('click',event=>{
+    if (event.target.closest('button')) message('Unsaved changes');
+  });
   function validateSetup() {
     for (const row of bt('admin').querySelectorAll('.bt-rule')) {
       const active = row.querySelector('[name=active]').checked;
@@ -3117,7 +3193,7 @@ const timePreview = (() => {
   }
   function detailsLine(e,team=false) {
     const parts = [e.company,e.department,...Object.values(e.fields).filter(f=>f.value).map(f=>f.title+' · '+f.value)];
-    if (team && e.rate) {
+    if (team && canProvisionStaff() && e.rate) {
       const amount = e.billable*Number(e.rate.billing)/60;
       parts.push('Bill '+e.currency+' '+amount.toFixed(2)+(e.base!==e.currency?' ('+e.base+' '+(amount*e.exchange).toFixed(2)+')':''),
         'Cost '+e.base+' '+(e.minutes*Number(e.rate.cost)/60).toFixed(2));
@@ -3400,5 +3476,5 @@ const timePreview = (() => {
     $('time-recap').close();
     draw();
   };
-  return {draw,settings};
+  return {draw,settings,loadSettings};
 })();

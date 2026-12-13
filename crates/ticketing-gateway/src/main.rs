@@ -24,6 +24,7 @@ use tracing_subscriber::EnvFilter;
 
 mod setup;
 mod it_templates;
+mod billing;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
 static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
@@ -525,6 +526,13 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
 
     conn.execute_batch(
         r#"
+        CREATE TABLE IF NOT EXISTS billing_settings (
+            id INTEGER PRIMARY KEY CHECK(id=1),
+            revision INTEGER NOT NULL,
+            settings TEXT NOT NULL,
+            updated_by TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS matters (
             matter_code TEXT PRIMARY KEY,
             name TEXT NOT NULL,
@@ -790,6 +798,8 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/it-tickets", get(list_it_tickets).post(create_it_ticket))
         .route("/api/it-templates", get(it_templates::list).post(it_templates::save))
         .route("/api/it-tickets/:it_ticket_id", patch(update_it_ticket))
+        .route("/api/billing/settings", get(billing::load).put(billing::save))
+        .route("/api/billing/erpnext", get(billing::import))
         .route("/api/staff", post(create_staff_user))
         .route("/api/staff/it-access", patch(set_it_access))
         .route("/api/templates", get(list_templates).post(create_template))
