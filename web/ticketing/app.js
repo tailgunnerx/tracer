@@ -129,7 +129,7 @@ function closeFlyouts() {
 }
 
 const tabRail = {
-  time: 'workspace', requests: 'workspace', templates: 'workspace', clients: 'workspace',
+  files: 'workspace', time: 'workspace', requests: 'workspace', templates: 'workspace', clients: 'workspace',
   sows: 'accounting', billing: 'accounting',
 };
 
@@ -156,7 +156,12 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
     tab.querySelector('.chrome-tab-label').removeAttribute('aria-current');
   });
   document.querySelectorAll('.tab-panel:not(#tab-it)').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + tabName));
-  if (tabName === 'directory') timePreview.settings();
+  if (tabName === 'directory') {
+    timePreview.settings();
+    deskFiles.settings();
+  }
+  if (tabName === 'files') deskFiles.open();
+  else deskFiles.clear();
   if (tabName === 'time') timePreview.draw();
   if (tabName === 'reports') {
     renderOpsWeeklyChanges();
@@ -3637,4 +3642,345 @@ const timePreview = (() => {
   $('finance-month').onchange=()=>finance();
 
   return {draw:refreshDay,settings,loadSettings};
+})();
+
+const deskFiles = (() => {
+  const el = key => $('df-'+key);
+  const tree=el('tree'), view=el('view');
+  const expanded=new Set(), cache=new Map();
+  let canCreateShared=false, roots=[], location=null, current=null, dragging=null, url='', generation=0;
+  const message=text=>el('status').textContent=text;
+  const report=error=>message(error.message);
+  const title=r=>r.key.startsWith('m:') ? r.name+' · #'+r.key.slice(2) : r.name;
+  const key=(r,id)=>JSON.stringify([r.key,id]);
+  const children=(r,id)=>(cache.get(r.key)||[]).filter(n=>n.parent===id);
+  function clear() {
+    generation++;
+    if (url) URL.revokeObjectURL(url);
+    url='';
+    view.replaceChildren();
+    message('');
+  }
+  function path(r,id) {
+    const parts=[];
+    const items=cache.get(r.key)||[];
+    while(id) {
+      const item=items.find(i=>i.id===id);
+      if(!item) break;
+      parts.unshift(item.name);
+      id=item.parent;
+    }
+    return [title(r),...parts].join(' / ');
+  }
+  function render() {
+    tree.replaceChildren();
+    for (const shared of [true,false]) {
+      const section=document.createElement('h3');
+      section.textContent=shared?'Shared folders':'Matters';
+      tree.append(section);
+      const list=roots.filter(r=>r.key.startsWith('s:')===shared);
+      if(!list.length) {
+        const hint=document.createElement('p');
+        hint.textContent=shared?'No shared folders yet.':'No matters available.';
+        tree.append(hint);
+      }
+      for(const r of list) branch(r,{id:0,folder:true,name:title(r)},0);
+    }
+  }
+  function itemIcon(folder,open=false) {
+    const icon=document.createElement('span');
+    icon.className='df-icon';
+    icon.setAttribute('aria-hidden','true');
+    const folderPath='<path fill="#ffce69" stroke="#ba791b" d="M2 19V5a1 1 0 0 1 1-1h6l2 2h9a1 1 0 0 1 1 1v12z"/>'+
+      (open?'<path fill="#ffe299" stroke="#ba791b" d="M2 19 5 10h18l-3 9z"/>':
+        '<path fill="#ffdb84" stroke="#ba791b" d="M2 8h19v11H2z"/>');
+    const filePath='<path fill="#f4f8ff" stroke="#6180a7" d="M5 2h9l5 5v15H5z"/><path stroke="#6180a7" fill="none" d="M14 2v5h5M8 12h8m-8 4h6"/>';
+    icon.innerHTML='<svg viewBox="0 0 24 24" width="19" height="19" stroke-width="1.4" stroke-linejoin="round">'+
+      (folder?folderPath:filePath)+'</svg>';
+    return icon;
+  }
+  function branch(r,item,level) {
+    const row=document.createElement('button');
+    row.className='df-node';
+    row.style.paddingLeft=(10+level*16)+'px';
+    const k=key(r,item.id), open=expanded.has(k);
+    row.classList.toggle('selected',location===r && current?.id===item.id);
+    if(item.folder) row.setAttribute('aria-expanded',String(open));
+    const icon=document.createElement('span');
+    icon.className='df-arrow';
+    icon.textContent=item.folder?(open?'▾':'▸'):'';
+    icon.setAttribute('aria-hidden','true');
+    row.append(icon,itemIcon(item.folder,open),item.name);
+    row.title=item.name;
+    row.onclick=()=>select(r,item,true).catch(report);
+    row.draggable=!!item.id && r.rights.reorganize;
+    row.ondragstart=e=>{
+      dragging={r,item};
+      e.dataTransfer.setData('text/plain',item.name);
+      e.dataTransfer.effectAllowed='move';
+    };
+    row.ondragend=()=>{dragging=null;tree.querySelectorAll('.drop').forEach(b=>b.classList.remove('drop'));};
+    if(item.folder) {
+      row.ondragover=e=>{
+        if(dragging?.r!==r || dragging.item.id===item.id) return;
+        e.preventDefault();row.classList.add('drop');
+      };
+      row.ondragleave=()=>row.classList.remove('drop');
+      row.ondrop=e=>{
+        e.preventDefault();row.classList.remove('drop');
+        if(dragging?.r===r) move(r,dragging.item,item.id).catch(report);
+      };
+    }
+    tree.append(row);
+    if(open) for(const n of children(r,item.id)) branch(r,n,level+1);
+  }
+  async function load(r) {
+    const rows=await api('/api/files?'+new URLSearchParams({space:r.key}),{cache:'no-store'});
+    cache.set(r.key,rows);
+  }
+  async function open() {
+    clear();
+    const request=generation;
+    location=current=null;cache.clear();expanded.clear();
+    tree.replaceChildren();
+    for(const id of ['root','new','upload','move','delete','download']) el(id).hidden=true;
+    el('name').textContent='Document viewer';
+    el('path').textContent='';
+    try {
+      const data=await api('/api/files',{cache:'no-store'});
+      if(request!==generation) return;
+      roots=data.roots;
+      canCreateShared=data.shared.upload;
+      el('root').hidden=!canCreateShared && !roots.some(r=>r.rights.upload);
+      render();
+      view.textContent='Select a shared folder or matter to browse files.';
+    } catch(err){report(err);}
+  }
+  async function select(r,item,toggle=false) {
+    clear();
+    const request=generation;
+    location=r;current=item;
+    const folder=item.folder, rights=r.rights;
+    el('name').textContent=item.name;
+    el('path').textContent=item.id?path(r,item.parent):r.client;
+    el('new').hidden=el('upload').hidden=!folder||!rights.upload;
+    el('move').hidden=!item.id||!rights.reorganize;
+    el('download').hidden=folder;
+    el('delete').hidden=!rights.delete||(!item.id&&!r.key.startsWith('s:'));
+    if(!folder) {
+      render();
+      el('path').textContent+=' · '+formatBytes(item.bytes)+' · '+item.author;
+      return preview(item,request);
+    }
+    if(!cache.has(r.key)) await load(r);
+    if(request!==generation) return;
+    const k=key(r,item.id);
+    if(toggle && expanded.has(k)) expanded.delete(k);
+    else expanded.add(k);
+    render();
+    const items=children(r,item.id);
+    if(!items.length) view.textContent='This folder is empty.';
+    for(const n of items) {
+      const b=document.createElement('button');
+      b.className='df-entry';
+      const info=document.createElement('small');
+      info.textContent=n.folder?'Folder':formatBytes(n.bytes);
+      b.append(itemIcon(n.folder),n.name,info);
+      b.onclick=()=>{expanded.add(k);select(r,n).catch(report);};
+      view.append(b);
+    }
+    message(rights.upload?'Drop files here or use Upload · 25 MB per file':'');
+  }
+  async function bytes(item,word=false) {
+    const res=await fetch('/api/files/'+item.id+(word?'?word=true':''),{
+      headers:{Authorization:'Bearer '+state.token},cache:'no-store'
+    });
+    if(!res.ok) throw new Error((await res.json().catch(()=>({}))).error||'File unavailable.');
+    return res.arrayBuffer();
+  }
+  async function preview(item,request) {
+    const ext=item.name.split('.').pop().toLowerCase();
+    const types=new Map(Object.entries({pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'}));
+    const word=ext==='docx';
+    if(!types.has(ext)&&!word&&!['xml','txt','csv','json','md','log'].includes(ext)) {
+      view.textContent='Download this file to open it in its original application.';return;
+    }
+    view.textContent='Opening…';
+    let data;
+    try {data=await bytes(item,word);}
+    catch(err){if(request===generation) view.textContent=err.message;return;}
+    if(request!==generation) return;
+    view.replaceChildren();
+    if(types.has(ext)) {
+      const media=document.createElement(ext==='pdf'?'iframe':'img');
+      media.title=media.alt=item.name;
+      url=URL.createObjectURL(new Blob([data],{type:types.get(ext)}));
+      media.src=url;
+      media.onerror=()=>message('Preview unavailable. Download the original.');
+      view.append(media);
+      return;
+    }
+    const raw=new TextDecoder().decode(data);
+    const page=document.createElement(word?'article':'pre');
+    if(word) {
+      const doc=new DOMParser().parseFromString(raw,'application/xml');
+      if(doc.querySelector('parsererror')) throw new Error('Unable to read the Word document.');
+      const ns=doc.documentElement.namespaceURI;
+      page.textContent=Array.from(doc.getElementsByTagNameNS(ns,'p'),p=>
+        Array.from(p.getElementsByTagNameNS(ns,'t'),t=>t.textContent).join('')).join('\n\n');
+      message('Word text preview · Download for original formatting and images.');
+    } else page.textContent=raw;
+    view.append(page);
+  }
+  el('download').onclick=async ()=>{
+    const item=current;
+    try {
+      const data=await bytes(item);
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));
+      link.download=item.name;link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    } catch(err){report(err);}
+  };
+  const edit=body=>api('/api/files',{method:'POST',body:JSON.stringify(body)});
+  async function refresh(r,id) {
+    await load(r);
+    const n=cache.get(r.key).find(i=>i.id===id)||{id:0,name:title(r),folder:true};
+    let p=n.parent;
+    expanded.add(key(r,0));
+    while(p){expanded.add(key(r,p));p=cache.get(r.key).find(i=>i.id===p)?.parent;}
+    await select(r,n);
+  }
+  async function move(r,item,parent) {
+    await edit({action:'move',space:r.key,id:item.id,parent});
+    await refresh(r,parent);
+    message('Moved '+item.name+'.');
+  }
+  function dialog(operation) {
+    const r=location,n=current,moving=operation==='move';
+    el('heading').textContent=moving?'Move '+n.name:'Add new folder';
+    el('ok').textContent=moving?'Move':'Create';
+    el('label').hidden=moving;
+    el('label').required=!moving;
+    el('label').value='';
+    const choices=[];
+    const target=el('target');
+    if(!moving) {
+      target.replaceChildren();
+      if(canCreateShared) {
+        target.add(new Option('Shared folders (top level)','0'));
+        choices.push({r:null,parent:0});
+      }
+      const selectedParent=n?.folder?n.id:n?.parent;
+      for(const root of roots.filter(i=>i.rights.upload)) {
+        const folders=[0,...(cache.get(root.key)||[]).filter(i=>i.folder).map(i=>i.id)];
+        for(const parent of folders) {
+          const active=root===r && parent===selectedParent;
+          target.add(new Option(path(root,parent),String(choices.length),false,active));
+          choices.push({r:root,parent});
+        }
+      }
+    }
+    if(moving) {
+      el('target').replaceChildren(new Option(title(r),'0'));
+      for(const target of cache.get(r.key).filter(i=>i.folder && i.id!==n.id))
+        el('target').add(new Option(path(r,target.id),target.id));
+    }
+    el('form').onsubmit=async e=>{
+      e.preventDefault();el('dialog').close();
+      try {
+        if(moving) return await move(r,n,Number(el('target').value));
+        const {r:destination,parent}=choices[Number(target.value)];
+        const result=await edit({space:destination?.key||'shared',parent,action:'folder',name:el('label').value});
+        if(!destination) {
+          await open();
+          const added=roots.find(i=>i.key==='s:'+result.id);
+          if(added) await refresh(added,0);
+        } else await refresh(destination,result.id);
+      } catch(err){report(err);}
+    };
+    el('dialog').showModal();
+  }
+  for(const action of ['root','new','move']) el(action).onclick=()=>dialog(action);
+  el('cancel').onclick=()=>el('dialog').close();
+  el('delete').onclick=async ()=>{
+    const n=current,r=location;
+    if(!confirm('Delete '+n.name+'? Only empty folders can be deleted.')) return;
+    try{
+      await edit({action:'delete',space:r.key,id:n.id});
+      if(n.id) await refresh(r,n.parent);else await open();
+    } catch(err){report(err);}
+  };
+  async function upload(files) {
+    const r=location,n=current;
+    if(!n?.folder||!r.rights.upload) return;
+    const errors=[];
+    for(const file of files) {
+      message('Uploading '+file.name+'…');
+      try {
+        if(file.size>25*1024*1024) throw new Error('Exceeds 25 MB');
+        await api('/api/files/upload?'+new URLSearchParams({space:r.key,parent:n.id,name:file.name}),{
+          method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}
+        });
+      } catch(err){errors.push(file.name+' · '+err.message);}
+    }
+    cache.delete(r.key);
+    if(location===r && current===n){
+      await refresh(r,n.id);
+      if(errors.length) message(errors.join(' / '));
+    }
+  }
+  el('upload').onclick=()=>el('input').click();
+  el('input').onchange=e=>{upload([...e.target.files]).catch(report);e.target.value='';};
+  view.ondragover=e=>e.preventDefault();
+  view.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length) upload([...e.dataTransfer.files]).catch(report);};
+
+  const controls=['view','upload','reorganize','delete'];
+  const scope=el('space'), user=el('user'), feedback=el('feedback');
+  let rules=[];
+  function showRule() {
+    const find=(s,u)=>rules.find(rule=>rule.space===s && rule.email===u);
+    const exact=find(scope.value,user.value);
+    const spaces=[scope.value,...(scope.value.startsWith('s:')?['shared']:[]),'*'];
+    const rule=spaces.map(s=>find(s,user.value)||find(s,'')).find(Boolean);
+    for(const k of controls) el(k+'-rule').checked=rule?rule.rights[k]:k!=='delete';
+    feedback.textContent=exact?'Saved override':'Inherited permissions';
+    el('reset').disabled=!exact;
+    el('save').disabled=false;
+    toggle();
+  }
+  function toggle(){
+    for(const k of controls.slice(1)) el(k+'-rule').disabled=!el('view-rule').checked;
+  }
+  el('view-rule').onchange=toggle;
+  scope.onchange=user.onchange=showRule;
+  async function settings() {
+    el('settings').classList.toggle('hidden',!canProvisionStaff());
+    if(!canProvisionStaff()||!el('settings').open) return;
+    el('save').disabled=el('reset').disabled=true;
+    try {
+      const [data,directory]=await Promise.all([api('/api/files/access',{cache:'no-store'}),api('/api/directory')]);
+      rules=data.rules;
+      scope.replaceChildren(new Option('All locations','*'),new Option('Shared folders & creation','shared'),
+        ...data.roots.map(r=>new Option(title(r),r.key)));
+      user.replaceChildren(new Option('All Desk staff',''),...directory.filter(u=>u.desk_access&&!u.is_admin)
+        .map(u=>new Option(u.display_name+' · '+u.email,u.email)));
+      showRule();
+    } catch(err){feedback.textContent=err.message;}
+  }
+  el('settings').ontoggle=settings;
+  async function save(reset) {
+    const rights=reset?null:Object.fromEntries(controls.map(k=>[k,el(k+'-rule').checked&&!el(k+'-rule').disabled]));
+    const body={space:scope.value,email:user.value,rights};
+    try {
+      await api('/api/files/access',{method:'PUT',body:JSON.stringify(body)});
+      rules=rules.filter(r=>r.space!==body.space||r.email!==body.email);
+      if(rights) rules.push(body);
+      showRule();
+      feedback.textContent=reset?'Inherited permissions restored.':'Access saved.';
+    } catch(err){feedback.textContent=err.message;}
+  }
+  el('save').onclick=()=>save(false);
+  el('reset').onclick=()=>save(true);
+  return {open,clear,settings};
 })();

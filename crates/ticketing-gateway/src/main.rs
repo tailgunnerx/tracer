@@ -25,6 +25,7 @@ use tracing_subscriber::EnvFilter;
 mod setup;
 mod it_templates;
 mod billing;
+mod files;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
 static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
@@ -526,6 +527,16 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
 
     conn.execute_batch(
         r#"
+        CREATE TABLE IF NOT EXISTS desk_files (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, space TEXT NOT NULL, parent INTEGER NOT NULL,
+            name TEXT NOT NULL COLLATE NOCASE, folder INTEGER NOT NULL, bytes INTEGER NOT NULL,
+            author TEXT NOT NULL, created_at TEXT NOT NULL, removed_at TEXT, removed_by TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS desk_file_names ON desk_files(space,parent,name) WHERE removed_at IS NULL;
+        CREATE TABLE IF NOT EXISTS desk_file_data (id INTEGER PRIMARY KEY REFERENCES desk_files(id), body BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS desk_file_rules (
+            space TEXT NOT NULL, email TEXT NOT NULL, permissions TEXT NOT NULL, PRIMARY KEY(space,email)
+        );
         CREATE TABLE IF NOT EXISTS desk_days (
             id INTEGER PRIMARY KEY, email TEXT NOT NULL, work_date TEXT NOT NULL,
             revision INTEGER NOT NULL, submitted INTEGER NOT NULL, snapshot TEXT NOT NULL,
@@ -816,6 +827,10 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/it-tickets", get(list_it_tickets).post(create_it_ticket))
         .route("/api/it-templates", get(it_templates::list).post(it_templates::save))
         .route("/api/it-tickets/:it_ticket_id", patch(update_it_ticket))
+        .route("/api/files", get(files::list).post(files::edit))
+        .route("/api/files/access", get(files::rules).put(files::configure))
+        .route("/api/files/upload", post(files::upload).layer(axum::extract::DefaultBodyLimit::max(files::LIMIT)))
+        .route("/api/files/:id", get(files::read))
         .route("/api/time", get(billing::time::list).post(billing::time::change))
         .route("/api/billing/settings", get(billing::load).put(billing::save))
         .route("/api/billing/erpnext", get(billing::import))
