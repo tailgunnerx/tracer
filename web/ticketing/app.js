@@ -3006,7 +3006,7 @@ document.querySelectorAll('#tab-clients th, #tab-sows th, #tab-it th, #tab-direc
   });
 });
 
-// Session-only timesheet preview. No persistence or billing API calls.
+// Demo accounts use in-memory days. Staff records are versioned in Desk.
 const timePreview = (() => {
   const root = $('tab-time');
   const days = new Map();
@@ -3015,7 +3015,7 @@ const timePreview = (() => {
     ['partial','Partial billing','Allow billing a portion of the worked time in 15-minute increments.'],
     ['units','Additional billing details','Allow a service, quantity and custom unit alongside hours.'],
     ['projectManager','Project Manager approval','A Project Manager can approve submitted hours or request corrections.'],
-    ['accounting','Accounting handoff preview','Mark approved days ready for Accounting. No ERPNext data is sent.']
+    ['accounting','Accounting handoff','Make approved days available to Accounting in Desk.']
   ];
   const config = Object.fromEntries(switches.map(([key])=>[key,true]));
   const approvalLabel = 'Project Manager approval';
@@ -3051,7 +3051,16 @@ const timePreview = (() => {
   const rules = (kind,all=false) => Array.from(bt(kind).children,row=>Object.fromEntries(
     Array.from(row.querySelectorAll('input,select'),el=>[el.name,el.type==='checkbox'?el.checked:el.value.trim()])))
     .filter(r=>all || r.active);
-  let revision = null;
+  let native=false, revision=null, loading=0;
+  function mode(live) {
+    native=live;
+    root.querySelector('.mt-preview').hidden=live;
+    root.querySelector('.mt-shell > .mt-notice').textContent=live
+      ? 'Save each entry, then submit the day for review. Submitted days are locked until returned.'
+      : 'Demo only. Reloading clears these entries.';
+    $('time-confirm').textContent=live?'Submit day':'Simulate submission';
+    $('time-invoices').hidden=!(live && (canProvisionStaff() || state.user.role?.trim().toLowerCase()==='accounting'));
+  }
   const controls = [...bt('admin').querySelectorAll('input[id]')];
   const message = text => bt('message').textContent = text;
   function snapshot() {
@@ -3082,6 +3091,7 @@ const timePreview = (() => {
     try {
       const result=await api('/api/billing/settings',{cache:'no-store'});
       if (!Number.isInteger(result.revision)) throw new Error('Invalid settings response');
+      mode(!result.demo);
       applySettings(result.settings || initial);
       revision=result.revision;
       bt('import').disabled=!!result.demo;
@@ -3089,8 +3099,9 @@ const timePreview = (() => {
       if (result.demo) return message('Demo settings are session only.');
       message(revision?'Team settings loaded.':'Using Desk defaults.');
     } catch {
-      applySettings(initial);
-      message('Team settings unavailable. Using preview defaults. Reload to retry.');
+      mode(false);
+      applySettings({...initial,switches:{...initial.switches,enabled:false}});
+      message('Time Entries unavailable. Reload to retry.');
     }
   }
   bt('save').onclick=async ()=>{
@@ -3225,7 +3236,7 @@ const timePreview = (() => {
   const canReview = () => canProvisionStaff() || state.user?.role?.trim().toLowerCase() === 'project manager';
   function mayAct(d) {
     // Only an admin can simulate both sides of their own submission.
-    return d.submitted && d.pending && canReview() && (canProvisionStaff() || d.email !== state.user.email);
+    return d.submitted && d.pending && canReview() && ((!native && canProvisionStaff()) || d.email.toLowerCase() !== state.user.email.toLowerCase());
   }
   const pad = n => String(n).padStart(2, '0');
   const dateKey = d => [d.getFullYear(), pad(d.getMonth()+1), pad(d.getDate())].join('-');
@@ -3323,8 +3334,8 @@ const timePreview = (() => {
     $('time-team').hidden = !canReview();
     $('time-review').disabled = !entries.length;
     $('time-review').textContent = day.submitted ? 'View day' : 'Review day';
-    $('time-message').textContent = day.submitted ? 'Submitted in preview only · '+status(day) :
-      day.returned ? 'Changes requested · '+day.returned : '';
+    $('time-message').textContent = day.submitted ? (native?'Submitted · ':'Submitted in preview only · ')+status(day) :
+      day.returned ? 'Changes requested · '+day.returned : native && day.revision ? 'Draft saved' : '';
     $('time-total').textContent = duration(sum(entries));
     $('time-billed').textContent = duration(billed(entries));
     $('time-other').textContent = duration(sum(entries)-billed(entries));
@@ -3361,7 +3372,7 @@ const timePreview = (() => {
     $('time-editor').showModal();
     startSelect.focus();
   }
-  $('time-form').onsubmit = event => {
+  $('time-form').onsubmit = async event => {
     event.preventDefault();
     const {ticket,index} = editing;
     const {start,end,minutes,error} = readRange();
@@ -3384,12 +3395,18 @@ const timePreview = (() => {
     }
     const entry = {...billingSnapshot(day.entries[index]),ticket,start,end,minutes,billable:Number(billSelect.value),service,quantity,unit,
       description:$('time-description').value.trim()};
-    if (index < 0) day.entries.push(entry); else day.entries[index] = entry;
+    const entries=day.entries.slice();
+    if (index < 0) entries.push(entry); else entries[index]=entry;
+    if (native && !await persist('save',day,{entries},$('time-error'))) return;
+    if (!native) day.entries=entries;
     $('time-editor').close();
     draw();
   };
-  $('time-remove').onclick = () => {
-    day.entries.splice(editing.index,1);
+  $('time-remove').onclick = async () => {
+    if (native) {
+      const entries=day.entries.filter((_,i)=>i!==editing.index);
+      if (!await persist('save',day,{entries},$('time-error'))) return;
+    } else day.entries.splice(editing.index,1);
     $('time-editor').close();
     draw();
   };
@@ -3404,24 +3421,25 @@ const timePreview = (() => {
       const d = new Date(date+'T12:00:00');
       d.setDate(d.getDate()+Number(data.day));
       date = dateKey(data.day==='0' ? new Date() : d);
-      draw();
+      refreshDay();
     }
   });
-  $('time-date').onchange = e => { if (e.target.value) date=e.target.value; draw(); };
+  $('time-date').onchange = e => { if (e.target.value) date=e.target.value; refreshDay(); };
   $('time-search').oninput = options;
-  function review(team) {
+  function review(team,shared) {
     if (team && !canReview()) return;
-    const rows = team ? [...days.values()].filter(d=>d.submitted)
-      .sort((a,b)=>b.date.localeCompare(a.date)) : [day];
+    const rows = shared || (team ? [...days.values()].filter(d=>d.submitted)
+      .sort((a,b)=>b.date.localeCompare(a.date)) : [day]);
     $('time-recap-title').textContent = team ? 'Team review' : 'Review day';
     $('time-confirm').hidden = team || day.submitted;
-    $('time-recap').querySelector('.mt-notice').textContent = team
+    $('time-recap').querySelector('.mt-notice').textContent = native ?
+      (team?'Submitted days for '+date.slice(0,7)+' · Change the work date to review another month.':'Review hours and billing details before submission.') : team
       ? 'Session preview only. Admins can simulate Project Manager approval. No data goes to ERPNext.'
       : 'Preview only · Nothing will be sent to Accounting.';
     $('time-rows').innerHTML = rows.map(d =>
       '<section class="mt-day"><div class="mt-row"><h3>'+h(d.name || d.email)+' · '+h(d.date)+'</h3>'+
       '<span class="mt-state">'+h(status(d))+'</span></div>'+
-      (team ? '<small>'+h(d.reference)+(d.invoice && !d.pending && d.accounting && billed(d.entries)>0?' · Available for sales invoice':'')+'</small>' : '')+
+      (team ? '<small>'+h(d.reference)+(d.invoice && !d.pending && d.accounting && billed(d.entries)>0?' · Included in invoice workflow':'')+'</small>' : '')+
       sorted(d.entries).map(e =>
         '<div class="mt-review-row"><div><strong>'+h(label(e.ticket))+'</strong><small>'+h(context(e.ticket))+'</small>'+
         (e.description?'<p>'+h(e.description)+'</p>':'')+serviceLine(e)+detailsLine(e,team)+'</div><div>'+range(e)+
@@ -3433,8 +3451,8 @@ const timePreview = (() => {
         '<div class="mt-row"><button class="btn-secondary" value="return">Request changes</button>'+
         '<button class="btn-primary" value="approve">Approve as Project Manager</button></div></form>' : '')+
       '</section>').join('') ||
-      '<p>Simulate a daily submission to see it here. Only your own preview entries appear.</p>';
-    $('time-rows').onsubmit = event => {
+      '<p>No submitted days in this period.</p>';
+    $('time-rows').onsubmit = async event => {
       event.preventDefault();
       const d = rows[event.target.dataset.reviewIndex];
       if (!team || !d || !mayAct(d)) return;
@@ -3446,6 +3464,10 @@ const timePreview = (() => {
         input.setCustomValidity('Explain the correction needed.');
         input.oninput = () => input.setCustomValidity('');
         input.reportValidity();
+        return;
+      }
+      if (native) {
+        if (await persist(returned?'return':'approve',d,{reason},$('time-recap').querySelector('.mt-notice'))) await teamReview();
         return;
       }
       const stage = approvalLabel;
@@ -3463,8 +3485,15 @@ const timePreview = (() => {
     if (!$('time-recap').open) $('time-recap').showModal();
   }
   $('time-review').onclick = () => review(false);
-  $('time-team').onclick = () => review(true);
-  $('time-confirm').onclick = () => {
+  $('time-team').onclick = teamReview;
+  $('time-confirm').onclick = async () => {
+    if (native) {
+      if (await persist('submit',day,{},$('time-recap').querySelector('.mt-notice'))) {
+        $('time-recap').close();
+        draw();
+      }
+      return;
+    }
     if (day.submitted || !day.entries.length) return;
     day.reference = day.reference || value('prefix')+String([...days.values()].indexOf(day)+1).padStart(5,'0');
     day.invoice = enabled('invoice');
@@ -3476,5 +3505,136 @@ const timePreview = (() => {
     $('time-recap').close();
     draw();
   };
-  return {draw,settings,loadSettings};
+  const period = month => {
+    const [year,m]=month.split('-').map(Number);
+    return {from:month+'-01',to:month+'-'+new Date(year,m,0).getDate()};
+  };
+  const queryDays=(view,range)=>api('/api/time?'+new URLSearchParams({view,...range}),{cache:'no-store'});
+  const sendTime=data=>api('/api/time',{method:'POST',body:JSON.stringify(data)});
+  async function refreshDay() {
+    if (!native || !config.enabled) return draw();
+    const token=++loading;
+    const grid=root.querySelector('.mt-grid');
+    grid.inert=true;
+    $('time-review').disabled=true;
+    $('time-date').value=date;
+    $('time-message').textContent='Loading entries…';
+    $('time-list').replaceChildren();
+    for (const id of ['total','other','billed','count']) $('time-'+id).textContent='—';
+    try {
+      const data=await queryDays('mine',{from:date,to:date});
+      if (loading!==token) return;
+      const key=JSON.stringify([state.user.email,date]);
+      if (data.days.length) days.set(key,data.days[0]); else days.delete(key);
+      draw();
+      grid.inert=false;
+    } catch(err) {
+      if (loading===token) $('time-message').textContent=err.message+' · Select the date again to retry.';
+    }
+  }
+  let writing=false;
+  async function persist(action,d,extra,notice) {
+    if (writing) return false;
+    if (extra.entries) {
+      extra.entries=extra.entries.map(({start,end,billable,ticket,description,service,quantity,unit,fields})=>({
+        start,end,billable,ticket:{ticket_id:ticket.ticket_id},description,service,quantity,unit,fields
+      }));
+    }
+    writing=true;
+    notice.textContent='Saving…';
+    try {
+      const saved=await sendTime({action,email:d.email,date:d.date,revision:d.revision||0,settings:revision,...extra});
+      days.set(JSON.stringify([saved.email,saved.date]),saved);
+      return true;
+    } catch(err) {
+      notice.textContent=err.message;
+      return false;
+    } finally {writing=false;}
+  }
+  async function teamReview() {
+    if (!native) return review(true);
+    try {
+      const result=await queryDays('team',period(date.slice(0,7)));
+      review(true,result.days);
+    } catch(err) {
+      const target=$('time-recap').open?$('time-recap').querySelector('.mt-notice'):$('time-message');
+      target.textContent=err.message;
+    }
+  }
+  function invoiceBody(doc) {
+    const money=cents=>h(doc.currency)+' '+(cents/100).toFixed(2);
+    return '<h2>'+h(doc.number||'Unbilled time')+' · '+h(doc.client)+'</h2>'+
+      '<p>'+h(doc.company||'')+' · Matter '+h(doc.matter)+(doc.issued?' · Issued '+h(doc.issued.slice(0,10)):'')+'</p>'+
+      doc.lines.map(l=>'<div class="mt-review-row"><div><b>'+h(l.date)+' · '+h(label(l.ticket))+'</b>'+
+        '<small>'+h(l.employee)+' · '+h(l.activity)+' · '+h(l.ticket.billing_code)+'</small>'+
+        '<p>'+h(l.description)+'</p></div><div>'+money(l.amount)+'<small>'+duration(l.minutes)+' × '+money(l.rate)+'/hr</small></div></div>').join('')+
+      '<p><strong>Total · '+money(doc.total)+'</strong></p>';
+  }
+  function printInvoice(doc) {
+    const page=window.open('','_blank');
+    if (!page) { $('finance-message').textContent='Allow pop-ups to print this invoice.'; return; }
+    page.opener=null;
+    page.document.write('<!doctype html><title>'+h(doc.number)+'</title><style>body{font:14px/1.5 system-ui;margin:6%}small{display:block} .mt-review-row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:12px 0;break-inside:avoid} .mt-review-row div:last-child{text-align:right;white-space:nowrap}p{overflow-wrap:anywhere}</style>'+invoiceBody(doc));
+    page.document.close();
+    page.print();
+  }
+  async function finance(issued) {
+    const month=$('finance-month').value;
+    if (!month) return;
+    const range=period(month);
+    const list=$('finance-list'), message=$('finance-message');
+    list.replaceChildren();
+    message.textContent='Loading…';
+    try {
+      const data=await queryDays('invoices',range);
+      if (month!==$('finance-month').value) return;
+      const groups=new Map();
+      for (const line of data.lines) {
+        const {company,client,currency,matter}=line;
+        const key=JSON.stringify([company,client,currency,matter]);
+        if (!groups.has(key)) groups.set(key,{company,client,currency,matter,lines:[],total:0});
+        const group=groups.get(key);
+        group.lines.push(line);
+
+      }
+      message.textContent=issued?'Issued '+issued.number+' · '+issued.issued.slice(0,10):'';
+      const docs=[];
+      for (const group of groups.values()) {
+        for (let i=0;i<group.lines.length;i+=1000) {
+          const lines=group.lines.slice(i,i+1000);
+          docs.push({...group,lines,total:lines.reduce((sum,line)=>sum+line.amount,0)});
+        }
+      }
+      docs.push(...data.invoices);
+      if (issued && !docs.some(d=>d.number===issued.number)) docs.unshift(issued);
+      if (!docs.length) list.textContent='No eligible hours or issued invoices for this month.';
+      for (const doc of docs) {
+        const card=document.createElement('section');
+        card.className='mt-day';
+        card.innerHTML=invoiceBody(doc);
+        const button=document.createElement('button');
+        button.className='btn-primary';
+        button.textContent=doc.number?'Print / Save PDF':'Issue invoice';
+        button.onclick=async ()=>{
+          if (doc.number) return printInvoice(doc);
+          if (!confirm('Issue a permanent invoice for '+doc.client+' · '+doc.currency+' '+(doc.total/100).toFixed(2)+'?')) return;
+          button.disabled=true;
+          try {
+            const saved=await sendTime({action:'issue',...range,keys:doc.lines.map(l=>l.key)});
+            await finance(saved);
+          } catch(err) {message.textContent=err.message;button.disabled=false;}
+        };
+        card.append(button);
+        list.append(card);
+      }
+    } catch(err) {message.textContent=err.message;}
+  }
+  $('time-invoices').onclick=()=>{
+    $('finance-month').value=date.slice(0,7);
+    $('time-finance').showModal();
+    finance();
+  };
+  $('finance-month').onchange=()=>finance();
+
+  return {draw:refreshDay,settings,loadSettings};
 })();

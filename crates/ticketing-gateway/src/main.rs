@@ -526,6 +526,24 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
 
     conn.execute_batch(
         r#"
+        CREATE TABLE IF NOT EXISTS desk_days (
+            id INTEGER PRIMARY KEY, email TEXT NOT NULL, work_date TEXT NOT NULL,
+            revision INTEGER NOT NULL, submitted INTEGER NOT NULL, snapshot TEXT NOT NULL,
+            UNIQUE(email,work_date)
+        );
+        CREATE INDEX IF NOT EXISTS desk_review ON desk_days(submitted,work_date);
+        CREATE TABLE IF NOT EXISTS desk_day_history (
+            day_id INTEGER NOT NULL, revision INTEGER NOT NULL, actor TEXT NOT NULL,
+            changed_at TEXT NOT NULL, action TEXT NOT NULL, snapshot TEXT NOT NULL,
+            PRIMARY KEY(day_id,revision)
+        );
+        CREATE TABLE IF NOT EXISTS desk_invoices (
+            id INTEGER PRIMARY KEY, issued_at TEXT NOT NULL, issuer TEXT NOT NULL, snapshot TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS desk_invoiced_lines (
+            day_id INTEGER NOT NULL, line INTEGER NOT NULL, invoice_id INTEGER NOT NULL,
+            PRIMARY KEY(day_id,line)
+        );
         CREATE TABLE IF NOT EXISTS billing_settings (
             id INTEGER PRIMARY KEY CHECK(id=1),
             revision INTEGER NOT NULL,
@@ -798,6 +816,7 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/it-tickets", get(list_it_tickets).post(create_it_ticket))
         .route("/api/it-templates", get(it_templates::list).post(it_templates::save))
         .route("/api/it-tickets/:it_ticket_id", patch(update_it_ticket))
+        .route("/api/time", get(billing::time::list).post(billing::time::change))
         .route("/api/billing/settings", get(billing::load).put(billing::save))
         .route("/api/billing/erpnext", get(billing::import))
         .route("/api/staff", post(create_staff_user))
