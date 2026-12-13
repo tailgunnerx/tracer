@@ -1047,7 +1047,11 @@
       }
     }
 
+    // Set only when the user confirms uploading a file the vault already holds.
+    let _exhAllowDuplicate = false;
+
     function openExhibitModal() {
+      _exhAllowDuplicate = false;
       $('exhibit-upload-form').reset();
       $('exh-upload-err').style.display = 'none';
       $('exh-modal-matter').textContent = `#${activeMatterCode}`;
@@ -1074,12 +1078,17 @@
         fd.append('title', $('exh-title').value.trim());
         fd.append('notes', $('exh-notes').value.trim());
         fd.append('file', fileInput.files[0]);
+        if (_exhAllowDuplicate) fd.append('allow_duplicate', 'true');
         const res = await fetch('/api/timeline/exhibits', {
           method: 'POST',
           headers: { Authorization: `Bearer ${getAuthToken()}` },
           body: fd,
         });
         const data = await res.json().catch(() => ({}));
+        if (res.status === 409 && data.duplicate) {
+          showDuplicateExhibitWarning(data.duplicate);
+          return;
+        }
         if (!res.ok) throw new Error(data.error || 'Upload failed');
         closeModal('exhibit-modal');
         await fetchMatterExhibits();
@@ -1094,6 +1103,39 @@
       }
     });
 
+    function showDuplicateExhibitWarning(dup) {
+      const errEl = $('exh-upload-err');
+      errEl.innerHTML = `
+        <div style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:10px 12px;">
+          <strong>This file is already in the vault</strong> as
+          <strong>${escHtml(dup.bates_label)}</strong> (${escHtml(dup.title)}).
+          Attach that exhibit to your events instead of uploading a second copy.
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+            <button type="button" class="btn btn-sm" id="exh-dup-use">Use existing exhibit</button>
+            <button type="button" class="btn btn-sm" id="exh-dup-anyway">Upload anyway</button>
+          </div>
+        </div>`;
+      errEl.style.display = 'block';
+      $('exh-dup-use').onclick = () => {
+        closeModal('exhibit-modal');
+        previewExhibit(dup.id);
+      };
+      $('exh-dup-anyway').onclick = () => {
+        _exhAllowDuplicate = true;
+        $('exhibit-upload-form').requestSubmit();
+      };
+    }
+
+    $('exh-file').addEventListener('change', () => {
+      _exhAllowDuplicate = false;
+      $('exh-upload-err').style.display = 'none';
+    });
+
+    async function exhibitFetchError(r) {
+      const data = await r.json().catch(() => ({}));
+      return new Error(data.error || `HTTP ${r.status}`);
+    }
+
     let exhibitPreviewSeq = 0;
     async function previewExhibit(exhibitId) {
       const exh = _matterExhibits.find((x) => x.id === exhibitId);
@@ -1101,7 +1143,7 @@
       const token = getAuthToken();
       const fileUrl = `/api/timeline/exhibits/${encodeURIComponent(activeMatterCode)}/${encodeURIComponent(exh.id)}/file?token=${encodeURIComponent(token)}`;
       $('preview-exh-title').textContent = `${exh.bates_label} — ${exh.title}`;
-      $('preview-exh-meta').textContent = `${exh.filename} (${formatBytes(exh.size_bytes)}) • Air-Gapped Timeline Exhibit Vault • Uploaded by ${exh.uploaded_by}`;
+      $('preview-exh-meta').textContent = `${exh.filename} (${formatBytes(exh.size_bytes)}) • Air-Gapped Timeline Exhibit Vault • Uploaded by ${exh.uploaded_by} • ${exh.sha256 ? `SHA-256 ${exh.sha256}` : 'No fingerprint (uploaded before fingerprinting)'}`;
       const dl = $('preview-exh-download');
       dl.href = fileUrl;
       dl.download = exh.filename;
@@ -1116,7 +1158,7 @@
         try {
           if (!window.TracerPdfViewer) throw new Error('the PDF viewer did not load; reload the page');
           const r = await fetch(fileUrl);
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          if (!r.ok) throw await exhibitFetchError(r);
           const buf = await r.arrayBuffer();
           if (seq !== exhibitPreviewSeq) return;
           await window.TracerPdfViewer.mount(body, buf, { height: '520px' });
@@ -1130,12 +1172,13 @@
         body.innerHTML = `<div style="padding:20px;color:#64748b;">Loading text exhibit...</div>`;
         try {
           const r = await fetch(fileUrl);
+          if (!r.ok) throw await exhibitFetchError(r);
           const txt = await r.text();
           if (seq !== exhibitPreviewSeq) return;
           body.innerHTML = `<pre style="margin:0;padding:18px;width:100%;max-height:520px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;color:#0f172a;background:#fff;white-space:pre-wrap;">${escHtml(txt)}</pre>`;
-        } catch {
+        } catch (err) {
           if (seq !== exhibitPreviewSeq) return;
-          body.innerHTML = `<div style="padding:24px;color:#dc2626;">Could not load exhibit preview. Use Download Copy above.</div>`;
+          body.innerHTML = `<div style="padding:24px;color:#dc2626;">Could not load exhibit preview: ${escHtml(err.message || String(err))}</div>`;
         }
       } else {
         body.innerHTML = `<div style="padding:36px;text-align:center;color:#475569;"><div style="font-weight:700;margin-bottom:6px;">${escHtml(exh.filename)}</div><div style="font-size:12.5px;margin-bottom:14px;">Inline preview is unavailable for this file type.</div><a href="${fileUrl}" download="${escHtml(exh.filename)}" class="btn btn-primary btn-sm" style="text-decoration:none;">Download Exhibit File</a></div>`;
@@ -1472,6 +1515,7 @@
             <td>
               <div style="font-weight:600;color:#0f172a;">${escHtml(exh.title)}</div>
               <div style="font-size:11.5px;color:#64748b;">${escHtml(exh.filename)} (${formatBytes(exh.size_bytes)})</div>
+              <div style="font-size:11px;color:#64748b;font-family:ui-monospace,Consolas,monospace;" title="${escHtml(exh.sha256 || '')}">${exh.sha256 ? `SHA-256 ${escHtml(exh.sha256.slice(0, 16))}…` : 'No fingerprint (uploaded before fingerprinting)'}</div>
               ${exh.notes ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;">${escHtml(exh.notes)}</div>` : ''}
             </td>
             <td><span class="badge badge-tag">${linked.length} Fact${linked.length === 1 ? '' : 's'}</span></td>

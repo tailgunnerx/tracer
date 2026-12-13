@@ -2494,6 +2494,58 @@ mod tests {
         assert_eq!(me(build_discovery_router(state, None)).await, StatusCode::UNAUTHORIZED);
     }
 
+    fn tl_record(id: &str, stored: &str, sha256: Option<String>) -> TimelineExhibitRecord {
+        TimelineExhibitRecord {
+            id: id.into(),
+            matter_code: "M1".into(),
+            bates_label: format!("{id}-LABEL"),
+            title: format!("{id} title"),
+            notes: String::new(),
+            filename: stored.into(),
+            stored_filename: stored.into(),
+            content_type: "application/pdf".into(),
+            size_bytes: 0,
+            uploaded_by: "a@b.test".into(),
+            uploaded_at: String::new(),
+            sha256,
+        }
+    }
+
+    #[test]
+    fn timeline_duplicate_found_by_recorded_fingerprint_and_by_legacy_file() {
+        let dir = std::env::temp_dir().join(format!("tracer-tl-dup-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("old.pdf"), b"legacy exhibit").unwrap();
+        let records = vec![
+            tl_record("EXH-NEW", "new.pdf", Some(sha256_hex(b"fingerprinted exhibit"))),
+            tl_record("EXH-OLD", "old.pdf", None),
+        ];
+        assert_eq!(
+            find_duplicate_exhibit(&dir, &records, &sha256_hex(b"fingerprinted exhibit")).map(|r| r.id.as_str()),
+            Some("EXH-NEW")
+        );
+        assert_eq!(
+            find_duplicate_exhibit(&dir, &records, &sha256_hex(b"legacy exhibit")).map(|r| r.id.as_str()),
+            Some("EXH-OLD")
+        );
+        assert!(find_duplicate_exhibit(&dir, &records, &sha256_hex(b"something else")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn timeline_manifest_without_fingerprints_still_loads() {
+        let dir = std::env::temp_dir().join(format!("tracer-tl-legacy-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut legacy = serde_json::to_value(vec![tl_record("EXH-OLD", "old.pdf", None)]).unwrap();
+        assert!(legacy[0].get("sha256").is_none());
+        legacy[0].as_object_mut().unwrap().remove("sha256");
+        std::fs::write(dir.join("manifest.json"), legacy.to_string()).unwrap();
+        let loaded = read_tl_manifest(&dir);
+        assert_eq!(loaded.len(), 1);
+        assert!(loaded[0].sha256.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn matter_input(name: &str) -> CreateMatterInput {
         CreateMatterInput {
             name: name.into(),
@@ -2957,6 +3009,10 @@ struct TimelineExhibitRecord {
     size_bytes: u64,
     uploaded_by: String,
     uploaded_at: String,
+    /// SHA-256 of the file as received at upload. Exhibits uploaded before
+    /// fingerprinting existed have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sha256: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3010,6 +3066,27 @@ fn write_tl_manifest(
     let manifest_path = matter_dir.join("manifest.json");
     let body = serde_json::to_string_pretty(records).map_err(|e| e.to_string())?;
     std::fs::write(&manifest_path, body).map_err(|e| e.to_string())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    format!("{:x}", sha2::Sha256::digest(bytes))
+}
+
+/// Finds an exhibit in this matter's vault with the same contents. Exhibits
+/// recorded with a fingerprint are compared by it; older ones are hashed from
+/// the stored file so they are still caught.
+fn find_duplicate_exhibit<'a>(
+    matter_dir: &std::path::Path,
+    records: &'a [TimelineExhibitRecord],
+    sha256: &str,
+) -> Option<&'a TimelineExhibitRecord> {
+    records.iter().find(|r| match &r.sha256 {
+        Some(h) => h.eq_ignore_ascii_case(sha256),
+        None => std::fs::read(matter_dir.join(&r.stored_filename))
+            .map(|b| sha256_hex(&b) == sha256)
+            .unwrap_or(false),
+    })
 }
 
 fn guess_exhibit_mime(filename: &str) -> &'static str {
@@ -3075,6 +3152,7 @@ async fn upload_timeline_exhibit(
     let mut notes = String::new();
     let mut orig_filename = String::new();
     let mut file_bytes: Vec<u8> = Vec::new();
+    let mut allow_duplicate = false;
 
     while let Ok(Some(field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
@@ -3090,6 +3168,7 @@ async fn upload_timeline_exhibit(
                 "bates_label" => bates_label = txt.trim().to_string(),
                 "title" => title = txt.trim().to_string(),
                 "notes" => notes = txt.trim().to_string(),
+                "allow_duplicate" => allow_duplicate = txt.trim() == "true",
                 _ => {}
             }
         }
@@ -3116,9 +3195,31 @@ async fn upload_timeline_exhibit(
         let s = sanitize_tl_segment(&orig_filename);
         if s.is_empty() { "exhibit.bin".to_string() } else { s }
     };
+    let file_sha256 = sha256_hex(&file_bytes);
+    let matter_dir = state.timeline_exhibits_dir.join(&safe_matter);
+    if !allow_duplicate {
+        let existing = read_tl_manifest(&matter_dir);
+        if let Some(dup) = find_duplicate_exhibit(&matter_dir, &existing, &file_sha256) {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "error": format!(
+                        "This file is already in the vault as {} ({}).",
+                        dup.bates_label, dup.title
+                    ),
+                    "duplicate": {
+                        "id": dup.id,
+                        "bates_label": dup.bates_label,
+                        "title": dup.title,
+                    },
+                    "sha256": file_sha256,
+                })),
+            )
+                .into_response();
+        }
+    }
     let exhibit_id = format!("EXH-{}", &uuid::Uuid::new_v4().to_string()[..8].to_uppercase());
     let stored_filename = format!("{exhibit_id}_{safe_name}");
-    let matter_dir = state.timeline_exhibits_dir.join(&safe_matter);
     if let Err(e) = std::fs::create_dir_all(&matter_dir) {
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Storage error: {e}"));
     }
@@ -3138,6 +3239,7 @@ async fn upload_timeline_exhibit(
         size_bytes: file_bytes.len() as u64,
         uploaded_by: claims.email,
         uploaded_at: chrono::Utc::now().to_rfc3339(),
+        sha256: Some(file_sha256),
     };
 
     let mut records = read_tl_manifest(&matter_dir);
@@ -3180,6 +3282,14 @@ async fn get_timeline_exhibit_file(
         Ok(b) => b,
         Err(_) => return json_error(StatusCode::NOT_FOUND, "Exhibit file missing from vault"),
     };
+    if let Some(expected) = &rec.sha256 {
+        if !sha256_hex(&bytes).eq_ignore_ascii_case(expected) {
+            return json_error(
+                StatusCode::CONFLICT,
+                "This exhibit no longer matches the fingerprint recorded at upload, so it was not opened.",
+            );
+        }
+    }
     let safe_disp = sanitize_tl_segment(&rec.filename);
     (
         StatusCode::OK,
