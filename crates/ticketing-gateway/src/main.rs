@@ -87,6 +87,12 @@ pub struct Ticket {
     pub source_sha256: String,
     pub billing_code: String,
     pub sec_checklist_json: String,
+    #[serde(default)]
+    pub ingest_checks: Vec<String>,
+    #[serde(default)]
+    pub qc_checks: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_close: Option<bool>,
     pub conversion_required: bool,
     pub media_type: String,
     pub conversion_stage: String,
@@ -94,6 +100,11 @@ pub struct Ticket {
     pub pages_scanned: i64,
     pub images_created: i64,
     pub conversion_tech: String,
+    pub phase_status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_update_phase: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_approve: Option<bool>,
     pub phase_intake_by: Option<String>,
     pub phase_intake_at: Option<String>,
     pub phase_cpuboss_by: Option<String>,
@@ -263,6 +274,7 @@ pub struct EmployeeActivityRow {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TicketComment {
+    pub phase: Option<String>,
     pub comment_id: i64,
     pub ticket_id: String,
     pub author_email: String,
@@ -381,7 +393,6 @@ struct UpdateTicketRequest {
     due_date: Option<String>,
     assignee_email: Option<String>,
     approve: Option<bool>,
-    sec_checklist_json: Option<String>,
     conversion_required: Option<bool>,
     media_type: Option<String>,
     conversion_stage: Option<String>,
@@ -390,6 +401,7 @@ struct UpdateTicketRequest {
     images_created: Option<i64>,
     conversion_tech: Option<String>,
     complete_phase: Option<String>,
+    phase_status: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -420,6 +432,7 @@ struct UpdateSowRequest {
 
 #[derive(Debug, Deserialize)]
 struct CreateCommentRequest {
+    phase: Option<String>,
     body: String,
 }
 
@@ -435,14 +448,34 @@ struct DirectoryEntry {
     can_edit_it_access: bool,
 }
 
-const DEFAULT_SEC_CHECKLIST: &str = r#"[
-  {"id":"dat","label":"Concordance .DAT delimiters verified (ASCII 020/254, UTF-8)","done":false},
-  {"id":"opt","label":"Opticon .OPT image cross-reference & page count parity confirmed","done":false},
-  {"id":"tiff","label":"300 DPI Group IV TIFFs with Bates & Confidentiality burn-in verified","done":false},
-  {"id":"native","label":"Native file links & extracted text paths validated","done":false},
-  {"id":"priv","label":"Privilege Log reconciled — zero unredacted privileged docs in export","done":false},
-  {"id":"fips","label":"FIPS 140-2/3 AES-256 encrypted delivery media + SHA-256 manifest staged","done":false}
-]"#;
+fn ingest_checks() -> Vec<String> {
+    [
+        "Match the source location, matter and custodians to Intake.",
+        "Confirm file types, date range and time zone.",
+        "Check deduplication and system file exclusions.",
+        "Verify OCR, hidden content and exception handling.",
+    ].map(String::from).into()
+}
+
+fn qc_checks(category: &str) -> Vec<String> {
+    let checks: &[&str] = if category == "Production Export" {
+        &[
+            "Check DAT delimiters, UTF-8 encoding and OPT page counts.",
+            "Verify image resolution, Bates numbers and confidentiality markings.",
+            "Test native file links and extracted text paths.",
+            "Reconcile the privilege log and check for unredacted privileged documents.",
+            "Verify delivery encryption and the SHA-256 manifest.",
+        ]
+    } else {
+        &[
+            "Reconcile source and loaded document counts.",
+            "Spot-check custodians, metadata, dates and extracted text.",
+            "Verify OCR, document families, attachments and duplicates.",
+            "Review exceptions and record unresolved issues in the notes.",
+        ]
+    };
+    checks.iter().map(|s| (*s).to_owned()).collect()
+}
 
 fn hash_password(password: &str) -> Result<String> {
     let salt = SaltString::generate(&mut OsRng);
@@ -717,6 +750,8 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         "ALTER TABLE tickets ADD COLUMN phase_qa_at TEXT",
         "ALTER TABLE tickets ADD COLUMN phase_coord_by TEXT",
         "ALTER TABLE tickets ADD COLUMN phase_coord_at TEXT",
+        "ALTER TABLE ticket_comments ADD COLUMN phase TEXT",
+        "ALTER TABLE tickets ADD COLUMN phase_status TEXT NOT NULL DEFAULT 'Not started'",
         "ALTER TABLE operational_receipts ADD COLUMN documents_denisted INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE operational_receipts ADD COLUMN raw_bytes INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE operational_receipts ADD COLUMN expanded_bytes INTEGER NOT NULL DEFAULT 0",
@@ -1040,6 +1075,9 @@ fn map_ticket_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Ticket> {
         source_sha256: r.get(17)?,
         billing_code: r.get(18)?,
         sec_checklist_json: r.get(19)?,
+        ingest_checks: ingest_checks(),
+        qc_checks: qc_checks(&r.get::<_, String>(3)?),
+        can_close: None,
         conversion_required: r.get::<_, i64>(20)? != 0,
         media_type: r.get(21)?,
         conversion_stage: r.get(22)?,
@@ -1047,6 +1085,9 @@ fn map_ticket_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Ticket> {
         pages_scanned: r.get(24)?,
         images_created: r.get(25)?,
         conversion_tech: r.get(26)?,
+        phase_status: r.get(40)?,
+        can_update_phase: None,
+        can_approve: None,
         phase_intake_by: r.get(27)?,
         phase_intake_at: r.get(28)?,
         phase_cpuboss_by: r.get(29)?,
@@ -1063,11 +1104,54 @@ fn map_ticket_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Ticket> {
     })
 }
 
-async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = extract_desk_claims(&headers, &state) {
-        return resp;
+// Submission populates phase_intake_by. The existing verification record
+// marks Intake complete. Coordinator release happens at ticket closure.
+const PHASES: [(&str, &str); 3] = [
+    ("cpuboss", "Intake"),
+    ("execution", "Ingest"),
+    ("qa", "QC"),
+];
+
+fn current_phase(completed: [bool; 3]) -> Option<usize> {
+    completed.iter().position(|done| !done)
+}
+
+// Staff titles are assigned by an administrator. Recheck the current grant
+// and role so a prior login cannot retain a revoked workflow permission.
+struct WorkflowAccess {
+    admin: bool,
+    role: String,
+}
+
+impl WorkflowAccess {
+    fn load(conn: &Connection, claims: &Claims) -> Self {
+        let role = conn.query_row("SELECT role FROM staff_users WHERE email = ?1",
+            [&claims.email], |r| r.get::<_, String>(0)).unwrap_or_default();
+        let active = role == claims.role && has_current_scope(conn, claims, Scope::TicketsWrite);
+        Self {
+            admin: active && has_current_scope(conn, claims, Scope::AdminAll),
+            role: if active { role.trim().to_ascii_lowercase() } else { String::new() },
+        }
     }
+
+    fn allows(&self, key: &str, pending: bool) -> bool {
+        if pending && key == "execution" { return false; }
+        self.admin || matches!((key, self.role.as_str()),
+            ("cpuboss", "cpu ticket maker" | "cpu supervisor") |
+            ("execution", "ediscovery specialist" | "ediscovery specialist #1" | "discovery production lead") |
+            ("qa", "qa specialist" | "ediscovery specialist #2 (qa)") |
+            ("coord", "project coordinator" | "operations manager") |
+            ("approve", "qa specialist" | "ediscovery specialist #2 (qa)" | "lead counsel"))
+    }
+}
+
+async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Response {
+    let claims = match extract_desk_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let access = WorkflowAccess::load(&conn, &claims);
     let mut stmt = match conn.prepare(
         r#"SELECT t.ticket_id, t.matter_code, t.title, t.category, t.description, t.status,
                   t.priority, t.due_date, t.requester_email, t.assignee_email,
@@ -1081,7 +1165,7 @@ async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Res
                   t.phase_qa_by, t.phase_qa_at, t.phase_coord_by, t.phase_coord_at,
                   (SELECT COUNT(*) FROM operational_receipts r
                    WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id) AS receipt_count,
-                  t.created_at, t.updated_at
+                  t.created_at, t.updated_at, t.phase_status
            FROM tickets t
            ORDER BY t.ticket_id DESC"#,
     ) {
@@ -1089,7 +1173,19 @@ async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Res
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
     let rows = stmt
-        .query_map([], map_ticket_row)
+        .query_map([], |row| {
+            let mut t = map_ticket_row(row)?;
+            let phase = current_phase([t.phase_cpuboss_by.is_some(),
+                t.phase_execution_by.is_some(), t.phase_qa_by.is_some()]);
+            t.can_close = Some(t.status != "Closed" && phase.is_none() && access.allows("coord", false));
+            let pending = t.approval_status == "Pending Approval";
+            if phase.is_none() { t.phase_status = "Completed".into(); }
+            t.can_update_phase = Some(t.status != "Closed" &&
+                phase.is_some_and(|i| access.allows(PHASES[i].0, pending)));
+            t.can_approve = Some(t.status != "Closed" && pending && access.allows("approve", pending)
+                && !claims.email.eq_ignore_ascii_case(&t.requester_email));
+            Ok(t)
+        })
         .and_then(|m| m.collect::<std::result::Result<Vec<_>, _>>());
 
     match rows {
@@ -1134,11 +1230,7 @@ async fn create_ticket(
     } else {
         "Not Required".to_string()
     };
-    let checklist = if req.category == "Production Export" {
-        DEFAULT_SEC_CHECKLIST.to_string()
-    } else {
-        "[]".to_string()
-    };
+    let checks = qc_checks(&req.category);
     let carrier_tracking = req.carrier_tracking.unwrap_or_default();
     let evidence_seal_no = req.evidence_seal_no.unwrap_or_default();
     let media_serial_no = req.media_serial_no.unwrap_or_default();
@@ -1183,7 +1275,7 @@ async fn create_ticket(
             hsm_key_ref,
             source_sha256,
             billing_code,
-            checklist,
+            "[]",
             if conversion_required { 1 } else { 0 },
             media_type,
             conversion_stage,
@@ -1229,7 +1321,10 @@ async fn create_ticket(
                     hsm_key_ref,
                     source_sha256,
                     billing_code,
-                    sec_checklist_json: checklist,
+                    sec_checklist_json: "[]".into(),
+                    ingest_checks: ingest_checks(),
+                    qc_checks: checks,
+                    can_close: None,
                     conversion_required,
                     media_type,
                     conversion_stage,
@@ -1237,6 +1332,9 @@ async fn create_ticket(
                     pages_scanned,
                     images_created,
                     conversion_tech,
+                    phase_status: "Not started".into(),
+                    can_update_phase: None,
+                    can_approve: None,
                     phase_intake_by: Some(claims.email),
                     phase_intake_at: Some(now.clone()),
                     phase_cpuboss_by: None,
@@ -1258,6 +1356,79 @@ async fn create_ticket(
     }
 }
 
+fn update_workflow(conn: &Connection, claims: &Claims, id: &str, matter: &str,
+    req: &UpdateTicketRequest, now: &str) -> Response {
+    let access = WorkflowAccess::load(conn, claims);
+    let Ok(tx) = conn.unchecked_transaction() else {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Cannot begin workflow update");
+    };
+    let Ok((phase, status, previous, pending, requester)) = tx.query_row(
+        "SELECT phase_cpuboss_by IS NOT NULL, phase_execution_by IS NOT NULL, phase_qa_by IS NOT NULL,
+         status, phase_status, approval_status = 'Pending Approval', requester_email
+         FROM tickets WHERE ticket_id = ?1", [id], |r| Ok((
+            current_phase([r.get(0)?, r.get(1)?, r.get(2)?]),
+            r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, bool>(5)?, r.get::<_, String>(6)?
+         ))) else {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Cannot load workflow");
+    };
+    if status == "Closed" {
+        return json_error(StatusCode::CONFLICT, "Ticket is closed");
+    }
+    let (result, action, note) = if req.approve == Some(true) {
+        if !pending || req.complete_phase.is_some() || req.phase_status.is_some() {
+            return json_error(StatusCode::CONFLICT, "Approval must be a separate pending action");
+        }
+        if !access.allows("approve", pending) || claims.email.eq_ignore_ascii_case(&requester) {
+            return json_error(StatusCode::FORBIDDEN, "Approval requires a different authorized reviewer");
+        }
+        (tx.execute("UPDATE tickets SET approval_status='Approved', approved_by=?1, approved_at=?2,
+            updated_at=?2 WHERE ticket_id=?3", params![claims.email, now, id]),
+            "QC_APPROVED".to_string(), "QC approval granted".to_string())
+    } else {
+        let Some(index) = phase else {
+            return json_error(StatusCode::CONFLICT, "Workflow already complete");
+        };
+        let (key, label) = PHASES[index];
+        if req.complete_phase.as_deref() != Some(key) {
+            return json_error(StatusCode::CONFLICT, "Stage changed. Refresh the ticket.");
+        }
+        if !access.allows(key, pending) {
+            return json_error(StatusCode::FORBIDDEN, "This stage is locked or requires a different role");
+        }
+        // Existing clients send only complete_phase for a single completion.
+        let next = req.phase_status.as_deref().unwrap_or("Completed");
+        if !matches!(next, "Not started" | "In progress" | "Completed") {
+            return json_error(StatusCode::BAD_REQUEST, "Invalid stage status");
+        }
+        if previous == next {
+            return Json(serde_json::json!({"ticket_id": id})).into_response();
+        }
+        let (result, action) = if next == "Completed" {
+            // Only keys from PHASES can be interpolated into column names.
+            let sql = format!("UPDATE tickets SET phase_{key}_by=?1, phase_{key}_at=?2,
+                phase_status=?3, status='In Progress', updated_at=?2 WHERE ticket_id=?4");
+            let last = index == PHASES.len() - 1;
+            (tx.execute(&sql, params![claims.email, now, if last { "Completed" } else { "Not started" }, id]),
+                format!("PHASE_{}_SIGNED", key.to_ascii_uppercase()))
+        } else {
+            (tx.execute("UPDATE tickets SET phase_status=?1, updated_at=?2,
+                status=CASE WHEN ?1='In progress' THEN 'In Progress' ELSE status END WHERE ticket_id=?3",
+                params![next, now, id]), "PHASE_STATUS_CHANGED".to_string())
+        };
+        (result, action, format!("{label} changed from {previous} to {next}"))
+    };
+    if !matches!(result, Ok(1)) || tx.execute(
+        "INSERT INTO ticket_comments (ticket_id,author_email,author_name,body,created_at) VALUES (?1,?2,?3,?4,?5)",
+        params![id, claims.email, claims.display_name, note, now]).is_err() {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save stage update");
+    }
+    log_activity(&tx, &claims.email, &claims.display_name, &claims.role, &action, Some(id), Some(matter), &note);
+    if tx.commit().is_err() {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not commit stage update");
+    }
+    Json(serde_json::json!({"ticket_id":id,"updated_at":now})).into_response()
+}
+
 async fn update_ticket(
     State(state): State<DeskState>,
     headers: HeaderMap,
@@ -1274,36 +1445,41 @@ async fn update_ticket(
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
 
-    let meta: Option<(String, String, Option<String>, Option<String>)> = conn
-        .query_row(
-            "SELECT matter_code, category, phase_qa_by, phase_coord_by FROM tickets WHERE ticket_id = ?1",
-            params![ticket_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()
-        .unwrap_or(None);
-
-    let Some((matter_code, category, qa_by, coord_by)) = meta else {
+    let Ok((matter_code, ready)) = conn.query_row(
+        "SELECT matter_code, phase_cpuboss_by IS NOT NULL AND phase_execution_by IS NOT NULL
+         AND phase_qa_by IS NOT NULL FROM tickets WHERE ticket_id = ?1", [&ticket_id],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))) else {
         return json_error(StatusCode::NOT_FOUND, "Ticket not found");
     };
+
+    if req.complete_phase.is_some() || req.phase_status.is_some() || req.approve == Some(true) {
+        return update_workflow(&conn, &claims, &ticket_id, &matter_code, &req, &now);
+    }
 
     if let Some(ref st) = req.status {
         if !matches!(st.as_str(), "Open" | "In Progress" | "Closed") {
             return json_error(StatusCode::BAD_REQUEST, "Invalid ticket status");
         }
-        if st == "Closed"
-            && matches!(category.as_str(), "Ingestion" | "Metadata Overlay" | "Production Export")
-            && (qa_by.is_none() || coord_by.is_none())
-        {
-            return json_error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "QA Gate: Cannot close ticket until Specialist QA (@disco2) and Coordinator Final Sign-Off (@coord1) are completed.",
-            );
+        if st == "Closed" {
+            if !ready {
+                return json_error(StatusCode::UNPROCESSABLE_ENTITY, "Complete Intake, Ingest and QC before closing");
+            }
+            if !WorkflowAccess::load(&conn, &claims).allows("coord", false) {
+                return json_error(StatusCode::FORBIDDEN, "Only a coordinator, operations manager or admin can close");
+            }
         }
-        let _ = conn.execute(
-            "UPDATE tickets SET status = ?1, updated_at = ?2 WHERE ticket_id = ?3",
-            params![st, now, ticket_id],
+        let result = conn.execute(
+            "UPDATE tickets SET status=?1, updated_at=?2,
+             phase_coord_by=CASE WHEN ?1='Closed' THEN ?4 ELSE phase_coord_by END,
+             phase_coord_at=CASE WHEN ?1='Closed' THEN ?2 ELSE phase_coord_at END
+             WHERE ticket_id=?3 AND status<>?1",
+            params![st, now, ticket_id, claims.email],
         );
+        match result {
+            Ok(0) => return json_error(StatusCode::CONFLICT, "Ticket already has this status"),
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save ticket status"),
+            _ => {}
+        }
         if st == "Closed" {
             log_activity(
                 &conn,
@@ -1313,7 +1489,7 @@ async fn update_ticket(
                 "TICKET_CLOSED",
                 Some(&ticket_id),
                 Some(&matter_code),
-                &format!("Closed {} after full QA & Coordinator sign-off", ticket_id),
+                &format!("Closed {} after QC", ticket_id),
             );
         }
     }
@@ -1401,87 +1577,6 @@ async fn update_ticket(
             ),
         );
     }
-    if let Some(ref phase) = req.complete_phase {
-        let (col_by, col_at, action_type, label) = match phase.as_str() {
-            "cpuboss" => (
-                "phase_cpuboss_by",
-                "phase_cpuboss_at",
-                "PHASE_CPUBOSS_SIGNED",
-                "CPU Supervisor Verification (@cpuboss)",
-            ),
-            "execution" => (
-                "phase_execution_by",
-                "phase_execution_at",
-                "PHASE_EXECUTION_SIGNED",
-                "Specialist Execution / Imaging (@disco1 / @john)",
-            ),
-            "qa" => (
-                "phase_qa_by",
-                "phase_qa_at",
-                "PHASE_QA_SIGNED",
-                "Specialist QA Check (@disco2)",
-            ),
-            "coord" => (
-                "phase_coord_by",
-                "phase_coord_at",
-                "PHASE_COORD_SIGNED",
-                "Project Coordinator Final Sign-Off (@coord1)",
-            ),
-            _ => return json_error(StatusCode::BAD_REQUEST, "Unknown phase (expected cpuboss, execution, qa, or coord)"),
-        };
-        let sql = format!(
-            "UPDATE tickets SET {col_by} = ?1, {col_at} = ?2, status = CASE WHEN status = 'Open' THEN 'In Progress' ELSE status END, updated_at = ?2 WHERE ticket_id = ?3"
-        );
-        let _ = conn.execute(&sql, params![claims.email, now, ticket_id]);
-        let note = format!("{} signed off by {} ({}) at {} UTC.", label, claims.display_name, claims.email, now);
-        let _ = conn.execute(
-            "INSERT INTO ticket_comments (ticket_id, author_email, author_name, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![ticket_id, claims.email, claims.display_name, note, now],
-        );
-        log_activity(
-            &conn,
-            &claims.email,
-            &claims.display_name,
-            &claims.role,
-            action_type,
-            Some(&ticket_id),
-            Some(&matter_code),
-            &format!("Signed off {} on {}", label, ticket_id),
-        );
-    }
-    if req.approve == Some(true) {
-        let _ = conn.execute(
-            "UPDATE tickets SET approval_status = 'Approved', approved_by = ?1, approved_at = ?2, updated_at = ?2 WHERE ticket_id = ?3",
-            params![claims.email, now, ticket_id],
-        );
-        let _ = conn.execute(
-            "INSERT INTO ticket_comments (ticket_id, author_email, author_name, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                ticket_id,
-                claims.email,
-                claims.display_name,
-                format!("QC / Lead Counsel Approval Gate signed off by {} ({}) at {} UTC.", claims.display_name, claims.email, now),
-                now
-            ],
-        );
-        log_activity(
-            &conn,
-            &claims.email,
-            &claims.display_name,
-            &claims.role,
-            "PHASE_QA_SIGNED",
-            Some(&ticket_id),
-            Some(&matter_code),
-            &format!("Approved QC Gate on {}", ticket_id),
-        );
-    }
-    if let Some(ref chk) = req.sec_checklist_json {
-        let _ = conn.execute(
-            "UPDATE tickets SET sec_checklist_json = ?1, updated_at = ?2 WHERE ticket_id = ?3",
-            params![chk, now, ticket_id],
-        );
-    }
-
     Json(serde_json::json!({ "ticket_id": ticket_id, "updated_at": now })).into_response()
 }
 
@@ -1508,7 +1603,7 @@ async fn export_ticket_audit(
                       t.phase_qa_by, t.phase_qa_at, t.phase_coord_by, t.phase_coord_at,
                       (SELECT COUNT(*) FROM operational_receipts r
                        WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id),
-                      t.created_at, t.updated_at
+                      t.created_at, t.updated_at, t.phase_status
                FROM tickets t WHERE t.ticket_id = ?1"#,
             params![ticket_id],
             map_ticket_row,
@@ -1521,10 +1616,11 @@ async fn export_ticket_audit(
     };
 
     let comments: Vec<TicketComment> = conn
-        .prepare("SELECT comment_id, ticket_id, author_email, author_name, body, created_at FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC")
+        .prepare("SELECT comment_id, ticket_id, author_email, author_name, body, created_at, phase FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC")
         .and_then(|mut s| {
             s.query_map(params![ticket_id], |r| {
                 Ok(TicketComment {
+                    phase: r.get(6)?,
                     comment_id: r.get(0)?,
                     ticket_id: r.get(1)?,
                     author_email: r.get(2)?,
@@ -1603,7 +1699,7 @@ async fn list_comments(
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
-        "SELECT comment_id, ticket_id, author_email, author_name, body, created_at FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC",
+        "SELECT comment_id, ticket_id, author_email, author_name, body, created_at, phase FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC",
     ) {
         Ok(s) => s,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -1611,6 +1707,7 @@ async fn list_comments(
     let rows = stmt
         .query_map(params![ticket_id], |r| {
             Ok(TicketComment {
+                phase: r.get(6)?,
                 comment_id: r.get(0)?,
                 ticket_id: r.get(1)?,
                 author_email: r.get(2)?,
@@ -1638,10 +1735,21 @@ async fn create_comment(
         Err(resp) => return resp,
     };
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    if !has_current_scope(&conn, &claims, Scope::TicketsWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Ticket write access required to add notes");
+    }
+    if req.phase.as_deref().is_some_and(|phase| !PHASES.iter().any(|(key, _)| *key == phase)) {
+        return json_error(StatusCode::BAD_REQUEST, "Unknown ticket stage");
+    }
+    let body = req.body.trim().to_owned();
+    if body.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "Enter a note first");
+    }
     let now = Utc::now().to_rfc3339();
     match conn.execute(
-        "INSERT INTO ticket_comments (ticket_id, author_email, author_name, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![ticket_id, claims.email, claims.display_name, req.body, now],
+        "INSERT INTO ticket_comments (ticket_id, author_email, author_name, body, created_at, phase)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![ticket_id, claims.email, claims.display_name, body, now, req.phase],
     ) {
         Ok(_) => {
             let id = conn.last_insert_rowid();
@@ -1649,10 +1757,11 @@ async fn create_comment(
                 StatusCode::CREATED,
                 Json(TicketComment {
                     comment_id: id,
+                    phase: req.phase,
                     ticket_id,
                     author_email: claims.email,
                     author_name: claims.display_name,
-                    body: req.body,
+                    body,
                     created_at: now,
                 }),
             )
@@ -2969,6 +3078,88 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn stage_handoff_is_ordered_and_permission_checked() {
+        let dir = std::env::temp_dir().join(format!("desk-stages-{}", uuid::Uuid::new_v4()));
+        let conn = init_desk_db(&dir).unwrap();
+        conn.execute_batch("INSERT INTO matters(matter_code,name,client,created_at) VALUES('M','Test','Client','');
+            INSERT INTO tickets(ticket_id,matter_code,title,category,description,requester_email,
+            assignee_email,created_at,updated_at,phase_intake_by)
+            VALUES('T','M','Test','Ingestion','','requester','analyst','','','maker');").unwrap();
+        let login = |name: &str, role: &str| {
+            conn.execute("INSERT INTO staff_users(email,display_name,role,password_hash,scopes_json,created_at)
+                VALUES(?1,?1,?2,'',?3,'')", params![name, role, r#"["tickets:read","tickets:write"]"#]).unwrap();
+            let token = sign_jwt("test-secret", name, name, role, vec![Scope::TicketsRead, Scope::TicketsWrite],
+                GatewayKind::Desk, 1).unwrap();
+            let mut h = HeaderMap::new();
+            h.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+            h
+        };
+        let maker = login("maker", "CPU Ticket Maker");
+        let coordinator = login("coordinator", "Project Coordinator");
+        let analyst = login("analyst", "eDiscovery Specialist");
+        let qa = login("qa", "QA Specialist");
+        let state = DeskState::new(conn, "test-secret".into(), "test-service".into());
+        let change = |headers: &HeaderMap, phase: &str, status: &str| {
+            let req = serde_json::from_value(serde_json::json!({
+                "complete_phase":phase,"phase_status":status
+            })).unwrap();
+            update_ticket(State(state.clone()), headers.clone(), AxumPath("T".into()), Json(req))
+        };
+        async fn read(s: &DeskState, h: &HeaderMap) -> Ticket {
+            let res = list_tickets(State(s.clone()), h.clone()).await;
+            let body = axum::body::to_bytes(res.into_body(), 65536).await.unwrap();
+            serde_json::from_slice::<Vec<Ticket>>(&body).unwrap().remove(0)
+        }
+        let patch = |headers: &HeaderMap, body: serde_json::Value| {
+            update_ticket(State(state.clone()), headers.clone(), AxumPath("T".into()),
+                Json(serde_json::from_value(body).unwrap()))
+        };
+        assert_eq!(read(&state, &maker).await.can_update_phase, Some(true));
+        assert_eq!(change(&maker, "cpuboss", "Completed").await.status(), StatusCode::OK);
+        let post = |phase: &str, body: &str| {
+            create_comment(State(state.clone()), analyst.clone(), AxumPath("T".into()),
+                Json(CreateCommentRequest { phase: Some(phase.into()), body: body.into() }))
+        };
+        assert_eq!(post("invalid", "Test").await.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(post("qa", "  ").await.status(), StatusCode::BAD_REQUEST);
+        for (phase, name) in PHASES {
+            assert_eq!(post(phase, name).await.status(), StatusCode::CREATED);
+        }
+        let res = list_comments(State(state.clone()), qa.clone(), AxumPath("T".into())).await;
+        let bytes = axum::body::to_bytes(res.into_body(), 65536).await.unwrap();
+        let comments: Vec<TicketComment> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(comments.len(), 4);
+        assert!(comments[0].phase.is_none());
+        for (note, (phase, name)) in comments[1..].iter().zip(PHASES) {
+            assert_eq!(note.phase.as_deref(), Some(phase));
+            assert_eq!(note.author_email, "analyst");
+            assert_eq!(note.body, name);
+        }
+        let close = serde_json::json!({"status":"Closed"});
+        assert_eq!(patch(&coordinator, close.clone()).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(change(&qa, "qa", "Completed").await.status(), StatusCode::CONFLICT);
+        assert_eq!(change(&qa, "execution", "Completed").await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(change(&analyst, "execution", "In progress").await.status(), StatusCode::OK);
+        assert_eq!(read(&state, &qa).await.phase_status, "In progress");
+        assert_eq!(change(&analyst, "execution", "Completed").await.status(), StatusCode::OK);
+        assert_eq!(change(&analyst, "execution", "Completed").await.status(), StatusCode::CONFLICT);
+        assert_eq!(read(&state, &analyst).await.can_update_phase, Some(false));
+        let ticket = read(&state, &qa).await;
+        assert_eq!(ticket.phase_status, "Not started");
+        assert_eq!(ticket.phase_execution_by.as_deref(), Some("analyst"));
+        assert_eq!(ticket.can_update_phase, Some(true));
+        assert_eq!(change(&qa, "qa", "In progress").await.status(), StatusCode::OK);
+        assert!(!ticket.ingest_checks.is_empty() && !ticket.qc_checks.is_empty());
+        assert_eq!(change(&qa, "qa", "Completed").await.status(), StatusCode::OK);
+        assert_eq!(read(&state, &coordinator).await.can_close, Some(true));
+        assert_eq!(patch(&qa, close.clone()).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(patch(&coordinator, close).await.status(), StatusCode::OK);
+        assert_eq!(read(&state, &qa).await.status, "Closed");
+        drop(state);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[tokio::test]
     async fn client_activity_excludes_it_tickets_but_preserves_events() {

@@ -3,7 +3,6 @@ const state = {
   user: null,
   matters: [],
   tickets: [],
-  receipts: [],
   billing: [],
   sows: [],
   clients: [],
@@ -16,13 +15,12 @@ const state = {
   activeQuickView: 'all',
   queueViewMode: 'table',
   selectedTicketId: null,
-  activeIssueTab: 'overview',
   canvasStages: [
     { id: 'intake', label: 'CPU Intake', owner: '@cpu', sla_hrs: 2 },
     { id: 'cpuboss', label: 'CPU Supervisor Verification', owner: '@supervisor', sla_hrs: 2 },
     { id: 'ingest', label: '9-Stage ESI Ingestion', owner: '@disco1', sla_hrs: 8 },
     { id: 'qa', label: 'Specialist QA Check', owner: '@disco2', sla_hrs: 4 },
-    { id: 'coord', label: 'Coordinator Final Sign-Off', owner: '@coord1', sla_hrs: 2 },
+    { id: 'coord', label: 'Coordinator Release', owner: '@coord1', sla_hrs: 2 },
   ],
 };
 
@@ -36,7 +34,7 @@ const STAGE_PALETTE = [
   { id: 'counsel_qc', label: 'Counsel Pre-Production QC', owner: '@lawyer', sla_hrs: 12 },
   { id: 'prod_run', label: 'Production Burn & Load Files', owner: '@john', sla_hrs: 6 },
   { id: 'qa', label: 'Specialist QA Verification', owner: '@disco2', sla_hrs: 4 },
-  { id: 'coord', label: 'Coordinator Final Sign-Off', owner: '@coord1', sla_hrs: 2 },
+  { id: 'coord', label: 'Coordinator Release', owner: '@coord1', sla_hrs: 2 },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -86,29 +84,36 @@ function displayStatus(s) {
   return s === 'Closed' ? 'Completed' : (s || 'Open');
 }
 
+const ticketStages = [
+  { key: 'cpuboss', label: 'Intake', owner: 'CPU Ticket Maker or CPU Supervisor' },
+  { key: 'execution', label: 'Ingest', owner: 'eDiscovery Specialist or Discovery Production Lead', guidance: 'ingest_checks' },
+  { key: 'qa', label: 'QC', owner: 'QA Specialist', guidance: 'qc_checks' },
+];
+const ticketGroups = [
+  ...ticketStages,
+  { key: 'closure', label: 'Awaiting closure' },
+  { key: 'closed', label: 'Closed' },
+];
+const phaseStatuses = ['Not started', 'In progress', 'Completed'];
+
 function ticketStageInfo(t) {
-  let done = 0;
-  if (t.phase_intake_by) done++;
-  if (t.phase_cpuboss_by) done++;
-  if (t.phase_execution_by) done++;
-  if (t.phase_qa_by) done++;
-  if (t.phase_coord_by) done++;
-  let stageKey = 'intake';
-  let stageLabel = 'CPU Intake / Supervisor QC';
-  if (t.status === 'Closed') {
-    stageKey = 'closed';
-    stageLabel = 'Completed';
-  } else if (t.phase_qa_by) {
-    stageKey = 'coord';
-    stageLabel = 'Coordinator Sign-Off';
-  } else if (t.phase_execution_by) {
-    stageKey = 'qa';
-    stageLabel = 'Specialist QA (@disco2)';
-  } else if (t.phase_cpuboss_by) {
-    stageKey = 'exec';
-    stageLabel = 'Execution (@disco1/@john)';
-  }
-  return { done, total: 5, pct: Math.round((done / 5) * 100), stageKey, stageLabel };
+  const pending = ticketStages.filter(stage => !t['phase_' + stage.key + '_by']);
+  const total = ticketStages.length;
+  const done = total - pending.length;
+  const current = pending[0];
+  const phaseStatus = current ? (t.phase_status || 'Not started') : 'Completed';
+  const awaitingApproval = t.approval_status === 'Pending Approval' && current?.key === 'execution';
+  const stageLabel = t.status === 'Closed' ? 'Closed' : current
+    ? current.label + ' · ' + phaseStatus + (awaitingApproval ? ' · Pending approval' : '')
+    : 'Awaiting closure';
+  return {
+    done, total, pct: Math.round(done / total * 100), stageLabel, phaseStatus, current,
+    stageKey: t.status === 'Closed' ? 'closed' : current?.key || 'closure',
+  };
+}
+
+function pendingQcOrClosure(ticket) {
+  return ['qa', 'closure'].includes(ticketStageInfo(ticket).stageKey);
 }
 
 function initials(email) {
@@ -124,8 +129,8 @@ function closeFlyouts() {
 }
 
 const tabRail = {
-  requests: 'workspace', templates: 'workspace', clients: 'workspace',
-  sows: 'accounting', billing: 'accounting', receipts: 'accounting',
+  time: 'workspace', requests: 'workspace', templates: 'workspace', clients: 'workspace',
+  sows: 'accounting', billing: 'accounting',
 };
 
 let queueScrollTop = 0;
@@ -151,6 +156,8 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
     tab.querySelector('.chrome-tab-label').removeAttribute('aria-current');
   });
   document.querySelectorAll('.tab-panel:not(#tab-it)').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + tabName));
+  if (tabName === 'directory') timePreview.settings();
+  if (tabName === 'time') timePreview.draw();
   if (tabName === 'reports') {
     renderOpsWeeklyChanges();
     // Audit is a shortcut into the same scrolling panel as Reports.
@@ -161,6 +168,7 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
       : 0;
   }
   requests.classList.toggle('ticket-open', Boolean(ticketId));
+  $('queue-shell').classList.toggle('hidden', Boolean(ticketId));
   $('issue-shell').classList.toggle('hidden', !ticketId);
   if (tabName === 'requests') requests.scrollTop = ticketId ? 0 : queueScrollTop;
 }
@@ -319,14 +327,14 @@ function renderDashboard() {
   const inProg = tickets.filter((t) => t.status === 'In Progress').length;
   const closedCount = tickets.filter((t) => t.status === 'Closed').length;
   const openCount = openOnly + inProg;
-  const qaPending = tickets.filter((t) => t.status !== 'Closed' && (!t.phase_qa_by || !t.phase_coord_by)).length;
+  const qaPending = tickets.filter(pendingQcOrClosure).length;
   const estRev = state.opsReport?.company_kpis?.total_estimated_revenue || 0;
 
   $('dash-kpis').innerHTML = `
     <div class="dash-kpi"><div class="dash-kpi-val">${state.sows.length}</div><div class="dash-kpi-lbl">Active Client SOWs</div><div class="dash-kpi-sub">Rate cards live</div></div>
     <div class="dash-kpi"><div class="dash-kpi-val">${state.matters.length}</div><div class="dash-kpi-lbl">Active Matters</div><div class="dash-kpi-sub">Synced with Discovery</div></div>
     <div class="dash-kpi"><div class="dash-kpi-val">${openCount}</div><div class="dash-kpi-lbl">Active Jobs</div><div class="dash-kpi-sub">${closedCount} completed</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${qaPending}</div><div class="dash-kpi-lbl">Pending QA / Sign-Off</div><div class="dash-kpi-sub">5-stage workflow gate</div></div>
+    <div class="dash-kpi"><div class="dash-kpi-val">${qaPending}</div><div class="dash-kpi-lbl">QC or closure</div><div class="dash-kpi-sub">Awaiting review or closure</div></div>
     <div class="dash-kpi"><div class="dash-kpi-val">$${Number(estRev).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="dash-kpi-lbl">SOW-Backed Revenue</div><div class="dash-kpi-sub">PM margin tracking</div></div>
   `;
 
@@ -350,18 +358,14 @@ function renderDashboard() {
     }))
   );
 
-  const stageCounts = { intake: 0, exec: 0, qa: 0, coord: 0, closed: 0 };
-  tickets.forEach((t) => {
-    const k = ticketStageInfo(t).stageKey;
-    stageCounts[k] = (stageCounts[k] || 0) + 1;
+  const stageCounts = {};
+  tickets.forEach(t => {
+    const key = ticketStageInfo(t).stageKey;
+    stageCounts[key] = (stageCounts[key] || 0) + 1;
   });
-  renderPhaseCurve('dash-phase-curve', [
-    { label: '1. CPU Intake / Supervisor', val: stageCounts.intake },
-    { label: '2. Execution / Imaging', val: stageCounts.exec },
-    { label: '3. Specialist QA', val: stageCounts.qa },
-    { label: '4. Coordinator QC', val: stageCounts.coord },
-    { label: '5. Closed', val: stageCounts.closed },
-  ]);
+  renderPhaseCurve('dash-phase-curve', ticketGroups.map(group => ({
+    label: group.label, val: stageCounts[group.key] || 0,
+  })));
 
   const tbody = $('dash-recent-tbody');
   tbody.innerHTML = tickets.slice(0, 8).length
@@ -375,7 +379,7 @@ function renderDashboard() {
             <td>#${escapeHtml(t.matter_code)}</td>
             <td>${priorityBadge(t.priority)}</td>
             <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span></td>
-            <td>${st.stageLabel} (${st.done}/${st.total})</td>
+            <td>${escapeHtml(st.stageLabel)} (${st.done}/${st.total})</td>
             <td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td>
           </tr>`;
         })
@@ -398,8 +402,9 @@ function getFilteredTickets() {
     if (matter && t.matter_code !== matter) return false;
     if (state.activeQuickView === 'active' && t.status === 'Closed') return false;
     if (state.activeQuickView === 'closed' && t.status !== 'Closed') return false;
+    if (state.activeQuickView === 'ready' && !(t.can_update_phase || t.can_approve || t.can_close)) return false;
     if (state.activeQuickView === 'mine' && t.assignee_email !== state.user?.email) return false;
-    if (state.activeQuickView === 'qa' && (t.status === 'Closed' || (t.phase_qa_by && t.phase_coord_by))) return false;
+    if (state.activeQuickView === 'qa' && !pendingQcOrClosure(t)) return false;
     if (state.activeQuickView === 'deadline' && t.priority !== 'Court/SEC Deadline') return false;
     if (st && t.status !== st) return false;
     if (cat && t.category !== cat) return false;
@@ -415,7 +420,6 @@ function getFilteredTickets() {
 
 function renderQueue() {
   const filtered = getFilteredTickets();
-  if (state.selectedTicketId) renderCompactQueue(filtered);
   $('badge-requests').textContent = state.tickets.length;
 
   // Table View
@@ -430,15 +434,16 @@ function renderQueue() {
           <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
           <td>
             <div style="font-weight:600;color:var(--text);">${escapeHtml(t.title)}</div>
-            <div class="muted" style="font-size:11.5px;">Matter #${escapeHtml(t.matter_code)} · ${escapeHtml(t.receipt_count)} receipt${t.receipt_count === 1 ? '' : 's'}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
+            <div class="muted" style="font-size:11.5px;">Matter #${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
           </td>
           <td>${t.category}</td>
           <td>${priorityBadge(t.priority)}</td>
           <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span></td>
           <td>
+            <div class="queue-phase">${escapeHtml(st.stageLabel)}</div>
             <div class="prog-wrap">
-              <div class="prog-bar"><div class="prog-fill ${st.done === 5 ? 'done' : ''}" style="width:${st.pct}%"></div></div>
-              <span style="font-size:11.5px;font-weight:600;">${st.done}/5</span>
+              <div class="prog-bar"><div class="prog-fill ${st.done === st.total ? 'done' : ''}" style="width:${st.pct}%"></div></div>
+              <span style="font-size:11.5px;font-weight:600;">${st.done}/${st.total}</span>
             </div>
           </td>
           <td>${t.due_date || '—'}</td>
@@ -455,19 +460,12 @@ function renderQueue() {
   }
 
   // Kanban View
-  const cols = [
-    { key: 'intake', title: '1. CPU Intake & Supervisor QC' },
-    { key: 'exec', title: '2. Execution / Imaging' },
-    { key: 'qa', title: '3. Specialist QA (@disco2)' },
-    { key: 'coord', title: '4. Coordinator (@coord1)' },
-    { key: 'closed', title: '5. Completed' },
-  ];
   const kb = $('queue-kanban-wrap');
-  kb.innerHTML = cols
+  kb.innerHTML = ticketGroups
     .map((c) => {
       const items = filtered.filter((t) => ticketStageInfo(t).stageKey === c.key);
       return `<div class="kanban-col">
-        <div class="kanban-col-head"><span>${c.title}</span><span class="nav-badge">${items.length}</span></div>
+        <div class="kanban-col-head"><span>${c.label}</span><span class="nav-badge">${items.length}</span></div>
         ${items
           .map(
             (t) => `<div class="kanban-card" data-open-tkt="${t.ticket_id}">
@@ -477,6 +475,7 @@ function renderQueue() {
               </div>
               <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${escapeHtml(t.title)}</div>
               <div class="muted" style="font-size:11.5px;">#${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</div>
+              <div class="queue-phase">${escapeHtml(ticketStageInfo(t).stageLabel)}</div>
               <div class="muted" style="font-size:11.5px;margin-top:4px;">Assignee: ${escapeHtml(t.assignee_email)}</div>
             </div>`
           )
@@ -492,33 +491,6 @@ function renderQueue() {
   });
 }
 
-function renderCompactQueue(tickets) {
-  $('compact-ticket-count').textContent = tickets.length.toLocaleString();
-  const list = $('compact-ticket-list');
-  list.innerHTML = tickets.map(t => `
-    <button type="button" data-open-tkt="${escapeHtml(t.ticket_id)}" aria-controls="issue-shell">
-      <span class="compact-ticket-meta">
-        <strong>#${escapeHtml(formatTaskId(t.ticket_id))}</strong>
-        <span class="badge ${statusClass(t.status)}">${escapeHtml(displayStatus(t.status))}</span>
-      </span>
-      <span class="compact-ticket-title">${escapeHtml(t.title)}</span>
-      <span class="compact-ticket-matter">${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</span>
-    </button>`).join('') || '<p class="muted">No tickets match the current filters.</p>';
-  selectCompactTicket();
-}
-
-function selectCompactTicket() {
-  const list = $('compact-ticket-list');
-  list.querySelector('[aria-current]')?.removeAttribute('aria-current');
-  const active = list.querySelector(`[data-open-tkt="${CSS.escape(state.selectedTicketId)}"]`);
-  active?.setAttribute('aria-current', 'true');
-  active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
-
-$('compact-ticket-list').addEventListener('click', event => {
-  const row = event.target.closest('[data-open-tkt]');
-  if (row) openTicketIssue(row.dataset.openTkt);
-});
 $('back-to-queue-btn').addEventListener('click', () => switchTab('requests'));
 
 $('open-ticket-tabs').addEventListener('wheel', event => {
@@ -619,6 +591,7 @@ function renderOpenTicketTabs(activeTicketId = null) {
       const closeId = btn.dataset.closeTid;
       const idx = openTicketTabs.indexOf(closeId);
       if (idx !== -1) openTicketTabs.splice(idx, 1);
+      phaseViews.delete(closeId);
       persistOpenTicketTabs();
       if (state.selectedTicketId === closeId) {
         const nextId = openTicketTabs[Math.min(idx, openTicketTabs.length - 1)] || null;
@@ -637,18 +610,77 @@ function renderOpenTicketTabs(activeTicketId = null) {
 
 async function openTicketIssue(ticketId) {
   if (ticketId === state.selectedTicketId) return;
-  const wasOpen = Boolean(state.selectedTicketId);
   if (!openTicketTabs.includes(ticketId)) {
     openTicketTabs.push(ticketId);
     persistOpenTicketTabs();
   }
   switchTab('requests', 'workspace', ticketId);
-  if (wasOpen) selectCompactTicket();
-  else renderCompactQueue(getFilteredTickets());
   $('ticket-detail').textContent = 'Loading ticket...';
   $('issue-shell').scrollTop = 0;
   renderOpenTicketTabs(ticketId);
   await renderTicketDetail();
+}
+
+// Preserve independent disclosure choices through saves and tab changes.
+const phaseViews = new Map();
+
+function phaseView(ticketId, currentKey) {
+  let view = phaseViews.get(ticketId);
+  if (!view) {
+    view = { current: currentKey, expanded: new Set(currentKey ? [currentKey] : []), drafts: new Map() };
+    phaseViews.set(ticketId, view);
+  } else if (view.current !== currentKey) {
+    if (currentKey) view.expanded.add(currentKey);
+    view.current = currentKey;
+  }
+  return view;
+}
+
+const phaseIcons = {
+  cpuboss: 'M8 6H6l-3 7v6h18v-6l-3-7h-2 M3 13h5l1.5 3h5l1.5-3h5 M12 3v8m-3-3 3 3 3-3',
+  execution: 'M3 6c0-4 14-4 14 0S3 10 3 6v12c0 2 5 3.5 9 2.5 M17 6v4 M3 12c0 2 5 3.5 9 2.5 M14 16l3.5-3.5L21 16 M17.5 13v8',
+  qa: 'M8 5H5v16h14V5h-3 M8 3h8v4H8z M8 14l2.5 2.5L16 11',
+};
+
+function renderNotes(notes) {
+  return notes.map(note => {
+    const author = note.author_name || note.author_email || 'Unknown author';
+    const names = author.split('@')[0].trim().split(/[\s._-]+/);
+    const monogram = [names[0], ...(names.length > 1 ? [names.at(-1)] : [])]
+      .map(name => name.charAt(0)).join('').toUpperCase();
+    return `<article class="comment-item">
+      <span class="comment-avatar" aria-hidden="true">${escapeHtml(monogram)}</span>
+      <div>
+        <div class="comment-head">
+          <span><strong>${escapeHtml(author)}</strong>${note.author_name && note.author_email ? ` <span class="muted">(${escapeHtml(note.author_email)})</span>` : ''}</span>
+          <time class="comment-ts">${escapeHtml(formatUtc(note.created_at))}</time>
+        </div>
+        <div class="comment-body">${escapeHtml(note.body)}</div>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+function phaseNotes(stage, comments, view) {
+  const phase = stage.key;
+  const notes = comments.filter(note => note.phase === phase);
+  const writable = state.user?.scopes?.some(scope => scope === 'tickets:write' || scope === 'admin:all');
+  if (!view.drafts.has(phase)) view.drafts.set(phase, { text: '', pending: false, error: '' });
+  const draft = view.drafts.get(phase);
+  return `<section class="phase-notes" data-phase="${phase}">
+    <h4>${stage.label} notes</h4>
+    ${renderNotes(notes)}
+    ${writable ? `<form class="phase-note-form" data-phase="${phase}">
+      <textarea name="body" rows="2" aria-label="New ${stage.label} note" placeholder="Write a shared note…" required ${draft.pending ? 'disabled' : ''}></textarea>
+      <button type="submit" class="btn-secondary btn-sm" ${draft.pending || !draft.text.trim() ? 'disabled' : ''}>${draft.pending ? 'Adding…' : 'Add note'}</button>
+      <div class="phase-note-error text-danger" role="alert">${escapeHtml(draft.error)}</div>
+    </form>` : !notes.length ? '<p class="muted">No notes yet.</p>' : ''}
+  </section>`;
+}
+
+function phaseGuidance(lines) {
+  if (!Array.isArray(lines) || !lines.length) return '';
+  return `<ul class="phase-guidance">${lines.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`;
 }
 
 let ticketRenderId = 0;
@@ -661,15 +693,16 @@ async function renderTicketDetail() {
     return;
   }
 
-  const linkedReceipts = state.receipts.filter(
-    (r) => r.ticket_id === t.ticket_id || r.reference_ticket_id === t.ticket_id
-  );
-  const comments = await api(`/api/tickets/${t.ticket_id}/comments`).catch(() => []);
-  if (renderId !== ticketRenderId || state.selectedTicketId !== t.ticket_id) return;
-  let checklist = [];
+  const notesUrl = `/api/tickets/${encodeURIComponent(t.ticket_id)}/comments`;
+  let comments = [];
+  let notesError = '';
   try {
-    checklist = JSON.parse(t.sec_checklist_json || '[]');
-  } catch {}
+    comments = await api(notesUrl);
+  } catch (err) {
+    notesError = err.message;
+  }
+  if (renderId !== ticketRenderId || state.selectedTicketId !== t.ticket_id) return;
+  const earlier = comments.filter(note => !note.phase);
 
   const assigneeOpts = state.directory
     .map(
@@ -680,73 +713,95 @@ async function renderTicketDetail() {
   const approvalHtml =
     t.approval_status === 'Pending Approval'
       ? `<div class="approval-banner approval-pending">
-          <div><strong>Two-Person QC Gate Required:</strong> Discovery execution is locked until Lead Counsel / QC signs off.</div>
-          <button type="button" id="approve-ticket-btn" class="btn-primary btn-sm">Approve &amp; Authorize</button>
+          <div><strong>QC approval required.</strong> Ingest is blocked until a QA Specialist or Lead Counsel other than the requester approves.</div>
+          ${t.can_approve ? '<button type="button" id="approve-ticket-btn" class="btn-primary btn-sm">Approve &amp; Authorize</button>' : ''}
         </div>`
       : t.approval_status === 'Approved'
       ? `<div class="approval-banner approval-approved">
-          <div><strong>Authorized for Discovery Execution:</strong> Approved by <strong>${t.approved_by}</strong> at <code>${formatUtc(t.approved_at)}</code></div>
+          <div><strong>Authorized for Discovery Execution:</strong> Approved by <strong>${escapeHtml(t.approved_by)}</strong> at <code>${escapeHtml(formatUtc(t.approved_at))}</code></div>
         </div>`
       : '';
 
-  const checklistHtml = checklist.length
-    ? `<div class="checklist-box">
-        <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--indigo);margin-bottom:6px;">S.E.C. Data Delivery Standards Pre-Flight Checklist</div>
-        ${checklist
-          .map(
-            (item, idx) => `<label class="checklist-row">
-              <input type="checkbox" data-chk-idx="${idx}" ${item.done ? 'checked' : ''} />
-              <span>${item.label}</span>
-            </label>`
-          )
-          .join('')}
-      </div>`
-    : '';
-
-  const resolvedMatter = state.matters.find((m) => String(m.matter_code) === String(t.matter_code));
+  const resolvedMatter = state.matters.find(m => String(m.matter_code) === String(t.matter_code));
   const resolvedClientName = t.client_name || resolvedMatter?.client || '—';
-  const clientSlug = (resolvedClientName || 'client').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'client';
-  const rawTracking = (t.carrier_tracking || '').trim();
-  const isDirectPath = /^([/\\]|[A-Za-z]:[\\/])/.test(rawTracking);
-  const dropSlug = (rawTracking && rawTracking !== 'Electronic' && !isDirectPath) ? rawTracking : `TASK-${formatTaskId(t.ticket_id)}`;
-  const rawPath = t.source_file_path || (isDirectPath ? rawTracking : `/tracer-ftp/clients/${clientSlug}/Matter_${t.matter_code || '0000'}/${dropSlug}/01_PREP_WORKSPACE/`);
-  const resolvedFilePath = rawPath.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(rawPath)
-    ? rawPath
-    : `\\\\tracer-vault.internal${rawPath.replace(/\//g, '\\')}`;
-  const isPhysicalMedia = t.media_type && t.media_type !== 'Electronic Drop';
-  if (state.activeIssueTab === 'overview' && !isPhysicalMedia) {
-    state.activeIssueTab = 'receipts';
-  }
+  const resolvedFilePath = t.source_file_path || t.carrier_tracking || '';
 
-  const workflowSegments = [
-    { key: 'intake', label: '1. Intake', owner: 'CPU', doneBy: t.phase_intake_by },
-    { key: 'cpuboss', label: '2. Spec Check', owner: 'CPU Sup', doneBy: t.phase_cpuboss_by },
-    { key: 'execution', label: '3. Ingestion', owner: 'Discovery', doneBy: t.phase_execution_by },
-    { key: 'qa', label: '4. QA Check', owner: 'QA', doneBy: t.phase_qa_by },
-    { key: 'coord', label: '5. Release', owner: 'PM / Coord', doneBy: t.phase_coord_by },
-  ];
-  const nextPendingStage = workflowSegments.find((s) => !s.doneBy);
-  const allStagesComplete = !nextPendingStage;
+  const isPhysicalMedia = t.media_type && t.media_type !== 'Electronic Drop';
+  const { current: nextPendingStage, phaseStatus } = ticketStageInfo(t);
+  const view = phaseView(t.ticket_id, nextPendingStage?.key);
+  const canUpdate = nextPendingStage && t.can_update_phase && t.status !== 'Closed';
+  const intakeDetails = `
+    <h4>Request details</h4>
+    <p class="issue-description">${escapeHtml(t.description || 'No description provided.')}</p>
+    <div class="ticket-specs">
+      <dl>
+        <dt>Client / matter</dt><dd>${escapeHtml(resolvedClientName)} · #${escapeHtml(t.matter_code || '—')}</dd>
+        <dt>Service</dt><dd>${escapeHtml(t.category || '—')}</dd>
+        <dt>Requested by</dt><dd>${escapeHtml(t.requester_email || t.phase_intake_by || '—')}</dd>
+        <dt>Submitted</dt><dd>${escapeHtml(formatUtc(t.phase_intake_at || t.created_at))}</dd>
+      </dl>
+      <dl>
+        <dt>Due date</dt><dd>${escapeHtml(t.due_date || '—')}</dd>
+        <dt>Priority</dt><dd>${escapeHtml(t.priority || '—')}</dd>
+        <dt>SOW billing code</dt><dd>${escapeHtml(t.billing_code || '—')}</dd>
+      </dl>
+    </div>
+    <div class="ticket-path">
+      <div>
+        <span>Source / FTP location or tracking reference</span>
+        <code id="ticket-source-path">${escapeHtml(resolvedFilePath || 'Not provided')}</code>
+      </div>
+      <button type="button" id="copy-source-path-btn" class="btn-secondary btn-sm" ${resolvedFilePath ? '' : 'disabled'}>Copy Path</button>
+    </div>
+    <h4>Chain of custody</h4>
+    <div class="ticket-specs">
+      <dl>
+        <dt>Source media</dt><dd>${escapeHtml(t.media_type || '—')}</dd>
+        <dt>Media serial</dt><dd>${escapeHtml(t.media_serial_no || '—')}</dd>
+        <dt>Seal / box</dt><dd>${escapeHtml(t.evidence_seal_no || '—')} / ${escapeHtml(t.box_id || '—')}</dd>
+      </dl>
+      <dl>
+        <dt>HSM key reference</dt><dd>${escapeHtml(t.hsm_key_ref || '—')}</dd>
+        <dt>Source SHA-256</dt><dd>${escapeHtml(t.source_sha256 || '—')}</dd>
+        <dt>Conversion required</dt><dd>${t.conversion_required ? 'Yes' : 'No'}</dd>
+      </dl>
+    </div>`;
+  const loadSpecs = `
+    <h4>Default load specifications</h4>
+    <div class="ticket-specs">
+      <dl>
+        <dt>Time zone</dt><dd>UTC (normalized)</dd>
+        <dt>Dedupe / De-NIST</dt><dd>Global · NIST NSRL on</dd>
+      </dl>
+      <dl>
+        <dt>OCR / hidden content</dt><dd>Auto-OCR · Preserve hidden</dd>
+        <dt>Exceptions / release</dt><dd>Quarantine · Hold for QA</dd>
+      </dl>
+    </div>`;
   const assigneeUser = state.directory.find((u) => u.email === t.assignee_email);
   const assigneeDisplay = assigneeUser ? assigneeUser.display_name : (t.assignee_email || 'Unassigned');
 
   panel.innerHTML = `
-    <div class="issue-topbar" style="position:relative;">
-      <div class="brand-row">
-        <span class="badge badge-open" style="font-size:12.5px;">#${formatTaskId(t.ticket_id)}</span>
-        <span class="muted">${escapeHtml(resolvedClientName)} · Matter #${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</span>
+    <div class="issue-topbar">
+      <h2 class="issue-heading">${escapeHtml(t.title)}</h2>
+      <div class="issue-context">
+        <strong>#${escapeHtml(formatTaskId(t.ticket_id))}</strong>
+        <span>${escapeHtml(resolvedClientName)}</span>
+        <span>Matter #${escapeHtml(t.matter_code)}</span>
+        <span>${escapeHtml(t.category)}</span>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <span class="badge" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;font-weight:600;">Assigned: ${assigneeDisplay}</span>
+      <div class="issue-summary">
+        <span class="badge ${statusClass(t.status)}">${escapeHtml(displayStatus(t.status))}</span>
         ${priorityBadge(t.priority)}
-        <span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span>
-        <button type="button" id="ticket-props-toggle-btn" class="btn-secondary btn-sm" title="Edit Ticket Properties" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">
-          <span style="font-size:15px;line-height:1;">&#9776;</span>
-          <span>Properties</span>
-        </button>
+        <span class="issue-assignee">Assigned to <strong>${escapeHtml(assigneeDisplay)}</strong></span>
       </div>
+      <button type="button" id="ticket-props-toggle-btn" class="btn-secondary btn-sm" title="Edit Ticket Properties">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="M3 7h9m6 0h3M3 17h3m6 0h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/>
+        </svg>
+        Properties
+      </button>
 
-      <!-- Collapsible Three-Bar Ticket Properties Popover (Closed by Default) -->
       <div id="ticket-props-menu" class="hidden" style="position:absolute;top:calc(100% + 8px);right:0;width:320px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,0.16);padding:16px;z-index:80;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
           <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Ticket Properties</strong>
@@ -757,7 +812,7 @@ async function renderTicketDetail() {
             <select id="status-select">
               <option value="Open" ${t.status === 'Open' ? 'selected' : ''}>Open</option>
               <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
-              <option value="Closed" ${t.status === 'Closed' ? 'selected' : ''}>Completed</option>
+              <option value="Closed" ${t.status === 'Closed' ? 'selected' : ''} ${t.can_close ? '' : 'disabled'}>Closed</option>
             </select>
           </label>
         </div>
@@ -786,160 +841,73 @@ async function renderTicketDetail() {
           <div class="inspector-kv"><span class="muted">Billing Code</span><code>${escapeHtml(t.billing_code || '—')}</code></div>
           <div class="inspector-kv"><span class="muted">Carrier / Drop</span><span>${escapeHtml(t.carrier_tracking || '—')}</span></div>
           <div class="inspector-kv"><span class="muted">Seal #</span><span>${escapeHtml(t.evidence_seal_no || '—')}</span></div>
-          <div class="inspector-kv"><span class="muted">HSM Key Ref</span><code>${t.hsm_key_ref || '—'}</code></div>
+          <div class="inspector-kv"><span class="muted">HSM Key Ref</span><code>${escapeHtml(t.hsm_key_ref || '—')}</code></div>
           <div class="inspector-kv"><span class="muted">Created</span><span>${formatUtc(t.created_at)}</span></div>
         </div>
       </div>
     </div>
 
-    <h2 class="issue-heading">${escapeHtml(t.title)}</h2>
-    <p class="issue-description">${escapeHtml(t.description)}</p>
-    <div id="ticket-detail-error" class="alert-error hidden"></div>
-
-    <!-- Segment 1: Standard eDiscovery Processing & Chain-of-Custody Specifications (Always Visible, Read-Only) -->
-    <div class="card" style="margin-bottom:14px;background:#f8fafc;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-        <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Processing &amp; Chain-of-Custody Specifications</strong>
-        <span class="badge badge-open">${escapeHtml(t.category || 'Ingestion')} · Matter #${escapeHtml(t.matter_code || '—')}</span>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(124px,22%)),1fr));gap:10px;font-size:12px;">
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Client / Matter</div><strong>${escapeHtml(resolvedClientName)} · #${escapeHtml(t.matter_code || '—')}</strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Source Media / Drop</div><strong>${t.media_type || 'Electronic Drop'}</strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;min-width:0;overflow-wrap:anywhere;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Tracking / Seal / Box</div><strong>${isDirectPath ? 'Direct File Path' : escapeHtml(t.carrier_tracking || 'Electronic')} / ${escapeHtml(t.evidence_seal_no || 'N/A')}</strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">SOW Billing Code</div><strong><code>${escapeHtml(t.billing_code || 'SOW-STD')}</code></strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Target Time Zone</div><strong>UTC (Normalized)</strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Dedupe &amp; De-NIST</div><strong>Global · NIST NSRL ON</strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">OCR &amp; Hidden Content</div><strong>Auto-OCR · Preserve Hidden</strong></div>
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Exception &amp; Publish Gate</div><strong>Quarantine · Hold for QA</strong></div>
-      </div>
-      <div style="margin-top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <div style="min-width:0;flex:1;">
-          <div class="muted" style="font-size:10.5px;text-transform:uppercase;margin-bottom:2px;">Source File Path / Staging Location</div>
-          <code id="ticket-source-path" style="font-size:12px;color:#0f172a;word-break:break-all;">${escapeHtml(resolvedFilePath)}</code>
-        </div>
-        <button type="button" id="copy-source-path-btn" class="btn-secondary btn-sm" style="flex-shrink:0;">Copy Path</button>
-      </div>
-    </div>
-
-    <!-- Segment 2: Always-Visible Workflow Stages + Ticket-Level Sign-Off (Actionable Buttons, Zero Checklists) -->
-    <div class="card" style="margin-bottom:14px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-        <div>
-          <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Ticket Stage Progress &amp; Sign-Off</strong>
-          <div class="muted" style="font-size:12px;">All stage details remain visible for audit transparency. Use the action buttons to advance or sign off the ticket.</div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          ${
-            !allStagesComplete
-              ? `<button type="button" id="advance-next-stage-btn" class="btn-secondary btn-sm" data-phase="${nextPendingStage.key}">Advance to ${nextPendingStage.label}</button>
-                 <button type="button" id="signoff-whole-ticket-btn" class="btn-primary btn-sm">Approve &amp; Sign Off Ticket</button>`
-              : `<span class="badge badge-closed" style="font-size:12px;padding:6px 12px;">Ticket Signed Off &amp; Complete</span>`
-          }
-        </div>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px;">
-        ${workflowSegments
-          .map((st) => {
-            const isDone = Boolean(st.doneBy);
-            const isCurrent = nextPendingStage && nextPendingStage.key === st.key;
-            return `<div style="border:1px solid ${isDone ? '#86efac' : isCurrent ? '#3b82f6' : '#e2e8f0'};background:${isDone ? '#f0fdf4' : isCurrent ? '#eff6ff' : '#f8fafc'};border-radius:8px;padding:10px 12px;">
-              <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:4px;">${st.label}</div>
-              <div class="muted" style="font-size:11px;margin-bottom:6px;">Role: ${st.owner}</div>
-              ${
-                isDone
-                  ? `<div style="font-size:11px;color:#15803d;font-weight:600;word-break:break-all;">Signed: ${st.doneBy}</div>`
-                  : isCurrent
-                  ? `<div style="font-size:11px;color:#1d4ed8;font-weight:600;">Active Stage</div>`
-                  : `<div style="font-size:11px;color:#94a3b8;">Pending</div>`
-              }
-            </div>`;
-          })
-          .join('')}
-      </div>
-    </div>
-
+    <div id="ticket-detail-error" role="alert" class="alert-error hidden"></div>
+    ${notesError ? `<div class="alert-error" role="alert">Could not load notes. ${escapeHtml(notesError)}
+      <button type="button" class="btn-secondary btn-sm" id="retry-notes">Retry</button></div>` : ''}
     ${approvalHtml}
-
-    <div class="issue-layout" style="display:block;">
-      <!-- FULL-WIDTH MAIN WORKSPACE -->
-      <div class="issue-main">
-        <div class="card">
-          <div class="issue-tabs">
-            <button type="button" class="issue-tab ${state.activeIssueTab === 'receipts' ? 'active' : ''}" data-itab="receipts">Processing Receipts (${linkedReceipts.length})</button>
-            <button type="button" class="issue-tab ${state.activeIssueTab === 'activity' ? 'active' : ''}" data-itab="activity">Activity &amp; Notes (${comments.length})</button>
-            ${
-              isPhysicalMedia
-                ? `<button type="button" class="issue-tab ${state.activeIssueTab === 'overview' ? 'active' : ''}" data-itab="overview">Physical Media Conversion</button>`
-                : ''
-            }
+    ${!nextPendingStage && t.status !== 'Closed' ? `<div class="closure-note">
+      <strong>Awaiting closure</strong>
+      ${t.can_close ? 'Choose Closed under Properties to close the ticket.' : 'A Project Coordinator, Operations Manager or administrator can close this ticket.'}
+    </div>` : ''}
+    <div class="ticket-phases">
+      ${ticketStages.map(stage => {
+        const current = stage === nextPendingStage;
+        const editable = current && canUpdate;
+        const doneBy = t['phase_' + stage.key + '_by'];
+        const status = doneBy ? 'Completed' : current ? phaseStatus : 'Not started';
+        const expanded = view.expanded.has(stage.key);
+        return `<section class="phase-panel" data-phase="${stage.key}" ${current ? 'aria-current="step"' : ''}>
+          <div class="phase-header">
+            <h3>
+              <button type="button" class="phase-toggle" data-phase="${stage.key}"
+                aria-expanded="${expanded}" aria-controls="phase-${stage.key}">
+                <svg class="phase-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="${phaseIcons[stage.key]}"/>
+                </svg>
+                <span>${stage.label}</span>
+                ${doneBy ? '<span aria-hidden="true" class="phase-check">✓</span>' : ''}
+              </button>
+            </h3>
+            <span class="phase-owner">${doneBy ? 'Completed by ' + escapeHtml(doneBy) : stage.owner}</span>
+            <select class="phase-status" aria-label="${stage.label} status" data-phase="${stage.key}" ${editable ? '' : 'disabled'}>
+              ${phaseStatuses.map(value => `<option value="${value}" ${value === status ? 'selected' : ''}>${value}</option>`).join('')}
+            </select>
           </div>
-
-          ${
-            isPhysicalMedia
-              ? `<div id="itab-overview" class="${state.activeIssueTab === 'overview' ? '' : 'hidden'}">
-                  <div class="conv-box">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                      <strong style="font-size:12px;text-transform:uppercase;color:#0369a1;">Physical-to-Scanned Media Tracking</strong>
-                      <span class="badge ${t.conversion_stage === 'QC Verified' ? 'badge-closed' : 'badge-open'}">${t.conversion_stage || 'Received'}</span>
-                    </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:10px;font-size:12.5px;">
-                      <div><span class="muted">Media Type:</span> <strong>${t.media_type}</strong></div>
-                      <div><span class="muted">Box / Media ID:</span> <strong>${escapeHtml(t.box_id || '—')}</strong></div>
-                      <div><span class="muted">Pages Scanned:</span> <strong>${t.pages_scanned || 0}</strong></div>
-                      <div><span class="muted">Images Created:</span> <strong>${t.images_created || 0}</strong></div>
-                    </div>
-                  </div>
-                </div>`
-              : ''
-          }
-
-          <div id="itab-receipts" class="${state.activeIssueTab === 'receipts' ? '' : 'hidden'}">
-            ${
-              linkedReceipts.length === 0
-                ? `<div class="empty-box">No Discovery jobs have been executed under <strong>${t.ticket_id}</strong> yet.</div>`
-                : linkedReceipts
-                    .map(
-                      (r) => `<div class="receipt-mini">
-                        <div style="display:flex;justify-content:space-between;font-weight:600;">
-                          <span>${r.receipt_id} · ${r.kind}</span>
-                          <span class="badge badge-closed">${r.status}</span>
-                        </div>
-                        <div class="muted" style="font-size:12px;">Operator: ${r.operator_email} · ${formatUtc(r.completed_at)}</div>
-                        <div style="margin-top:4px;">Processed: <strong>${r.documents_processed}</strong> · Deduped: <strong>${r.documents_deduplicated}</strong> · De-NIST: <strong>${r.documents_denisted || 0}</strong> · Raw: <strong>${formatBytes(r.raw_bytes)}</strong></div>
-                      </div>`
-                    )
-                    .join('')
-            }
+          <div class="phase-body" id="phase-${stage.key}" ${expanded ? '' : 'hidden'}>
+            ${stage.key === 'cpuboss' ? intakeDetails : ''}
+            ${stage.key === 'execution' ? loadSpecs : ''}
+            ${stage.guidance ? phaseGuidance(t[stage.guidance]) : ''}
+            ${phaseNotes(stage, comments, view)}
           </div>
-
-          <div id="itab-activity" class="${state.activeIssueTab === 'activity' ? '' : 'hidden'}">
-            <div>
-              ${
-                comments.length === 0
-                  ? `<div class="muted" style="font-size:12.5px;margin-bottom:10px;">No activity notes yet.</div>`
-                  : comments
-                      .map(
-                        (c) => `<div class="comment-item">
-                          <div class="comment-head">
-                            <span><strong>${c.author_name}</strong> <span class="muted">(${c.author_email})</span></span>
-                            <span class="comment-ts">${formatUtc(c.created_at)}</span>
-                          </div>
-                          <div>${escapeHtml(c.body)}</div>
-                        </div>`
-                      )
-                      .join('')
-              }
-            </div>
-            <form id="comment-form" class="comment-form">
-              <input id="comment-input" type="text" placeholder="Add timestamped chain-of-custody or operational note..." required />
-              <button type="submit" class="btn-secondary">Post</button>
-            </form>
-          </div>
-        </div>
-      </div>
+        </section>`;
+      }).join('')}
     </div>
+
+    ${isPhysicalMedia ? `<section class="conv-box">
+      <div class="conversion-heading">
+        <strong>Physical Media Conversion</strong>
+        <span class="badge ${t.conversion_stage === 'QC Verified' ? 'badge-closed' : 'badge-open'}">${escapeHtml(t.conversion_stage || 'Received')}</span>
+      </div>
+      <div class="conversion-info">
+        <div>Media type <strong>${escapeHtml(t.media_type)}</strong></div>
+        <div>Box / media ID <strong>${escapeHtml(t.box_id || '—')}</strong></div>
+        <div>Pages scanned <strong>${escapeHtml(t.pages_scanned || 0)}</strong></div>
+        <div>Images created <strong>${escapeHtml(t.images_created || 0)}</strong></div>
+      </div>
+    </section>` : ''}
+    ${earlier.length ? `<details id="earlier-activity">
+      <summary>Earlier activity (${earlier.length})</summary>
+      ${renderNotes(earlier)}
+    </details>` : ''}
   `;
 
+  $('retry-notes')?.addEventListener('click', renderTicketDetail);
   $('copy-source-path-btn')?.addEventListener('click', async () => {
     const btn = $('copy-source-path-btn');
     try {
@@ -962,23 +930,16 @@ async function renderTicketDetail() {
       $('ticket-props-menu')?.classList.add('hidden');
     });
   }
-  panel.querySelectorAll('.issue-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.activeIssueTab = btn.dataset.itab;
-      renderTicketDetail();
-    });
-  });
-  $('status-select').addEventListener('change', async (e) => {
-    const errEl = $('ticket-detail-error');
-    errEl.classList.add('hidden');
-    try {
-      await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ status: e.target.value }) });
-      await refreshData();
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-      e.target.value = t.status;
+  $('status-select').addEventListener('change', event => {
+    const select = event.target;
+    if (select.value === 'Closed' && !t.can_close) {
+      select.value = t.status;
+      return;
     }
+    saveStageUpdate(select, { status: select.value }, () => {
+      select.value = t.status;
+      $('ticket-props-menu').classList.add('hidden');
+    });
   });
   $('priority-select').addEventListener('change', async (e) => {
     await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ priority: e.target.value }) });
@@ -992,52 +953,87 @@ async function renderTicketDetail() {
     await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ assignee_email: e.target.value }) });
     await refreshData();
   });
-  panel.querySelectorAll('button[data-phase]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      await api(`/api/tickets/${t.ticket_id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ complete_phase: btn.dataset.phase }),
+  panel.querySelectorAll('.phase-toggle').forEach(button => {
+    button.addEventListener('click', () => {
+      const key = button.dataset.phase;
+      const expanded = !view.expanded.has(key);
+      if (expanded) view.expanded.add(key);
+      else view.expanded.delete(key);
+      button.setAttribute('aria-expanded', String(expanded));
+      $(button.getAttribute('aria-controls')).hidden = !expanded;
+    });
+  });
+
+  async function saveStageUpdate(control, update, rollback) {
+    if (control.disabled) return;
+    const error = $('ticket-detail-error');
+    error.classList.add('hidden');
+    const controls = panel.querySelectorAll('.phase-status:enabled, #approve-ticket-btn:enabled, #status-select:enabled');
+    controls.forEach(input => { input.disabled = true; });
+    let saved = false;
+    try {
+      await api(`/api/tickets/${encodeURIComponent(t.ticket_id)}`, {
+        method: 'PATCH', body: JSON.stringify(update),
       });
+      saved = true;
       await refreshData();
-    });
-  });
-  $('signoff-whole-ticket-btn')?.addEventListener('click', async () => {
-    const remaining = workflowSegments.filter((s) => !s.doneBy);
-    for (const st of remaining) {
-      await api(`/api/tickets/${t.ticket_id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ complete_phase: st.key }),
-      });
+    } catch (err) {
+      if (!saved) rollback?.();
+      error.textContent = saved ? 'Update saved. Refresh to see the current stage.' : err.message;
+      error.classList.remove('hidden');
+      error.scrollIntoView({ block: 'nearest' });
+    } finally {
+      if (!saved) controls.forEach(input => { input.disabled = false; });
     }
-    if (t.approval_status === 'Pending Approval') {
-      await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ approve: true }) });
-    }
-    await refreshData();
-  });
-  $('approve-ticket-btn')?.addEventListener('click', async () => {
-    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ approve: true }) });
-    await refreshData();
-  });
-  panel.querySelectorAll('input[data-chk-idx]').forEach((cb) => {
-    cb.addEventListener('change', async () => {
-      const idx = Number(cb.dataset.chkIdx);
-      checklist[idx].done = cb.checked;
-      await api(`/api/tickets/${t.ticket_id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ sec_checklist_json: JSON.stringify(checklist) }),
-      });
-      await refreshData();
+  }
+  panel.querySelectorAll('.phase-status').forEach(select => {
+    select.addEventListener('change', () => {
+      if (!canUpdate || select.dataset.phase !== nextPendingStage.key) return;
+      saveStageUpdate(select, { complete_phase: nextPendingStage.key, phase_status: select.value },
+        () => { select.value = phaseStatus; });
     });
   });
-  $('comment-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const body = $('comment-input').value.trim();
-    if (!body) return;
-    await api(`/api/tickets/${t.ticket_id}/comments`, {
-      method: 'POST',
-      body: JSON.stringify({ body }),
+  $('approve-ticket-btn')?.addEventListener('click', event => saveStageUpdate(event.target, { approve: true }));
+  panel.querySelectorAll('.phase-note-form').forEach(form => {
+    const phase = form.dataset.phase;
+    const draft = view.drafts.get(phase);
+    const input = form.elements.body;
+    const submit = form.querySelector('button');
+    input.value = draft.text;
+    input.addEventListener('input', () => {
+      draft.text = input.value;
+      submit.disabled = draft.pending || !draft.text.trim();
     });
-    await renderTicketDetail();
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const body = input.value.trim();
+      if (!body || draft.pending) return;
+      draft.text = input.value;
+      draft.error = '';
+      draft.pending = true;
+      form.querySelector('.phase-note-error').textContent = '';
+      input.disabled = submit.disabled = true;
+      submit.textContent = 'Adding…';
+      try {
+        await api(notesUrl, { method: 'POST', body: JSON.stringify({ phase, body }) });
+        draft.text = '';
+      } catch (err) {
+        draft.error = err.message || 'Unable to add note. Try again.';
+      } finally {
+        draft.pending = false;
+      }
+      if (state.selectedTicketId !== t.ticket_id || phaseViews.get(t.ticket_id) !== view) return;
+      // The ticket may have been rendered again while the note was saving.
+      const current = panel.querySelector(`.phase-note-form[data-phase="${phase}"]`);
+      if (current) {
+        current.elements.body.value = draft.text;
+        current.elements.body.disabled = false;
+        current.querySelector('button').disabled = !draft.text.trim();
+        current.querySelector('button').textContent = 'Add note';
+        current.querySelector('.phase-note-error').textContent = draft.error;
+      }
+      if (!draft.error) await renderTicketDetail();
+    });
   });
 }
 
@@ -1153,31 +1149,6 @@ function renderWorkflowBuilder() {
   }
 }
 
-function renderReceiptsTable() {
-  const list = state.receipts;
-  $('badge-receipts').textContent = state.receipts.length;
-  const tbody = $('receipts-tbody');
-  if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="muted">No operational receipts received yet.</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = list
-    .map(
-      (r) => `
-      <tr>
-        <td><strong>${r.receipt_id}</strong></td>
-        <td>${r.kind}</td>
-        <td><code>${r.ticket_id}</code></td>
-        <td>${r.reference_ticket_id || '—'}</td>
-        <td>#${escapeHtml(r.matter_code)}</td>
-        <td>${r.operator_email}</td>
-        <td><span class="badge badge-closed">${r.status}</span></td>
-        <td>${r.documents_processed} proc / ${r.documents_deduplicated} dup / ${r.exceptions_quarantined} exc · ${formatBytes(r.raw_bytes)}</td>
-      </tr>`
-    )
-    .join('');
-}
-
 function renderBilling() {
   const totalRaw = state.billing.reduce((s, b) => s + (b.total_raw_bytes || 0), 0);
   const totalExp = state.billing.reduce((s, b) => s + (b.total_expanded_bytes || 0), 0);
@@ -1245,7 +1216,7 @@ function renderOperationsReport() {
   $('ops-kpis').innerHTML = `
     <div class="billing-kpi"><div class="billing-kpi-val">$${Number(k.total_estimated_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="billing-kpi-lbl">Est. Billable Revenue (SOW-Backed)</div></div>
     <div class="billing-kpi"><div class="billing-kpi-val">${k.closed_tickets} / ${k.total_tickets}</div><div class="billing-kpi-lbl">Tickets Completed / Total</div></div>
-    <div class="billing-kpi"><div class="billing-kpi-val">${k.qa_signed_tickets} QA · ${k.coord_signed_tickets} Coord</div><div class="billing-kpi-lbl">Mandatory QA Sign-Offs</div></div>
+    <div class="billing-kpi"><div class="billing-kpi-val">${k.qa_signed_tickets} QC · ${k.coord_signed_tickets} Closed</div><div class="billing-kpi-lbl">QC and closure completed</div></div>
     <div class="billing-kpi"><div class="billing-kpi-val">${k.total_pages_scanned.toLocaleString()} pgs · ${k.active_sows} SOWs</div><div class="billing-kpi-lbl">Physical Scans &amp; Active SOWs</div></div>
   `;
 
@@ -1649,10 +1620,9 @@ function renderDirectory() {
 }
 
 async function refreshData() {
-  const [matters, tickets, receipts, billing, sows, clients, itResult, itTemplates, templates, opsReport, directory] = await Promise.all([
+  const [matters, tickets, billing, sows, clients, itResult, itTemplates, templates, opsReport, directory] = await Promise.all([
     api('/api/matters'),
     api('/api/tickets'),
-    api('/api/receipts'),
     api('/api/billing/summary'),
     api('/api/sows').catch(() => []),
     api('/api/clients').catch(() => []),
@@ -1669,7 +1639,6 @@ async function refreshData() {
   state.tickets = tickets;
   openTicketTabs = openTicketTabs.filter(id => tickets.some(t => t.ticket_id === id));
   renderOpenTicketTabs(state.selectedTicketId);
-  state.receipts = receipts;
   state.billing = billing;
   state.sows = sows;
   state.clients = clients;
@@ -1685,7 +1654,6 @@ async function refreshData() {
   renderDashboard();
   renderQueue();
   renderWorkflowBuilder();
-  renderReceiptsTable();
   renderBilling();
   renderSows();
   renderClients();
@@ -2014,14 +1982,12 @@ document.addEventListener('keydown', (e) => {
 document.querySelectorAll('.flyout-link[data-go-tab]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const tab = btn.dataset.goTab;
-    if (btn.dataset.qview) {
-      state.activeQuickView = btn.dataset.qview;
-      $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((p) => {
-        p.classList.toggle('active', p.dataset.qview === btn.dataset.qview);
-      });
-    }
     if ($('filter-category')) $('filter-category').value = btn.dataset.cat || '';
     switchTab(tab, btn.closest('.flyout-menu').dataset.owner);
+    if (btn.dataset.qview) {
+      const filter = $('queue-quick-pills').querySelector('[data-qview="' + btn.dataset.qview + '"]');
+      if (filter) return filter.click();
+    }
     renderQueue();
   });
 });
@@ -2094,11 +2060,31 @@ $('view-kanban-btn')?.addEventListener('click', () => {
   $('queue-kanban-wrap').classList.remove('hidden');
 });
 $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
     $('queue-quick-pills').querySelectorAll('.q-pill').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.activeQuickView = btn.dataset.qview;
+    const notice = $('queue-refresh-message');
+    notice.textContent = '';
     renderQueue();
+    if (state.activeQuickView !== 'ready') return;
+    // Pick up handoffs made in other sessions without resetting local filters.
+    const previous = state.tickets;
+    btn.disabled = true;
+    notice.textContent = 'Checking for handoffs...';
+    try {
+      const tickets = await api('/api/tickets');
+      if (state.activeQuickView !== 'ready') return;
+      if (state.tickets === previous) {
+        state.tickets = tickets;
+        renderQueue();
+      }
+      notice.textContent = '';
+    } catch {
+      if (state.activeQuickView === 'ready') notice.textContent = 'Showing saved results. Select Ready for me to retry.';
+    } finally {
+      btn.disabled = false;
+    }
   });
 });
 ['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
@@ -2190,7 +2176,6 @@ $('open-timeline-btn')?.addEventListener('click', () => {
 });
 $('close-modal').addEventListener('click', () => $('ticket-modal').classList.add('hidden'));
 $('cancel-modal').addEventListener('click', () => $('ticket-modal').classList.add('hidden'));
-$('refresh-receipts').addEventListener('click', refreshData);
 $('refresh-billing').addEventListener('click', refreshData);
 $('refresh-sows')?.addEventListener('click', refreshData);
 $('refresh-reports')?.addEventListener('click', refreshData);
@@ -3020,14 +3005,400 @@ document.querySelectorAll('#tab-clients th, #tab-sows th, #tab-it th, #tab-direc
   });
 });
 
-// Unlock each stage's Sign-Off button only after ALL mandatory verification checkboxes for that stage are checked
-document.addEventListener('change', (e) => {
-  const chk = e.target.closest('.stage-req-chk');
-  if (!chk) return;
-  const stageKey = chk.dataset.forStage;
-  const group = document.querySelector(`.stage-checks-group[data-stage-group="${stageKey}"]`);
-  const btn = document.querySelector(`.stage-signoff-btn[data-phase="${stageKey}"]`);
-  if (!group || !btn) return;
-  const allChecked = Array.from(group.querySelectorAll('.stage-req-chk')).every((c) => c.checked);
-  btn.disabled = !allChecked;
-});
+// Session-only timesheet preview. No persistence or billing API calls.
+const timePreview = (() => {
+  const root = $('tab-time');
+  const days = new Map();
+  const switches = [
+    ['enabled','Time Entries','Show the employee timesheet and daily review.'],
+    ['partial','Partial billing','Allow billing a portion of the worked time in 15-minute increments.'],
+    ['units','Additional billing details','Allow a service, quantity and custom unit alongside hours.'],
+    ['projectManager','Project Manager approval','A Project Manager can approve submitted hours or request corrections.'],
+    ['accounting','Accounting handoff preview','Mark approved days ready for Accounting. No ERPNext data is sent.']
+  ];
+  const config = Object.fromEntries(switches.map(([key])=>[key,true]));
+  const approvalLabel = 'Project Manager approval';
+  const bt = key => $('bt-'+key);
+  const enabled = key => bt(key).checked;
+  const value = key => bt(key).value.trim();
+  const splitList = str => str.split(',').map(x=>x.trim()).filter(Boolean);
+  for (const key of ['services','units']) {
+    bt(key).value = Array.from($('mt-'+key).options,o=>o.value).join(', ');
+  }
+  function addRule(kind) {
+    const row = document.createElement('div');
+    row.className = 'bt-grid bt-rule';
+    row.innerHTML = (kind==='rates' ?
+      '<label>Activity<input name="title" maxlength="60" required></label>'+
+      '<label>Employee email<input name="email" type="email" placeholder="All employees"></label>'+
+      '<label>Billing / hour<input name="billing" type="number" value="0" min="0" step="any" required></label>'+
+      '<label>Cost / hour<input name="cost" type="number" value="0" min="0" step="any" required></label>' :
+      '<label>Label<input name="title" maxlength="60" required></label>'+
+      '<label>Type<select name="type"><option>Text</option><option>Number</option><option>Date</option><option>Choice</option></select></label>'+
+      '<label>Choices<input name="choices" disabled></label>'+
+      '<label><input type="checkbox" name="mandatory"> Required</label>')+
+      '<label><input type="checkbox" name="active" checked> Enabled</label>'+
+      '<button type="button" class="btn-secondary">Remove</button>';
+    bt(kind).append(row);
+    row.querySelector('button').onclick = () => { row.remove(); validateSetup(); };
+    row.querySelector('input').focus();
+  }
+  const rules = kind => Array.from(bt(kind).children,row=>Object.fromEntries(
+    Array.from(row.querySelectorAll('input,select'),el=>[el.name,el.type==='checkbox'?el.checked:el.value.trim()])))
+    .filter(r=>r.active);
+  function validateSetup() {
+    for (const row of bt('admin').querySelectorAll('.bt-rule')) {
+      const active = row.querySelector('[name=active]').checked;
+      for (const el of row.querySelectorAll('input:not([name=active]),select')) {
+        el.disabled = !active || (el.name==='choices' && row.querySelector('select').value!=='Choice');
+      }
+    }
+    const rates = rules('rates'), fields = rules('fields');
+    const duplicates = keys=>new Set(keys.map(k=>k.toLowerCase())).size!==keys.length;
+    const error = bt('admin').querySelector(':invalid') || [...rates,...fields].some(r=>!r.title) ?
+      'Complete the highlighted settings or disable incomplete rows.' :
+      duplicates(rates.map(r=>JSON.stringify([r.title,r.email]))) || duplicates(fields.map(r=>r.title)) ?
+      'Use unique activity and email pairs, and unique custom field labels.' :
+      fields.some(r=>r.type==='Choice' && !splitList(r.choices).length) ? 'Enter choices for each choice field.' :
+      enabled('activity') && !availableRates().size ? 'Add an activity available to this employee.' : '';
+    bt('error').textContent = error;
+    return error;
+  }
+  bt('add-rate').onclick = ()=>addRule('rates');
+  bt('add-field').onclick = ()=>addRule('fields');
+  bt('admin').oninput = validateSetup;
+  function availableRates() {
+    const rates = rules('rates').filter(r=>!r.email || r.email.toLowerCase()===state.user.email.toLowerCase());
+    return new Map(rates.sort((a,b)=>Number(!!a.email)-Number(!!b.email)).map(r=>[r.title,r]));
+  }
+  function entryFields(entry) {
+    const box = $('time-fields');
+    box.replaceChildren();
+    const rates = availableRates();
+    const fields = rules('fields').map(f=>({...f,key:'custom:'+f.title,options:splitList(f.choices)}));
+    if (rates.size) fields.unshift({key:'activity',title:'Activity type',type:'Choice',options:[...rates.keys()],mandatory:enabled('activity')});
+    if (enabled('expected')) fields.push({key:'expected',title:'Expected hours',type:'Number'});
+    if (enabled('completed')) fields.push({key:'completed',title:'Task completed',type:'Choice',options:['Yes','No']});
+    if (enabled('note')) fields.push({key:'note',title:'Timesheet note',type:'Text'});
+    box.hidden = !fields.length;
+    for (const f of fields) {
+      const label = document.createElement('label');
+      label.textContent = f.title+(f.mandatory?' *':'');
+      const el = document.createElement(f.type==='Choice'?'select':'input');
+      if (f.type==='Choice') {
+        el.add(new Option('Select…',''));
+        for (const option of f.options) el.add(new Option(option,option));
+      } else {
+        el.type = f.type.toLowerCase();
+        el.step = 'any';
+        if (f.key==='expected') el.min = '0';
+        el.maxLength = 300;
+      }
+      el.required = !!f.mandatory;
+      el.dataset.key = f.key;
+      el.dataset.title = f.title;
+      el.value = entry?.fields?.[f.key]?.value || '';
+      label.append(el);
+      box.append(label);
+    }
+    for (const key of ['services','units']) $('mt-'+key).replaceChildren(...splitList(value(key)).map(x=>new Option(x,x)));
+    $('time-description').required = enabled('description');
+    $('time-description-label').textContent = 'Work description'+(enabled('description')?' *':'');
+  }
+  function billingSnapshot(previous) {
+    const fields = {...previous?.fields};
+    for (const el of $('time-fields').querySelectorAll('[data-key]')) {
+      fields[el.dataset.key] = {title:el.dataset.title,value:el.value.trim()};
+    }
+    const rate = availableRates().get(fields.activity?.value) ||
+      (fields.activity?.value === previous?.fields.activity?.value ? previous?.rate : undefined);
+    return {fields,rate,company:value('company'),department:value('department'),
+      currency:value('currency').toUpperCase(),base:value('base').toUpperCase(),exchange:Number(value('rate'))};
+  }
+  function detailsLine(e,team=false) {
+    const parts = [e.company,e.department,...Object.values(e.fields).filter(f=>f.value).map(f=>f.title+' · '+f.value)];
+    if (team && e.rate) {
+      const amount = e.billable*Number(e.rate.billing)/60;
+      parts.push('Bill '+e.currency+' '+amount.toFixed(2)+(e.base!==e.currency?' ('+e.base+' '+(amount*e.exchange).toFixed(2)+')':''),
+        'Cost '+e.base+' '+(e.minutes*Number(e.rate.cost)/60).toFixed(2));
+    }
+    return parts.some(Boolean) ? '<small>'+h(parts.filter(Boolean).join(' · '))+'</small>' : '';
+  }
+  function settings() {
+    const admin = canProvisionStaff();
+    $('billing-settings').classList.toggle('hidden', !admin);
+    if (!admin) return;
+    $('billing-switches').innerHTML = switches.map(([key,title,help]) =>
+      '<label><span><strong>'+title+'</strong><small>'+help+'</small></span>'+
+      '<input type="checkbox" role="switch" data-setting="'+key+'" '+(config[key]?'checked ':'')+
+      (key!=='enabled' && !config.enabled?'disabled':'')+'></label>').join('');
+    $('billing-route').textContent = config.enabled ? ['Employee submits',...(config.projectManager ? [approvalLabel] : []),
+      config.accounting?'Ready for Accounting':'Review complete'].join(' → ') : 'Time Entries hidden';
+  }
+  $('billing-switches').onchange = event => {
+    const key = event.target.dataset.setting;
+    if (!canProvisionStaff() || !Object.hasOwn(config,key)) return;
+    config[key] = event.target.checked;
+    document.querySelector('[data-wtab="time"]').classList.toggle('hidden', !config.enabled);
+    settings();
+    $('billing-switches').querySelector('[data-setting="'+key+'"]').focus({preventScroll:true});
+  };
+  const status = d => !d.submitted ? (d.returned ? 'Changes requested' : 'Draft') :
+    d.pending ? 'Pending · '+approvalLabel :
+    d.accounting ? 'Ready for Accounting' : 'Review complete';
+  const canReview = () => canProvisionStaff() || state.user?.role?.trim().toLowerCase() === 'project manager';
+  function mayAct(d) {
+    // Only an admin can simulate both sides of their own submission.
+    return d.submitted && d.pending && canReview() && (canProvisionStaff() || d.email !== state.user.email);
+  }
+  const pad = n => String(n).padStart(2, '0');
+  const dateKey = d => [d.getFullYear(), pad(d.getMonth()+1), pad(d.getDate())].join('-');
+  const clock = m => (Math.floor(m/60)%12 || 12) + ':' + pad(m%60) +
+    (m%1440 < 720 ? ' AM' : ' PM') + (m === 1440 ? ' (next day)' : '');
+  const startSelect = $('time-start');
+  const endSelect = $('time-end');
+  for (let m = 0; m < 1440; m += 15) startSelect.add(new Option(clock(m), m));
+  function setEndOptions(previous) {
+    endSelect.options.length = 1;
+    endSelect.disabled = startSelect.value === '';
+    if (endSelect.disabled) return;
+    const start = Number(startSelect.value);
+    for (let m = start + 15; m <= 1440; m += 15) endSelect.add(new Option(clock(m), m));
+    if (previous > start) endSelect.value = previous;
+  }
+  const duration = m => m >= 60 ? Math.floor(m/60)+'h'+(m%60 ? ' '+m%60+'m' : '') : m+'m';
+  const sum = entries => entries.reduce((n,e) => n + e.minutes, 0);
+  const billed = entries => entries.reduce((n,e) => n + e.billable, 0);
+  const serviceLine = e => e.service
+    ? '<small class="mt-service">'+escapeHtml(e.service)+' · '+escapeHtml(e.quantity)+' '+escapeHtml(e.unit)+'</small>' : '';
+  const billSelect = $('time-billable');
+  function updateBalance() {
+    const worked = Number(billSelect.dataset.worked);
+    $('time-balance').textContent = worked ? duration(worked - Number(billSelect.value)) : '—';
+  }
+  billSelect.onchange = () => {
+    editing.partial = billSelect.value === billSelect.dataset.worked ? null : Number(billSelect.value);
+    updateBalance();
+  };
+  const label = t => '#' + formatTaskId(t.ticket_id) + ' · ' + t.title;
+  const context = t => [t.client_name || state.matters.find(m=>m.matter_code===t.matter_code)?.client,
+    t.matter_code && 'Matter #'+t.matter_code, t.billing_code || 'No billing code'].filter(Boolean).join(' · ');
+  const h = escapeHtml;
+  let date = dateKey(new Date()), day, editing;
+  const range = e => clock(e.start) + ' – ' + clock(e.end);
+  const sorted = entries => entries.slice().sort((a,b) => a.start-b.start);
+  function readRange() {
+    const start = Number.parseInt(startSelect.value, 10);
+    const end = Number.parseInt(endSelect.value, 10);
+    const minutes = end-start;
+    const complete = Number.isFinite(minutes);
+    const error = !complete ? 'Enter both times.' : minutes <= 0 ? 'End time must be later than start time.' :
+      !(enabled('user') && enabled('employee')) && day.entries.some((e,i) => i !== editing.index && start < e.end && end > e.start)
+        ? 'This overlaps another entry. Adjust the start or end time.' : '';
+    const worked = minutes > 0 ? minutes : 0;
+    $('time-duration').textContent = worked ? duration(worked) : '—';
+    if (billSelect.dataset.worked !== String(worked)) {
+      billSelect.dataset.worked = worked;
+      billSelect.disabled = !worked;
+      billSelect.replaceChildren();
+      for (let m=worked; m>=0; m-=15) {
+        if (config.partial || m===0 || m===worked || m===editing.partial) billSelect.add(new Option(duration(m),m));
+      }
+      if (worked && editing.partial != null) billSelect.value = Math.min(worked, editing.partial);
+    }
+    updateBalance();
+    $('time-error').textContent = complete ? error : '';
+    return {start,end,minutes,error};
+  }
+  startSelect.onchange = () => {
+    setEndOptions(endSelect.value);
+    readRange();
+  };
+  endSelect.onchange = readRange;
+  function options() {
+    const query = $('time-search').value.trim().toLowerCase();
+    const email = day.email;
+    const onDate = stamp => stamp && dateKey(new Date(stamp)) === date;
+    const active = new Set((state.opsReport?.recent_activity || [])
+      .filter(a => a.actor_email === email && onDate(a.created_at)).map(a => a.ticket_id));
+    const groups = [[],[]];
+    for (const t of state.tickets) {
+      const worked = active.has(t.ticket_id) || (t.requester_email === email && onDate(t.created_at)) ||
+        ['phase_intake','phase_cpuboss','phase_execution','phase_qa','phase_coord','approved']
+          .some(k => t[k+'_by'] === email && onDate(t[k+'_at']));
+      if (query ? !(label(t)+' '+context(t)+' '+t.ticket_id).toLowerCase().includes(query)
+          : !worked && (t.assignee_email !== email || t.status === 'Closed')) continue;
+      groups[worked || query ? 0 : 1].push(t);
+    }
+    $('time-options').innerHTML = groups.map((tickets,i) => tickets.length ?
+      '<h3>'+ (query ? 'Results' : i ? 'Assigned and open' : 'Activity on this day') +' · '+tickets.length+'</h3>'+
+      tickets.map(t => '<button class="mt-ticket" data-time-ticket="'+h(t.ticket_id)+'" '+(day.submitted?'disabled':'')+'>'+
+        '<span><strong>'+h(label(t))+'</strong><small>'+h(context(t))+'</small></span><b aria-hidden="true">+</b></button>').join('') : '').join('') ||
+      '<p>No matches. Search by ticket number, client or title.</p>';
+  }
+  function draw() {
+    if (!config.enabled) return switchTab('requests');
+    const email = state.user.email;
+    const key = JSON.stringify([email,date]);
+    if (!days.has(key)) days.set(key,{email,name:state.user.display_name,date,entries:[],submitted:false,history:[],pending:false});
+    day = days.get(key);
+    const entries = day.entries;
+    $('time-date').value = date;
+    $('time-team').hidden = !canReview();
+    $('time-review').disabled = !entries.length;
+    $('time-review').textContent = day.submitted ? 'View day' : 'Review day';
+    $('time-message').textContent = day.submitted ? 'Submitted in preview only · '+status(day) :
+      day.returned ? 'Changes requested · '+day.returned : '';
+    $('time-total').textContent = duration(sum(entries));
+    $('time-billed').textContent = duration(billed(entries));
+    $('time-other').textContent = duration(sum(entries)-billed(entries));
+    $('time-count').textContent = entries.length + (entries.length===1?' entry':' entries');
+    options();
+    $('time-list').innerHTML = sorted(entries).map(e =>
+      '<button class="mt-entry" data-time-edit="'+entries.indexOf(e)+'" '+(day.submitted?'disabled':'')+'>'+
+      '<span class="mt-when">'+range(e)+'</span>'+
+      '<span class="mt-work"><strong>'+h(label(e.ticket))+'</strong><small>'+h(context(e.ticket))+'</small>'+
+      (e.description ? '<small>'+h(e.description)+'</small>' : '')+serviceLine(e)+detailsLine(e)+'</span>'+
+      '<span class="mt-length">'+duration(e.minutes)+' worked<small>'+duration(e.billable)+' billable</small></span></button>'
+    ).join('') || '<p class="mt-empty">No entries for this day. Select a ticket to add your first time range.</p>';
+  }
+  function edit(ticket,index=-1) {
+    if (day.submitted || !ticket) return;
+    const entry = day.entries[index];
+    entryFields(entry);
+    editing = {ticket,index,partial:entry ? (entry.billable !== entry.minutes ? entry.billable : null) : (enabled('bill') ? null : 0)};
+    delete billSelect.dataset.worked;
+    $('time-heading').textContent = label(ticket);
+    $('time-context').textContent = context(ticket);
+    startSelect.value = entry?.start ?? '';
+    setEndOptions(entry?.end);
+    readRange();
+    $('time-description').value = entry?.description || '';
+    $('time-service').value = entry?.service || '';
+    $('time-quantity').value = entry?.quantity || '';
+    $('time-unit').value = entry?.unit || '';
+    $('time-custom').hidden = !config.units && !entry?.service;
+    $('time-custom').open = Boolean(entry?.service);
+    $('time-custom').querySelectorAll('input').forEach(input=>input.disabled=!config.units);
+    $('time-remove').hidden = !entry;
+    $('time-error').textContent = '';
+    $('time-editor').showModal();
+    startSelect.focus();
+  }
+  $('time-form').onsubmit = event => {
+    event.preventDefault();
+    const {ticket,index} = editing;
+    const {start,end,minutes,error} = readRange();
+    if (error) { $('time-error').textContent = error; return; }
+    const service = $('time-service').value.trim();
+    const quantity = $('time-quantity').value;
+    const unit = $('time-unit').value.trim();
+    if ((service || quantity || unit) && (!service || !(Number(quantity)>0) || !unit)) {
+      $('time-custom').open = true;
+      $('time-error').textContent = 'Enter a service, positive quantity and unit, or clear all three.';
+      return;
+    }
+    if (validateSetup()) {
+      $('time-error').textContent = 'Check Admin → Time & billing settings. '+bt('error').textContent;
+      return;
+    }
+    if (enabled('description') && !$('time-description').value.trim()) {
+      $('time-error').textContent = 'Enter a work description.';
+      return;
+    }
+    const entry = {...billingSnapshot(day.entries[index]),ticket,start,end,minutes,billable:Number(billSelect.value),service,quantity,unit,
+      description:$('time-description').value.trim()};
+    if (index < 0) day.entries.push(entry); else day.entries[index] = entry;
+    $('time-editor').close();
+    draw();
+  };
+  $('time-remove').onclick = () => {
+    day.entries.splice(editing.index,1);
+    $('time-editor').close();
+    draw();
+  };
+  root.addEventListener('click',event => {
+    const btn = event.target.closest('button');
+    if (!btn) return;
+    const data = btn.dataset;
+    if ('dismiss' in data) btn.closest('dialog').close();
+    if ('timeTicket' in data) edit(state.tickets.find(t => t.ticket_id === data.timeTicket));
+    if ('timeEdit' in data) edit(day.entries[data.timeEdit].ticket,Number(data.timeEdit));
+    if ('day' in data) {
+      const d = new Date(date+'T12:00:00');
+      d.setDate(d.getDate()+Number(data.day));
+      date = dateKey(data.day==='0' ? new Date() : d);
+      draw();
+    }
+  });
+  $('time-date').onchange = e => { if (e.target.value) date=e.target.value; draw(); };
+  $('time-search').oninput = options;
+  function review(team) {
+    if (team && !canReview()) return;
+    const rows = team ? [...days.values()].filter(d=>d.submitted)
+      .sort((a,b)=>b.date.localeCompare(a.date)) : [day];
+    $('time-recap-title').textContent = team ? 'Team review' : 'Review day';
+    $('time-confirm').hidden = team || day.submitted;
+    $('time-recap').querySelector('.mt-notice').textContent = team
+      ? 'Session preview only. Admins can simulate Project Manager approval. No data goes to ERPNext.'
+      : 'Preview only · Nothing will be sent to Accounting.';
+    $('time-rows').innerHTML = rows.map(d =>
+      '<section class="mt-day"><div class="mt-row"><h3>'+h(d.name || d.email)+' · '+h(d.date)+'</h3>'+
+      '<span class="mt-state">'+h(status(d))+'</span></div>'+
+      (team ? '<small>'+h(d.reference)+(d.invoice && !d.pending && d.accounting && billed(d.entries)>0?' · Available for sales invoice':'')+'</small>' : '')+
+      sorted(d.entries).map(e =>
+        '<div class="mt-review-row"><div><strong>'+h(label(e.ticket))+'</strong><small>'+h(context(e.ticket))+'</small>'+
+        (e.description?'<p>'+h(e.description)+'</p>':'')+serviceLine(e)+detailsLine(e,team)+'</div><div>'+range(e)+
+        '<small>'+duration(e.minutes)+' worked · '+duration(e.billable)+' billable</small></div></div>').join('')+
+      '<p><b>'+duration(sum(d.entries))+' worked · '+duration(billed(d.entries))+' billable · '+duration(sum(d.entries)-billed(d.entries))+' non-billable</b></p>'+
+      (d.history.length ? '<div class="mt-history">'+d.history.map(h).join('<br>')+'</div>' : '')+
+      (team && mayAct(d) ? '<form class="mt-decision" data-review-index="'+rows.indexOf(d)+'">'+
+        '<label>Reviewer note<input name="reason" placeholder="Required when returning a day" maxlength="300"></label>'+
+        '<div class="mt-row"><button class="btn-secondary" value="return">Request changes</button>'+
+        '<button class="btn-primary" value="approve">Approve as Project Manager</button></div></form>' : '')+
+      '</section>').join('') ||
+      '<p>Simulate a daily submission to see it here. Only your own preview entries appear.</p>';
+    $('time-rows').onsubmit = event => {
+      event.preventDefault();
+      const d = rows[event.target.dataset.reviewIndex];
+      if (!team || !d || !mayAct(d)) return;
+      const input = event.target.elements.reason;
+      const reason = input.value.trim();
+      const returned = event.submitter?.value === 'return';
+      if (!returned && event.submitter?.value !== 'approve') return;
+      if (returned && !reason) {
+        input.setCustomValidity('Explain the correction needed.');
+        input.oninput = () => input.setCustomValidity('');
+        input.reportValidity();
+        return;
+      }
+      const stage = approvalLabel;
+      d.history.push(stage+' · '+(returned?'Returned':'Approved')+' · '+state.user.display_name+
+        (reason?' · '+reason:''));
+      if (returned) {
+        d.returned = reason;
+        d.submitted = false;
+      }
+      d.pending = false;
+      draw();
+      if (returned && d === day) $('time-recap').close();
+      else review(true);
+    };
+    if (!$('time-recap').open) $('time-recap').showModal();
+  }
+  $('time-review').onclick = () => review(false);
+  $('time-team').onclick = () => review(true);
+  $('time-confirm').onclick = () => {
+    if (day.submitted || !day.entries.length) return;
+    day.reference = day.reference || value('prefix')+String([...days.values()].indexOf(day)+1).padStart(5,'0');
+    day.invoice = enabled('invoice');
+    day.pending = config.projectManager;
+    day.accounting = config.accounting;
+    day.history.push('Submitted · '+(day.name || day.email)+' · '+duration(billed(day.entries))+' billable');
+    day.returned = '';
+    day.submitted = true;
+    $('time-recap').close();
+    draw();
+  };
+  return {draw,settings};
+})();
