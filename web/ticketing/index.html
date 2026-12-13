@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261212-ticket-pane" />
+  <link rel="stylesheet" href="/styles.css?v=20261213-pm-preview" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -28,7 +28,7 @@
         <img src="/assets/logo-tracer-desk.png" alt="tracer Desk" class="product-logo-lg" style="height:40px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
       </div>
       <p class="subtitle">Legal Operations, Ticketing &amp; Workflow Management</p>
-      <p class="lead">Coordinate litigation support queues, custom drag-and-drop workflows, SOW rate cards, QA sign-off gates, and executive reporting.</p>
+      <p class="lead">Coordinate litigation support queues, custom drag-and-drop workflows, SOW rate cards, QA approval gates, and executive reporting.</p>
 
       <div class="security-callout">
         <img src="/assets/icons/shield.png" alt="" style="width:18px;height:18px;flex-shrink:0;margin-top:2px;" />
@@ -257,7 +257,8 @@
           <div class="flyout-heading">Client Operations</div>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="all">All Jobs / Tickets <span id="badge-requests" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="mine">My Assigned Jobs</button>
-          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="qa">Pending QA &amp; Sign-Off</button>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="ready">Ready for me</button>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="qa">QC or closure</button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="deadline">Court / SEC Deadlines</button>
           <button type="button" class="flyout-link" data-go-tab="templates">Workflow Templates <span id="badge-templates" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="clients">Client Organizations <span id="badge-clients" class="nav-badge">0</span></button>
@@ -278,7 +279,6 @@
           <div class="flyout-heading">Billing &amp; Cost Recovery</div>
           <button type="button" class="flyout-link" data-go-tab="sows">Client SOWs &amp; Rate Cards</button>
           <button type="button" class="flyout-link" data-go-tab="billing">Billable Volume Telemetry</button>
-          <button type="button" class="flyout-link" data-go-tab="receipts">Processing Receipts <span id="badge-receipts" class="nav-badge">0</span></button>
         </div>
       </div>
 
@@ -287,6 +287,7 @@
         <div class="workspace-tabbar">
           <button type="button" class="wtab active" data-wtab="dashboard">Dashboard - All Matters</button>
           <button type="button" class="wtab" data-wtab="requests">Jobs &amp; Tickets</button>
+          <button type="button" class="wtab" data-wtab="time">Time Entries</button>
           <button type="button" class="wtab" data-wtab="clients">Clients</button>
           <button type="button" class="wtab" data-wtab="templates">Workflow Builder</button>
           <button type="button" class="wtab" data-wtab="reports">PM &amp; Ops Reports</button>
@@ -330,7 +331,7 @@
             <div class="card" style="margin-bottom:16px;">
               <div class="card-head-row">
                 <h3>Jobs by eDiscovery Workflow Phase</h3>
-                <span class="muted" style="font-size:12px;">5-stage pipeline distribution</span>
+                <span class="muted" style="font-size:12px;">Current stage and closure status</span>
               </div>
               <div id="dash-phase-curve"></div>
             </div>
@@ -358,18 +359,91 @@
           </section>
 
       <!-- TAB 2: TICKET QUEUE (TABLE + KANBAN + STRUCTURED ISSUE INSPECTOR) -->
+      <section id="tab-time" class="tab-panel subpage-scroll hidden">
+        <div class="mt-shell">
+          <header class="mt-row mt-heading">
+            <h1>Time Entries <span class="mt-preview">Preview</span></h1>
+            <div class="mt-row">
+              <button id="time-team" class="btn-secondary">Team review</button>
+              <button id="time-review" class="btn-primary">Review day</button>
+            </div>
+          </header>
+          <p class="mt-notice">Try a timesheet here. Reloading clears this preview. Nothing is sent to Accounting.</p>
+          <div class="mt-row mt-summary">
+            <div class="mt-row mt-dates">
+              <button class="btn-secondary" data-day="-1" aria-label="Previous day">‹</button>
+              <input id="time-date" aria-label="Work date" type="date">
+              <button class="btn-secondary" data-day="1" aria-label="Next day">›</button>
+              <button class="btn-secondary" data-day="0">Today</button>
+            </div>
+            <div class="mt-row mt-metrics">
+              <span>Worked <b id="time-total"></b></span>
+              <span>Billable <b id="time-billed"></b></span>
+              <span>Non-billable <b id="time-other"></b></span>
+            </div>
+          </div>
+          <div id="time-message" role="status"></div>
+          <div class="mt-grid">
+            <section class="mt-card">
+              <h2>Tickets</h2>
+              <p>Choose a ticket to enter your start and end times.</p>
+              <input type="search" id="time-search" placeholder="Search all tickets" aria-label="Search all tickets">
+              <div id="time-options"></div>
+            </section>
+            <section class="mt-card">
+              <div class="mt-row"><h2>Daily entries</h2><span id="time-count"></span></div>
+              <div id="time-list"></div>
+            </section>
+          </div>
+          <dialog id="time-editor" aria-labelledby="time-heading">
+            <form id="time-form">
+              <h2 id="time-heading"></h2><p id="time-context"></p>
+              <div class="mt-range">
+                <label>Start time<select id="time-start" required><option value="">Select start</option></select></label>
+                <label>End time<select id="time-end" required><option value="">Select end</option></select></label>
+              </div>
+              <div class="mt-split">
+                <div>Worked<output id="time-duration" for="time-start time-end"></output></div>
+                <label>Billable<select id="time-billable" required></select></label>
+                <div>Non-billable<output id="time-balance" for="time-billable"></output></div>
+              </div>
+              <div id="time-fields" class="bt-grid"></div>
+              <label><span id="time-description-label">Work description</span><textarea id="time-description" rows="2" maxlength="500"></textarea></label>
+              <details id="time-custom">
+                <summary>Additional billing details</summary>
+                <div class="mt-extra">
+                  <label>Service<input id="time-service" list="mt-services" placeholder="e.g. Processing" maxlength="70"></label>
+                  <datalist id="mt-services"><option>Processing</option><option>Hosting</option><option>OCR</option><option>Production</option><option>Data transfer</option><option>Scanning</option><option>Project management</option><option>Technical consulting</option><option>Rush processing</option></datalist>
+                  <label>Quantity<input id="time-quantity" type="number" step="any" min="0" placeholder="0"></label>
+                  <label>Unit<input id="time-unit" list="mt-units" placeholder="GB" maxlength="32"></label>
+                  <datalist id="mt-units"><option>GB</option><option>GB/month</option><option>pages</option><option>documents</option><option>flat fee</option><option>hours</option><option>%</option></datalist>
+                </div>
+                <p>Use a service and unit from the client agreement, or enter your own.</p>
+              </details>
+              <div role="alert" id="time-error"></div>
+              <div class="mt-row">
+                <button type="button" id="time-remove" class="btn-secondary">Remove</button>
+                <button type="button" class="btn-secondary" data-dismiss>Cancel</button>
+                <button class="btn-primary" id="time-save">Save entry</button>
+              </div>
+            </form>
+          </dialog>
+          <dialog id="time-recap" aria-labelledby="time-recap-title">
+            <div class="mt-row"><h2 id="time-recap-title"></h2><button class="btn-secondary" data-dismiss>Close</button></div>
+            <p class="mt-notice">Preview only · This session’s entries</p>
+            <div id="time-rows"></div>
+            <div class="mt-row"><button class="btn-primary" id="time-confirm">Simulate submission</button></div>
+          </dialog>
+        </div>
+      </section>
+
       <section id="tab-requests" class="tab-panel subpage-scroll hidden">
         <!-- Queue List / Kanban View -->
         <div id="queue-shell">
-          <div class="compact-queue-heading">
-            <h2>Queue <span id="compact-ticket-count"></span></h2>
-            <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
-          </div>
-          <div id="compact-ticket-list" role="group" aria-label="Tickets matching queue filters"></div>
           <div class="page-header">
             <div>
               <h1>Service Request Queue</h1>
-              <p class="muted">Click any ticket row or board card to open the full structured ticket record, 5-stage workflow stepper, and properties inspector.</p>
+              <p class="muted">Open a request to review Intake, Ingest and QC.</p>
             </div>
             <div class="queue-actions">
               <div class="view-switch">
@@ -384,11 +458,13 @@
             <button type="button" class="q-pill active" data-qview="all">All Tickets</button>
             <button type="button" class="q-pill" data-qview="active">Active Only</button>
             <button type="button" class="q-pill" data-qview="mine">Assigned to Me</button>
-            <button type="button" class="q-pill" data-qview="qa">Pending QA / Sign-Off</button>
+            <button type="button" class="q-pill" data-qview="ready">Ready for me</button>
+            <button type="button" class="q-pill" data-qview="qa">QC or closure</button>
             <button type="button" class="q-pill" data-qview="deadline">Court / SEC Deadlines</button>
             <button type="button" class="q-pill" data-qview="closed">Closed</button>
           </div>
 
+          <div id="queue-refresh-message" class="muted" role="status"></div>
           <div class="filter-bar">
             <input id="filter-search" type="text" placeholder="Search Task ID, title, tracking #, seal #, box ID..." autocomplete="off" />
             <select id="filter-matter" aria-label="Filter jobs and tickets by matter">
@@ -442,7 +518,10 @@
         </div>
 
         <div id="issue-shell" class="hidden" role="region" aria-label="Ticket details" tabindex="0">
-          <div id="ticket-detail"></div>
+          <div class="ticket-column">
+            <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
+            <div id="ticket-detail"></div>
+          </div>
         </div>
       </section>
 
@@ -615,7 +694,7 @@
                 <th>Employee</th>
                 <th>Role</th>
                 <th>Created</th>
-                <th>QA / Phases Signed</th>
+                <th>Stages completed</th>
                 <th>Conversions</th>
                 <th>Receipts</th>
                 <th>Closed</th>
@@ -685,34 +764,6 @@
               </tr>
             </thead>
             <tbody id="billing-tbody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- TAB 7: PROCESSING RECEIPTS -->
-      <section id="tab-receipts" class="tab-panel subpage-scroll hidden">
-        <div class="page-header">
-          <div>
-            <h1>Verified Processing Receipts</h1>
-            <p class="muted">One-way Zero-PII operational telemetry pushed from Tracer Discovery. No filenames, document text, or custodian PII.</p>
-          </div>
-          <button id="refresh-receipts" class="btn-secondary">Refresh</button>
-        </div>
-        <div class="card table-card">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Receipt ID</th>
-                <th>Type</th>
-                <th>Ticket</th>
-                <th>Cross-Ref</th>
-                <th>Matter</th>
-                <th>Operator</th>
-                <th>Status</th>
-                <th>Counts &amp; Volume</th>
-              </tr>
-            </thead>
-            <tbody id="receipts-tbody"></tbody>
           </table>
         </div>
       </section>
@@ -946,6 +997,60 @@
           <button type="button" id="open-new-staff-btn" class="btn-primary hidden" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
         </div>
 
+        <details id="billing-settings" class="hidden">
+          <summary>Time &amp; billing settings <span class="mt-preview">Preview</span></summary>
+          <p>Changes apply in this session only. Submitted days keep their original approval settings.</p>
+          <div id="billing-switches"></div>
+          <h3>Approval route</h3>
+          <div id="billing-route" role="status"></div>
+          <div id="bt-admin">
+            <details open>
+              <summary>Project settings</summary>
+              <p>Each Desk login represents one employee. Both overlap exceptions must be on to allow concurrent entries.</p>
+              <div class="bt-grid">
+                <label><input id="bt-user" type="checkbox"> Ignore user time overlap</label>
+                <label><input id="bt-employee" type="checkbox"> Ignore employee time overlap</label>
+                <label><input id="bt-invoice" type="checkbox"> Fetch timesheet in sales invoice</label>
+              </div>
+              <small>Invoice eligibility appears in team review after approval. No invoices are created.</small>
+            </details>
+            <details>
+              <summary>Timesheet defaults &amp; entry rules</summary>
+              <p>Customer, project and task come from the ticket’s client, matter and ticket number. Defaults apply when saving an entry.</p>
+              <div class="bt-grid">
+                <label>Company<input id="bt-company" maxlength="80"></label>
+                <label>Department<input id="bt-department" maxlength="80"></label>
+                <label>Reference prefix<input id="bt-prefix" maxlength="20" value="TS-"></label>
+                <label>Billing currency<input id="bt-currency" maxlength="3" pattern="[A-Za-z]{3}" value="USD" required></label>
+                <label>Company currency<input id="bt-base" maxlength="3" pattern="[A-Za-z]{3}" value="USD" required></label>
+                <label>Company units per billing unit<input id="bt-rate" type="number" min="0.000001" step="any" value="1" required></label>
+                <label><input id="bt-bill" type="checkbox" checked> Default to billable</label>
+                <label><input id="bt-description" type="checkbox"> Require work description</label>
+                <label><input id="bt-activity" type="checkbox"> Require activity type</label>
+                <label><input id="bt-expected" type="checkbox"> Show expected hours</label>
+                <label><input id="bt-completed" type="checkbox"> Show task completed flag</label>
+                <label><input id="bt-note" type="checkbox"> Show timesheet note</label>
+              </div>
+            </details>
+            <details>
+              <summary>Activity types &amp; hourly rates</summary>
+              <p>Leave email blank for the default rate. An employee rate takes priority for the same activity. Use sample data only.</p>
+              <div id="bt-rates"></div>
+              <button class="btn-secondary" type="button" id="bt-add-rate">+ Add activity or override</button>
+            </details>
+            <details>
+              <summary>Billing fields &amp; units</summary>
+              <p>Separate suggestions and choice values with commas. Use a unique label for each field.</p>
+              <div class="bt-grid">
+                <label>Services<input id="bt-services"></label><label>Units<input id="bt-units"></label>
+              </div>
+              <div id="bt-fields"></div>
+              <button class="btn-secondary" type="button" id="bt-add-field">+ Add custom field</button>
+            </details>
+            <p id="bt-error" role="alert"></p>
+          </div>
+        </details>
+
         <!-- Provision New Staff Account Modal (Pinned Header + Close X) -->
         <div id="new-staff-modal" class="modal-backdrop hidden" style="z-index:90;">
           <div class="modal-card" style="max-width:680px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
@@ -959,7 +1064,20 @@
             <form id="new-staff-form" class="modal-grid-2" style="overflow-y:auto;flex:1;padding:18px 24px 22px;">
               <label><span>Work Email *</span><input id="st-email" type="email" placeholder="e.g., specialist3@tracerlegal.com" required /></label>
               <label><span>Display Name *</span><input id="st-name" type="text" placeholder="e.g., Full Name (@handle)" required /></label>
-              <label><span>Role Title *</span><input id="st-role" type="text" placeholder="e.g., eDiscovery Specialist" required /></label>
+              <label><span>Role Title *</span><input id="st-role" type="text" list="staff-roles" placeholder="e.g., eDiscovery Specialist" required aria-describedby="role-access-hint" />
+                <small id="role-access-hint" class="field-hint">Role determines which ticket stages this person can update.</small>
+                <datalist id="staff-roles">
+                  <option value="CPU Ticket Maker"></option>
+                  <option value="CPU Supervisor"></option>
+                  <option value="eDiscovery Specialist"></option>
+                  <option value="Discovery Production Lead"></option>
+                  <option value="QA Specialist"></option>
+                  <option value="Project Coordinator"></option>
+                  <option value="Operations Manager"></option>
+                  <option value="Project Manager"></option>
+                  <option value="Lead Counsel"></option>
+                </datalist>
+              </label>
               <label><span>Initial Password *</span><input id="st-pass" type="password" autocomplete="new-password" placeholder="At least 12 characters" minlength="12" required /></label>
               <p id="st-error" class="alert-error hidden" role="alert" style="grid-column:1/-1;margin:0;"></p>
               <div style="grid-column:1/-1;display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:8px 0;">
@@ -1181,6 +1299,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261212-ticket-pane"></script>
+  <script src="/app.js?v=20261213-pm-preview"></script>
 </body>
 </html>

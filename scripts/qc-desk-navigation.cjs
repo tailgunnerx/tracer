@@ -31,6 +31,98 @@ const { chromium } = require('playwright-core');
         assert.deepEqual(await page.locator('.rail-btn.active').evaluateAll(bs => bs.map(b => b.dataset.rail)), [name]);
         assert.deepEqual(await page.locator('.tab-panel:visible').evaluateAll(ps => ps.map(p => p.id)), ['tab-' + panel]);
       };
+      // Time Entries is an isolated preview. A simulated submission must never write to Desk.
+      await page.evaluate(() => {
+        window.timeWrites = [];
+        api = async (url, options) => {
+          if (options?.method && options.method !== 'GET') window.timeWrites.push(url);
+          return [];
+        };
+        state.tickets[0].assignee_email = state.user.email;
+      });
+      await click('[data-wtab="time"]');
+      await check('workspace','time');
+      assert.equal(await page.innerText('.wtab.active'), 'Time Entries');
+      assert.match(await page.innerText('#tab-time h1'), /^Time Entries/);
+      assert.ok(await page.locator('#time-team').isHidden());
+      await click('[data-time-ticket="T1"]');
+      const selectTime = (field, label) => page.selectOption('#time-'+field, {label});
+      assert.equal(await page.locator('#time-start option').count(), 97);
+      assert.ok(await page.locator('#time-end').isDisabled());
+      await selectTime('start','11:45 PM');
+      await selectTime('end','12:00 AM (next day)');
+      assert.match(await page.innerText('#time-duration'), /15m/);
+      await selectTime('start','12:15 PM');
+      assert.equal(await page.locator('#time-end option').nth(1).innerText(), '12:30 PM');
+      await selectTime('end','1:00 PM');
+      assert.match(await page.innerText('#time-duration'), /45m/);
+      await click('#time-save');
+      assert.equal(await page.innerText('#time-total'), '45m');
+      await page.fill('#time-search','T2');
+      await click('[data-time-ticket="T2"]');
+      await selectTime('start','10:00 AM');
+      await selectTime('end','11:15 AM');
+      await page.selectOption('#time-billable','0');
+      await click('#time-save');
+      assert.equal(await page.innerText('#time-total'), '2h');
+      assert.equal(await page.innerText('#time-billed'), '45m');
+      assert.equal(await page.innerText('#time-other'), '1h 15m');
+      await click('[data-time-ticket="T2"]');
+      await selectTime('start','10:30 AM');
+      await selectTime('end','11:30 AM');
+      await click('#time-save');
+      assert.match(await page.innerText('#time-error'), /overlaps/);
+      await click('#time-editor [data-dismiss]');
+      assert.deepEqual(await page.locator('.mt-when').allTextContents(), ['10:00 AM – 11:15 AM','12:15 PM – 1:00 PM']);
+      await click('.mt-entry[data-time-edit="0"]');
+      await selectTime('end','1:15 PM');
+      await click('#time-save');
+      assert.equal(await page.innerText('#time-total'),'2h 15m');
+      await click('#time-review');
+      assert.match(await page.innerText('#time-rows'), /12:15 PM – 1:15 PM/);
+      await click('#time-confirm');
+      assert.match(await page.innerText('#time-message'), /preview only/);
+      await click('[data-day="-1"]');
+      assert.equal(await page.innerText('#time-total'), '0m');
+      await click('[data-day="1"]');
+      assert.equal(await page.innerText('#time-total'), '2h 15m');
+      assert.deepEqual(await page.evaluate(() => window.timeWrites), []);
+      // Only Project Managers and admins see Team review.
+      for (const role of ['Project Coordinator','Operations Manager','Project Manager','staff']) {
+        await page.evaluate(role => { state.user.role = role; }, role);
+        await click('[data-wtab="time"]');
+        assert.equal(await page.locator('#time-team').isVisible(), role === 'Project Manager');
+      }
+      await rail('directory');
+      assert.ok(await page.locator('#billing-settings').isHidden());
+      await page.evaluate(() => state.user.scopes.push('admin:all'));
+      await rail('directory');
+      await click('#billing-settings > summary');
+      assert.equal(await page.locator('[data-setting="coordinator"]').count(),0);
+      assert.match(await page.innerText('#billing-route'), /Project Manager approval/);
+      await click('[data-setting="projectManager"]');
+      assert.doesNotMatch(await page.innerText('#billing-route'), /Project Manager/);
+      assert.doesNotMatch(await page.innerText('#billing-route'), /Coordinator/);
+      await click('[data-wtab="time"]');
+      await click('#time-team');
+      // Changing settings must not skip the original submission's review.
+      const approve = '.mt-decision button[value="approve"]';
+      assert.match(await page.innerText(approve), /Project Manager/);
+      await page.fill('.mt-decision input','Verify allocation');
+      await click('.mt-decision button[value="return"]');
+      assert.match(await page.innerText('#time-message'), /Verify allocation/);
+      await rail('directory');
+      await click('[data-setting="projectManager"]');
+      await click('[data-wtab="time"]');
+      await click('#time-review');
+      await click('#time-confirm');
+      await click('#time-team');
+      assert.match(await page.innerText(approve), /Project Manager/);
+      await click(approve);
+      assert.equal(await page.innerText('.mt-state'),'Ready for Accounting');
+      await click('#time-recap [data-dismiss]');
+      assert.deepEqual(await page.evaluate(() => window.timeWrites), []);
+      await page.evaluate(() => state.user.scopes.pop());
       await rail('audit');
       await check('audit', 'reports');
       assert.equal(await page.locator('.wtab.active').count(), 0);
@@ -62,7 +154,7 @@ const { chromium } = require('playwright-core');
       await page.keyboard.press('Escape');
       assert.ok(await page.locator('#flyout-workspace').isHidden());
       await check('reports');
-      for (const [group, panels] of [['workspace',['clients','templates','sows']], ['accounting',['sows','billing','receipts']]]) {
+      for (const [group, panels] of [['workspace',['clients','templates','sows']], ['accounting',['sows','billing']]]) {
         for (const panel of panels) {
           await rail(group);
           await click('#flyout-' + group + ' [data-go-tab="' + panel + '"]');
@@ -189,7 +281,7 @@ const { chromium } = require('playwright-core');
         await check('audit', 'reports');
         assert.equal(await page.locator('.chrome-ticket-tab.active').count(), 0);
       }
-      // A ticket opens beside a filtered queue. Reopening it reuses its tab.
+      // Keep queue filters and scroll position when returning from a full-width ticket.
       await click('[data-wtab="requests"]');
       await page.evaluate(() => {
         state.tickets = Array.from({length:24}, (_, i) => ({
@@ -198,15 +290,33 @@ const { chromium } = require('playwright-core');
         renderQueue();
       });
       await click('#queue-tbody [data-open-tkt="Q0"]');
-      const list = page.locator('#compact-ticket-list');
+      const queue = page.locator('#queue-shell');
       const strip = page.locator('#open-ticket-tabs');
-      assert.ok(await list.isVisible());
+      assert.ok(await queue.isHidden());
       assert.ok(await page.locator('#issue-shell').isVisible());
-      assert.equal(await list.locator('[data-open-tkt]').count(), 23);
+      const detail = await page.locator('.ticket-phases').boundingBox();
+      const shell = await page.locator('#issue-shell').boundingBox();
+      assert.ok(detail.width <= 930);
+      assert.ok(Math.abs(detail.x + detail.width / 2 - shell.x - shell.width / 2) <= 12);
+      if (mobile) assert.ok(detail.width > shell.width * 0.85);
       const nav = await page.locator('.workspace-tabbar').boundingBox();
       assert.ok((await strip.boundingBox()).y >= nav.y + nav.height - 1);
-      for (let i = 1; i <= 12; i++) await click('#compact-ticket-list [data-open-tkt="Q' + i + '"]');
-      await click('#compact-ticket-list [data-open-tkt="Q0"]');
+      await click('#back-to-queue-btn');
+      assert.equal(await page.locator('#queue-tbody [data-open-tkt]').count(), 23);
+      const rows = page.locator('#queue-tbody [data-open-tkt]');
+      await rows.nth(12).scrollIntoViewIfNeeded();
+      const scrollTop = () => page.locator('#tab-requests').evaluate(el => el.scrollTop);
+      const offsetBefore = await scrollTop();
+      assert.ok(offsetBefore > 0);
+      await rows.nth(12).click();
+      await click('#back-to-queue-btn');
+      assert.equal(await scrollTop(), offsetBefore);
+      await click('[data-close-tid="Q12"]');
+      for (let i = 1; i <= 12; i++) {
+        await rows.nth(i).click();
+        await click('#back-to-queue-btn');
+      }
+      await rows.first().click();
       assert.equal(await strip.locator('[data-tab-tid="Q0"]').count(), 1);
       assert.match(await page.locator('.issue-topbar').innerText(), /Q0/);
       await page.waitForFunction(() => {
@@ -237,9 +347,110 @@ const { chromium } = require('playwright-core');
       assert.equal(await page.inputValue('#filter-matter'), '101');
       await click('#view-kanban-btn');
       await click('.kanban-card[data-open-tkt="Q1"]');
-      assert.ok(await list.isVisible());
+      assert.ok(await queue.isHidden());
+      // Model a stage handoff and a failed write without changing the ticket-wide status.
+      await page.evaluate(async () => {
+        const ticket = state.tickets.find(t => t.ticket_id === state.selectedTicketId);
+        Object.assign(ticket, {phase_intake_by:'Alex', phase_cpuboss_by:'Sam',
+          carrier_tracking:'sftp://files.example.org/data/Test-01/',
+          ingest_checks:['Inspect load'], qc_checks:['Sample records'],
+          phase_status:'Not started', can_update_phase:true});
+        window.updates = [];
+        const originalApi = api;
+        const originalRefresh = refreshData;
+        window.restoreDesk = () => { api = originalApi; refreshData = originalRefresh; };
+        state.user.scopes.push('tickets:write');
+        const notes = [{comment_id:1, body:'Legacy note', author_name:'Sam', created_at:new Date().toISOString()}];
+        api = async (url, opts) => {
+          if (url.endsWith('/comments')) {
+            if (opts?.method !== 'POST') return notes.slice();
+            const update = JSON.parse(opts.body);
+            if (update.body === 'Retry') throw new Error('Note rejected');
+            const note = {...update, author_name:'Analyst', comment_id:notes.length+1, created_at:new Date().toISOString()};
+            notes.push(note);
+            return note;
+          }
+          if (opts?.method === 'PATCH') {
+            const update = JSON.parse(opts.body);
+            if (update.phase_status === 'Not started') throw new Error('Update rejected');
+            window.updates.push(update);
+            ticket.phase_status = update.phase_status;
+            if (update.phase_status === 'Completed') {
+              Object.assign(ticket, {phase_execution_by:'Test Analyst', phase_status:'Not started', can_update_phase:false});
+            }
+          }
+          return [];
+        };
+        refreshData = renderTicketDetail;
+        await renderTicketDetail();
+      });
+      const stage = page.locator('.phase-status[data-phase="execution"]');
+      const qc = page.locator('.phase-status[data-phase="qa"]');
+      assert.equal(await page.locator('.phase-panel').count(), 3);
+      assert.equal(await page.locator('.phase-status:enabled').count(), 1);
+      assert.equal(await page.locator('.phase-status[data-phase="cpuboss"]').inputValue(), 'Completed');
+      assert.ok(await qc.isDisabled());
+      if (await page.locator('#phase-cpuboss').isHidden()) await click('.phase-toggle[data-phase="cpuboss"]');
+      assert.equal(await page.locator('#ticket-source-path').textContent(), 'sftp://files.example.org/data/Test-01/');
+      await click('.phase-toggle[data-phase="qa"]');
+      assert.equal(await page.locator('.phase-panel input[type=checkbox], #itab-receipts, #tab-receipts').count(), 0);
+      assert.match(await page.locator('#phase-qa').innerText(), /Sample records/);
+      assert.match(await page.locator('#phase-execution').innerText(), /Inspect load/);
+      assert.match(await page.locator('#earlier-activity').textContent(), /Legacy note/);
+      await click('.phase-toggle[data-phase="execution"]');
+      assert.ok(await page.locator('#phase-execution').isHidden());
+      assert.ok(await stage.isVisible());
+      await click('.phase-toggle[data-phase="execution"]');
+      assert.equal(await page.locator('.phase-note-form textarea').count(), 3);
+      const draft = page.locator('#phase-qa textarea');
+      await draft.fill('Draft for QC');
+      const note = page.locator('#phase-execution textarea');
+      const submit = page.locator('#phase-execution button[type=submit]');
+      await note.fill('Retry');
+      await submit.click();
+      await page.locator('#phase-execution .phase-note-error').waitFor();
+      assert.equal(await note.inputValue(), 'Retry');
+      await note.fill('Loaded <sample> files');
+      await submit.click();
+      await page.getByText('Loaded <sample> files', {exact:true}).waitFor();
+      await page.evaluate(() => renderTicketDetail());
+      assert.match(await page.locator('#phase-execution').innerText(), /Loaded <sample> files/);
+      assert.doesNotMatch(await page.locator('#phase-qa').innerText(), /Loaded <sample> files/);
+      assert.equal(await draft.inputValue(), 'Draft for QC');
+      assert.ok(await page.locator('#phase-cpuboss').isVisible());
+      await stage.selectOption('In progress');
+      await page.locator('.phase-status:enabled').waitFor();
+      const colors = await page.locator('.phase-header').evaluateAll(headers => headers.map(header => ({
+        background: getComputedStyle(header).backgroundColor,
+        border: getComputedStyle(header.closest('.phase-panel')).borderColor,
+        status: getComputedStyle(header.querySelector('select')).color,
+      })));
+      assert.equal(new Set(colors.map(c => c.background)).size, 1);
+      assert.equal(new Set(colors.map(c => c.border)).size, 1);
+      assert.equal(new Set(colors.map(c => c.status)).size, 3);
+      assert.equal(await stage.inputValue(), 'In progress');
+      await stage.selectOption('Not started');
+      await page.locator('#ticket-detail-error').waitFor();
+      assert.equal(await stage.inputValue(), 'In progress');
+      await stage.selectOption('Completed');
+      await page.locator('.phase-status[data-phase="execution"]:disabled').waitFor();
+      assert.equal(await stage.inputValue(), 'Completed');
+      assert.equal(await qc.inputValue(), 'Not started');
+      assert.ok(await page.locator('#phase-qa').isVisible());
+      assert.deepEqual(await page.evaluate(() => window.updates), [
+        {complete_phase:'execution', phase_status:'In progress'}, {complete_phase:'execution', phase_status:'Completed'},
+      ]);
+      assert.equal(await page.locator('#signoff-whole-ticket-btn').count(), 0);
+      await page.evaluate(() => window.restoreDesk());
       await click('#back-to-queue-btn');
       assert.ok(await page.locator('.kanban-card[data-open-tkt="Q1"]').isVisible());
+      await page.evaluate(() => {
+        api = async url => url === '/api/tickets'
+          ? state.tickets.map(t => ({...t, can_update_phase:t.ticket_id === 'Q3'})) : [];
+      });
+      await click('.q-pill[data-qview="ready"]');
+      await page.locator('.kanban-card[data-open-tkt="Q3"]').waitFor();
+      assert.equal(await page.locator('.kanban-card').count(), 1);
       await page.selectOption('#desk-workspace', 'it');
       assert.ok(await strip.isHidden());
       assert.deepEqual(errors, []);
