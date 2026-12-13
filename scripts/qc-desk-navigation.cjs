@@ -189,6 +189,59 @@ const { chromium } = require('playwright-core');
         await check('audit', 'reports');
         assert.equal(await page.locator('.chrome-ticket-tab.active').count(), 0);
       }
+      // A ticket opens beside a filtered queue. Reopening it reuses its tab.
+      await click('[data-wtab="requests"]');
+      await page.evaluate(() => {
+        state.tickets = Array.from({length:24}, (_, i) => ({
+          ticket_id:'Q' + i, title:'Review collection ' + i, status:'Open', matter_code:i === 23 ? '102' : '101',
+        }));
+        renderQueue();
+      });
+      await click('#queue-tbody [data-open-tkt="Q0"]');
+      const list = page.locator('#compact-ticket-list');
+      const strip = page.locator('#open-ticket-tabs');
+      assert.ok(await list.isVisible());
+      assert.ok(await page.locator('#issue-shell').isVisible());
+      assert.equal(await list.locator('[data-open-tkt]').count(), 23);
+      const nav = await page.locator('.workspace-tabbar').boundingBox();
+      assert.ok((await strip.boundingBox()).y >= nav.y + nav.height - 1);
+      for (let i = 1; i <= 12; i++) await click('#compact-ticket-list [data-open-tkt="Q' + i + '"]');
+      await click('#compact-ticket-list [data-open-tkt="Q0"]');
+      assert.equal(await strip.locator('[data-tab-tid="Q0"]').count(), 1);
+      assert.match(await page.locator('.issue-topbar').innerText(), /Q0/);
+      await page.waitForFunction(() => {
+        const host = document.querySelector('#open-ticket-tabs');
+        const box = host.getBoundingClientRect();
+        const active = host.querySelector('.active').getBoundingClientRect();
+        return host.scrollWidth > host.clientWidth && active.left >= box.left - 1 && active.right <= box.right + 1;
+      });
+      if (!mobile) {
+        await strip.hover();
+        const offset = await strip.evaluate(el => el.scrollLeft);
+        await page.mouse.wheel(0, 140);
+        await page.waitForFunction(left => document.querySelector('#open-ticket-tabs').scrollLeft > left, offset);
+      }
+      await click('[data-close-tid="Q0"]');
+      assert.match(await page.locator('.issue-topbar').innerText(), /Q1/);
+      await strip.locator('[data-tab-tid="Q2"] .chrome-tab-label').press('Enter');
+      assert.match(await page.locator('.issue-topbar').innerText(), /Q2/);
+      if (!mobile) {
+        const tab = id => strip.locator('[data-tab-tid="' + id + '"]');
+        await tab('Q2').dragTo(tab('Q1'));
+        const order = await strip.locator('[data-tab-tid]').evaluateAll(tabs => tabs.map(t => t.dataset.tabTid));
+        assert.ok(order.indexOf('Q2') < order.indexOf('Q1'));
+        assert.match(await page.locator('.issue-topbar').innerText(), /Q2/);
+      }
+      await click('#back-to-queue-btn');
+      assert.ok(await page.locator('#issue-shell').isHidden());
+      assert.equal(await page.inputValue('#filter-matter'), '101');
+      await click('#view-kanban-btn');
+      await click('.kanban-card[data-open-tkt="Q1"]');
+      assert.ok(await list.isVisible());
+      await click('#back-to-queue-btn');
+      assert.ok(await page.locator('.kanban-card[data-open-tkt="Q1"]').isVisible());
+      await page.selectOption('#desk-workspace', 'it');
+      assert.ok(await strip.isHidden());
       assert.deepEqual(errors, []);
       await page.close();
       console.log('PASS Desk navigation', mobile ? 'mobile' : 'desktop');
