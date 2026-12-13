@@ -1,0 +1,143 @@
+// From the repository root, build ticketing-gateway and install playwright-core first.
+// Starts a loopback-only server and uses a disposable database and test accounts.
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright-core');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
+const net = require('node:net');
+
+(async () => {
+  const probe = net.createServer().listen(0,'127.0.0.1');
+  await once(probe,'listening');
+  const port = probe.address().port;
+  probe.close();
+  await once(probe,'close');
+  const base = 'http://127.0.0.1:' + port;
+  const password = randomUUID(), service=randomUUID();
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'desk-test-'));
+  const exe = path.resolve(process.env.CARGO_TARGET_DIR || 'target','debug','ticketing-gateway' + (process.platform === 'win32' ? '.exe' : ''));
+  const server = spawn(exe, [], { windowsHide:true, env:{
+    ...process.env, TICKETING_PORT:String(port), TRACER_BIND_ADDR:'127.0.0.1',
+    TICKETING_DATA_DIR:root, WEB_ROOT:path.resolve('web/ticketing'), TRACER_DEMO_MODE:'0',
+    TRACER_JWT_SECRET:randomUUID(), TRACER_INTERNAL_SERVICE_KEY:service,
+    TRACER_ADMIN_EMAIL:'owner@example.test', TRACER_ADMIN_PASSWORD:password,
+  }});
+  let browser;
+  const errors = [];
+  try {
+    browser = await chromium.launch({channel:'chrome'});
+    for (let attempt=0; attempt<80; attempt++) {
+      if (await fetch(base+'/api/setup/status').then(r=>r.ok).catch(()=>false)) break;
+      await delay(150);
+    }
+    const login = async (name,mobile=false) => {
+      const p = await browser.newPage(mobile ? {viewport:{width:390,height:844},isMobile:true,hasTouch:true} : {viewport:{width:1366,height:800}});
+      p.setDefaultTimeout(6000);
+      p.on('pageerror',e=>errors.push(e.message));
+      await p.route('https://**/*',r=>r.abort());
+      await p.goto(base+'/?view=desk');
+      await p.fill('#email',name+'@example.test');
+      await p.fill('#password',password);
+      await p.click('#login-submit');
+      await p.selectOption('#desk-workspace','client');
+      return p;
+    };
+    const owner = await login('owner');
+
+    for (const [name,role] of [['alex','Staff'],['pat','Project Manager'],['lee','Accounting']]) {
+      await owner.evaluate(staff=>api('/api/staff',{method:'POST',body:JSON.stringify(staff)}),
+        {email:name+'@example.test',display_name:name,role,password,desk_access:true,discovery_access:false});
+    }
+
+    const staff=await login('alex');
+    const open=async p=>{
+      assert.equal(await p.locator('.wtab[data-wtab]').last().getAttribute('data-wtab'),'files');
+      await p.click('[data-wtab="files"]');
+    };
+    const node=name=>staff.locator('.df-node').filter({hasText:name});
+    const create=async (name,root=false)=>{
+      await staff.click('#df-root');
+      if(root) assert.equal(await staff.inputValue('#df-target'),'0');
+      await staff.fill('#df-label',name);
+      await staff.click('#df-ok');
+      await node(name).waitFor();
+    };
+    await open(staff);
+    await create('Training manuals',true);
+    await create('Getting started');
+    await node('Training manuals').click();
+    await create('Guides');
+    await node('Getting started').click();
+    await staff.setInputFiles('#df-input',[
+      {name:'Training.docx',mimeType:'application/octet-stream',buffer:Buffer.from('UEsDBBQAAAAIALJZjV0rePbxggAAAK8AAAARAAAAd29yZC9kb2N1bWVudC54bWxFzjEOwyAMBdCroBwgjjp0QGmu0ZmCS5AwRsYR6e0r0qHL+8vX11+7DewPwqLmpFya7Y9pV60WoPkdybWZK5aT8puFnLaZJUJnCVXYY2upRMpwW5Y7kEtl2tZuXxw+I+tABro9MXsmNMpGdzQqLpVUoolHCrjCqAzlsl7+ZuB/cfsCUEsBAhQAFAAAAAgAslmNXSt49vGCAAAArwAAABEAAAAAAAAAAAAAAIABAAAAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAABAAEAPwAAALEAAAAAAA==','base64')},
+      {name:'Sample.xml',mimeType:'text/xml',buffer:Buffer.from('<guide>Files</guide>')}
+    ]);
+    await node('Training.docx').click();
+    await staff.locator('#df-view article').getByText('Welcome to the training guide').waitFor();
+    assert.ok(await staff.isHidden('#df-delete'));
+    await node('Sample.xml').click();
+    assert.equal(await staff.innerText('#df-view pre'),'<guide>Files</guide>');
+    await node('Getting started').dragTo(node('Guides'));
+    await staff.getByText('Moved Getting started.').waitFor();
+    await node('Training.docx').click();
+    assert.match(await staff.innerText('#df-path'),/Guides.*Getting started/);
+    const request=(data)=>staff.evaluate(async data=>{
+      try{await api('/api/files',{method:'POST',body:JSON.stringify(data)});return 200;}catch(err){return err.status;}
+    },data);
+    assert.equal(await request({space:'s:1',action:'delete',id:4}),403);
+    assert.equal(await request({space:'s:1',action:'move',id:3,parent:2}),400);
+    const synced=await fetch(base+'/internal/matters',{method:'POST',headers:{'Content-Type':'application/json','x-internal-service-key':service},
+      body:JSON.stringify({matter_code:'101',name:'Sample matter',client:'Sample client',operator_email:'alex@example.test'})});
+    assert.ok(synced.ok);
+
+    await staff.reload();
+    await open(staff);
+    await node('Sample matter').click();
+    await create('Contracts');
+    await staff.setInputFiles('#df-input',{name:'Scope of work.xml',mimeType:'text/xml',buffer:Buffer.from('<project>\n  <client>Sample client</client>\n  <matter>101</matter>\n  <service>Document processing</service>\n</project>')});
+    await node('Scope of work.xml').click();
+    await staff.locator('#df-view pre').waitFor();
+    if(process.env.DESK_PREVIEWS) await staff.screenshot({path:path.join(process.env.DESK_PREVIEWS,'desk-files.png')});
+    await node('Contracts').click();
+    const pdf=await staff.pdf();
+    await staff.setInputFiles('#df-input',[
+      {name:'Guide.pdf',mimeType:'application/pdf',buffer:pdf},
+      {name:'Diagram.png',mimeType:'image/png',buffer:await staff.screenshot()}
+    ]);
+    await node('Diagram.png').click();
+    await staff.waitForFunction(()=>document.querySelector('#df-view img')?.naturalWidth>0);
+    await node('Guide.pdf').click();
+    await staff.locator('#df-view iframe').waitFor();
+    assert.equal(await staff.evaluate(async()=>(await (await fetch(document.querySelector('#df-view iframe').src)).blob()).type),'application/pdf');
+    await owner.click('[data-rail="directory"]');
+    await owner.click('#df-settings summary');
+    await owner.selectOption('#df-space','s:1');
+    await owner.selectOption('#df-user','alex@example.test');
+    await owner.uncheck('#df-view-rule');
+    await owner.click('#df-save');
+    await owner.getByText('Access saved.').waitFor();
+    if(process.env.DESK_PREVIEWS) await owner.screenshot({path:path.join(process.env.DESK_PREVIEWS,'desk-files-access.png')});
+    const mobile=await login('lee',true);
+    await open(mobile);
+    await mobile.locator('.df-node').filter({hasText:'Sample matter'}).click();
+    await mobile.locator('.df-node').filter({hasText:'Contracts'}).click();
+    await mobile.locator('.df-node').filter({hasText:'Scope of work.xml'}).click();
+    await mobile.locator('#df-view pre').waitFor();
+    assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    if(process.env.DESK_PREVIEWS) await mobile.screenshot({path:path.join(process.env.DESK_PREVIEWS,'desk-files-mobile.png')});
+    assert.equal(await staff.evaluate(async()=> (await fetch('/api/files/4',{headers:{Authorization:'Bearer '+state.token}})).status),403);
+    await open(staff);
+    await node('Sample matter').waitFor();
+    assert.equal(await node('Training manuals').count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('PASS shared files before matter creation, nested moves, previews and access changes');
+  } finally {
+    if (browser) await browser.close();
+    if (server.exitCode === null) { const stopped=once(server,'exit'); server.kill(); await stopped; }
+    fs.rmSync(root,{recursive:true,force:true,maxRetries:3});
+  }
+})();

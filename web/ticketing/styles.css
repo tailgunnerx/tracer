@@ -1660,3 +1660,46 @@ input:focus, select:focus, textarea:focus {
   #time-finance { padding:14px; }
   #time-finance .mt-review-row { display:grid; gap:6px; }
 }
+
+#tab-files { display:grid; grid-template-columns:clamp(255px,25%,370px) 1fr; flex:1; min-height:0; background:white; }
+.df-nav,.df-work { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.df-nav { border-right:1px solid var(--border); }
+.df-bar { flex-shrink:0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:14px 18px; min-height:64px; border-bottom:1px solid var(--border); }
+.df-bar h1 { margin:0 auto 0 0; font-size:20px; }
+.df-bar>div { margin-right:auto; overflow-wrap:anywhere; }
+.df-bar small,#df-status,.df-entry small { display:block; color:#596c87; font-size:12px; margin-top:4px; }
+#df-tree { overflow:auto; padding:0 10px 14px; }
+#df-tree h3 { margin:22px 10px 8px; font-size:11px; text-transform:uppercase; letter-spacing:.09em; color:#526482; }
+#df-tree p { margin:10px; font-size:13px; color:#66738b; }
+.df-node,.df-entry { display:flex; width:100%; align-items:center; border:none; background:transparent; text-align:left; color:#203452; padding:9px; gap:9px; font:inherit; font-size:13px; border-radius:5px; cursor:pointer; overflow-wrap:anywhere; }
+.df-icon { display:inline-flex; flex:none; }
+.df-node .df-arrow { flex:0 0 10px; color:#5374aa; font-size:16px; line-height:1; }
+.df-node[aria-expanded] { font-weight:600; }
+.df-node:hover,.df-entry:hover { background:#f2f6fb; }
+.df-node.selected,.df-node.drop { color:#164bb8; background:#e9f1ff; }
+.df-node.drop { outline:2px dashed #3871cb; }
+#df-status { padding:6px 18px; overflow-wrap:anywhere; }
+#df-status:empty { display:none; }
+#df-view { flex:1; min-height:0; overflow:auto; background:#f4f6fa; padding:20px; color:#536581; font-size:14px; }
+#df-view:has(iframe) { padding:0; }
+#df-view iframe { display:block; width:100%; height:100%; border:none; }
+#df-view img { display:block; max-width:100%; max-height:100%; margin:auto; }
+#df-view article,#df-view pre { white-space:pre-wrap; overflow-wrap:anywhere; color:#17243a; line-height:1.65; background:white; margin:0 auto; padding:24px; border:1px solid var(--border); }
+#df-view article { max-width:780px; padding:6%; font:16px/1.6 Georgia,serif; }
+.df-entry { background:white; border:1px solid var(--border); justify-content:flex-start; padding:12px 16px; margin-bottom:5px; }
+.df-entry small { flex-shrink:0; margin-left:auto; }
+#df-dialog,#df-settings { border-radius:10px; border:1px solid var(--border); background:white; padding:18px; }
+#df-dialog { width:min(390px,94vw); margin:auto; color:#1c304f; }
+#df-dialog::backdrop { background:#14284955; }
+#df-dialog h2 { font-size:17px; margin:0 0 14px; overflow-wrap:anywhere; }
+#df-dialog input,#df-dialog select { box-sizing:border-box; width:100%; padding:10px; border:1px solid var(--border); border-radius:6px; }
+#df-dialog .df-bar { border:none; padding:14px 0 0; min-height:0; justify-content:flex-end; }
+#df-settings { margin-bottom:16px; }
+#df-settings summary { font-weight:600; cursor:pointer; }
+#df-settings p,#df-feedback { font-size:13px; color:#536581; }
+@media(max-width:720px) {
+  #tab-files { grid-template-columns:100%; grid-template-rows:36% 1fr; }
+  .df-nav { border-bottom:1px solid var(--border); }
+  .df-bar { min-height:0; padding:8px 12px; }
+  #df-view { padding:10px; }
+}

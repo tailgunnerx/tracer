@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=native-time-1" />
+  <link rel="stylesheet" href="/styles.css?v=desk-files-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -291,6 +291,7 @@
           <button type="button" class="wtab" data-wtab="clients">Clients</button>
           <button type="button" class="wtab" data-wtab="templates">Workflow Builder</button>
           <button type="button" class="wtab" data-wtab="reports">PM &amp; Ops Reports</button>
+          <button type="button" class="wtab" data-wtab="files">Files</button>
         </div>
         <nav id="open-ticket-tabs" class="chrome-ticket-tabs" aria-label="Open tickets"></nav>
 
@@ -359,6 +360,34 @@
           </section>
 
       <!-- TAB 2: TICKET QUEUE (TABLE + KANBAN + STRUCTURED ISSUE INSPECTOR) -->
+      <section id="tab-files" class="tab-panel hidden">
+        <aside class="df-nav">
+          <div class="df-bar"><h1>Files</h1><button class="btn-primary" id="df-root" hidden>+ Add new folder</button></div>
+          <div id="df-tree"></div>
+        </aside>
+        <section class="df-work">
+          <div class="df-bar">
+            <div><strong id="df-name">Document viewer</strong><small id="df-path"></small></div>
+            <button class="btn-secondary" id="df-new" hidden>+ Folder</button>
+            <button class="btn-primary" id="df-upload" hidden>Upload</button>
+            <input type="file" id="df-input" multiple hidden>
+            <button class="btn-secondary" id="df-download" hidden>Download</button>
+            <button class="btn-secondary" id="df-move" hidden>Move</button>
+            <button class="btn-secondary" id="df-delete" hidden>Delete</button>
+          </div>
+          <div id="df-status" role="status"></div>
+          <div id="df-view"></div>
+        </section>
+        <dialog id="df-dialog">
+          <form id="df-form">
+            <h2 id="df-heading"></h2>
+            <input id="df-label" maxlength="150" placeholder="Folder name" aria-label="Folder name">
+            <label for="df-target" style="display:block;margin:14px 0 5px">Location</label>
+            <select id="df-target" aria-label="Destination folder"></select>
+            <div class="df-bar"><button type="button" class="btn-secondary" id="df-cancel">Cancel</button><button class="btn-primary" id="df-ok">Create</button></div>
+          </form>
+        </dialog>
+      </section>
       <section id="tab-time" class="tab-panel subpage-scroll hidden">
         <div class="mt-shell">
           <header class="mt-row mt-heading">
@@ -1004,6 +1033,18 @@
           <button type="button" id="open-new-staff-btn" class="btn-primary hidden" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
         </div>
 
+        <details id="df-settings" class="hidden">
+          <summary>Files &amp; folder access</summary>
+          <p>Choose defaults or override a location for everyone or one employee. Location rules take priority over general rules. Admins always have full access.</p>
+          <div class="bt-grid"><label>Location<select id="df-space"></select></label><label>Applies to<select id="df-user"></select></label></div>
+          <div class="bt-grid">
+            <label><input type="checkbox" id="df-view-rule"> View &amp; download</label>
+            <label><input type="checkbox" id="df-upload-rule"> Upload &amp; create folders</label>
+            <label><input type="checkbox" id="df-reorganize-rule"> Move files &amp; folders</label>
+            <label><input type="checkbox" id="df-delete-rule"> Delete</label>
+          </div>
+          <div class="bt-actions"><button class="btn-primary" id="df-save">Save access</button><button class="btn-secondary" id="df-reset">Reset to inherited</button><span role="status" id="df-feedback"></span></div>
+        </details>
         <details id="billing-settings" class="hidden">
           <summary>Time &amp; billing settings</summary>
           <p>Save to share settings with Desk users on their next reload. Time entries are saved to Desk. Demo accounts use temporary data.</p>
@@ -1313,6 +1354,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=native-time-1"></script>
+  <script src="/app.js?v=desk-files-1"></script>
 </body>
 </html>
