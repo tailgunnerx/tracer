@@ -39,7 +39,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq \
   curl ca-certificates gnupg sqlite3 python3 \
-  tesseract-ocr pst-utils p7zip-full libemail-outlook-message-perl \
+  tesseract-ocr poppler-utils tesseract-ocr-eng pst-utils p7zip-full libemail-outlook-message-perl \
   sleuthkit ewf-tools debian-keyring debian-archive-keyring apt-transport-https
 
 if ! command -v caddy >/dev/null 2>&1; then

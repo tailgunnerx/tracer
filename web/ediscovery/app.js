@@ -263,6 +263,45 @@ function getMatterUniqueId(d) {
   }
 }
 
+// Processing findings are system metadata, independent of reviewer issue coding.
+const PROCESSING_TAGS = {
+  'Large Document': 'processing-info',
+  'Partially Indexed': 'badge-warn',
+  'Incomplete Extraction': 'badge-warn',
+  'OCR Required': 'badge-warn',
+  'Extraction Failed': 'badge-err',
+  'Password Protected': 'badge-err',
+};
+
+function processingTags(doc) {
+  return Array.isArray(doc?.processing_tags)
+    ? Object.keys(PROCESSING_TAGS).filter(tag => doc.processing_tags.includes(tag)) : [];
+}
+
+function processingBadges(doc) {
+  const tags = processingTags(doc);
+  if (!tags.length) return '—';
+  return '<span class="processing-tags">' + tags.map(tag =>
+    `<span class="badge processing-tag ${PROCESSING_TAGS[tag]}">${tag}</span>`
+  ).join('') + '</span>';
+}
+
+function processingGuidance(tags) {
+  if (tags.includes('Password Protected')) return 'Text may be unavailable. Obtain an authorized unlocked copy and review the native file.';
+  if (tags.includes('OCR Required')) return 'Searchable text may be incomplete. Run OCR and check the native file.';
+  if (tags.some(tag => tag !== 'Large Document')) return 'Searchable text may be incomplete. Review the original native file before coding.';
+  return 'Extracted text exceeds 5 MiB. Check the native file if the preview is truncated.';
+}
+
+function renderProcessingNotice(doc) {
+  const tags = processingTags(doc);
+  const notice = $('processing-notice');
+  const severity = tags.some(tag => PROCESSING_TAGS[tag] === 'badge-err')
+    ? 'badge-err' : tags.some(tag => PROCESSING_TAGS[tag] === 'badge-warn') ? 'badge-warn' : 'processing-info';
+  notice.className = 'processing-notice ' + (tags.length ? severity : 'hidden');
+  notice.innerHTML = tags.length ? processingBadges(doc) + '<span>' + processingGuidance(tags) + '</span>' : '';
+}
+
 const ALL_METADATA_COLS = [
   { key: 'unique_id', label: 'UniqueID', render: (d) => `<code>${getMatterUniqueId(d)}</code>` },
   { key: 'beg_bates', label: 'BegBates', render: (d) => `<code>${d.beg_bates || d.bates_number || '—'}</code>` },
@@ -282,7 +321,11 @@ const ALL_METADATA_COLS = [
   { key: 'magic_file_type', label: 'Magic Type', render: (d) => d.magic_file_type || '—' },
   { key: 'file_ext', label: 'File Ext', render: (d) => `<code>.${d.file_ext || ''}</code>` },
   { key: 'byte_size', label: 'Size (Bytes)', render: (d) => (d.byte_size || 0).toLocaleString() },
-  { key: 'ocr_status', label: 'OCR', render: (d) => `<span class="badge ${d.ocr_status === 'QUEUED_FOR_OCR' ? 'badge-warn' : 'badge-ok'}">${d.ocr_status}</span>` },
+  { key: 'ocr_status', label: 'OCR', render: (d) => {
+    const severity = d.ocr_status === 'OCR_EMPTY' ? 'badge-err' :
+      ['QUEUED', 'QUEUED_FOR_OCR'].includes(d.ocr_status) ? 'badge-warn' : 'badge-ok';
+    return d.ocr_status ? `<span class="badge ${severity}">${directoryText(d.ocr_status)}</span>` : '—';
+  } },
   { key: 'review_status', label: 'Status', render: (d) => `<span class="badge ${d.review_status === 'Reviewed' ? 'badge-ok' : 'badge-warn'}">${d.review_status}</span>` },
   { key: 'privilege_tag', label: 'Privilege', render: (d) => d.privilege_tag || 'None' },
   { key: 'responsiveness', label: 'Responsive', render: (d) => d.responsiveness || 'Unreviewed' },
@@ -304,6 +347,11 @@ const PRODUCTION_COLS = [
   'family_icon', 'mime_icon', 'control_number', 'subject', 'filename', 'custodian', 'privilege_tag',
 ];
 
+function savedGridColumns(keys) {
+  const columns = Array.isArray(keys) ? keys.filter(key => ALL_METADATA_COLS.some(col => col.key === key)) : [];
+  return columns.length ? columns : [...DEFAULT_COLS];
+}
+
 const state = {
   token: localStorage.getItem('tracer_discovery_token'),
   user: null,
@@ -312,8 +360,7 @@ const state = {
   allDocs: [],
   gridViews: [],
   activeColumns: (() => {
-    const s = JSON.parse(localStorage.getItem('tracer_active_cols') || 'null');
-    if (!Array.isArray(s) || !s.length) return [...DEFAULT_COLS];
+    const s = savedGridColumns(JSON.parse(localStorage.getItem('tracer_active_cols') || 'null'));
     let cols = s.includes('mime_icon') ? [...s] : ['mime_icon', ...s];
     if (!cols.includes('unique_id')) cols.unshift('unique_id');
     if (cols.includes('subject') && !cols.includes('filename')) {
@@ -336,6 +383,7 @@ const state = {
   activeReviewStatus: '',
   activeProdFilter: '',
   activeOcrFilter: '',
+  activeProcessingFilter: '',
   activeDateFilter: '',
   openAccordionGroups: new Set(),
   selectedDocIds: new Set(),
@@ -386,6 +434,7 @@ function renderSmartFilters() {
   const prodTaggedSet = state.prodTaggedIds || new Set();
   const dateBuckets = {};
   const ocrBuckets = {};
+  const processingBuckets = state.activeProcessingFilter ? { [state.activeProcessingFilter]: 0 } : {};
   const prodBuckets = { 'Tagged for Production': 0, 'Not Tagged': 0 };
   const analyticsBuckets = { 'Small (< 10 KB)': 0, 'Medium (10 KB–1 MB)': 0, 'Large (> 1 MB)': 0 };
   const dupBuckets = { 'Unique Originals': 0, 'Exact Duplicates (MD5)': 0 };
@@ -397,6 +446,7 @@ function renderSmartFilters() {
     const yr = dt ? dt[1] : 'Undated';
     dateBuckets[yr] = (dateBuckets[yr] || 0) + 1;
     const ocr = d.ocr_status || 'NOT_REQUIRED';
+    for (const tag of processingTags(d)) processingBuckets[tag] = (processingBuckets[tag] || 0) + 1;
     ocrBuckets[ocr] = (ocrBuckets[ocr] || 0) + 1;
     if (prodTaggedSet.has(d.doc_id)) prodBuckets['Tagged for Production'] += 1;
     else prodBuckets['Not Tagged'] += 1;
@@ -443,9 +493,12 @@ function renderSmartFilters() {
       groups: [{ sub: 'File Extension', map: state.filters.file_types, activeVal: state.activeFileExt, key: 'ext' }],
     },
     {
-      title: 'Exception & OCR Status',
-      active: Boolean(state.activeOcrFilter),
-      groups: [{ sub: 'OCR Status', map: ocrBuckets, activeVal: state.activeOcrFilter, key: 'ocr' }],
+      title: 'Processing & OCR',
+      active: Boolean(state.activeOcrFilter || state.activeProcessingFilter),
+      groups: [
+        { sub: 'Processing Tags', map: processingBuckets, activeVal: state.activeProcessingFilter, key: 'processing' },
+        { sub: 'OCR Status', map: ocrBuckets, activeVal: state.activeOcrFilter, key: 'ocr' },
+      ],
     },
     {
       title: 'Production / Conversion',
@@ -467,11 +520,12 @@ function renderSmartFilters() {
       const inner = sec.groups
         .map((g) => {
           const entries = Object.entries(g.map || {}).filter(
-            ([k, cnt]) => cnt > 0 && (!narrow || k.toLowerCase().includes(narrow) || sec.title.toLowerCase().includes(narrow) || g.sub.toLowerCase().includes(narrow))
+            ([k, cnt]) => (cnt > 0 || g.activeVal === k) && (!narrow || k.toLowerCase().includes(narrow) || sec.title.toLowerCase().includes(narrow) || g.sub.toLowerCase().includes(narrow))
           );
           if (!entries.length) return '';
           return `
             <div class="facet-group-title" style="margin-top:4px;">${g.sub}</div>
+            ${g.key === 'processing' ? '<p class="muted" style="font-size:11px;margin:4px 0;">System tags can overlap. An untagged document may still have incomplete text.</p>' : ''}
             ${entries
               .map(
                 ([k, count]) =>
@@ -519,6 +573,7 @@ function renderSmartFilters() {
       if (k === 'priv') state.activePrivilege = state.activePrivilege === v ? '' : v;
       if (k === 'status') state.activeReviewStatus = state.activeReviewStatus === v ? '' : v;
       if (k === 'prod') state.activeProdFilter = state.activeProdFilter === v ? '' : v;
+      if (k === 'processing') state.activeProcessingFilter = state.activeProcessingFilter === v ? '' : v;
       if (k === 'ocr') state.activeOcrFilter = state.activeOcrFilter === v ? '' : v;
       if (k === 'date') state.activeDateFilter = state.activeDateFilter === v ? '' : v;
       loadDocuments();
@@ -532,6 +587,7 @@ function renderSmartFilters() {
   if (state.activeCustodian) chips.push(`Custodian: ${state.activeCustodian}`);
   if (state.activeFileExt) chips.push(`Type: .${state.activeFileExt}`);
   if (state.activeDateFilter) chips.push(`Year: ${state.activeDateFilter}`);
+  if (state.activeProcessingFilter) chips.push(`Processing: ${state.activeProcessingFilter}`);
   if (state.activeOcrFilter) chips.push(`OCR: ${state.activeOcrFilter}`);
   if (state.activeProdFilter) chips.push(`Production: ${state.activeProdFilter}`);
   if (state.activeReviewStatus) chips.push(`Status: ${state.activeReviewStatus}`);
@@ -697,6 +753,7 @@ function renderSavedSearches() {
       state.activeCustodian = s.custodian || '';
       state.activeFileExt = s.ext || '';
       state.activePrivilege = s.priv || '';
+      state.activeProcessingFilter = Object.hasOwn(PROCESSING_TAGS, s.processing) ? s.processing : '';
       state.activeReviewStatus = s.status || '';
       loadDocuments();
     });
@@ -777,6 +834,7 @@ function openSaveSearchModal(opts = {}) {
     custodian: opts.advTree ? '' : state.activeCustodian,
     ext: opts.advTree ? '' : state.activeFileExt,
     priv: opts.advTree ? '' : state.activePrivilege,
+    processing: opts.advTree ? '' : state.activeProcessingFilter,
     status: opts.advTree ? '' : state.activeReviewStatus,
     advTree: opts.advTree ? JSON.parse(JSON.stringify(opts.advTree)) : null,
   };
@@ -785,6 +843,7 @@ function openSaveSearchModal(opts = {}) {
     pendingSaveSearchPayload.custodian ? `Custodian: ${pendingSaveSearchPayload.custodian}` : '',
     pendingSaveSearchPayload.ext ? `Type: .${pendingSaveSearchPayload.ext}` : '',
     pendingSaveSearchPayload.status ? `Status: ${pendingSaveSearchPayload.status}` : '',
+    pendingSaveSearchPayload.processing ? `Processing: ${pendingSaveSearchPayload.processing}` : '',
     pendingSaveSearchPayload.priv ? `Privilege: ${pendingSaveSearchPayload.priv}` : '',
   ].filter(Boolean);
   if ($('save-search-summary')) {
@@ -1304,6 +1363,7 @@ function renderDocumentPreview() {
       ['Parent DocID', d.parent_doc_id ? `<code>${d.parent_doc_id}</code>` : 'Root Document'],
       ['MD5 Hash', `<code>${d.md5 || '—'}</code>`],
       ['SHA-256 Hash', `<code>${d.sha256 || '—'}</code>`],
+      ['Processing Tags', processingBadges(d)],
       ['OCR Status', d.ocr_status || '—'],
       ['Review Status', d.review_status || '—'],
       ['Responsiveness', d.responsiveness || 'Unreviewed'],
@@ -1319,7 +1379,7 @@ function renderDocumentPreview() {
     const covered = new Set([
       'doc_id', 'control_number', 'matter_code', 'filename', 'file_ext', 'magic_file_type',
       'mime_type', 'byte_size', 'subject', 'custodian', 'author', 'sent_date', 'family_id',
-      'parent_doc_id', 'md5', 'sha256', 'ocr_status', 'review_status', 'responsiveness',
+      'parent_doc_id', 'md5', 'sha256', 'ocr_status', 'processing_tags', 'review_status', 'responsiveness',
       'privilege_tag', 'issue_tags', 'reviewer_notes', 'batch_id', 'ticket_id',
       'published_to_review', 'created_at',
     ]);
@@ -1744,6 +1804,7 @@ async function openDocument(docId) {
   const d = res.document;
   replacePreviewImage(preview);
   state.selectedDoc = d;
+  renderProcessingNotice(d);
   state.selectedDocText = res.full_text;
   state.selectedDocHasImage = Boolean(res.has_rendered_image);
   $('preview-action-banner').classList.add('hidden');
@@ -1786,7 +1847,8 @@ async function openDocument(docId) {
   });
   if (typeof updateReviewFolderSelectionBadges === 'function') updateReviewFolderSelectionBadges($('issue-tags-list'));
 
-  if (!(state.docs || []).some((x) => String(x.doc_id) === String(d.doc_id))) {
+  if ((!state.activeProcessingFilter || processingTags(d).includes(state.activeProcessingFilter)) &&
+      !state.docs.some(x => String(x.doc_id) === String(d.doc_id))) {
     state.docs = [d, ...(state.docs || [])];
   }
   const targetRowIdx = (state.docs || []).findIndex((x) => String(x.doc_id) === String(d.doc_id));
@@ -1980,8 +2042,8 @@ function renderExceptions() {
   const filtered = (state.exceptions || []).filter((x) => {
     if (state.selectedBatchId && x.batch_id !== state.selectedBatchId) return false;
     if (q) {
-      const hay = `${x.exception_id} ${x.error_code} ${x.source_name} ${x.detail}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      const hay = `${x.exception_id} ${x.error_code} ${x.source_name} ${x.detail}`.toLowerCase().replaceAll('_', ' ');
+      if (!hay.includes(q.replaceAll('_', ' '))) return false;
     }
     return true;
   });
@@ -1998,7 +2060,7 @@ function renderExceptions() {
       (x) => `
       <tr>
         <td><strong>${x.exception_id}</strong></td>
-        <td><button type="button" class="badge badge-err btn-err-info" data-code="${String(x.error_code || '').replace(/"/g, '&quot;')}" data-file="${String(x.source_name || '').replace(/"/g, '&quot;')}" data-detail="${String(x.detail || '').replace(/"/g, '&quot;')}" style="border:none;cursor:pointer;text-decoration:underline;" title="Click for error code explanation &amp; remediation">${x.error_code}</button></td>
+        <td><button type="button" class="badge badge-err btn-err-info" data-code="${String(x.error_code || '').replace(/"/g, '&quot;')}" data-file="${String(x.source_name || '').replace(/"/g, '&quot;')}" data-detail="${String(x.detail || '').replace(/"/g, '&quot;')}" style="border:none;cursor:pointer;text-decoration:underline;" title="Click for error code explanation &amp; remediation">${x.error_code === 'PASSWORD_PROTECTED' ? 'Password Protected' : directoryText(x.error_code)}</button></td>
         <td>${x.source_name}</td>
         <td>
           <div>${x.detail}</div>
@@ -2124,8 +2186,11 @@ let _allDocsLoadSeq = 0;
 async function loadDocuments() {
   const seq = ++_docsLoadSeq;
   const params = new URLSearchParams();
-  const q = ($('left-search-q')?.value || '').trim();
+  // Apply both constraints before the server's result limit.
+  const textQuery = ($('left-search-q')?.value || '').trim();
+  const q = textQuery || (state.activeProcessingFilter ? 'processing:' + state.activeProcessingFilter : '');
   if (q) params.set('q', q);
+  if (textQuery && state.activeProcessingFilter) params.set('processing_tag', state.activeProcessingFilter);
   if (state.activeMatterCode) params.set('matter_code', state.activeMatterCode);
   if (state.activeCustodian) params.set('custodian', state.activeCustodian);
   if (state.activeFileExt) params.set('file_ext', state.activeFileExt);
@@ -2187,6 +2252,9 @@ async function loadDocuments() {
     fetched = fetched.filter((d) =>
       state.activeProdFilter === 'Tagged for Production' ? pSet.has(d.doc_id) : !pSet.has(d.doc_id)
     );
+  }
+  if (state.activeProcessingFilter) {
+    fetched = fetched.filter(d => processingTags(d).includes(state.activeProcessingFilter));
   }
   if (state.activeOcrFilter) {
     fetched = fetched.filter((d) => (d.ocr_status || 'NOT_REQUIRED') === state.activeOcrFilter);
@@ -2661,6 +2729,10 @@ async function openMatterWorkspace(matterCode, matterName, batesPrefix, startTab
   state.docs = [];
   state.selectedDocIds.clear();
   state.selectedDoc = null;
+  state.activeProcessingFilter = '';
+  renderProcessingNotice(null);
+  $('preview-action-banner').classList.add('hidden');
+  if (popoutWin && !popoutWin.closed) popoutWin.document.getElementById('pop-processing')?.replaceChildren();
   state.selectedDocText = '';
   state.selectedDocHasImage = false;
   state.currentFamilyNodes = [];
@@ -2846,7 +2918,7 @@ $('grid-view-select')?.addEventListener('change', (e) => {
   } else {
     const v = state.gridViews.find((x) => x.view_id === val);
     if (v) {
-      try { state.activeColumns = JSON.parse(v.columns_json); } catch {}
+      try { state.activeColumns = savedGridColumns(JSON.parse(v.columns_json)); } catch {}
     }
   }
   localStorage.setItem('tracer_active_cols', JSON.stringify(state.activeColumns));
@@ -4045,24 +4117,52 @@ $('btn-ocr').addEventListener('click', async () => {
     b.style.background = '#fffbeb';
     b.style.color = '#92400e';
     b.style.borderColor = '#fde68a';
-    b.textContent = `OCR Not Applicable for ${ctrl}: Detected as ${d.magic_file_type || ext.toUpperCase()} — native text is extracted directly without OCR.`;
+    b.textContent = `OCR unavailable for ${ctrl} (${d.magic_file_type || ext.toUpperCase()}). Check the native file for content missing from the text preview.`;
     b.classList.remove('hidden');
     return;
   }
   b.style.background = '';
   b.style.color = '';
   b.style.borderColor = '';
+  const workspace = _workspaceSeq;
   b.textContent = `Running OCR extraction on ${ctrl}...`;
   b.classList.remove('hidden', 'err');
   try {
     const out = await api(`/api/documents/${encodeURIComponent(d.doc_id)}/ocr`, { method: 'POST' });
-    state.selectedDocText = out.extracted_text || '';
-    d.ocr_status = out.ocr_status || d.ocr_status;
+    if (workspace !== _workspaceSeq) return;
+    const update = {
+      ocr_status: out.ocr_status || d.ocr_status,
+      processing_tags: out.processing_tags ?? d.processing_tags,
+    };
+    for (const rows of [state.docs, state.allDocs]) {
+      const row = rows.find(item => item.doc_id === d.doc_id);
+      if (row) Object.assign(row, update);
+    }
+    if (state.activeProcessingFilter || state.activeOcrFilter) {
+      state.docs = state.docs.filter(item =>
+        (!state.activeProcessingFilter || processingTags(item).includes(state.activeProcessingFilter)) &&
+        (!state.activeOcrFilter || (item.ocr_status || 'NOT_REQUIRED') === state.activeOcrFilter));
+    }
     renderDocs();
+    renderSmartFilters();
+    if (state.advSearchTree || $('left-search-q').value.trim()) {
+      loadDocuments().catch(() => tracerInAppAlert('Refresh Review to update search results after OCR.'));
+    }
+    if (state.selectedDoc?.doc_id !== d.doc_id) return;
+    Object.assign(state.selectedDoc, update);
+    state.selectedDocText = out.extracted_text || '';
+    renderProcessingNotice(state.selectedDoc);
     renderDocumentPreview();
     if (popoutWin && !popoutWin.closed) renderPopoutWindow();
-    b.textContent = `OCR Complete for ${ctrl} (${out.ocr_status}): ${(out.characters || 0).toLocaleString()} searchable character(s) extracted and indexed.`;
+    const tags = processingTags(update);
+    const count = out.characters ?? state.selectedDocText.length;
+    const failed = tags.some(tag => PROCESSING_TAGS[tag] === 'badge-err') || update.ocr_status === 'OCR_EMPTY';
+    const incomplete = tags.some(tag => PROCESSING_TAGS[tag] === 'badge-warn');
+    const result = failed ? 'Extraction failed' : incomplete ? 'Text may be incomplete' : 'OCR result';
+    b.classList.toggle('err', failed);
+    b.textContent = `${result} for ${ctrl}. ${count.toLocaleString()} characters returned.`;
   } catch (err) {
+    if (workspace !== _workspaceSeq || state.selectedDoc?.doc_id !== d.doc_id) return;
     b.classList.add('err');
     b.textContent = `OCR failed for ${ctrl}: ${err.message}`;
   }
@@ -4086,6 +4186,10 @@ function renderPopoutWindow() {
   if (!root) return;
   popoutWin.document.title = `${bates} — ${cleanFname} — tracer Discovery`;
   popoutWin.document.getElementById('pop-counter').textContent = idx >= 0 ? `${idx + 1} / ${total}` : `1 / ${Math.max(1, total)}`;
+  const notice = popoutWin.document.getElementById('pop-processing');
+  const tags = processingTags(d);
+  notice.hidden = !tags.length;
+  notice.textContent = tags.length ? tags.join(' · ') + '. ' + processingGuidance(tags) : '';
   popoutWin.document.getElementById('pop-doc-label').textContent = `${bates} · ${cleanFname} · Matter #${d.matter_code}`;
   popoutWin.document.getElementById('pop-prev').disabled = idx <= 0;
   popoutWin.document.getElementById('pop-next').disabled = idx < 0 || idx >= total - 1;
@@ -4352,6 +4456,7 @@ function openOrInitPopoutShell(initialMode = 'native') {
         <button type="button" id="pop-tab-text" class="ptab">Text</button>
       </div>
     </div>
+    <div id="pop-processing" hidden style="padding:8px 12px;background:#fffbeb;color:#92400e;font-size:13px"></div>
     <div class="card" id="pop-root"><div style="padding:28px;text-align:center;color:#64748b;">Loading document preview...</div></div>
     </body></html>`);
     popoutWin.document.close();
@@ -4545,6 +4650,7 @@ const ADV_FIELD_CATALOG = [
   { cat: 'File & System', key: 'file_ext', label: 'File Extension', kind: 'text' },
   { cat: 'File & System', key: 'byte_size', label: 'Size (Bytes)', kind: 'num' },
   { cat: 'File & System', key: 'md5', label: 'MD5 Hash', kind: 'text' },
+  { cat: 'File & System', key: 'processing_tags', label: 'Processing Tag', kind: 'enum', options: Object.keys(PROCESSING_TAGS) },
   { cat: 'File & System', key: 'sha256', label: 'SHA-256 Hash', kind: 'text' },
   { cat: 'Review & Work Product', key: 'review_status', label: 'Review Status', kind: 'enum', options: ['Unreviewed', 'Reviewed', 'Needs QC', 'Flagged'] },
   { cat: 'Review & Work Product', key: 'responsiveness', label: 'Responsiveness', kind: 'enum', options: ['Pending', 'Responsive', 'Non-Responsive', 'Hot Doc'] },
@@ -4610,6 +4716,10 @@ function evalAdvCond(c, d) {
   if (c.op === 'empty') return raw.trim() === '';
   if (c.op === 'not_empty') return raw.trim() !== '';
   if (!val) return true;
+  if (c.field === 'processing_tags') {
+    const match = processingTags(d).includes(val);
+    return c.op === 'neq' ? !match : match;
+  }
   if (c.field === 'byte_size') {
     const n = Number(raw) || 0;
     const t = Number(val) || 0;
@@ -5153,6 +5263,7 @@ $('clear-filters').addEventListener('click', () => {
   state.activeFileExt = '';
   state.activeDateFilter = '';
   state.activeOcrFilter = '';
+  state.activeProcessingFilter = '';
   state.activeProdFilter = '';
   state.activeReviewStatus = '';
   state.activePrivilege = '';
@@ -7423,7 +7534,7 @@ $('apply-mass-edit-btn')?.addEventListener('click', async () => {
 });
 
 $('btn-export-grid-csv')?.addEventListener('click', () => {
-  const { docs } = getTargetDocsForBulk();
+  const docs = state.selectedDocIds.size ? state.docs.filter(d => state.selectedDocIds.has(d.doc_id)) : state.docs;
   if (!docs.length) return;
   const cols = [
     ['DocID', (d) => d.doc_id ?? ''],
@@ -7437,8 +7548,28 @@ $('btn-export-grid-csv')?.addEventListener('click', () => {
     ['Responsiveness', (d) => d.responsiveness || 'Pending'],
     ['PrivilegeTag', (d) => d.privilege_tag || 'None'],
     ['IssueTags', (d) => d.issue_tags || ''],
+    ['ProcessingTags', d => processingTags(d).join('; ')],
     ['MD5', (d) => d.md5 || ''],
   ];
+  downloadReviewCsv('DocumentList', docs, cols);
+});
+
+$('btn-export-processing-csv').addEventListener('click', () => {
+  const docs = state.docs.filter(d => processingTags(d).length);
+  if (!docs.length) return tracerInAppAlert('No processing tags in the current Review results.');
+  downloadReviewCsv('ProcessingExceptions', docs, [
+    ['DocID', d => d.doc_id],
+    ['ControlNumber', d => d.control_number || d.doc_id],
+    ['BatchID', d => d.batch_id],
+    ['FileName', d => d.filename],
+    ['SizeBytes', d => d.byte_size],
+    ['ProcessingTags', d => processingTags(d).join('; ')],
+    ['OCRStatus', d => d.ocr_status],
+    ['Guidance', d => processingGuidance(processingTags(d))],
+  ]);
+});
+
+function downloadReviewCsv(name, docs, cols) {
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [cols.map(([h]) => esc(h)).join(',')];
   for (const d of docs) {
@@ -7447,9 +7578,10 @@ $('btn-export-grid-csv')?.addEventListener('click', () => {
   const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Matter_${state.activeMatterCode || 'Export'}_DocumentList_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `Matter_${state.activeMatterCode || 'Export'}_${name}_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
-});
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 // ===== INLINE FIND-IN-DOCUMENT & HIGHLIGHT HIT NAVIGATION =====
 let _viewerJumpIdx = -1;
@@ -7663,7 +7795,7 @@ $('btn-grid-actions-menu')?.addEventListener('click', (e) => {
     pop.style.top = `${Math.round(r.bottom + 6)}px`;
     pop.style.right = `${Math.max(12, Math.round(window.innerWidth - r.right))}px`;
     pop.style.zIndex = '9999';
-    pop.style.maxHeight = '72vh';
+    pop.style.maxHeight = Math.max(80, window.innerHeight - r.bottom - 20) + 'px';
     pop.style.overflowY = 'auto';
   }
 });

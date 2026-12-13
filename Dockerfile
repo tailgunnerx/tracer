@@ -1,12 +1,12 @@
 # Multi-stage ARM64 / x86_64 Rust build for Tracer
-FROM rust:1.86-slim-bookworm AS builder
+FROM rust:1.95-slim-bookworm AS builder
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY Cargo.toml ./
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
 RUN cargo build --release --bin ticketing-gateway --bin ediscovery-gateway --bin transfer-gateway
@@ -14,7 +14,7 @@ RUN cargo build --release --bin ticketing-gateway --bin ediscovery-gateway --bin
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl \
+    ca-certificates curl poppler-utils tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 10001 tracer
 

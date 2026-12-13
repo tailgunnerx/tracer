@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 mod matter_admin;
+mod pdf_text;
 pub mod review_workflow;
 mod tiff_render;
 
@@ -127,6 +128,8 @@ pub struct DocumentRecord {
     pub privilege_tag: String,
     pub responsiveness: String,
     pub ocr_status: String,
+    #[serde(default)]
+    pub processing_tags: Vec<String>,
     pub byte_size: i64,
     pub text_preview: String,
     pub ingested_at: String,
@@ -399,6 +402,7 @@ pub struct SearchQuery {
     pub limit: Option<usize>,
     #[serde(default)]
     pub published_only: Option<bool>,
+    pub processing_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -686,6 +690,8 @@ impl VaultEngine {
 
         // Lightweight migrations for existing evidence.db files on disk
         let migrations = [
+            "ALTER TABLE documents ADD COLUMN extraction_issue TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE documents ADD COLUMN index_pending INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE documents ADD COLUMN control_number TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE documents ADD COLUMN md5 TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE documents ADD COLUMN magic_file_type TEXT NOT NULL DEFAULT 'Plain Text'",
@@ -1118,6 +1124,11 @@ impl VaultEngine {
             writer.commit()?;
         }
 
+        // Only clear the pending flag after Tantivy has committed the batch.
+        self.db.lock().unwrap_or_else(|e| e.into_inner()).execute(
+            "UPDATE documents SET index_pending = 0 WHERE batch_id = ?1 AND index_pending = 1",
+            params![batch_id],
+        )?;
         let elapsed = timer.elapsed().as_secs_f64().max(0.001);
         let files_per_sec = ((counters.total_items as f64) / elapsed * 10.0).round() / 10.0;
         let completed_at = Utc::now();
@@ -1568,6 +1579,7 @@ impl VaultEngine {
         let mut subject = filename.to_string();
         let mut sent_date = Utc::now().format("%Y-%m-%d").to_string();
         let mut mime_type = mime_for_ext(&ext).to_string();
+        let mut issue = "";
         let mut ocr_status = "NOT_REQUIRED".to_string();
         let mut child_attachments: Vec<(String, Vec<u8>)> = Vec::new();
         let body_text: String;
@@ -1617,13 +1629,20 @@ impl VaultEngine {
         } else if ext == "rtf" || bytes.starts_with(b"{\\rtf") {
             body_text = strip_rtf_to_plain_text(&String::from_utf8_lossy(bytes));
         } else if is_supported_office_or_pdf {
-            let (extracted, status_lbl) = extract_office_or_pdf_text(&ext, magic_type, bytes);
+            let (extracted, status_lbl, outcome) = extract_office_or_pdf_text(&ext, magic_type, bytes);
+            issue = outcome;
             body_text = extracted;
             ocr_status = status_lbl.to_string();
         } else {
             body_text = String::from_utf8_lossy(bytes).to_string();
         }
 
+        let tags = processing_tags(body_text.len(), &ocr_status, issue, false);
+        if !tags.is_empty() {
+            let level = if tags.iter().all(|tag| tag == "Large Document") { "INFO" } else { "WARN" };
+            self.emit_log(job_id, batch_id, "STAGE_5_TEXT", level, Some(filename),
+                format!("{control_number}: {}", tags.join(", ")));
+        }
         let privilege_tag = match counters.cull.privilege_hit(&body_text) {
             Some(term) => {
                 self.emit_log(
@@ -1646,9 +1665,9 @@ impl VaultEngine {
                    (doc_id, control_number, matter_code, batch_id, ticket_id, family_id, parent_doc_id,
                     md5, sha256, filename, file_ext, magic_file_type, mime_type, custodian, author,
                     subject, sent_date, review_status, privilege_tag, responsiveness, ocr_status,
-                    byte_size, text_body, ingested_at, unique_id)
+                    byte_size, text_body, ingested_at, unique_id, extraction_issue, index_pending)
                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                           ?16, ?17, 'Unreviewed', ?23, 'Pending', ?18, ?19, ?20, ?21, ?22)"#,
+                           ?16, ?17, 'Unreviewed', ?23, 'Pending', ?18, ?19, ?20, ?21, ?22, ?24, 1)"#,
                 params![
                     doc_id,
                     control_number,
@@ -1672,7 +1691,8 @@ impl VaultEngine {
                     body_text,
                     ingested_at,
                     unique_id,
-                    privilege_tag
+                    privilege_tag,
+                    issue
                 ],
             )?;
         }
@@ -2427,7 +2447,11 @@ impl VaultEngine {
         let mut candidate_ids: Option<HashSet<String>> = None;
         let mut plain_substring_q: Option<String> = None;
 
-        if let Some(q) = query.q.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        // Keep system labels out of the evidence text and normal keyword searches.
+        let term = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let processing = term.and_then(|s| s.strip_prefix("processing:"))
+            .map(|s| s.trim().trim_matches('"'));
+        if let Some(q) = term.filter(|_| processing.is_none()) {
             let upper = q.to_uppercase();
             let has_bool_ops = upper.contains(" AND ")
                 || upper.contains(" OR ")
@@ -2503,7 +2527,8 @@ impl VaultEngine {
                       COALESCE(d.production_tag, ''), COALESCE(d.issue_tags, ''), COALESCE(d.reviewer_notes, ''),
                       (SELECT pi.bates_number FROM production_items pi WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
                       (SELECT ps.prod_name FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
-                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1)
+                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      octet_length(d.text_body), d.extraction_issue, d.index_pending
                FROM documents d
                WHERE d.published_to_review = 1 AND (?1 = '' OR d.matter_code = ?1)
                ORDER BY d.ingested_at DESC"#
@@ -2516,7 +2541,8 @@ impl VaultEngine {
                       COALESCE(d.production_tag, ''), COALESCE(d.issue_tags, ''), COALESCE(d.reviewer_notes, ''),
                       (SELECT pi.bates_number FROM production_items pi WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
                       (SELECT ps.prod_name FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
-                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1)
+                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      octet_length(d.text_body), d.extraction_issue, d.index_pending
                FROM documents d
                WHERE (?1 = '' OR d.matter_code = ?1)
                ORDER BY d.ingested_at DESC"#
@@ -2571,6 +2597,11 @@ impl VaultEngine {
                     continue;
                 }
             }
+            if [processing, query.processing_tag.as_deref()].into_iter().flatten()
+                .any(|label| !doc.processing_tags.iter().any(|tag| tag.eq_ignore_ascii_case(label)))
+            {
+                continue;
+            }
             docs.push(doc);
             if docs.len() >= limit {
                 break;
@@ -2590,7 +2621,8 @@ impl VaultEngine {
                       COALESCE(d.production_tag, ''), COALESCE(d.issue_tags, ''), COALESCE(d.reviewer_notes, ''),
                       (SELECT pi.bates_number FROM production_items pi WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
                       (SELECT ps.prod_name FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
-                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1)
+                      (SELECT ps.confidentiality_stamp FROM production_items pi JOIN production_sets ps ON ps.prod_id = pi.prod_id WHERE pi.doc_id = d.doc_id ORDER BY pi.item_id DESC LIMIT 1),
+                      octet_length(d.text_body), d.extraction_issue, d.index_pending
                FROM documents d WHERE d.doc_id = ?1"#,
             params![doc_id],
             |row| {
@@ -2643,6 +2675,7 @@ impl VaultEngine {
             review_status: None,
             privilege_tag: None,
             published_only: None,
+            processing_tag: None,
             limit: Some(50_000),
         })?;
         let batches = self.list_batches(matter_code)?;
@@ -2699,6 +2732,7 @@ impl VaultEngine {
             review_status: None,
             privilege_tag: None,
             published_only: None,
+            processing_tag: None,
             limit: Some(50_000),
         })?;
         let q = '\u{00FE}'; // thorn
@@ -2719,6 +2753,7 @@ impl VaultEngine {
             "REVIEW_STATUS",
             "PRIVILEGE",
             "RESPONSIVENESS",
+            "PROCESSING_TAGS",
         ];
         let mut out = String::new();
         out.push_str(
@@ -2752,6 +2787,7 @@ impl VaultEngine {
                 &d.review_status,
                 &d.privilege_tag,
                 &d.responsiveness,
+                &d.processing_tags.join("; "),
             ];
             out.push_str(
                 &vals
@@ -2774,6 +2810,7 @@ impl VaultEngine {
             review_status: None,
             privilege_tag: None,
             published_only: None,
+            processing_tag: None,
             limit: Some(50_000),
         })?;
 
@@ -3305,7 +3342,7 @@ impl VaultEngine {
             for did in doc_ids {
                 if let Some(row) = conn
                     .query_row(
-                        "SELECT doc_id, matter_code, custodian, filename, subject, text_body FROM documents WHERE doc_id = ?1",
+                        "SELECT doc_id, matter_code, custodian, filename, subject, control_number || char(10) || text_body FROM documents WHERE doc_id = ?1",
                         params![did],
                         |r| {
                             Ok((
@@ -3384,7 +3421,7 @@ impl VaultEngine {
     }
 
     /// Runs OCR / native text extraction on an existing document blob and updates `text_body` + Tantivy.
-    pub fn ocr_document(&self, doc_id: &str) -> Result<Option<(String, String, usize, String)>> {
+    pub fn ocr_document(&self, doc_id: &str) -> Result<Option<(String, String, usize, String, Vec<String>)>> {
         if !Self::is_safe_doc_id(doc_id) {
             return Ok(None);
         }
@@ -3401,26 +3438,40 @@ impl VaultEngine {
             "png" | "jpg" | "jpeg" | "tif" | "tiff" | "gif" | "bmp" | "webp" | "heic" | "heif"
         ) || doc.mime_type.starts_with("image/");
 
-        let (extracted, new_status) = if is_img {
-            run_image_ocr_bytes(&ext, &bytes)
-        } else if ext == "pdf" || doc.magic_file_type == "PDF Document" || bytes.starts_with(b"%PDF-") {
+        if doc.ocr_status == "PURGED" { return Err(anyhow!("Document text was purged")); }
+        let (extracted, new_status, issue) = if is_img {
+            let (text, status) = run_image_ocr_bytes(&ext, &bytes);
+            (text, status, "")
+        } else if matches!(ext.as_str(), "xlsx" | "xlsm" | "xls" | "docx" | "docm" | "doc" | "pptx" | "pptm" | "ppt" | "pdf" | "odt" | "ods" | "odp")
+            || matches!(doc.magic_file_type.as_str(), "PDF Document" | "OLE2 Compound (MSG/DOC/XLS)") {
             extract_office_or_pdf_text(&ext, &doc.magic_file_type, &bytes)
         } else if ext == "rtf" || bytes.starts_with(b"{\\rtf") {
-            (strip_rtf_to_plain_text(&String::from_utf8_lossy(&bytes)), "NOT_REQUIRED")
+            (strip_rtf_to_plain_text(&String::from_utf8_lossy(&bytes)), "NOT_REQUIRED", "")
         } else {
-            (existing_text, "NOT_REQUIRED")
+            (existing_text.clone(), "NOT_REQUIRED", "")
         };
 
+        // Failed retries must not erase useful searchable text from an earlier pass.
+        let (extracted, issue) = if extracted.is_empty() && !existing_text.is_empty()
+            && (!issue.is_empty() || new_status != "NOT_REQUIRED") {
+            (existing_text, if issue.is_empty() { "INCOMPLETE" } else { issue })
+        } else {
+            (extracted, issue)
+        };
         {
             let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
             conn.execute(
-                "UPDATE documents SET text_body = ?1, ocr_status = ?2 WHERE doc_id = ?3",
-                params![extracted, new_status, doc.doc_id],
+                "UPDATE documents SET text_body = ?1, ocr_status = ?2, extraction_issue = ?4, index_pending = 1 WHERE doc_id = ?3",
+                params![extracted, new_status, doc.doc_id, issue],
             )?;
         }
         let mut touched = HashSet::new();
         touched.insert(doc.doc_id.clone());
-        let _ = self.reindex_documents(&touched);
+        self.reindex_documents(&touched)?;
+        self.db.lock().unwrap_or_else(|e| e.into_inner()).execute(
+            "UPDATE documents SET index_pending = 0 WHERE doc_id = ?1", params![doc.doc_id],
+        )?;
+        let tags = processing_tags(extracted.len(), new_status, issue, false);
 
         let ctrl = if doc.control_number.is_empty() {
             doc.doc_id
@@ -3428,7 +3479,7 @@ impl VaultEngine {
             doc.control_number
         };
         let chars = extracted.chars().count();
-        Ok(Some((ctrl, new_status.to_string(), chars, extracted)))
+        Ok(Some((ctrl, new_status.to_string(), chars, extracted, tags)))
     }
 
     pub fn has_rendered_image(&self, doc_id: &str) -> bool {
@@ -4497,6 +4548,19 @@ struct BatchCounters {
     expanded_bytes: u64,
 }
 
+// Derived from processing facts, never from reviewer coding or the 400-character preview.
+fn processing_tags(bytes: usize, ocr: &str, issue: &str, pending: bool) -> Vec<String> {
+    if ocr == "PURGED" { return Vec::new(); }
+    let mut tags = Vec::new();
+    if bytes > 5 * 1024 * 1024 { tags.push("Large Document"); }
+    if pending || (bytes > 0 && !issue.is_empty()) { tags.push("Partially Indexed"); }
+    if issue == "INCOMPLETE" { tags.push("Incomplete Extraction"); }
+    if matches!(ocr, "QUEUED" | "QUEUED_FOR_OCR" | "OCR_EMPTY") { tags.push("OCR Required"); }
+    if issue == "FAILED" || ocr == "OCR_EMPTY" { tags.push("Extraction Failed"); }
+    if issue == "PASSWORD" { tags.push("Password Protected"); }
+    tags.into_iter().map(String::from).collect()
+}
+
 fn map_document_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentRecord> {
     let full_text: String = row.get(22)?;
     let preview: String = full_text.chars().take(180).collect();
@@ -4522,6 +4586,7 @@ fn map_document_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentRecord>
         review_status: row.get(17)?,
         privilege_tag: row.get(18)?,
         responsiveness: row.get(19)?,
+        processing_tags: processing_tags(row.get::<_, i64>(32)? as usize, &row.get::<_, String>(20)?, &row.get::<_, String>(33)?, row.get(34)?),
         ocr_status: row.get(20)?,
         byte_size: row.get(21)?,
         text_preview: preview,
@@ -4883,79 +4948,16 @@ fn zip_entry_name<R: Read + ?Sized>(entry: &zip::read::ZipFile<'_, R>) -> String
     }
 }
 
-fn extract_office_or_pdf_text(ext: &str, magic_type: &str, bytes: &[u8]) -> (String, &'static str) {
+fn extract_office_or_pdf_text(ext: &str, magic_type: &str, bytes: &[u8]) -> (String, &'static str, &'static str) {
     // 1. PDF: run pdftotext, falling back to pdftoppm + tesseract for image-only scanned PDFs
     if ext == "pdf" || magic_type == "PDF Document" || bytes.starts_with(b"%PDF-") {
         if !bytes.starts_with(b"%PDF-") {
             if let Ok(utf8) = std::str::from_utf8(bytes) {
-                return (utf8.trim().to_string(), "NOT_REQUIRED");
+                return (utf8.trim().to_string(), "NOT_REQUIRED", "");
             }
-            return (String::new(), "QUEUED");
+            return (String::new(), "QUEUED", "");
         }
-        let tmp_dir = std::env::temp_dir().join(format!("tracer_pdf_{}", Uuid::new_v4()));
-        let _ = fs::create_dir_all(&tmp_dir);
-        let pdf_path = tmp_dir.join("doc.pdf");
-        if fs::write(&pdf_path, bytes).is_ok() {
-            if let Ok(o) = std::process::Command::new("pdftotext")
-                .arg("-layout")
-                .arg(&pdf_path)
-                .arg("-")
-                .output()
-            {
-                if o.status.success() {
-                    let txt = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                    if !txt.is_empty() {
-                        let _ = fs::remove_dir_all(&tmp_dir);
-                        return (txt, "NOT_REQUIRED");
-                    }
-                }
-            }
-            // Image-only PDF fallback: rasterize pages via pdftoppm and OCR via tesseract
-            let page_prefix = tmp_dir.join("page");
-            if let Ok(o) = std::process::Command::new("pdftoppm")
-                .arg("-png")
-                .arg("-r")
-                .arg("200")
-                .arg(&pdf_path)
-                .arg(&page_prefix)
-                .output()
-            {
-                if o.status.success() {
-                    if let Ok(rd) = fs::read_dir(&tmp_dir) {
-                        let mut pages: Vec<_> = rd
-                            .flatten()
-                            .map(|e| e.path())
-                            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("png"))
-                            .collect();
-                        pages.sort();
-                        let mut ocr_buf = Vec::new();
-                        for p in pages.into_iter().take(25) {
-                            if let Ok(po) = std::process::Command::new("tesseract")
-                                .arg(&p)
-                                .arg("stdout")
-                                .arg("-l")
-                                .arg("eng")
-                                .output()
-                            {
-                                if po.status.success() {
-                                    let t = String::from_utf8_lossy(&po.stdout).trim().to_string();
-                                    if !t.is_empty() {
-                                        ocr_buf.push(t);
-                                    }
-                                }
-                            }
-                        }
-                        let _ = fs::remove_dir_all(&tmp_dir);
-                        if !ocr_buf.is_empty() {
-                            return (ocr_buf.join("\n\n"), "OCR_COMPLETED");
-                        }
-                        return (String::new(), "OCR_EMPTY");
-                    }
-                }
-            }
-        }
-        let _ = fs::remove_dir_all(&tmp_dir);
-        return (String::new(), "QUEUED");
+        return pdf_text::extract(bytes);
     }
 
     // 2. OpenXML / OpenDocument ZIP containers (.docx, .xlsx, .pptx, .odt, .ods, .odp)
@@ -4965,36 +4967,51 @@ fn extract_office_or_pdf_text(ext: &str, magic_type: &str, bytes: &[u8]) -> (Str
             // A crafted document can declare a tiny compressed part that expands to
             // gigabytes when decompressed. Cap what we decompress per part and per document.
             let mut budget = OFFICE_XML_TOTAL_LIMIT;
+            let mut issue = "";
+            let mut found = false;
             for i in 0..z.len() {
-                if budget == 0 {
-                    break;
-                }
-                if let Ok(f) = z.by_index(i) {
-                    let name = zip_entry_name(&f);
-                    if name == "word/document.xml"
-                        || name == "xl/sharedStrings.xml"
-                        || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"))
-                        || name == "content.xml"
-                    {
-                        let limit = budget.min(OFFICE_XML_PART_LIMIT);
-                        let mut raw = Vec::new();
-                        if f.take(limit).read_to_end(&mut raw).is_ok() {
-                            budget = budget.saturating_sub(raw.len() as u64);
-                            let cleaned = strip_xml_to_text(&String::from_utf8_lossy(&raw));
-                            if !cleaned.is_empty() {
-                                parts.push(cleaned);
-                            }
+                let f = match z.by_index(i) {
+                    Ok(f) => f,
+                    Err(err) => {
+                        let message = err.to_string().to_lowercase();
+                        if message.contains("password") || message.contains("encrypted") {
+                            return (String::new(), "NOT_REQUIRED", "PASSWORD");
+                        }
+                        issue = "INCOMPLETE";
+                        continue;
+                    }
+                };
+                let name = zip_entry_name(&f);
+                if name == "word/document.xml"
+                    || name == "xl/sharedStrings.xml"
+                    || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"))
+                    || name == "content.xml"
+                {
+                    found = true;
+                    let limit = budget.min(OFFICE_XML_PART_LIMIT);
+                    let mut raw = Vec::new();
+                    // A one-byte probe distinguishes an exact fit from a truncated part.
+                    let read = f.take(limit + 1).read_to_end(&mut raw);
+                    if read.is_err() || raw.len() as u64 > limit { issue = "INCOMPLETE"; }
+                    raw.truncate(limit as usize);
+                    budget = budget.saturating_sub(raw.len() as u64);
+                    if read.is_ok() {
+                        let cleaned = strip_xml_to_text(&String::from_utf8_lossy(&raw));
+                        if !cleaned.is_empty() {
+                            parts.push(cleaned);
                         }
                     }
                 }
             }
-            return (parts.join("\n\n"), "NOT_REQUIRED");
+            if !found || (parts.is_empty() && !issue.is_empty()) { issue = "FAILED"; }
+            return (parts.join("\n\n"), "NOT_REQUIRED", issue);
         }
+        return (String::new(), "NOT_REQUIRED", "FAILED");
     }
 
     // 3. Plain UTF-8 text (e.g. text-based .xls/.doc templates)
     if let Ok(utf8) = std::str::from_utf8(bytes) {
-        return (utf8.trim().to_string(), "NOT_REQUIRED");
+        return (utf8.trim().to_string(), "NOT_REQUIRED", "");
     }
 
     // 4. Legacy OLE2 Office binaries (.doc, .xls, .ppt): use catdoc / xls2csv / catppt when installed
@@ -5010,7 +5027,7 @@ fn extract_office_or_pdf_text(ext: &str, magic_type: &str, bytes: &[u8]) -> (Str
             if o.status.success() {
                 let txt = String::from_utf8_lossy(&o.stdout).trim().to_string();
                 if !txt.is_empty() {
-                    return (txt, "NOT_REQUIRED");
+                    return (txt, "NOT_REQUIRED", "");
                 }
             }
         } else {
@@ -5026,7 +5043,8 @@ fn extract_office_or_pdf_text(ext: &str, magic_type: &str, bytes: &[u8]) -> (Str
         .take(400)
         .collect::<Vec<_>>()
         .join("\n");
-    (ascii_runs, "NOT_REQUIRED")
+    let issue = if ascii_runs.is_empty() { "FAILED" } else { "INCOMPLETE" };
+    (ascii_runs, "NOT_REQUIRED", issue)
 }
 
 fn mime_for_ext(ext: &str) -> &'static str {
@@ -5139,8 +5157,9 @@ mod tests {
     fn office_text_extraction_reads_normal_documents() {
         let xml = b"<w:document><w:body><w:p><w:r><w:t>Privileged and confidential</w:t></w:r></w:p></w:body></w:document>";
         let docx = zip_with(&[("word/document.xml", xml)], zip::CompressionMethod::Deflated);
-        let (text, status) = extract_office_or_pdf_text("docx", "docx", &docx);
+        let (text, status, issue) = extract_office_or_pdf_text("docx", "docx", &docx);
         assert_eq!(status, "NOT_REQUIRED");
+        assert_eq!(issue, "");
         assert!(text.contains("Privileged and confidential"), "got: {text:?}");
     }
 
@@ -5152,10 +5171,10 @@ mod tests {
         let docx = zip_with(&[("word/document.xml", &huge)], zip::CompressionMethod::Deflated);
         assert!(docx.len() < 2 * 1024 * 1024, "fixture should be a small compressed file, was {} bytes", docx.len());
         drop(huge);
-        let (text, status) = extract_office_or_pdf_text("docx", "docx", &docx);
+        let (text, status, issue) = extract_office_or_pdf_text("docx", "docx", &docx);
         assert_eq!(status, "NOT_REQUIRED");
         assert!(
-            text.len() as u64 <= OFFICE_XML_PART_LIMIT,
+            issue == "INCOMPLETE" && text.len() as u64 <= OFFICE_XML_PART_LIMIT,
             "extracted {} bytes, limit is {}",
             text.len(),
             OFFICE_XML_PART_LIMIT
@@ -5184,6 +5203,70 @@ mod tests {
     fn temp_engine() -> VaultEngine {
         let dir = std::env::temp_dir().join(format!("tracer-engine-test-{}", Uuid::new_v4()));
         VaultEngine::open(&dir).unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires Poppler and English Tesseract"]
+    fn mixed_pdf_indexes_scan_after_page_25() {
+        let engine = temp_engine();
+        let pdf = include_bytes!("../tests/mixed-27-pages.pdf");
+        engine.ingest_files("TKT-1", "MTR-A", "ops@example.com", "Test",
+            vec![("mixed.pdf".into(), pdf.to_vec())]).unwrap();
+        let query = SearchQuery {
+            q: Some("lighthouse AND embedded".into()), matter_code: Some("MTR-A".into()),
+            custodian: None, file_ext: None, review_status: None,
+            privilege_tag: None, limit: None, published_only: None,
+            processing_tag: None,
+        };
+        let docs = engine.search_documents(&query).unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].ocr_status, "OCR_COMPLETED");
+        assert!(docs[0].processing_tags.is_empty());
+    }
+
+    #[test]
+    fn processing_facts_survive_review_and_clear_on_reprocessing() {
+        let engine = temp_engine();
+        let docx = zip_with(&[("word/document.xml", b"<p>hello again</p>")], zip::CompressionMethod::Deflated);
+        engine.ingest_files("TKT-1", "MTR-A", "ops@example.com", "Test",
+            vec![("example.docx".into(), docx)]).unwrap();
+        let mut query = SearchQuery {
+            q: None, matter_code: Some("MTR-A".into()), custodian: None, file_ext: None,
+            review_status: None, privilege_tag: None, limit: None, published_only: None,
+            processing_tag: None,
+        };
+        let doc = engine.search_documents(&query).unwrap().pop().unwrap();
+        assert!(doc.processing_tags.is_empty());
+        engine.db.lock().unwrap().execute(
+            "UPDATE documents SET extraction_issue='INCOMPLETE', issue_tags='Custom', text_body=?1 WHERE doc_id=?2",
+            params!["x".repeat(5 * 1024 * 1024 + 1),doc.doc_id]).unwrap();
+        query.q = Some("processing:Partially Indexed".into());
+        let tagged = engine.search_documents(&query).unwrap();
+        assert_eq!(tagged[0].processing_tags, ["Large Document", "Partially Indexed", "Incomplete Extraction"]);
+        query.q = Some("hello".into());
+        query.processing_tag = Some("Large Document".into());
+        assert_eq!(engine.search_documents(&query).unwrap().len(), 1);
+        query.processing_tag = Some("OCR Required".into());
+        assert!(engine.search_documents(&query).unwrap().is_empty());
+        query.processing_tag = Some("Large Document".into());
+        let dat = engine.export_concordance_dat(Some("MTR-A")).unwrap();
+        assert!(dat.contains("PROCESSING_TAGS") && dat.contains("Incomplete Extraction"));
+        let (_, _, _, text, tags) = engine.ocr_document(&doc.doc_id).unwrap().unwrap();
+        assert!(tags.is_empty() && text.contains("hello again"));
+        assert!(engine.search_documents(&query).unwrap().is_empty());
+        assert_eq!(engine.get_document(&doc.doc_id).unwrap().unwrap().0.issue_tags, "Custom");
+    }
+
+    #[test]
+    fn processing_tags_distinguish_queued_failed_and_protected() {
+        assert!(processing_tags(5 * 1024 * 1024, "NOT_REQUIRED", "", false).is_empty());
+        assert_eq!(processing_tags(0, "QUEUED", "", false), ["OCR Required"]);
+        assert_eq!(processing_tags(0, "OCR_EMPTY", "", false), ["OCR Required", "Extraction Failed"]);
+        assert_eq!(processing_tags(0, "NOT_REQUIRED", "PASSWORD", false), ["Password Protected"]);
+        assert_eq!(processing_tags(4, "NOT_REQUIRED", "", true), ["Partially Indexed"]);
+        assert!(processing_tags(0, "PURGED", "FAILED", true).is_empty());
+        let (_, _, issue) = extract_office_or_pdf_text("docx", "", b"PK\x03\x04broken");
+        assert_eq!(issue, "FAILED");
     }
 
     #[test]
@@ -5229,6 +5312,7 @@ mod tests {
                     privilege_tag: None,
                     limit: None,
                     published_only: None,
+                    processing_tag: None,
                 })
                 .unwrap()
         };
@@ -5346,6 +5430,7 @@ mod tests {
                 privilege_tag: None,
                 limit: None,
                 published_only: None,
+                processing_tag: None,
             })
             .unwrap();
         assert_eq!(docs.len(), 3);
@@ -5366,6 +5451,7 @@ mod tests {
                     privilege_tag: None,
                     limit: None,
                     published_only: None,
+                    processing_tag: None,
                 })
                 .unwrap()
         };
@@ -5468,6 +5554,7 @@ mod tests {
                 privilege_tag: None,
                 limit: None,
                 published_only: None,
+                processing_tag: None,
             })
             .unwrap();
         let tag = |n: &str| docs.iter().find(|d| d.filename == n).map(|d| d.privilege_tag.clone());
@@ -5524,6 +5611,7 @@ mod tests {
                 review_status: None,
                 privilege_tag: None,
                 published_only: None,
+                processing_tag: None,
                 limit: Some(10),
             })
             .unwrap();
@@ -5610,6 +5698,7 @@ mod tests {
                 review_status: None,
                 privilege_tag: None,
                 published_only: None,
+                processing_tag: None,
                 limit: Some(10),
             })
             .unwrap();
@@ -5641,6 +5730,7 @@ mod tests {
                 review_status: None,
                 privilege_tag: None,
                 published_only: None,
+                processing_tag: None,
                 limit: Some(10),
             })
             .unwrap();
