@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261212-it-templates" />
+  <link rel="stylesheet" href="/styles.css?v=20261212-ticket-pane" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -290,8 +290,8 @@
           <button type="button" class="wtab" data-wtab="clients">Clients</button>
           <button type="button" class="wtab" data-wtab="templates">Workflow Builder</button>
           <button type="button" class="wtab" data-wtab="reports">PM &amp; Ops Reports</button>
-          <div id="open-ticket-tabs" class="chrome-ticket-tabs"></div>
         </div>
+        <nav id="open-ticket-tabs" class="chrome-ticket-tabs" aria-label="Open tickets"></nav>
 
         <main class="main-canvas">
 
@@ -361,6 +361,11 @@
       <section id="tab-requests" class="tab-panel subpage-scroll hidden">
         <!-- Queue List / Kanban View -->
         <div id="queue-shell">
+          <div class="compact-queue-heading">
+            <h2>Queue <span id="compact-ticket-count"></span></h2>
+            <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
+          </div>
+          <div id="compact-ticket-list" role="group" aria-label="Tickets matching queue filters"></div>
           <div class="page-header">
             <div>
               <h1>Service Request Queue</h1>
@@ -436,8 +441,7 @@
           <div id="queue-kanban-wrap" class="kanban-board hidden"></div>
         </div>
 
-        <!-- Full Structured Issue View (2-Column: Tabbed Main Workspace + Sticky Right Properties Inspector) -->
-        <div id="issue-shell" class="hidden">
+        <div id="issue-shell" class="hidden" role="region" aria-label="Ticket details" tabindex="0">
           <div id="ticket-detail"></div>
         </div>
       </section>
@@ -1177,6 +1181,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261212-it-templates"></script>
+  <script src="/app.js?v=20261212-ticket-pane"></script>
 </body>
 </html>

@@ -128,9 +128,14 @@ const tabRail = {
   sows: 'accounting', billing: 'accounting', receipts: 'accounting',
 };
 
-function switchTab(tabName, rail = tabRail[tabName] || tabName) {
+let queueScrollTop = 0;
+function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null) {
   closeFlyouts();
-  state.selectedTicketId = null;
+  const requests = $('tab-requests');
+  if (!requests.classList.contains('hidden') && !state.selectedTicketId) {
+    queueScrollTop = requests.scrollTop;
+  }
+  state.selectedTicketId = ticketId;
   document.querySelectorAll('.rail-btn').forEach((b) => {
     const current = b.dataset.rail === rail;
     b.classList.toggle('active', current);
@@ -141,9 +146,11 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName) {
     b.classList.toggle('active', rail !== 'audit' && b.dataset.wtab === tabName);
   });
   document.querySelector('.wtab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  document.querySelectorAll('.chrome-ticket-tab').forEach((el) => el.classList.remove('active'));
-  document.querySelectorAll('.tab-panel:not(#tab-it)').forEach((p) => p.classList.add('hidden'));
-  $(`tab-${tabName}`)?.classList.remove('hidden');
+  document.querySelectorAll('.chrome-ticket-tab.active').forEach((tab) => {
+    tab.classList.remove('active');
+    tab.querySelector('.chrome-tab-label').removeAttribute('aria-current');
+  });
+  document.querySelectorAll('.tab-panel:not(#tab-it)').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + tabName));
   if (tabName === 'reports') {
     renderOpsWeeklyChanges();
     // Audit is a shortcut into the same scrolling panel as Reports.
@@ -153,10 +160,9 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName) {
       ? reports.scrollTop + $('audit-trail').getBoundingClientRect().top - reports.getBoundingClientRect().top
       : 0;
   }
-  if (tabName === 'requests') {
-    $('issue-shell').classList.add('hidden');
-    $('queue-shell').classList.remove('hidden');
-  }
+  requests.classList.toggle('ticket-open', Boolean(ticketId));
+  $('issue-shell').classList.toggle('hidden', !ticketId);
+  if (tabName === 'requests') requests.scrollTop = ticketId ? 0 : queueScrollTop;
 }
 
 function renderMatters() {
@@ -409,6 +415,7 @@ function getFilteredTickets() {
 
 function renderQueue() {
   const filtered = getFilteredTickets();
+  if (state.selectedTicketId) renderCompactQueue(filtered);
   $('badge-requests').textContent = state.tickets.length;
 
   // Table View
@@ -485,10 +492,58 @@ function renderQueue() {
   });
 }
 
+function renderCompactQueue(tickets) {
+  $('compact-ticket-count').textContent = tickets.length.toLocaleString();
+  const list = $('compact-ticket-list');
+  list.innerHTML = tickets.map(t => `
+    <button type="button" data-open-tkt="${escapeHtml(t.ticket_id)}" aria-controls="issue-shell">
+      <span class="compact-ticket-meta">
+        <strong>#${escapeHtml(formatTaskId(t.ticket_id))}</strong>
+        <span class="badge ${statusClass(t.status)}">${escapeHtml(displayStatus(t.status))}</span>
+      </span>
+      <span class="compact-ticket-title">${escapeHtml(t.title)}</span>
+      <span class="compact-ticket-matter">${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</span>
+    </button>`).join('') || '<p class="muted">No tickets match the current filters.</p>';
+  selectCompactTicket();
+}
+
+function selectCompactTicket() {
+  const list = $('compact-ticket-list');
+  list.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  const active = list.querySelector(`[data-open-tkt="${CSS.escape(state.selectedTicketId)}"]`);
+  active?.setAttribute('aria-current', 'true');
+  active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+$('compact-ticket-list').addEventListener('click', event => {
+  const row = event.target.closest('[data-open-tkt]');
+  if (row) openTicketIssue(row.dataset.openTkt);
+});
+$('back-to-queue-btn').addEventListener('click', () => switchTab('requests'));
+
+$('open-ticket-tabs').addEventListener('wheel', event => {
+  const host = event.currentTarget;
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.deltaX || !event.deltaY || host.scrollWidth <= host.clientWidth) return;
+  const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
+    event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? host.clientWidth : 1;
+  host.scrollLeft += event.deltaY * unit;
+  event.preventDefault();
+}, { passive: false });
+
+$('open-ticket-tabs').addEventListener('keydown', event => {
+  const tab = event.target.closest('.chrome-ticket-tab');
+  if (!tab || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Delete') tab.querySelector('.chrome-tab-x').click();
+  else if (event.key === 'ArrowLeft') tab.previousElementSibling?.querySelector('.chrome-tab-label').focus();
+  else if (event.key === 'ArrowRight') tab.nextElementSibling?.querySelector('.chrome-tab-label').focus();
+  else return;
+  event.preventDefault();
+});
+
 let openTicketTabs = (() => {
   try {
     const saved = JSON.parse(sessionStorage.getItem('tracer_desk_open_tabs') || '[]');
-    return Array.isArray(saved) ? saved : [];
+    return Array.isArray(saved) ? [...new Set(saved)] : [];
   } catch {
     return [];
   }
@@ -501,21 +556,24 @@ function persistOpenTicketTabs() {
 
 function renderOpenTicketTabs(activeTicketId = null) {
   const host = $('open-ticket-tabs');
-  if (!host) return;
+  const hadFocus = host.contains(document.activeElement);
   host.innerHTML = openTicketTabs
     .map((tid) => {
       const t = (state.tickets || []).find((x) => x.ticket_id === tid);
-      const shortTitle = t?.title ? ` · ${t.title}` : '';
+      const label = escapeHtml('#' + formatTaskId(tid) + (t?.title ? ' · ' + t.title : ''));
       const isAct = activeTicketId === tid;
       return `
-        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${tid}" title="#${formatTaskId(tid)}${escapeHtml(shortTitle)}">
-          <span class="chrome-tab-label">#${formatTaskId(tid)}${escapeHtml(shortTitle)}</span>
-          <button type="button" class="chrome-tab-x" data-close-tid="${tid}" aria-label="Close tab">&times;</button>
+        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${escapeHtml(tid)}" title="${label}">
+          <button type="button" class="chrome-tab-label" aria-controls="issue-shell" ${isAct ? 'aria-current="page"' : ''}>${label}</button>
+          <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close ticket #${escapeHtml(formatTaskId(tid))}">&times;</button>
         </div>`;
     })
     .join('');
 
-  host.querySelector('.chrome-ticket-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const active = host.querySelector('.chrome-ticket-tab.active');
+  active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (hadFocus) (active?.querySelector('.chrome-tab-label') || host.querySelector('.chrome-tab-label') ||
+    document.querySelector('.wtab.active, .rail-btn.active'))?.focus({ preventScroll: true });
   host.querySelectorAll('.chrome-ticket-tab').forEach((tab) => {
     const tid = tab.dataset.tabTid;
     tab.addEventListener('click', (e) => {
@@ -529,6 +587,7 @@ function renderOpenTicketTabs(activeTicketId = null) {
       tab.style.opacity = '0.5';
     });
     tab.addEventListener('dragend', () => {
+      dragTicketTabId = null;
       tab.style.opacity = '';
       host.querySelectorAll('.tab-drag-over').forEach((el) => el.classList.remove('tab-drag-over'));
     });
@@ -542,6 +601,7 @@ function renderOpenTicketTabs(activeTicketId = null) {
       e.preventDefault();
       tab.classList.remove('tab-drag-over');
       const src = dragTicketTabId || e.dataTransfer.getData('text/plain');
+      dragTicketTabId = null;
       if (!src || src === tid) return;
       const from = openTicketTabs.indexOf(src);
       const to = openTicketTabs.indexOf(tid);
@@ -565,7 +625,6 @@ function renderOpenTicketTabs(activeTicketId = null) {
         if (nextId) {
           openTicketIssue(nextId);
         } else {
-          state.selectedTicketId = null;
           renderOpenTicketTabs(null);
           switchTab('requests');
         }
@@ -577,16 +636,17 @@ function renderOpenTicketTabs(activeTicketId = null) {
 }
 
 async function openTicketIssue(ticketId) {
+  if (ticketId === state.selectedTicketId) return;
+  const wasOpen = Boolean(state.selectedTicketId);
   if (!openTicketTabs.includes(ticketId)) {
     openTicketTabs.push(ticketId);
     persistOpenTicketTabs();
   }
-  switchTab('requests');
-  state.selectedTicketId = ticketId;
+  switchTab('requests', 'workspace', ticketId);
+  if (wasOpen) selectCompactTicket();
+  else renderCompactQueue(getFilteredTickets());
   $('ticket-detail').textContent = 'Loading ticket...';
-  $('queue-shell').classList.add('hidden');
-  $('issue-shell').classList.remove('hidden');
-  document.querySelectorAll('.wtab').forEach((b) => b.classList.remove('active'));
+  $('issue-shell').scrollTop = 0;
   renderOpenTicketTabs(ticketId);
   await renderTicketDetail();
 }
@@ -673,7 +733,6 @@ async function renderTicketDetail() {
   panel.innerHTML = `
     <div class="issue-topbar" style="position:relative;">
       <div class="brand-row">
-        <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
         <span class="badge badge-open" style="font-size:12.5px;">#${formatTaskId(t.ticket_id)}</span>
         <span class="muted">${escapeHtml(resolvedClientName)} · Matter #${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</span>
       </div>
@@ -733,6 +792,8 @@ async function renderTicketDetail() {
       </div>
     </div>
 
+    <h2 class="issue-heading">${escapeHtml(t.title)}</h2>
+    <p class="issue-description">${escapeHtml(t.description)}</p>
     <div id="ticket-detail-error" class="alert-error hidden"></div>
 
     <!-- Segment 1: Standard eDiscovery Processing & Chain-of-Custody Specifications (Always Visible, Read-Only) -->
@@ -741,7 +802,7 @@ async function renderTicketDetail() {
         <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Processing &amp; Chain-of-Custody Specifications</strong>
         <span class="badge badge-open">${escapeHtml(t.category || 'Ingestion')} · Matter #${escapeHtml(t.matter_code || '—')}</span>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:10px;font-size:12px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(124px,22%)),1fr));gap:10px;font-size:12px;">
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Client / Matter</div><strong>${escapeHtml(resolvedClientName)} · #${escapeHtml(t.matter_code || '—')}</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Source Media / Drop</div><strong>${t.media_type || 'Electronic Drop'}</strong></div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;min-width:0;overflow-wrap:anywhere;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;">Tracking / Seal / Box</div><strong>${isDirectPath ? 'Direct File Path' : escapeHtml(t.carrier_tracking || 'Electronic')} / ${escapeHtml(t.evidence_seal_no || 'N/A')}</strong></div>
@@ -776,7 +837,7 @@ async function renderTicketDetail() {
           }
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:8px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px;">
         ${workflowSegments
           .map((st) => {
             const isDone = Boolean(st.doneBy);
@@ -803,11 +864,6 @@ async function renderTicketDetail() {
       <!-- FULL-WIDTH MAIN WORKSPACE -->
       <div class="issue-main">
         <div class="card">
-          <h2 style="margin:0 0 8px;font-size:19px;">${escapeHtml(t.title)}</h2>
-          <p style="margin:0;color:#374151;font-size:13.5px;white-space:pre-wrap;">${escapeHtml(t.description)}</p>
-        </div>
-
-        <div class="card">
           <div class="issue-tabs">
             <button type="button" class="issue-tab ${state.activeIssueTab === 'receipts' ? 'active' : ''}" data-itab="receipts">Processing Receipts (${linkedReceipts.length})</button>
             <button type="button" class="issue-tab ${state.activeIssueTab === 'activity' ? 'active' : ''}" data-itab="activity">Activity &amp; Notes (${comments.length})</button>
@@ -826,7 +882,7 @@ async function renderTicketDetail() {
                       <strong style="font-size:12px;text-transform:uppercase;color:#0369a1;">Physical-to-Scanned Media Tracking</strong>
                       <span class="badge ${t.conversion_stage === 'QC Verified' ? 'badge-closed' : 'badge-open'}">${t.conversion_stage || 'Received'}</span>
                     </div>
-                    <div style="display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:10px;font-size:12.5px;">
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:10px;font-size:12.5px;">
                       <div><span class="muted">Media Type:</span> <strong>${t.media_type}</strong></div>
                       <div><span class="muted">Box / Media ID:</span> <strong>${escapeHtml(t.box_id || '—')}</strong></div>
                       <div><span class="muted">Pages Scanned:</span> <strong>${t.pages_scanned || 0}</strong></div>
@@ -884,7 +940,6 @@ async function renderTicketDetail() {
     </div>
   `;
 
-  $('back-to-queue-btn').addEventListener('click', () => switchTab('requests'));
   $('copy-source-path-btn')?.addEventListener('click', async () => {
     const btn = $('copy-source-path-btn');
     try {
@@ -1612,6 +1667,8 @@ async function refreshData() {
   ]);
   state.matters = matters;
   state.tickets = tickets;
+  openTicketTabs = openTicketTabs.filter(id => tickets.some(t => t.ticket_id === id));
+  renderOpenTicketTabs(state.selectedTicketId);
   state.receipts = receipts;
   state.billing = billing;
   state.sows = sows;
