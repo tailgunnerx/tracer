@@ -240,6 +240,8 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
   });
   document.querySelectorAll('.tab-panel:not(#tab-it)').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + tabName));
   if (tabName === 'directory') {
+    $('jt-settings').classList.toggle('hidden', !isDeskAdmin());
+    if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
     deskFiles.settings();
   }
@@ -2222,8 +2224,8 @@ $('setup-form')?.addEventListener('submit', async (e) => {
 });
 
 // Settings stays open while options are changed; only the X button or Escape closes it.
-// Job tags editor in Settings. Admins edit; everyone else sees the list.
-let tagDraft = [];
+// Job tags editor on the Admin page (admins only); the tags apply to every job.
+var tagDraft = [];
 function renderTagEditor(status = '') {
   const box = $('tag-editor');
   if (!isDeskAdmin()) {
@@ -2280,8 +2282,6 @@ function renderTagEditor(status = '') {
 
 function openSettings() {
   deskAlerts.bind($('set-sound'));
-  tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name }));
-  renderTagEditor();
   $('settings-modal').classList.remove('hidden');
   $('settings-close').focus();
 }

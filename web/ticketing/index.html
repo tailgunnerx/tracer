@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-tags-1" />
+  <link rel="stylesheet" href="/styles.css?v=desk-tags-2" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -1035,6 +1035,11 @@
           <button type="button" id="open-new-staff-btn" class="btn-primary hidden" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
         </div>
 
+        <details id="jt-settings" class="hidden" open>
+          <summary>Job tags</summary>
+          <p>Tags fill the Priority field on every job, for everyone. The first tag is the default for new jobs.</p>
+          <div id="tag-editor"></div>
+        </details>
         <details id="df-settings" class="hidden">
           <summary>Files &amp; folder access</summary>
           <p>Choose defaults or override a location for everyone or one employee. Location rules take priority over general rules. Admins always have full access.</p>
@@ -1361,11 +1366,6 @@
           <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label" data-sound-switch><span></span></button>
         </div>
       </section>
-      <section class="settings-section">
-        <h3>Job tags</h3>
-        <p class="settings-hint">Tags fill each job's Priority field. The first tag is the default for new jobs.</p>
-        <div id="tag-editor"></div>
-      </section>
     </div>
   </div>
 
@@ -1386,6 +1386,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-tags-1"></script>
+  <script src="/app.js?v=desk-tags-2"></script>
 </body>
 </html>
