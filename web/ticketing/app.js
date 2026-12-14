@@ -2474,12 +2474,49 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
   $(id)?.addEventListener(id === 'filter-search' || id === 'filter-assignee' ? 'input' : 'change', renderQueue);
 });
 
+// Live job list. Changes to jobs already on screen update in place (never while someone is
+// pointing at the list, has a menu open or is typing a filter). New jobs never jump in: a
+// "3 new jobs" button appears above the list and they're added when someone clicks it.
+const jobsLive = (() => {
+  const bar = $('queue-new-jobs');
+  let busy = false, retry = null;
+  const interacting = () => !jobMenu.hidden || !personList.hidden
+    || document.querySelector('#queue-table-wrap:hover')
+    || document.activeElement?.closest?.('#tab-requests input, #tab-requests select');
+  function paint(count) {
+    bar.hidden = !count;
+    bar.innerHTML = count ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      ${count} new job${count === 1 ? '' : 's'} <span>· Click to show</span>` : '';
+  }
+  async function check() {
+    if (!state.user || busy) return;
+    busy = true;
+    try {
+      const fresh = await api('/api/tickets');
+      const known = new Set(state.tickets.map(t => t.ticket_id));
+      paint(fresh.filter(t => !known.has(t.ticket_id)).length);
+      const byId = new Map(fresh.map(t => [t.ticket_id, t]));
+      const changed = state.tickets.some(t => byId.has(t.ticket_id) && JSON.stringify(byId.get(t.ticket_id)) !== JSON.stringify(t));
+      if (changed) {
+        if (interacting()) { clearTimeout(retry); retry = setTimeout(check, 1500); }
+        else { state.tickets = state.tickets.map(t => byId.get(t.ticket_id) || t); renderQueue(); }
+      }
+    } catch {} finally { busy = false; }
+  }
+  async function showAll() {
+    await refreshData();
+    paint(0);
+  }
+  bar.onclick = showAll;
+  return { check, showAll };
+})();
+
 // Manual refresh for the job list, without reloading the page.
 $('queue-refresh').onclick = async () => {
   const button = $('queue-refresh');
   if (button.classList.contains('is-busy')) return;
   button.classList.add('is-busy');
-  try { await refreshData(); }
+  try { await jobsLive.showAll(); }
   catch (err) { button.title = err.message || 'Refresh failed'; }
   finally { setTimeout(() => button.classList.remove('is-busy'), 400); }
 };
@@ -4813,6 +4850,7 @@ const deskAlerts=(()=>{
         latest=Math.max(latest||0,...data.items.map(r=>r.id));
         paint(data);
         bell.title='Notifications';
+        if(version!==undefined && version!==data.version) jobsLive.check();
         if(version!==data.version || state.selectedTicketId) await syncNotes();
         version=data.version;
       }catch(e){

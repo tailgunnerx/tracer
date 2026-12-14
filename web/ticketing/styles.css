@@ -1887,3 +1887,11 @@ input:focus, select:focus, textarea:focus {
 #desk-inbox:not([hidden]) { display:flex; flex-direction:column; max-height:min(460px,70vh); overflow:hidden; }
 #desk-inbox header { flex:none; }
 #desk-inbox > div { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; margin:0 -4px; padding:0 4px; scrollbar-width:thin; }
+
+/* "3 new jobs" button above the job list */
+#queue-new-jobs { display:flex; align-items:center; gap:6px; margin:0 auto 10px; padding:7px 16px; border:1px solid var(--indigo-border); border-radius:999px; background:var(--indigo); color:#fff; font:600 13px/1.2 inherit; cursor:pointer; box-shadow:0 4px 14px #1e40af33; animation:new-jobs-in .25s ease-out; transition:background .15s, transform .1s; }
+#queue-new-jobs[hidden] { display:none; }
+#queue-new-jobs span { font-weight:500; opacity:.85; }
+#queue-new-jobs:hover { background:#1e3a8a; }
+#queue-new-jobs:active { transform:scale(.97); }
+@keyframes new-jobs-in { from { opacity:0; transform:translateY(-6px); } }
