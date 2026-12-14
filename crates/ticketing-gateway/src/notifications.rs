@@ -153,12 +153,21 @@ pub(super) async fn follow(
 }
 
 pub(super) fn changed(db: &Connection, id: &str, actor: &str, now: &str, assigned: Option<&str>) {
+    reassigned(db, id, actor, now, assigned, "");
+}
+
+/// Notifies followers of a change. When the assignee changed, the new assignee hears
+/// "assignment" (it was unassigned) or "reassigned" (it moved from someone else), and the
+/// previous assignee hears "unassigned".
+pub(super) fn reassigned(db: &Connection, id: &str, actor: &str, now: &str, assigned: Option<&str>, previous: &str) {
+    let kind = if previous.is_empty() { "assignment" } else { "reassigned" };
     if let Err(e) = db.execute(
         "INSERT INTO desk_notifications(recipient,ticket_id,kind,created)
-         SELECT email,?1,CASE WHEN email=?4 THEN 'assignment' ELSE 'update' END,?3
-         FROM (SELECT email FROM job_followers WHERE ticket_id=?1 UNION SELECT ?4 AS email)
+         SELECT email,?1,CASE WHEN email=?4 THEN ?5 WHEN email=?6 THEN 'unassigned' ELSE 'update' END,?3
+         FROM (SELECT email FROM job_followers WHERE ticket_id=?1 UNION SELECT ?4 AS email
+               UNION SELECT ?6 AS email WHERE ?4 IS NOT NULL)
          WHERE email<>?2 AND email<>''",
-        params![id, actor, now, assigned],
+        params![id, actor, now, assigned, kind, previous],
     ) {
         eprintln!("Could not notify job followers: {e}");
     }
