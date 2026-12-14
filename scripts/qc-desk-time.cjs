@@ -62,6 +62,18 @@ const net = require('node:net');
     await owner.click('#bt-add-rate');
     await owner.fill('#bt-rates [name=title]','QC');
     await owner.fill('#bt-rates [name=billing]','125.50');
+    // Work description templates: load the starter set, then give the first one billing rules.
+    await owner.click('#bt-starters');
+    const card=owner.locator('#bt-templates .bt-tpl').first();
+    await card.locator('.bt-billing > summary').click();
+    await card.locator('[data-b=enabled]').check();
+    await card.locator('[data-act=list-add][data-kind=services]').click();
+    await card.locator('[data-l=services]').fill('Review');
+    await card.locator('[data-act=list-add][data-kind=units]').click();
+    await card.locator('[data-l=units]').fill('documents');
+    await card.locator('[data-b=quantityMin]').fill('1');
+    await card.locator('[data-b=increment]').selectOption('30');
+    await card.locator('[data-b=minBillable]').selectOption('30');
     await owner.click('#bt-save');
     await owner.getByText('Team settings saved.').waitFor();
     const alex=await login('alex',true);
@@ -132,6 +144,37 @@ const net = require('node:net');
     await open(lee);
     await lee.click('#time-invoices');
     await lee.getByText('Print / Save PDF').waitFor();
+    // Templates: the server writes the description, so staff cannot send different text.
+    const dayOf=n=>new Date(Date.parse(date+'T12:00:00Z')-n*864e5).toISOString().slice(0,10);
+    const answers={'Number of documents':'40','Document type':'Contracts',Purpose:'privilege'};
+    const tpl=(extra={},day=dayOf(1))=>attempt(alex,{action:'save',date:day,settings:1,revision:0,entries:[
+      {...entry,start:600,end:660,billable:60,service:'Review',unit:'documents',quantity:'3',
+       template:'Document review',answers,description:'free text that must be ignored',...extra}]});
+    assert.equal(await tpl({answers:{...answers,'Document type':'Photos'}},dayOf(2)),400,'choice outside the list');
+    assert.equal(await tpl({answers:{Purpose:'privilege'}},dayOf(2)),400,'required answers missing');
+    assert.equal(await tpl({template:'No such template'},dayOf(2)),400,'unknown template');
+    assert.equal(await tpl({billable:45},dayOf(2)),400,'billable time must follow the increment');
+    assert.equal(await tpl({service:'Other'},dayOf(2)),400,'service must come from the list');
+    assert.equal(await tpl({quantity:'0.5'},dayOf(2)),400,'quantity below the template minimum');
+    assert.equal(await tpl(),200);
+    const written=await alex.evaluate(async d=>(await api('/api/time?view=mine&from='+d+'&to='+d)).days[0].entries[0],dayOf(1));
+    assert.equal(written.description,'Reviewed 40 Contracts for privilege.');
+    assert.equal(written.template,'Document review');
+    assert.deepEqual(written.answers,answers);
+    // The time entry window builds the same text and limits billing to the template's blocks.
+    const staff=await login('alex');
+    await open(staff);
+    await staff.fill('#time-date',dayOf(3));
+    await staff.click('[data-time-ticket]');
+    await staff.selectOption('#time-start','600');
+    await staff.click('[data-nudge="60"]');
+    await staff.selectOption('#time-template','Document review');
+    await staff.fill('[data-ans="Number of documents"]','12');
+    await staff.selectOption('[data-ans="Document type"]','Emails');
+    await staff.selectOption('[data-ans="Purpose"]','responsiveness');
+    assert.equal(await staff.inputValue('#time-description'),'Reviewed 12 Emails for responsiveness.');
+    assert.deepEqual(await staff.locator('#time-billable option').allInnerTexts(),['1h','30m','0m']);
+    assert.match(await staff.innerText('#time-rule-hint'),/30-minute blocks/);
     assert.deepEqual(errors,[]);
     console.log('PASS saved day, returns, approval, permissions and invoice deduplication');
   } finally {

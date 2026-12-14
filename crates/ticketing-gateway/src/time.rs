@@ -201,6 +201,10 @@ struct Entry {
     quantity: String,
     unit: String,
     fields: BTreeMap<String, Answer>,
+    #[serde(default)]
+    template: String,
+    #[serde(default)]
+    answers: BTreeMap<String, String>,
 }
 #[derive(Deserialize)]
 struct TicketRef {
@@ -242,11 +246,54 @@ fn normalize(
         {
             return Err(bad("Time entries overlap."));
         }
-        if d["description"] == true && e.description.trim().is_empty() {
+        // A template writes the description itself, so staff cannot send different text.
+        let tpl = if e.template.is_empty() {
+            None
+        } else {
+            Some(
+                s.templates
+                    .iter()
+                    .find(|t| t.active && t.name == e.template)
+                    .ok_or_else(|| bad("Choose an available description template."))?,
+            )
+        };
+        if tpl.is_none() && s.require_template && s.templates.iter().any(|t| t.active) {
+            return Err(bad("Choose a work description template."));
+        }
+        let description = match tpl {
+            Some(t) => render_template(t, &e.answers).map_err(bad)?,
+            None => e.description.clone(),
+        };
+        if d["description"] == true && description.trim().is_empty() {
             return Err(bad("Enter a work description."));
         }
+        let rules = tpl.map(|t| &t.billing).filter(|b| b.enabled);
+        if let Some(b) = rules {
+            if e.billable != 0 && (e.billable % b.increment != 0 || e.billable < b.min_billable) {
+                return Err(bad("Billable time must follow this template's minimum and increment."));
+            }
+            let listed = |v: &str, list: &Vec<String>| {
+                v.trim().is_empty() || list.is_empty() || list.iter().any(|x| x.trim() == v.trim())
+            };
+            if !listed(&e.service, &b.services) || !listed(&e.unit, &b.units) {
+                return Err(bad("Choose a service and unit from the template's lists."));
+            }
+            if b.quantity_required
+                && (e.service.trim().is_empty() || e.unit.trim().is_empty() || e.quantity.trim().is_empty())
+            {
+                return Err(bad("This template requires a service, quantity and unit."));
+            }
+            if let Ok(q) = e.quantity.parse::<f64>() {
+                if b.quantity_min.parse::<f64>().is_ok_and(|m| q < m)
+                    || b.quantity_max.parse::<f64>().is_ok_and(|m| q > m)
+                    || b.whole && q.fract() != 0.
+                {
+                    return Err(bad("Check the quantity against the template's limits."));
+                }
+            }
+        }
         if !(e.service.is_empty() && e.unit.is_empty() && e.quantity.is_empty())
-            && (!s.switches["units"]
+            && (!(s.switches["units"] || rules.is_some())
                 || e.service.trim().is_empty()
                 || e.unit.trim().is_empty()
                 || !e
@@ -338,7 +385,9 @@ fn normalize(
             "end":e.end,
             "minutes":e.end-e.start,
             "billable":e.billable,
-            "description":e.description,
+            "description":description,
+            "template":tpl.map(|t| t.name.clone()).unwrap_or_default(),
+            "answers":tpl.map(|t| t.fields.iter().filter_map(|f| e.answers.get(&f.title).map(|v| (f.title.clone(), v.trim().to_string()))).collect::<BTreeMap<_,_>>()).unwrap_or_default(),
             "service":e.service,
             "quantity":e.quantity,
             "unit":e.unit,
@@ -501,11 +550,13 @@ fn update(db: &Connection, c: &Claims, a: &Access, r: Change, now: &str) -> Res<
                         .map(|k| (k.into(), true))
                         .collect(),
                         defaults: serde_json::from_value(
-                            json!({"currency":"USD","base":"USD","rate":"1","prefix":"TS-"}),
+                            json!({"currency":"USD","base":"USD","rate":"1"}),
                         )
                         .unwrap(),
                         rates: vec![],
                         fields: vec![],
+                        templates: vec![],
+                        require_template: false,
                     },
                 ),
             };
@@ -524,10 +575,8 @@ fn update(db: &Connection, c: &Claims, a: &Access, r: Change, now: &str) -> Res<
             day["entries"] = json!(normalize(db, c, entries, &s, submit)?);
             if submit {
                 if day["reference"].is_null() {
-                    day["reference"] = json!(format!(
-                        "{}{id:06}",
-                        s.defaults["prefix"].as_str().unwrap_or("TS-")
-                    ));
+                    // Day references are plain numbers, with no letters in front.
+                    day["reference"] = json!(format!("{id:06}"));
                 }
                 day["invoice"] = json!(s.defaults.get("invoice") == Some(&Value::Bool(true)));
                 day["pending"] = json!(s.switches["projectManager"]);

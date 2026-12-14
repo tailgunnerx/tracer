@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-time-5" />
+  <link rel="stylesheet" href="/styles.css?v=desk-tpl-2" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -447,6 +447,11 @@
                 <div>Non-billable<output id="time-balance" for="time-billable"></output></div>
               </div>
               <div id="time-fields" class="bt-grid"></div>
+              <small id="time-rule-hint" class="mt-hint" hidden></small>
+              <div id="time-tpl" class="mt-tpl" hidden>
+                <label>Description template<select id="time-template"></select></label>
+                <div id="time-tpl-fields" class="mt-tpl-fields" hidden></div>
+              </div>
               <label><span id="time-description-label">Work description</span><textarea id="time-description" rows="2" maxlength="500"></textarea></label>
               <details id="time-custom">
                 <summary>Additional billing details</summary>
@@ -1059,11 +1064,11 @@
         <div class="page-header">
           <div>
             <h1>Admin</h1>
-            <p class="muted">Manage people, job settings, files, billing and the server.</p>
+            <p class="muted">Manage staff, job settings, files, billing and the server.</p>
           </div>
         </div>
         <div id="admin-tabs" class="admin-tabs" role="tablist" aria-label="Admin sections">
-          <button type="button" role="tab" class="admin-tab" data-admin-tab="people">People</button>
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="people">Staff</button>
           <button type="button" role="tab" class="admin-tab" data-admin-tab="jobs">Job settings</button>
           <button type="button" role="tab" class="admin-tab" data-admin-tab="files">Files &amp; access</button>
           <button type="button" role="tab" class="admin-tab" data-admin-tab="billing">Time &amp; billing</button>
@@ -1120,10 +1125,13 @@
             <button id="bt-import" type="button" class="btn-secondary">Import ERPNext project settings</button>
             <span id="bt-message" role="status"></span>
           </div>
-          <p>Import replaces the three project switches in this draft. Review them before saving.</p>
-          <div id="billing-switches"></div>
-          <h3>Approval route</h3>
-          <div id="billing-route" role="status"></div>
+          <details class="bt-top" open>
+            <summary>Time entries &amp; approval</summary>
+            <p>Import replaces the three project switches in this draft. Review them before saving.</p>
+            <div id="billing-switches"></div>
+            <h3>Approval route</h3>
+            <div id="billing-route" role="status"></div>
+          </details>
           <div id="bt-admin">
             <details open>
               <summary>Project settings</summary>
@@ -1141,7 +1149,6 @@
               <div class="bt-grid">
                 <label>Company<input id="bt-company" maxlength="80"></label>
                 <label>Department<input id="bt-department" maxlength="80"></label>
-                <label>Reference prefix<input id="bt-prefix" maxlength="20" value="TS-"></label>
                 <label>Billing currency<input id="bt-currency" maxlength="3" pattern="[A-Za-z]{3}" value="USD" required></label>
                 <label>Company currency<input id="bt-base" maxlength="3" pattern="[A-Za-z]{3}" value="USD" required></label>
                 <label>Company units per billing unit<input id="bt-rate" type="number" min="0.000001" step="any" value="1" required></label>
@@ -1167,6 +1174,16 @@
               </div>
               <div id="bt-fields"></div>
               <button class="btn-secondary" type="button" id="bt-add-field">+ Add custom field</button>
+            </details>
+            <details id="bt-templates-box" open>
+              <summary>Work description templates</summary>
+              <p>Write the sentence once and staff only fill in the blanks, so every description the client reads is worded the same way. A template can also carry its own billing rules.</p>
+              <div class="bt-grid"><label><input id="bt-tplrequired" type="checkbox"> Require a template for every work description</label></div>
+              <div id="bt-templates"></div>
+              <div class="bt-actions">
+                <button class="btn-secondary" type="button" id="bt-add-template">+ New template</button>
+                <button class="btn-secondary" type="button" id="bt-starters" hidden>Add starter templates</button>
+              </div>
             </details>
             <p id="bt-error" role="alert"></p>
           </div>
@@ -1495,7 +1512,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-time-5"></script>
-  <script src="/app.js?v=desk-time-5"></script>
+  <script src="/sounds.js?v=desk-tpl-2"></script>
+  <script src="/app.js?v=desk-tpl-2"></script>
 </body>
 </html>
