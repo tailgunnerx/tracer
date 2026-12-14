@@ -3545,7 +3545,7 @@ function renderProductionRegister() {
   const activeMatter = (state.matters || []).find((m) => m.matter_code === state.activeMatterCode);
   const counselDefault = activeMatter?.lead_counsel
     ? `${activeMatter.lead_counsel} (${activeMatter.client || 'Outside Counsel'})`
-    : 'Lead Counsel (@lawyer)';
+    : 'Lead Counsel';
 
   const q = ($('prod-register-filter')?.value || '').trim().toLowerCase();
   const allProds = state.productions || [];

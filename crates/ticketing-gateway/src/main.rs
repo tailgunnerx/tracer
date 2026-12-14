@@ -774,21 +774,21 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
                 "Standard ESI Ingestion & QA",
                 "Ingestion",
                 "End-to-end electronic data intake from Tracer Drop through 9-stage Rust ingestion and dual QA sign-off.",
-                r#"[{"id":"intake","label":"CPU Intake","owner":"@cpu"},{"id":"cpuboss","label":"CPU Boss Verification","owner":"@cpuboss"},{"id":"ingest","label":"9-Stage ESI Ingestion","owner":"@disco1"},{"id":"qa","label":"Specialist QA Check","owner":"@disco2"},{"id":"coord","label":"Coordinator Final Sign-Off","owner":"@coord1"}]"#,
+                r#"[{"id":"intake","label":"CPU Intake","owner":"Intake"},{"id":"cpuboss","label":"CPU Boss Verification","owner":"Supervisor"},{"id":"ingest","label":"9-Stage ESI Ingestion","owner":"eDiscovery Specialist"},{"id":"qa","label":"Specialist QA Check","owner":"QA Specialist"},{"id":"coord","label":"Coordinator Final Sign-Off","owner":"Project Coordinator"}]"#,
             ),
             (
                 "TPL-PHYS-SCAN",
                 "Physical Media Scan, OCR & Load",
                 "Ingestion",
                 "Paper boxes and physical drives: chain-of-custody logging, scanning/OCR conversion markers, and vault loading.",
-                r#"[{"id":"intake","label":"Physical CoC Intake","owner":"@cpu"},{"id":"scan","label":"Box Scan & OCR Conversion","owner":"@cpu"},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"@cpuboss"},{"id":"ingest","label":"Vault Load & Indexing","owner":"@disco1"},{"id":"qa","label":"Specialist QA Audit","owner":"@disco2"},{"id":"coord","label":"Coordinator Sign-Off","owner":"@coord1"}]"#,
+                r#"[{"id":"intake","label":"Physical CoC Intake","owner":"Intake"},{"id":"scan","label":"Box Scan & OCR Conversion","owner":"Intake"},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"Supervisor"},{"id":"ingest","label":"Vault Load & Indexing","owner":"eDiscovery Specialist"},{"id":"qa","label":"Specialist QA Audit","owner":"QA Specialist"},{"id":"coord","label":"Coordinator Sign-Off","owner":"Project Coordinator"}]"#,
             ),
             (
                 "TPL-SEC-PROD",
                 "SEC Production Deliverable & Slipsheeting",
                 "Production Export",
-                "Full production workflow: TIFF imaging, counsel-specified slipsheeting, @lawyer Pre-QC, Concordance/Opticon packaging.",
-                r#"[{"id":"intake","label":"Production Spec Intake","owner":"@cpu"},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"@cpuboss"},{"id":"image","label":"Imaging & Slipsheeting","owner":"@disco1"},{"id":"tag","label":"Production Set Tagging","owner":"@john"},{"id":"counsel_qc","label":"Counsel Pre-Production QC","owner":"@lawyer"},{"id":"run","label":"Production Burn & Load Files","owner":"@john"},{"id":"qa","label":"Specialist QA Verification","owner":"@disco2"},{"id":"coord","label":"Coordinator Final Release","owner":"@coord1"}]"#,
+                "Full production workflow: TIFF imaging, counsel-specified slipsheeting, counsel Pre-QC, Concordance/Opticon packaging.",
+                r#"[{"id":"intake","label":"Production Spec Intake","owner":"Intake"},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"Supervisor"},{"id":"image","label":"Imaging & Slipsheeting","owner":"eDiscovery Specialist"},{"id":"tag","label":"Production Set Tagging","owner":"Production Lead"},{"id":"counsel_qc","label":"Counsel Pre-Production QC","owner":"Counsel"},{"id":"run","label":"Production Burn & Load Files","owner":"Production Lead"},{"id":"qa","label":"Specialist QA Verification","owner":"QA Specialist"},{"id":"coord","label":"Coordinator Final Release","owner":"Project Coordinator"}]"#,
             ),
         ];
         for (id, name, cat, desc, stages) in defaults {
@@ -845,9 +845,27 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
     for sql in migrations {
         let _ = conn.execute(sql, []);
     }
+    clean_legacy_owner_handles(&conn);
 
     notifications::init(&conn)?;
     Ok(conn)
+}
+
+/// Older databases hold workflow templates whose stages name their owner with an internal handle such as
+/// "@cpu". Replace those with the role they stood for. Safe to run on every start.
+fn clean_legacy_owner_handles(conn: &Connection) {
+    // "@cpuboss" must come before "@cpu", which it starts with.
+    const OWNERS: [(&str, &str); 8] = [
+        ("@cpuboss", "Supervisor"), ("@cpu", "Intake"), ("@supervisor", "Supervisor"), ("@disco1", "eDiscovery Specialist"),
+        ("@disco2", "QA Specialist"), ("@coord1", "Project Coordinator"), ("@john", "Production Lead"), ("@lawyer", "Counsel"),
+    ];
+    for (handle, role) in OWNERS {
+        let _ = conn.execute(
+            "UPDATE workflow_templates SET stages_json = REPLACE(stages_json, ?1, ?2) WHERE stages_json LIKE '%\"owner\":\"@%'",
+            params![format!("\"owner\":\"{handle}\""), format!("\"owner\":\"{role}\"")],
+        );
+    }
+    let _ = conn.execute("UPDATE workflow_templates SET description = REPLACE(description, '@lawyer Pre-QC', 'counsel Pre-QC') WHERE description LIKE '%@lawyer%'", []);
 }
 
 pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router {
@@ -3344,6 +3362,37 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[test]
+    fn workflow_templates_carry_roles_not_internal_handles() {
+        let dir = std::env::temp_dir().join(format!("desk-owners-{}", uuid::Uuid::new_v4()));
+        let conn = init_desk_db(&dir).unwrap();
+        // A fresh database seeds templates that name roles.
+        let seeded: Vec<(String, String)> = conn
+            .prepare("SELECT stages_json, description FROM workflow_templates")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert!(!seeded.is_empty());
+        assert!(seeded.iter().all(|(s, d)| !s.contains("\"@") && !d.contains('@')), "no handles in seeded templates");
+        assert!(seeded.iter().any(|(s, _)| s.contains("\"owner\":\"Intake\"")));
+        // A database from before keeps working: its handles are replaced with the role they meant.
+        conn.execute(
+            "INSERT INTO workflow_templates(template_id,name,category,description,stages_json,created_by,created_at)
+             VALUES('OLD','Old','Ingestion','Pre-QC by @lawyer Pre-QC','[{\"id\":\"a\",\"label\":\"A\",\"owner\":\"@cpuboss\"},{\"id\":\"b\",\"label\":\"B\",\"owner\":\"@cpu\"},{\"id\":\"c\",\"label\":\"C\",\"owner\":\"@john\"}]','x','')",
+            [],
+        )
+        .unwrap();
+        clean_legacy_owner_handles(&conn);
+        let (stages, desc): (String, String) = conn
+            .query_row("SELECT stages_json, description FROM workflow_templates WHERE template_id='OLD'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(stages.matches("Supervisor").count(), 1);
+        assert!(stages.contains("\"owner\":\"Intake\"") && stages.contains("\"owner\":\"Production Lead\""));
+        assert!(!stages.contains('@') && desc == "Pre-QC by counsel Pre-QC");
+    }
 
     #[tokio::test]
     async fn stage_handoff_is_ordered_and_permission_checked() {

@@ -250,15 +250,16 @@ function pendingQcOrClosure(ticket) {
   return ['qa', 'closure'].includes(ticketStageInfo(ticket).stageKey);
 }
 
-// People are shown by name, never by email. Names in the directory carry a role tag such as "(@IT)", which is dropped here.
+// A person's own name, without any bracketed tag after it ("Morgan Vance (@pm)" is just "Morgan Vance").
+function plainName(name) { return String(name || '').replace(/\s*\([^)]*\)\s*$/, '').trim(); }
+// People are shown by name, never by email.
 function personName(email) {
   if (!email) return '';
   const person = (state.directory || []).find((u) => u.email === email);
-  const name = (person?.display_name || '').replace(/\s*\(@[^)]*\)\s*$/, '').trim();
-  return name || email;
+  return plainName(person?.display_name) || email;
 }
 function initialsOfName(name) {
-  const parts = String(name || '?').replace(/@.*$/, '').trim().split(/[\s._-]+/).filter(Boolean);
+  const parts = plainName(name || '?').replace(/@.*$/, '').trim().split(/[\s._-]+/).filter(Boolean);
   return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : (parts[0] || '?')[1] || '')).toUpperCase();
 }
 function initials(email) {
@@ -1625,11 +1626,10 @@ async function renderTicketDetail() {
 }
 
 // ===== DRAG-AND-DROP WORKFLOW TEMPLATE BUILDER =====
-const ownerRoles={'@cpu':'Intake','@supervisor':'Supervisor','@cpuboss':'Supervisor','@disco1':'eDiscovery Specialist','@disco2':'QA Specialist','@coord1':'Project Coordinator','@john':'Production Lead','@lawyer':'Counsel'};
 function workflowSteps(tpl) {
   try {
     return JSON.parse(tpl.stages_json).map(({id,label,owner,instructions})=>({
-      id,label,owner:Object.hasOwn(ownerRoles,owner)?ownerRoles[owner]:owner||'',instructions:instructions||''
+      id,label,owner:owner||'',instructions:instructions||''
     }));
   } catch {return [];}
 }
@@ -1786,7 +1786,7 @@ function renderSows() {
   const tbody = $('sows-tbody');
   if (!tbody) return;
   if (!state.sows.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="muted">No Client SOW agreements created yet. Accounts Receivable (@bruce) can create one above.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">No Client SOW agreements created yet. Accounts Receivable can create one above.</td></tr>`;
     return;
   }
   tbody.innerHTML = state.sows
@@ -7066,8 +7066,7 @@ function noteAgo(iso){
 // What a notification says, shared by the list and the pop-up: who did it, the wording, the avatar and a preview.
 function noteParts(row) {
   const kind = NOTE_KINDS[row.kind] ? row.kind : 'update', look = NOTE_KINDS[kind];
-  // Staff names carry a role tag like "Morgan Vance (@pm)"; show just the person's name.
-  const who = (row.author || row.actor || '').replace(/\s*\(.*?\)\s*$/, '').trim();
+  const who = plainName(row.author || row.actor || '');
   // With a name: "Alex Rivera assigned you". Older notifications have no name, so keep the plain wording.
   const line = who ? `<strong>${escapeHtml(who)}</strong> ${escapeHtml(look.verb)}` : `<strong>${escapeHtml(look.label)}</strong>`;
   const hue = [...who].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 6;

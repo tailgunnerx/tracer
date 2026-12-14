@@ -182,8 +182,8 @@ function renderExplorerPane() {
   if (!selectedMatterCode) return;
   if (selectedFilter.type === 'outgoing') {
     $('ftp-breadcrumb').textContent = `/tracer-ftp/Matter_${selectedMatterCode}/02_OUTGOING_PRODUCTIONS/`;
-    $('ftp-folder-actions').innerHTML = `<span class="muted" style="font-size:12px;">Outbound deliverables staged by @john</span>`;
-    $('ftp-files-tbody').innerHTML = `<tr><td colspan="7" class="muted" style="padding:18px;text-align:center;">No outgoing production deliverables staged for Matter #${esc(selectedMatterCode)} yet. Production bundles exported by @john appear here for counsel pickup.</td></tr>`;
+    $('ftp-folder-actions').innerHTML = `<span class="muted" style="font-size:12px;">Outbound deliverables staged by the production team</span>`;
+    $('ftp-files-tbody').innerHTML = `<tr><td colspan="7" class="muted" style="padding:18px;text-align:center;">No outgoing production deliverables staged for Matter #${esc(selectedMatterCode)} yet. Production bundles exported by the production team appear here for counsel pickup.</td></tr>`;
     $('ftp-drop-inspector').innerHTML = '';
     return;
   }
