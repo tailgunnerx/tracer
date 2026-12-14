@@ -804,6 +804,8 @@
             <div id="ops-kpis" class="ops-kpi-grid"></div>
           </div>
 
+          <div id="ops-inspector" class="card ops-inspector hidden" aria-live="polite"></div>
+
           <div id="ops-sec-pulse" class="ops-sec">
             <div id="ops-weekly-changes" class="card ops-pulse-card"></div>
           </div>
@@ -907,6 +909,28 @@
                   </thead>
                   <tbody id="ops-activity-tbody"></tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live PDF Export Preview Modal -->
+          <div id="ops-pdf-modal" class="ops-pdf-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ops-pdf-modal-title">
+            <div class="ops-pdf-shell">
+              <div class="ops-pdf-bar">
+                <div>
+                  <h3 id="ops-pdf-modal-title" style="margin:0;font-size:15px;color:#0f172a;">PDF Export Preview</h3>
+                  <span class="muted" style="font-size:12px;">US Letter (8.5&quot; &times; 11&quot;) &middot; Live print layout</span>
+                </div>
+                <div class="ops-pdf-bar-actions">
+                  <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-profit" checked /><span>Matter Revenue</span></label>
+                  <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-emp" /><span>Scorecard</span></label>
+                  <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-jobs" checked /><span>Job Queue</span></label>
+                  <button type="button" id="ops-pdf-print-btn" class="btn-primary btn-sm">Print / Save PDF</button>
+                  <button type="button" id="ops-pdf-close-btn" class="btn-secondary btn-sm">Close</button>
+                </div>
+              </div>
+              <div class="ops-pdf-stage">
+                <div id="ops-pdf-sheet" class="ops-pdf-sheet"></div>
               </div>
             </div>
           </div>

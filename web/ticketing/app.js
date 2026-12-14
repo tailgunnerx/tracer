@@ -1879,7 +1879,7 @@ function renderOperationsReport() {
     ? ctx.employees
         .map(
           (e) => `
-          <tr>
+          <tr class="ops-clickable" data-ops-drill="emp" data-ops-key="${escapeHtml(e.actor_email)}">
             <td><strong>${escapeHtml(e.actor_name)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(e.actor_email)}</div></td>
             <td>${escapeHtml(e.actor_role)}</td>
             <td class="num">${e.tickets_created}</td>
@@ -1898,7 +1898,7 @@ function renderOperationsReport() {
     ? ctx.matters
         .map(
           (m) => `
-          <tr>
+          <tr class="ops-clickable" data-ops-drill="matter" data-ops-key="${escapeHtml(m.matter_code)}">
             <td><strong>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</strong></td>
             <td>${escapeHtml(m.client)}</td>
             <td><code>${escapeHtml(m.sow_id)}</code></td>
@@ -1916,8 +1916,8 @@ function renderOperationsReport() {
   $('ops-activity-tbody').innerHTML = ctx.activity.length
     ? ctx.activity
         .map(
-          (a) => `
-          <tr>
+          (a, idx) => `
+          <tr class="ops-clickable" data-ops-drill="audit" data-ops-key="${idx}">
             <td><code>${formatUtc(a.created_at)}</code></td>
             <td><strong>${escapeHtml(a.actor_name)}</strong></td>
             <td><span class="badge badge-open">${escapeHtml(a.action_type)}</span></td>
@@ -1927,6 +1927,113 @@ function renderOperationsReport() {
         )
         .join('')
     : `<tr><td colspan="5" class="muted">No activity events match the active filters.</td></tr>`;
+
+  wireOpsDrillHandlers(ctx);
+}
+
+function showOpsInspector({ title, subtitle, stats = [], rowsHtml = '', headers = [], filterBtn = null }) {
+  const box = $('ops-inspector');
+  if (!box) return;
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <div class="ops-insp-head">
+      <div>
+        <h3>${escapeHtml(title)}</h3>
+        <div class="ops-insp-meta">${escapeHtml(subtitle)}</div>
+      </div>
+      <div class="ops-insp-actions">
+        ${filterBtn ? `<button type="button" id="ops-insp-apply-filter" class="btn-secondary btn-sm">${escapeHtml(filterBtn.label)}</button>` : ''}
+        <button type="button" id="ops-insp-close" class="btn-secondary btn-sm">Close</button>
+      </div>
+    </div>
+    ${stats.length ? `<div class="ops-insp-stats">${stats.map(([v, l]) => `<div class="ops-insp-stat"><b>${escapeHtml(v)}</b><span>${escapeHtml(l)}</span></div>`).join('')}</div>` : ''}
+    ${headers.length ? `<div class="ops-table-wrap"><table class="data-table"><thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${headers.length}" class="muted">No matching records in current scope.</td></tr>`}</tbody></table></div>` : ''}
+  `;
+  $('ops-insp-close')?.addEventListener('click', () => box.classList.add('hidden'));
+  if (filterBtn) {
+    $('ops-insp-apply-filter')?.addEventListener('click', () => {
+      filterBtn.onClick();
+      box.classList.add('hidden');
+      renderOperationsReport();
+    });
+  }
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function wireOpsDrillHandlers(ctx) {
+  const root = $('tab-reports');
+  if (!root) return;
+  root.querySelectorAll('[data-ops-drill]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const kind = el.dataset.opsDrill;
+      const key = el.dataset.opsKey || '';
+      if (kind === 'matter') {
+        const m = ctx.matters.find((x) => String(x.matter_code) === key);
+        if (!m) return;
+        const mTickets = ctx.tickets.filter((t) => String(t.matter_code || '') === key);
+        showOpsInspector({
+          title: `Matter #${m.matter_code} · ${m.matter_name}`,
+          subtitle: `${m.client} · SOW ${m.sow_id || 'Unassigned'} · ${mTickets.length} job${mTickets.length === 1 ? '' : 's'} in active window`,
+          stats: [
+            [`$${Number(m.total_revenue || 0).toFixed(2)}`, 'Total Est. Revenue'],
+            [`$${Number(m.ingestion_revenue || 0).toFixed(2)}`, 'Ingestion Revenue'],
+            [`$${Number(m.hosting_revenue || 0).toFixed(2)}`, 'Vault Hosting'],
+            [`$${Number((m.conversion_revenue || 0) + (m.production_revenue || 0)).toFixed(2)}`, 'Scan + Production'],
+            [Number(m.pages_scanned || 0).toLocaleString(), 'Pages Scanned'],
+          ],
+          headers: ['Job ID', 'Category', 'Priority', 'Status', 'Assignee', 'Title'],
+          rowsHtml: mTickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.assignee_email || 'Unassigned')}</td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+          filterBtn: { label: `Filter report to #${m.matter_code}`, onClick: () => { opsBuilderState.matter = String(m.matter_code); } },
+        });
+      } else if (kind === 'emp') {
+        const e = ctx.employees.find((x) => String(x.actor_email).toLowerCase() === key.toLowerCase());
+        if (!e) return;
+        const eTickets = ctx.tickets.filter((t) => String(t.assignee_email || '').toLowerCase() === key.toLowerCase());
+        showOpsInspector({
+          title: `${e.actor_name} (${e.actor_role})`,
+          subtitle: `${e.actor_email} · Last active ${formatUtc(e.last_active_utc)}`,
+          stats: [
+            [String(e.total_actions || 0), 'Total Actions'],
+            [String(e.tickets_created || 0), 'Jobs Created'],
+            [String(e.phases_signed || 0), 'Stages Completed'],
+            [String(e.receipts_processed || 0), 'Receipts Processed'],
+            [String(e.tickets_closed || 0), 'Jobs Closed'],
+          ],
+          headers: ['Job ID', 'Matter', 'Category', 'Priority', 'Status', 'Title'],
+          rowsHtml: eTickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+          filterBtn: { label: `Filter report to ${e.actor_name}`, onClick: () => { opsBuilderState.employee = e.actor_email; } },
+        });
+      } else if (kind === 'pulse') {
+        let subset = ctx.tickets;
+        let label = 'All Jobs in Scope';
+        if (key === 'ingest') { subset = ctx.tickets.filter((t) => /ingest/i.test(t.category || '')); label = 'Ingestion Jobs'; }
+        else if (key === 'prod') { subset = ctx.tickets.filter((t) => /prod/i.test(t.category || '')); label = 'Production Export Jobs'; }
+        else if (key === 'open') { subset = ctx.tickets.filter((t) => t.status !== 'Closed'); label = 'Active / Open Jobs'; }
+        else if (key === 'rush') { subset = ctx.tickets.filter((t) => /high|deadline|urgent|rush|sec/i.test(t.priority || '')); label = 'Rush / SEC Priority Jobs'; }
+        showOpsInspector({
+          title: `${label} (${subset.length})`,
+          subtitle: `Drill-down from Operational Activity Pulse · ${$('ops-filter-summary')?.textContent || ''}`,
+          headers: ['Job ID', 'Matter', 'Category', 'Priority', 'Status', 'Assignee', 'Title'],
+          rowsHtml: subset.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.assignee_email || 'Unassigned')}</td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+        });
+      } else if (kind === 'audit') {
+        const a = ctx.activity[Number(key)];
+        if (!a) return;
+        showOpsInspector({
+          title: `${a.action_type} · ${a.ticket_id || (a.matter_code ? '#' + a.matter_code : 'System Event')}`,
+          subtitle: `Recorded ${formatUtc(a.created_at)} by ${a.actor_name}`,
+          stats: [
+            [a.actor_name || '—', 'Actor'],
+            [a.action_type || '—', 'Event Type'],
+            [a.ticket_id || '—', 'Ticket Ref'],
+            [a.matter_code ? '#' + a.matter_code : '—', 'Matter Ref'],
+          ],
+          headers: ['Event Summary'],
+          rowsHtml: `<tr><td>${escapeHtml(a.summary || 'No additional detail recorded.')}</td></tr>`,
+        });
+      }
+    });
+  });
 }
 
 function getClientExtras(key) {
@@ -3277,7 +3384,7 @@ $('refresh-billing').addEventListener('click', refreshData);
 $('refresh-sows')?.addEventListener('click', refreshData);
 $('refresh-reports')?.addEventListener('click', refreshData);
 
-$('export-pm-pdf')?.addEventListener('click', () => {
+function buildOpsPdfMarkup() {
   const ctx = getOpsFilteredContext();
   const tickets = ctx.tickets;
   const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
@@ -3287,41 +3394,71 @@ $('export-pm-pdf')?.addEventListener('click', () => {
   const reportTitle = opsBuilderState.title.trim() || 'Tracer Legal Operations — Project Manager Brief';
   const audienceLine = opsBuilderState.audience.trim() ? ` · Prepared for ${escapeHtml(opsBuilderState.audience.trim())}` : '';
   const scopeText = $('ops-filter-summary')?.textContent || 'All Matters';
+  const incProfit = $('ops-pdf-inc-profit') ? $('ops-pdf-inc-profit').checked : !!opsBuilderState.sections.profit;
+  const incEmp = $('ops-pdf-inc-emp') ? $('ops-pdf-inc-emp').checked : !!opsBuilderState.sections.employees;
+  const incJobs = $('ops-pdf-inc-jobs') ? $('ops-pdf-inc-jobs').checked : true;
+
+  const bodyHtml = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:18px;">
+      <div>
+        <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#1e40af;margin-bottom:4px;">Tracer Desk · Legal Operations</div>
+        <h1 style="margin:0 0 4px;font-size:20px;color:#0f172a;">${escapeHtml(reportTitle)}</h1>
+        <div style="color:#64748b;font-size:12px;">Prepared by ${escapeHtml(state.user?.display_name || 'Project Manager')}${audienceLine} · ${today}</div>
+      </div>
+      <div style="text-align:right;font-size:11.5px;color:#475569;">
+        <div style="font-weight:600;color:#0f172a;">Report Scope</div>
+        <div>${escapeHtml(scopeText)}</div>
+      </div>
+    </div>
+    ${opsBuilderState.sections.kpis ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px;">
+      <div style="border:1px solid #cbd5e1;border-top:3px solid #1e40af;border-radius:6px;padding:10px 12px;background:#f8fafc;"><div style="font-size:18px;font-weight:700;color:#0f172a;">$${rev}</div><div style="font-size:11px;color:#64748b;margin-top:2px;">SOW-Backed Revenue</div></div>
+      <div style="border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:6px;padding:10px 12px;background:#f8fafc;"><div style="font-size:18px;font-weight:700;color:#0f172a;">${closedCnt} / ${tickets.length}</div><div style="font-size:11px;color:#64748b;margin-top:2px;">Completed / In Scope</div></div>
+      <div style="border:1px solid #cbd5e1;border-top:3px solid #d97706;border-radius:6px;padding:10px 12px;background:#f8fafc;"><div style="font-size:18px;font-weight:700;color:#0f172a;">${openCnt}</div><div style="font-size:11px;color:#64748b;margin-top:2px;">Active / Open Jobs</div></div>
+      <div style="border:1px solid #cbd5e1;border-top:3px solid #475569;border-radius:6px;padding:10px 12px;background:#f8fafc;"><div style="font-size:18px;font-weight:700;color:#0f172a;">${ctx.kpis.totalPages.toLocaleString()}</div><div style="font-size:11px;color:#64748b;margin-top:2px;">Pages Scanned</div></div>
+    </div>` : ''}
+    ${incProfit && ctx.matters.length ? `<h2 style="font-size:13.5px;margin:16px 0 6px;color:#0f172a;">Matter Profitability &amp; SOW Revenue (${ctx.matters.length})</h2>
+    <table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-bottom:14px;"><thead><tr><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Matter</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Client</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">SOW</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Jobs</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Total Est.</th></tr></thead><tbody>
+      ${ctx.matters.map((m) => `<tr><td style="border:1px solid #cbd5e1;padding:6px 8px;"><strong>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</strong></td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(m.client)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(m.sow_id)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">${m.ticket_count}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;"><strong>$${Number(m.total_revenue || 0).toFixed(2)}</strong></td></tr>`).join('')}
+    </tbody></table>` : ''}
+    ${incEmp && ctx.employees.length ? `<h2 style="font-size:13.5px;margin:16px 0 6px;color:#0f172a;">Employee Scorecard (${ctx.employees.length})</h2>
+    <table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-bottom:14px;"><thead><tr><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Employee</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Role</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Created</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Stages</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Closed</th></tr></thead><tbody>
+      ${ctx.employees.map((e) => `<tr><td style="border:1px solid #cbd5e1;padding:6px 8px;"><strong>${escapeHtml(e.actor_name)}</strong></td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(e.actor_role)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">${e.tickets_created}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">${e.phases_signed}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;"><strong>${e.tickets_closed}</strong></td></tr>`).join('')}
+    </tbody></table>` : ''}
+    ${incJobs ? `<h2 style="font-size:13.5px;margin:16px 0 6px;color:#0f172a;">Filtered Job Queue (${tickets.length})</h2>
+    <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Job ID</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Matter</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Priority</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Status</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Category</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Title</th></tr></thead><tbody>
+      ${tickets.map((t) => `<tr><td style="border:1px solid #cbd5e1;padding:6px 8px;"><strong>${formatJobId(t.ticket_id)}</strong></td><td style="border:1px solid #cbd5e1;padding:6px 8px;">#${escapeHtml(t.matter_code || '—')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.priority || 'Standard')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.status)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.category || '—')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.title)}</td></tr>`).join('')}
+    </tbody></table>` : ''}
+  `;
+  return { reportTitle, today, bodyHtml };
+}
+
+function renderOpsPdfPreview() {
+  const sheet = $('ops-pdf-sheet');
+  if (!sheet) return;
+  sheet.innerHTML = buildOpsPdfMarkup().bodyHtml;
+}
+
+$('export-pm-pdf')?.addEventListener('click', () => {
+  const modal = $('ops-pdf-modal');
+  if (!modal) return;
+  if ($('ops-pdf-inc-profit')) $('ops-pdf-inc-profit').checked = !!opsBuilderState.sections.profit;
+  if ($('ops-pdf-inc-emp')) $('ops-pdf-inc-emp').checked = !!opsBuilderState.sections.employees;
+  if ($('ops-pdf-inc-jobs')) $('ops-pdf-inc-jobs').checked = true;
+  renderOpsPdfPreview();
+  modal.classList.remove('hidden');
+});
+['ops-pdf-inc-profit', 'ops-pdf-inc-emp', 'ops-pdf-inc-jobs'].forEach((id) => {
+  $(id)?.addEventListener('change', renderOpsPdfPreview);
+});
+$('ops-pdf-close-btn')?.addEventListener('click', () => $('ops-pdf-modal')?.classList.add('hidden'));
+$('ops-pdf-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('ops-pdf-modal')) $('ops-pdf-modal').classList.add('hidden');
+});
+$('ops-pdf-print-btn')?.addEventListener('click', () => {
+  const { reportTitle, today, bodyHtml } = buildOpsPdfMarkup();
   const win = window.open('', 'tracer_pm_pdf_report', 'width=980,height=780');
   if (!win) return;
-  win.document.write(`<!doctype html><html><head><title>${escapeHtml(reportTitle)} — ${today}</title>
-    <style>
-      body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:32px;background:#fff;}
-      h1{margin:0 0 4px;font-size:22px;} .sub{color:#64748b;font-size:13px;margin-bottom:20px;}
-      .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px;}
-      .kpi{border:1px solid #cbd5e1;border-top:3px solid #1e40af;border-radius:8px;padding:12px 14px;background:#f8fafc;}
-      .kpi .v{font-size:20px;font-weight:700;color:#0f172a;} .kpi .l{font-size:11.5px;color:#64748b;margin-top:2px;}
-      h2{font-size:14.5px;margin:20px 0 8px;color:#0f172a;}
-      table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;}
-      th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;}
-      th{background:#f1f5f9;font-weight:700;}
-      @media print { .no-print{display:none;} body{margin:16px;} }
-    </style></head><body>
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
-      <div><h1>${escapeHtml(reportTitle)}</h1><div class="sub">Prepared by ${escapeHtml(state.user?.display_name || 'Project Manager')}${audienceLine} · ${today} · Scope: ${escapeHtml(scopeText)}</div></div>
-      <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#1e40af;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">Save as PDF / Print</button>
-    </div>
-    ${opsBuilderState.sections.kpis ? `<div class="kpis">
-      <div class="kpi"><div class="v">${tickets.length}</div><div class="l">Jobs in Scope</div></div>
-      <div class="kpi"><div class="v">${openCnt}</div><div class="l">Active / Open</div></div>
-      <div class="kpi"><div class="v">${closedCnt}</div><div class="l">Completed</div></div>
-      <div class="kpi"><div class="v">$${rev}</div><div class="l">SOW-Backed Revenue</div></div>
-    </div>` : ''}
-    ${opsBuilderState.sections.profit && ctx.matters.length ? `<h2>Matter Profitability &amp; SOW Revenue</h2>
-    <table><thead><tr><th>Matter</th><th>Client</th><th>SOW</th><th>Jobs</th><th>Total Est.</th></tr></thead><tbody>
-      ${ctx.matters.map((m) => `<tr><td><strong>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</strong></td><td>${escapeHtml(m.client)}</td><td>${escapeHtml(m.sow_id)}</td><td>${m.ticket_count}</td><td><strong>$${Number(m.total_revenue || 0).toFixed(2)}</strong></td></tr>`).join('')}
-    </tbody></table>` : ''}
-    <h2>Filtered Job Queue (${tickets.length})</h2>
-    <table><thead><tr><th>Job ID</th><th>Matter</th><th>Priority</th><th>Status</th><th>Category</th><th>Title</th></tr></thead><tbody>
-      ${tickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td>${escapeHtml(t.status)}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.title)}</td></tr>`).join('')}
-    </tbody></table>
-    <script>setTimeout(() => window.print(), 250);</script>
-  </body></html>`);
+  win.document.write(`<!doctype html><html><head><title>${escapeHtml(reportTitle)} — ${today}</title><style>body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:28px;background:#fff;}@media print{body{margin:14px;}}</style></head><body>${bodyHtml}<script>setTimeout(()=>window.print(),250);</script></body></html>`);
   win.document.close();
 });
 
@@ -4071,12 +4208,12 @@ function renderOpsWeeklyChanges(ctx) {
       <span class="badge badge-ok">${winLabel}</span>
     </div>
     <div class="ops-pulse-grid">
-      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#0f172a;">${matters.length}</div><div class="ops-pulse-lbl">Matters in Scope</div></div>
+      <div class="ops-pulse-tile ops-clickable" data-ops-drill="pulse" data-ops-key="all" title="Inspect jobs in scope"><div class="ops-pulse-num" style="color:#0f172a;">${matters.length}</div><div class="ops-pulse-lbl">Matters in Scope</div></div>
       <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#64748b;">${closedMatters}</div><div class="ops-pulse-lbl">Closed Matters</div></div>
-      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#1e40af;">${ingestCnt}</div><div class="ops-pulse-lbl">Ingestion Jobs</div></div>
-      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#059669;">${prodCnt}</div><div class="ops-pulse-lbl">Productions</div></div>
-      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#d97706;">${openCnt} / ${closedCnt}</div><div class="ops-pulse-lbl">Open / Closed</div></div>
-      <div class="ops-pulse-tile alert"><div class="ops-pulse-num" style="color:#dc2626;">${urgentCnt}</div><div class="ops-pulse-lbl">Rush / SEC Jobs</div></div>
+      <div class="ops-pulse-tile ops-clickable" data-ops-drill="pulse" data-ops-key="ingest" title="Inspect ingestion jobs"><div class="ops-pulse-num" style="color:#1e40af;">${ingestCnt}</div><div class="ops-pulse-lbl">Ingestion Jobs</div></div>
+      <div class="ops-pulse-tile ops-clickable" data-ops-drill="pulse" data-ops-key="prod" title="Inspect production jobs"><div class="ops-pulse-num" style="color:#059669;">${prodCnt}</div><div class="ops-pulse-lbl">Productions</div></div>
+      <div class="ops-pulse-tile ops-clickable" data-ops-drill="pulse" data-ops-key="open" title="Inspect active open jobs"><div class="ops-pulse-num" style="color:#d97706;">${openCnt} / ${closedCnt}</div><div class="ops-pulse-lbl">Open / Closed</div></div>
+      <div class="ops-pulse-tile alert ops-clickable" data-ops-drill="pulse" data-ops-key="rush" title="Inspect Rush and SEC jobs"><div class="ops-pulse-num" style="color:#dc2626;">${urgentCnt}</div><div class="ops-pulse-lbl">Rush / SEC Jobs</div></div>
     </div>`;
 }
 
