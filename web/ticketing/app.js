@@ -123,6 +123,20 @@ function tagOptions(selected = '') {
   if (selected && !findTag(selected)) known.unshift(`<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)}</option>`);
   return known.join('');
 }
+// Tags: free labels a team adds on top of Priority. A job carries one tag or none.
+const jobLabels = () => state.jobLabels || [];
+const findLabel = name => jobLabels().find(l => l.name.toLowerCase() === String(name || '').toLowerCase());
+function labelBadge(name) {
+  if (!name) return '<span class="muted">-</span>';
+  const l = findLabel(name);
+  return tagBadge({ name, color: l?.color || '#64748b' });
+}
+function paintLabelMenus() {
+  const opts = jobLabels().map(l => `<option value="${escapeHtml(l.name)}">${escapeHtml(l.name)}</option>`).join('');
+  const keep = (id, lead) => { const s = $(id); if (!s) return; const v = s.value; s.innerHTML = lead + opts; if ([...s.options].some(o => o.value === v)) s.value = v; };
+  keep('nt-tag', '<option value="">No tag</option>');
+  keep('filter-tag', '<option value="">All Tags</option><option value="__none">No tag</option>');
+}
 function paintTagMenus() {
   const fill = (id, lead = '') => {
     const select = $(id);
@@ -211,7 +225,7 @@ const taskId=(job,phase)=>formatJobId(job)+({cpuboss:'01',execution:'02',qa:'03'
 const ticketGroups = [
   ...ticketStages,
   { key: 'closure', label: 'Awaiting closure' },
-  { key: 'closed', label: 'Closed' },
+  { key: 'closed', label: 'Completed' },
 ];
 const phaseStatuses = ['Not started', 'In progress', 'Completed'];
 
@@ -222,7 +236,7 @@ function ticketStageInfo(t) {
   const current = pending[0];
   const phaseStatus = current ? (t.phase_status || 'Not started') : 'Completed';
   const awaitingApproval = t.approval_status === 'Pending Approval' && current?.key === 'execution';
-  const stageLabel = t.status === 'Closed' ? 'Closed' : current
+  const stageLabel = t.status === 'Closed' ? 'Completed' : current
     ? current.label + ' · ' + phaseStatus + (awaitingApproval ? ' · Pending approval' : '')
     : 'Awaiting closure';
   return {
@@ -264,6 +278,34 @@ const tabRail = {
 };
 
 let queueScrollTop = 0;
+// A small count on the Jobs tab for jobs that appeared while you were somewhere else, so a new
+// job is noticed even when it was not assigned to you. It clears when you open Jobs.
+const jobsBadge = (() => {
+  let seen = null;
+  const button = () => document.querySelector('[data-wtab="requests"]');
+  const onJobs = () => !$('tab-requests')?.classList.contains('hidden');
+  function paint(count) {
+    const b = button();
+    if (!b) return;
+    let pill = b.querySelector('.wtab-new');
+    if (!count) { pill?.remove(); b.removeAttribute('data-new'); return; }
+    if (!pill) { pill = document.createElement('span'); pill.className = 'wtab-new'; b.append(pill); }
+    pill.textContent = count > 99 ? '99+' : String(count);
+    b.dataset.new = count;
+    b.setAttribute('aria-label', `Jobs, ${count} new`);
+  }
+  // `list` is every job currently known (the loaded list, or a fresher one from the server).
+  function update(list) {
+    if (!state.user) return;
+    if (!seen) { seen = new Set(list.map(t => t.ticket_id)); return; }
+    if (onJobs()) { list.forEach(t => seen.add(t.ticket_id)); paint(0); return; }
+    paint(list.filter(t => !seen.has(t.ticket_id)).length);
+  }
+  function viewed() { if (seen) state.tickets.forEach(t => seen.add(t.ticket_id)); paint(0); }
+  function reset() { seen = null; paint(0); }
+  return { update, viewed, reset };
+})();
+
 function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null) {
   if (tabName !== 'dashboard') dashboardLayout.leave();
   closeFlyouts();
@@ -291,6 +333,8 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
     $('st-settings').classList.toggle('hidden', !isDeskAdmin());
     if (isDeskAdmin()) renderStorage();
     $('jt-settings').classList.toggle('hidden', !isDeskAdmin());
+    $('jl-settings').classList.toggle('hidden', !isDeskAdmin());
+    if (isDeskAdmin()) { labelDraft = jobLabels().map(l => ({ ...l, from: l.name })); renderLabelEditor(); }
     if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
     deskFiles.settings();
@@ -299,6 +343,7 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
   if (tabName === 'files') deskFiles.open();
   else deskFiles.clear();
   if (tabName === 'time') timePreview.draw();
+  if (tabName === 'requests') jobsBadge.viewed();
   if (tabName === 'reports') {
     renderOpsWeeklyChanges();
     // Audit is a shortcut into the same scrolling panel as Reports.
@@ -633,7 +678,7 @@ function renderDashboard() {
   renderSvgDonut('dash-status-donut', [
     { label: 'Open', val: openOnly, color: '#285cdb' },
     { label: 'In progress', val: inProg, color: '#eea135' },
-    { label: 'Closed', val: closedCount, color: '#11988c' },
+    { label: 'Completed', val: closedCount, color: '#11988c' },
   ]);
   const active = tickets.filter(t => t.status !== 'Closed');
   const byAssignee = new Map(), stages = new Map(), priorities = new Map();
@@ -716,6 +761,7 @@ function getFilteredTickets() {
   const st = $('filter-status')?.value || '';
   const cat = $('filter-category')?.value || '';
   const pri = $('filter-priority')?.value || '';
+  const tagF = $('filter-tag')?.value || '';
   const asg = $('filter-assignee')?.value || '';
   const rows = state.tickets.filter((t) => {
     if (matter && t.matter_code !== matter) return false;
@@ -728,6 +774,7 @@ function getFilteredTickets() {
     if (st && t.status !== st) return false;
     if (cat && t.category !== cat) return false;
     if (pri && t.priority !== pri) return false;
+    if (tagF === '__none' ? !!t.tag : (tagF && t.tag !== tagF)) return false;
     if (asg) {
       const person = state.directory.find(u => u.email === t.assignee_email);
       const who = `${t.assignee_email || ''} ${person?.display_name || ''}`.toLowerCase();
@@ -757,7 +804,7 @@ function renderQueue() {
   // Table View
   const tbody = $('queue-tbody');
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="muted">No jobs match the current filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="muted">No jobs match the current filters.</td></tr>`;
   } else {
     tbody.innerHTML = filtered
       .map((t) => {
@@ -770,6 +817,7 @@ function renderQueue() {
           </td>
           <td>${t.category}</td>
           <td>${priorityBadge(t.priority)}</td>
+          <td>${labelBadge(t.tag)}</td>
           <td>${assignment(t)}</td>
           <td>
             <div class="queue-phase">${escapeHtml(st.stageLabel)}</div>
@@ -1254,17 +1302,17 @@ async function renderTicketDetail() {
 
   panel.innerHTML = `
     <div class="issue-topbar">
+      <div class="issue-jobid" aria-label="Job number">Job #${escapeHtml(formatJobId(t.ticket_id))}</div>
       <h2 class="issue-heading">${escapeHtml(t.title)}</h2>
       ${dueLine(t.due_date)}
       <div class="issue-context">
-        <strong>Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
         <span>${escapeHtml(resolvedClientName)}</span>
         <span>Matter #${escapeHtml(t.matter_code)}</span>
         <span>${escapeHtml(t.category)}</span>
       </div>
       <div class="issue-summary">
         <span class="badge ${statusClass(t.status)}">${escapeHtml(displayStatus(t.status))}</span>
-        ${priorityBadge(t.priority)}
+        ${priorityBadge(t.priority)}${t.tag ? ' ' + labelBadge(t.tag) : ''}
         <span class="issue-assignee">${t.assignee_email ? 'Assigned to '+escapeHtml(assigneeDisplay) : assignment(t)}</span>
       </div>
       <button type="button" id="ticket-props-toggle-btn" class="btn-secondary btn-sm" aria-label="Job menu" title="Job menu">
@@ -1273,7 +1321,7 @@ async function renderTicketDetail() {
         </svg>
       </button>
 
-      <div id="ticket-props-menu" class="hidden" style="position:absolute;top:calc(100% + 8px);right:0;width:320px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,0.16);padding:16px;z-index:80;">
+      <div id="ticket-props-menu" class="hidden" style="position:absolute;top:44px;right:0;width:320px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,0.16);padding:16px;z-index:80;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
           <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Job properties</strong>
           <button type="button" id="ticket-props-close-btn" class="x-close" title="Close" aria-label="Close job menu">&times;</button>
@@ -1288,7 +1336,7 @@ async function renderTicketDetail() {
               <option value="Open" ${t.status === 'Open' ? 'selected' : ''}>Open</option>
               <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
               <option value="On Hold" ${t.status === 'On Hold' ? 'selected' : ''}>On Hold</option>
-              <option value="Closed" ${t.status === 'Closed' ? 'selected' : ''} ${t.can_close ? '' : 'disabled'}>Closed</option>
+              <option value="Closed" ${t.status === 'Closed' ? 'selected' : ''} ${t.can_close ? '' : 'disabled'}>Completed</option>
             </select>
           </label>
         </div>
@@ -1408,9 +1456,15 @@ async function renderTicketDetail() {
       dialog.querySelector('.history-list').innerHTML=renderNotes(history.filter(n=>!n.phase).reverse());
     }catch(err){dialog.querySelector('.history-list').textContent=err.message;}
   };
+  const placePropsMenu = () => {
+    // Sit just under the button, wherever the header lays it out, instead of under the whole header.
+    const btn = $('ticket-props-toggle-btn'), menu = $('ticket-props-menu');
+    if (btn && menu) menu.style.top = `${btn.offsetTop + btn.offsetHeight + 8}px`;
+  };
   $('ticket-props-toggle-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
     $('ticket-props-menu')?.classList.toggle('hidden');
+    placePropsMenu();
   });
   $('ticket-props-close-btn')?.addEventListener('click', () => {
     $('ticket-props-menu')?.classList.add('hidden');
@@ -2863,7 +2917,7 @@ function renderDirectory() {
 }
 
 async function refreshData() {
-  const [matters, tickets, billing, sows, clients, itResult, itTemplates, templates, opsReport, directory, jobTagReply] = await Promise.all([
+  const [matters, tickets, billing, sows, clients, itResult, itTemplates, templates, opsReport, directory, jobTagReply, jobLabelReply] = await Promise.all([
     api('/api/matters'),
     api('/api/tickets'),
     api('/api/billing/summary'),
@@ -2878,10 +2932,13 @@ async function refreshData() {
     api('/api/reports/operations').catch(() => null),
     api('/api/directory'),
     api('/api/job-tags').catch(() => null),
+    api('/api/job-labels').catch(() => null),
   ]);
   if (jobTagReply?.tags) { state.jobTags = jobTagReply.tags; state.tagPalette = jobTagReply.palette; paintTagMenus(); }
+  if (jobLabelReply?.tags) { state.jobLabels = jobLabelReply.tags; paintLabelMenus(); }
   state.matters = matters;
   state.tickets = tickets;
+  jobsBadge.update(tickets);
   openTicketTabs = openTicketTabs.filter(id => tickets.some(t => t.ticket_id === id));
   renderOpenTicketTabs(state.selectedTicketId);
   state.billing = billing;
@@ -3268,6 +3325,58 @@ function renderTagEditor(status = '') {
   };
 }
 
+// Tags editor on the Admin page. Unlike Priority the list may be empty.
+var labelDraft = [];
+function renderLabelEditor(status = '') {
+  const box = $('label-editor');
+  if (!box) return;
+  const palette = state.tagPalette || ['#64748b', '#1e40af', '#0e7490', '#047857', '#4d7c0f', '#a16207', '#c2410c', '#b91c1c', '#be185d', '#6d28d9'];
+  box.innerHTML = (labelDraft.length ? '' : '<p class="settings-hint">No tags yet. Add the first one below.</p>') + `<ul class="tag-rows">${labelDraft.map((tag, i) => `
+    <li data-i="${i}">
+      <button type="button" class="tag-swatch" style="--tag:${tag.color}" aria-label="Colour for ${escapeHtml(tag.name || 'new tag')}" aria-expanded="${!!tag.picking}"></button>
+      <input type="text" class="tag-name" maxlength="40" value="${escapeHtml(tag.name)}" aria-label="Tag name" placeholder="Tag name" />
+      ${tagBadge({ name: tag.name || 'Preview', color: tag.color })}
+      <button type="button" class="tag-move x-close" aria-label="Move up" title="Move up" ${i === 0 ? 'disabled' : ''}>&uarr;</button>
+      <button type="button" class="tag-remove x-close" aria-label="Remove ${escapeHtml(tag.name)}"
+        title="${tag.open_jobs ? `On ${tag.open_jobs} open job${tag.open_jobs === 1 ? '' : 's'}. Change those jobs first.` : 'Remove tag'}" ${tag.open_jobs ? 'disabled' : ''}>&times;</button>
+      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}</div>` : ''}
+    </li>`).join('')}</ul>
+    <div class="tag-actions">
+      <button type="button" class="btn-secondary btn-sm" id="label-add" ${labelDraft.length >= 40 ? 'disabled' : ''}>+ Add tag</button>
+      <button type="button" class="btn-primary btn-sm" id="label-save">Save tags</button>
+      <span class="tag-status" role="status">${escapeHtml(status)}</span>
+    </div>`;
+  box.querySelectorAll('.tag-rows li').forEach(row => {
+    const tag = labelDraft[+row.dataset.i];
+    row.querySelector('.tag-name').oninput = e => { tag.name = e.target.value; row.querySelector('.tag-badge').textContent = tag.name || 'Preview'; };
+    row.querySelector('.tag-swatch').onclick = () => { labelDraft.forEach(t => { if (t !== tag) t.picking = false; }); tag.picking = !tag.picking; renderLabelEditor(); };
+    row.querySelectorAll('.tag-palette [data-color]').forEach(b => b.onclick = () => { tag.color = b.dataset.color; tag.picking = false; renderLabelEditor(); });
+    row.querySelector('.tag-move').onclick = () => { const i = +row.dataset.i; [labelDraft[i - 1], labelDraft[i]] = [labelDraft[i], labelDraft[i - 1]]; renderLabelEditor(); };
+    row.querySelector('.tag-remove').onclick = () => { labelDraft.splice(+row.dataset.i, 1); renderLabelEditor(); };
+  });
+  $('label-add').onclick = () => {
+    const used = new Set(labelDraft.map(t => t.color));
+    labelDraft.push({ name: '', color: palette.find(c => !used.has(c)) || palette[0], open_jobs: 0 });
+    renderLabelEditor();
+    box.querySelector('.tag-rows li:last-child .tag-name').focus();
+  };
+  $('label-save').onclick = async () => {
+    const button = $('label-save');
+    button.disabled = true;
+    try {
+      const saved = await api('/api/job-labels', { method: 'PUT', body: JSON.stringify({ tags: labelDraft.map(({ name, color, from }) => ({ name, color, from })) }) });
+      state.jobLabels = saved.tags;
+      labelDraft = saved.tags.map(tag => ({ ...tag, from: tag.name }));
+      paintLabelMenus();
+      renderLabelEditor('Saved.');
+      refreshData().catch(() => {});
+    } catch (err) {
+      renderLabelEditor(err.message);
+      box.querySelector('.tag-status').classList.add('text-danger');
+    }
+  };
+}
+
 // Settings. Changes are kept as a draft until Save is pressed, so it is always clear what is saved.
 const SOUND_KINDS = [
   ['assignment', 'Assigned to you'], ['reassigned', 'Reassigned to you'], ['unassigned', 'Unassigned from you'],
@@ -3586,7 +3695,7 @@ $('filter-matter').addEventListener('change', syncMatterFind);
   head.addEventListener('click', toggle);
   head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
 }
-['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
+['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-tag', 'filter-assignee'].forEach((id) => {
   $(id)?.addEventListener(id === 'filter-search' || id === 'filter-assignee' ? 'input' : 'change', renderQueue);
 });
 
@@ -3611,6 +3720,7 @@ const jobsLive = (() => {
       const fresh = await api('/api/tickets');
       const known = new Set(state.tickets.map(t => t.ticket_id));
       paint(fresh.filter(t => !known.has(t.ticket_id)).length);
+      jobsBadge.update(fresh);
       const byId = new Map(fresh.map(t => [t.ticket_id, t]));
       const changed = state.tickets.some(t => byId.has(t.ticket_id) && JSON.stringify(byId.get(t.ticket_id)) !== JSON.stringify(t));
       if (changed) {
@@ -4615,6 +4725,7 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
       matter_code: $('nt-matter').value,
       category: $('nt-category').value,
       priority: $('nt-priority').value,
+      tag: $('nt-tag')?.value || '',
       due_date: joinDue($('nt-due').value, $('nt-due-time').value),
       assignee_email: $('nt-assignee').value,
       title: $('nt-title').value.trim(),
@@ -6855,7 +6966,7 @@ async function showJobHistory(id){
 }
 
 // Job status from the right-click menu. Closing follows the same rules as the job page.
-const JOB_STATUSES=[['Open','Open'],['In Progress','In Progress'],['On Hold','On Hold (pause)'],['Closed','Close job']];
+const JOB_STATUSES=[['Open','Open'],['In Progress','In Progress'],['On Hold','On Hold (pause)'],['Closed','Mark completed']];
 function jobStatusItems(id){
   const t=state.tickets.find(x=>x.ticket_id===id);
   if(!t) return '';
@@ -6867,6 +6978,22 @@ function jobStatusItems(id){
     return `<button type="button" data-set-status="${value}" ${current||blocked?'disabled':''}
       title="${blocked?'Finish Intake, Ingest and QC first. Coordinators, managers and admins can close.':''}"><i class="status-dot ${statusClass(value)}"></i>${label}${current?' <small>(current)</small>':''}</button>`;
   }).join('');
+}
+function jobTagItems(id){
+  const t=state.tickets.find(x=>x.ticket_id===id);
+  if(!t) return '';
+  const canWrite=state.user?.scopes?.some(s=>s==='tickets:write'||s==='admin:all');
+  if(!canWrite) return '';
+  const rows=jobLabels().map(l=>`<button type="button" data-set-tag="${escapeHtml(l.name)}" ${t.tag===l.name?'disabled':''}><i class="status-dot" style="background:${l.color}"></i>${escapeHtml(l.name)}${t.tag===l.name?' <small>(current)</small>':''}</button>`).join('');
+  const clear=t.tag?`<button type="button" data-set-tag="">Remove tag</button>`:'';
+  return `<hr><span class="job-menu-label">Tag</span>`+(rows||'<small class="job-menu-empty">No tags yet. An admin can add them in Admin, Job settings.</small>')+clear;
+}
+async function setJobTag(id,tag){
+  try{
+    await api('/api/tickets/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({tag})});
+    await refreshData();
+    if(state.selectedTicketId===id) renderTicketDetail?.();
+  }catch(err){alert(err.message||'Unable to change the tag.');}
 }
 async function setJobStatus(id,status){
   try{
@@ -6887,9 +7014,10 @@ function showJobMenu(id,x,y,trigger){
     <button type="button">Open job</button>
     <button type="button" data-follow-job="${escapeHtml(id)}">${followLabel(id)}</button>
     <button type="button">History</button>
-    ${jobStatusItems(id)}`;
+    ${jobStatusItems(id)}${jobTagItems(id)}`;
   jobMenu.querySelector('button').onclick=()=>{jobMenu.hidden=true;openTicketIssue(id);};
   [...jobMenu.querySelectorAll('button')].find(b=>b.textContent==='History').onclick=()=>{jobMenu.hidden=true;showJobHistory(id);};
+  jobMenu.querySelectorAll('[data-set-tag]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobTag(id,b.dataset.setTag);});
   jobMenu.querySelectorAll('[data-set-status]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobStatus(id,b.dataset.setStatus);});
   if(trigger?.closest('[data-tab-tid]')){
     const index=openTicketTabs.indexOf(id);

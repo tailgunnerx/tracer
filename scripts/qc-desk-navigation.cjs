@@ -173,11 +173,11 @@ const { chromium } = require('playwright-core');
       });
       await click('[data-wtab="requests"]');
       for (const [matter, count] of [['101', 1], ['', 2]]) {
-        await page.selectOption('#filter-matter', matter);
+        await page.fill('#filter-matter-find', matter);
         assert.equal(await page.locator('#queue-tbody [data-open-tkt]').count(), count);
         assert.equal(await page.evaluate(() => getFilteredTickets().length), count);
       }
-      await page.selectOption('#filter-matter', '101');
+      await page.fill('#filter-matter-find', '101');
       await page.evaluate(() => {
         const rows = ['Open', 'In Progress', 'Resolved', 'Closed'].map((status, i) => ({
           it_ticket_id:'IT-' + (1001+i), status, title:['Replace laptop dock','Restore VPN access','Install PDF editor','Reset workstation'][i],
