@@ -1134,7 +1134,7 @@ async function renderTicketDetail() {
       <div id="ticket-props-menu" class="hidden" style="position:absolute;top:calc(100% + 8px);right:0;width:320px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,0.16);padding:16px;z-index:80;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
           <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Job properties</strong>
-          <button type="button" id="ticket-props-close-btn" style="background:none;border:none;font-size:18px;line-height:1;color:#64748b;cursor:pointer;padding:2px 6px;" title="Close">&times;</button>
+          <button type="button" id="ticket-props-close-btn" class="x-close" title="Close" aria-label="Close job menu">&times;</button>
         </div>
         <div class="inspector-row">
           <button type="button" class="btn-secondary btn-sm" id="job-history">History</button>
@@ -2439,6 +2439,7 @@ const layoutPrefs = {
   key: (name) => `desk.${name}.${state.user?.email}`,
   compact: () => localStorage.getItem(layoutPrefs.key('compact')) === '1',
   skipHub: () => localStorage.getItem(layoutPrefs.key('skiphub')) === '1',
+  toasts: () => localStorage.getItem(layoutPrefs.key('toasts')) !== '0',
   apply() { document.body.classList.toggle('compact-rows', layoutPrefs.compact()); },
 };
 const settingsUi = (() => {
@@ -2518,6 +2519,7 @@ const settingsUi = (() => {
     setSwitch($('set-perkind'), !draft.unlocked);
     setSwitch($('set-compact'), draft.compact);
     setSwitch($('set-skiphub'), draft.skipHub);
+    setSwitch($('set-toasts'), draft.toasts);
     $('set-volume').value = draft.volume;
     $('set-volume-value').textContent = draft.volume + '%';
     renderGroups(); renderList(); renderKinds(); status();
@@ -2533,7 +2535,7 @@ const settingsUi = (() => {
     document.querySelector('.set-scroll').scrollTop = 0;
   }
   function open() {
-    saved = { ...deskAlerts.snapshot(), compact: layoutPrefs.compact(), skipHub: layoutPrefs.skipHub() };
+    saved = { ...deskAlerts.snapshot(), compact: layoutPrefs.compact(), skipHub: layoutPrefs.skipHub(), toasts: layoutPrefs.toasts() };
     draft = copy(saved);
     group = (DeskSounds.groups.find((g) => g.sounds.some((snd) => snd.id === draft.sound)) || DeskSounds.groups[0]).name;
     const u = state.user || {};
@@ -2556,6 +2558,7 @@ const settingsUi = (() => {
     deskAlerts.apply(draft);
     localStorage.setItem(layoutPrefs.key('compact'), draft.compact ? '1' : '0');
     localStorage.setItem(layoutPrefs.key('skiphub'), draft.skipHub ? '1' : '0');
+    localStorage.setItem(layoutPrefs.key('toasts'), draft.toasts ? '1' : '0');
     layoutPrefs.apply();
     saved = copy(draft);
     const el = $('settings-status');
@@ -2577,6 +2580,7 @@ const settingsUi = (() => {
     toggle('set-sound', 'on');
     toggle('set-compact', 'compact');
     toggle('set-skiphub', 'skipHub');
+    toggle('set-toasts', 'toasts');
     toggle('set-perkind', 'unlocked', renderKinds);
     const vol = $('set-volume');
     vol.addEventListener('input', () => { draft.volume = Number(vol.value); $('set-volume-value').textContent = vol.value + '%'; changed(); });
@@ -5150,6 +5154,19 @@ function noteAgo(iso){
   return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 }
 // Long polling keeps the notification list and open discussion in sync without rebuilding forms.
+// What a notification says, shared by the list and the pop-up: who did it, the wording, the avatar and a preview.
+function noteParts(row) {
+  const kind = NOTE_KINDS[row.kind] ? row.kind : 'update', look = NOTE_KINDS[kind];
+  // Staff names carry a role tag like "Morgan Vance (@pm)"; show just the person's name.
+  const who = (row.author || row.actor || '').replace(/\s*\(.*?\)\s*$/, '').trim();
+  // With a name: "Alex Rivera assigned you". Older notifications have no name, so keep the plain wording.
+  const line = who ? `<strong>${escapeHtml(who)}</strong> ${escapeHtml(look.verb)}` : `<strong>${escapeHtml(look.label)}</strong>`;
+  const hue = [...who].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 6;
+  const face = who ? `<span class="note-avatar av${hue}">${escapeHtml(noteInitials(who))}<i class="note-badge">${look.icon}</i></span>`
+                   : `<span class="note-avatar avx">${look.icon}</span>`;
+  const preview = row.body || [row.matter, row.category].filter(Boolean).join(' · ');
+  return { kind, look, who, line, face, preview };
+}
 const deskAlerts=(()=>{
   const bell=$('desk-bell'), inbox=$('desk-inbox'), badge=bell.querySelector('span');
   let audio, polling, latest, through=0;
@@ -5275,21 +5292,44 @@ const deskAlerts=(()=>{
       const b=document.createElement('button');
       b.type='button';
       b.classList.toggle('unread',!row.seen);
-      const kind=NOTE_KINDS[row.kind]?row.kind:'update', look=NOTE_KINDS[kind];
-      // Staff names carry a role tag like "Morgan Vance (@pm)"; show just the person's name.
-      const who=(row.author||row.actor||'').replace(/\s*\(.*?\)\s*$/,'').trim();
+      const part=noteParts(row), kind=part.kind;
       b.className='note-item note-'+kind+(row.seen?'':' unread');
-      // With a name: "Alex Rivera assigned you". Older notifications have no name, so keep the plain wording.
-      const line=who?`<strong>${escapeHtml(who)}</strong> ${escapeHtml(look.verb)}`:`<strong>${escapeHtml(look.label)}</strong>`;
-      const hue=[...who].reduce((n,ch)=>n+ch.charCodeAt(0),0)%6;
-      const face=who?`<span class="note-avatar av${hue}">${escapeHtml(noteInitials(who))}<i class="note-badge">${look.icon}</i></span>`
-                    :`<span class="note-avatar avx">${look.icon}</span>`;
-      const preview=row.body||[row.matter,row.category].filter(Boolean).join(' · ');
-      b.innerHTML=`${face}<span class="note-text"><span class="note-line"><span>${line}</span><span class="note-time">${row.seen?'':'<i class="note-dot"></i>'}${escapeHtml(noteAgo(row.created))}</span></span><span class="note-job">#${escapeHtml(formatJobId(row.ticket))} · ${escapeHtml(row.title)}</span>${preview?`<span class="note-preview">${escapeHtml(preview)}</span>`:''}</span>`;
+      b.innerHTML=`${part.face}<span class="note-text"><span class="note-line"><span>${part.line}</span><span class="note-time">${row.seen?'':'<i class="note-dot"></i>'}${escapeHtml(noteAgo(row.created))}</span></span><span class="note-job">#${escapeHtml(formatJobId(row.ticket))} · ${escapeHtml(row.title)}</span>${part.preview?`<span class="note-preview">${escapeHtml(part.preview)}</span>`:''}</span>`;
       b.onclick=()=>visit(row);
       return b;
     }));
     if(!data.items.length) list.textContent='No notifications yet.';
+  }
+  // A small pop-up for each new notification, so you can see what it is without opening the bell.
+  const toastKey=()=> 'desk.toasts.'+state.user?.email;
+  const toastsOn=()=>localStorage.getItem(toastKey())!=='0';
+  let toastHost;
+  function toast(row){
+    toastHost ||= Object.assign(document.createElement('div'),{id:'desk-toasts',className:'desk-toasts'});
+    if(!toastHost.isConnected){toastHost.setAttribute('role','status');toastHost.setAttribute('aria-live','polite');document.body.append(toastHost);}
+    // Sit just under the bell, so the pop-ups never cover it or the banner above the header.
+    toastHost.style.top=Math.round(bell.getBoundingClientRect().bottom+10)+'px';
+    const part=noteParts(row), el=document.createElement('div');
+    el.className='note-toast note-'+part.kind;
+    el.innerHTML=`<button type="button" class="note-toast-open">${part.face}<span class="note-text"><span class="note-line"><span>${part.line}</span></span><span class="note-job">${row.__more?'':'#'+escapeHtml(formatJobId(row.ticket))+' · '}${escapeHtml(row.title)}</span>${part.preview?`<span class="note-preview">${escapeHtml(part.preview)}</span>`:''}</span></button><button type="button" class="x-close note-toast-x" aria-label="Dismiss">&times;</button>`;
+    let timer;
+    const close=()=>{clearTimeout(timer);el.classList.add('leaving');setTimeout(()=>el.remove(),180);};
+    const arm=()=>{clearTimeout(timer);timer=setTimeout(close,7000);};
+    el.addEventListener('mouseenter',()=>clearTimeout(timer));
+    el.addEventListener('mouseleave',arm);
+    el.addEventListener('focusin',()=>clearTimeout(timer));
+    el.addEventListener('focusout',arm);
+    el.querySelector('.note-toast-x').onclick=close;
+    el.querySelector('.note-toast-open').onclick=()=>{close();row.id?visit(row):toggle(true);};
+    toastHost.prepend(el);
+    while(toastHost.children.length>3) toastHost.lastElementChild.remove();
+    arm();
+  }
+  function toasts(fresh){
+    if(!toastsOn() || !inbox.hidden) return;
+    fresh.slice(0,3).reverse().forEach(toast);
+    const more=fresh.length-3;
+    if(more>0) toast({kind:'update',title:more+' more new notifications',ticket:'',body:'Open the bell to see them all.',__more:true});
   }
   async function syncNotes(){
     const ticket=state.selectedTicketId, render=ticketRenderId;
@@ -5314,7 +5354,7 @@ const deskAlerts=(()=>{
         const data=await api('/api/notifications'+(version===undefined?'':'?since='+version));
         if(token!==state.token || !Array.isArray(data.items)) break;
         const fresh=latest===undefined?[]:data.items.filter(r=>!r.seen&&r.id>latest);
-        if(fresh.length) chime(fresh.map(r=>r.kind));
+        if(fresh.length){ chime(fresh.map(r=>r.kind)); toasts(fresh); }
         latest=Math.max(latest||0,...data.items.map(r=>r.id));
         paint(data);
         bell.title='Notifications';
@@ -5339,7 +5379,7 @@ const deskAlerts=(()=>{
     localStorage.setItem(mapKey(),JSON.stringify(d.kinds||{}));
     document.querySelectorAll('[data-sound-switch]').forEach(bind);
   }
-  return {start,close:()=>toggle(false),bind,preview,snapshot,apply,choose,volume,setVolume,kindSetting,setKind,soundIdFor,chosenId:()=>chosen().id,chosenName:()=>chosen().name,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
+  return {start,close:()=>toggle(false),toastsOn,bind,preview,snapshot,apply,choose,volume,setVolume,kindSetting,setKind,soundIdFor,chosenId:()=>chosen().id,chosenName:()=>chosen().name,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
 })();
 
 
