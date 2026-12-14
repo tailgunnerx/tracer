@@ -1243,6 +1243,13 @@ input:focus, select:focus, textarea:focus {
 .phase-status:has(option[value="In progress"]:checked), .phase-status option[value="In progress"] { color: #1d4ed8; }
 .phase-status:has(option[value="Completed"]:checked), .phase-status option[value="Completed"] { color: #087443; }
 .phase-status:disabled { opacity: 1; -webkit-text-fill-color: currentColor; }
+/* Completed stages (and closed jobs) get a soft green halo, so finished work stands out at a glance. */
+.phase-status:has(option[value="Completed"]:checked),
+#status-select:has(option[value="Closed"]:checked) {
+  color: #05603a; background-color: #ecfdf5; border-color: #6ee7b7;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, .16);
+}
+.phase-status option, #status-select option { background-color: #fff; }
 .phase-body { padding: 18px 22px 20px; border-top: 1px solid var(--border); }
 .phase-body h4 { margin: 0 0 9px; color: #19263c; font-size: 14px; font-weight: 600; padding: 0; }
 .phase-body h4:not(:first-child) { margin-top: 16px; }
