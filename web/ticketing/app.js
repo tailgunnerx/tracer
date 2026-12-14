@@ -214,7 +214,7 @@ function closeFlyouts() {
 
 const tabRail = {
   files: 'workspace', time: 'workspace', requests: 'workspace', templates: 'workspace', clients: 'workspace',
-  sows: 'accounting', billing: 'accounting',
+  sows: 'accounting', billing: 'accounting', 'client-new': 'workspace',
 };
 
 let queueScrollTop = 0;
@@ -3081,9 +3081,71 @@ $('new-client-form')?.addEventListener('submit', async (e) => {
     submit.disabled = false;
   }
   form.reset();
-  $('new-client-modal').classList.add('hidden');
+  closeClientOnboarding(true);
   await refreshData();
 });
+
+// Onboarding is its own page. The steps on the left track where you are and what is filled in.
+const onboarding = (() => {
+  const page = $('tab-client-new'), form = $('new-client-form');
+  if (!page || !form) return { open() {}, close() {}, update() {} };
+  const steps = [...page.querySelectorAll('.onb-step')];
+  const need = {
+    'onb-org': ['cli-name', 'cli-domain'],
+    'onb-contacts': ['cli-contact', 'cli-email'],
+    'onb-billing': [], 'onb-security': [],
+  };
+  let current = 'onb-org', dirty = false;
+  function update() {
+    steps.forEach((step) => {
+      const id = step.dataset.target, ready = need[id].every((f) => $(f).checkValidity() && $(f).value.trim());
+      step.classList.toggle('current', id === current);
+      step.classList.toggle('done', need[id].length > 0 && ready);
+      if (id === current) step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
+    });
+  }
+  // The page may scroll itself or sit inside a scrolling area, so find whichever one scrolls.
+  function scroller() {
+    for (let el = page; el && el !== document.body; el = el.parentElement) {
+      const y = getComputedStyle(el).overflowY;
+      if ((y === 'auto' || y === 'scroll') && el.scrollHeight > el.clientHeight) return el;
+    }
+    return document.scrollingElement;
+  }
+  function spy() {
+    if (page.classList.contains('hidden')) return;
+    const area = scroller();
+    let pick = 'onb-org';
+    Object.keys(need).forEach((id) => { if ($(id).getBoundingClientRect().top <= 170) pick = id; });
+    if (area.scrollTop + area.clientHeight >= area.scrollHeight - 4) pick = 'onb-security';
+    if (pick !== current) { current = pick; update(); }
+  }
+  steps.forEach((step) => { step.onclick = () => { $(step.dataset.target).scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
+  document.addEventListener('scroll', spy, true);
+  form.addEventListener('input', () => { dirty = true; update(); });
+  return {
+    open() {
+      form.reset(); dirty = false; current = 'onb-org';
+      $('client-save-error').textContent = '';
+      switchTab('client-new');
+      document.querySelector('.wtab[data-wtab="clients"]')?.classList.add('active');
+      scroller().scrollTop = 0;
+      update();
+      $('cli-name').focus();
+    },
+    // Leaving with something typed asks first, unless the client was just saved.
+    close(force) {
+      if (!force && dirty && !confirm('Discard this new client? What you typed will be lost.')) return;
+      form.reset(); dirty = false;
+      switchTab('clients');
+    },
+    update,
+  };
+})();
+function closeClientOnboarding(force) { onboarding.close(force); }
+$('toggle-new-client-btn')?.addEventListener('click', () => onboarding.open());
+$('onb-back')?.addEventListener('click', () => closeClientOnboarding(false));
+$('onb-cancel')?.addEventListener('click', () => closeClientOnboarding(false));
 function showItDialog(dialog) {
   dialog.classList.remove('hidden');
   dialog.showModal();
