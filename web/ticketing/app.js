@@ -3375,11 +3375,6 @@ function renderLabelEditor(status = '') {
 // Roles and the org chart (Admin, Roles). Roles are job titles with a place in the company, not permissions.
 let roleDraft = [], roleView = 'list';
 function roleKey(name) { return String(name || '').trim().toLowerCase(); }
-function roleDepth(list, role) {
-  let depth = 0, at = role, guard = 0;
-  while (at && at.reports_to && guard++ < 80) { at = list.find(o => roleKey(o.name) === roleKey(at.reports_to)); if (at) depth++; }
-  return depth;
-}
 function roleBelow(list, name) {
   const out = new Set();
   const walk = (n) => list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(n)).forEach(c => { if (!out.has(c.name)) { out.add(c.name); walk(c.name); } });
@@ -3439,7 +3434,7 @@ function renderRoles(status = '') {
   box.innerHTML = `<ul class="role-rows">${roleDraft.map((r, i) => {
     const people = r.people.length, options = roleParentOptions(r);
     const why = r.system ? builtIn : people ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
-    return `<li data-i="${i}" style="--depth:${roleDepth(roleDraft, r)}">
+    return `<li data-i="${i}">
       <div class="role-name">${r.saved
         ? `<strong>${escapeHtml(r.name)}</strong>${r.system ? `<span class="role-lock" title="${builtIn}">Built in</span>` : ''}`
         : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
