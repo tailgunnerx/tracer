@@ -66,7 +66,7 @@ const net = require('node:net');
     await tech.locator('#it-template-modal').waitFor({state:'hidden'});
     const employee = await login('alex',true);
     assert.ok(await employee.locator('#manage-it-templates').isHidden());
-    await employee.click('#topbar-new-ticket');
+    await employee.click('#it-new-ticket');
     assert.equal(await employee.locator('#it-cat option').count(),6);
     await employee.selectOption('#it-cat',{label:'New employee setup'});
     await employee.fill('#it-title','Set up a laptop for Monday');

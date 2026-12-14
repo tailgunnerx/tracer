@@ -28,6 +28,7 @@ services:
     restart: unless-stopped
     environment:
       TICKETING_PORT: 4001
+      TRANSFER_INTERNAL_URL: http://transfer-gateway:4003
       TICKETING_DATA_DIR: /data/ticketing
       TRACER_JWT_SECRET: ${TRACER_JWT_SECRET:?set TRACER_JWT_SECRET in .env (see .env.example)}
       TRACER_INTERNAL_SERVICE_KEY: ${TRACER_INTERNAL_SERVICE_KEY:?set TRACER_INTERNAL_SERVICE_KEY in .env (see .env.example)}

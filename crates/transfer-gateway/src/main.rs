@@ -106,6 +106,10 @@ struct LoginRequest {
 
 #[derive(Debug, Deserialize)]
 struct ConvertToTicketRequest {
+    title: Option<String>,
+    instructions: Option<String>,
+    due_date: Option<String>,
+    assignee_email: Option<String>,
     priority: Option<String>,
     billing_code: Option<String>,
 }
@@ -745,6 +749,9 @@ async fn convert_to_ticket(
         );
     }
 
+    let instructions = req.instructions.unwrap_or_default();
+    let title = req.title.filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| format!("{} · {} ({} files)", d.custodian_label, d.drop_intent, d.file_count));
     let url = format!(
         "{}/internal/drops/ticket",
         state.desk_internal_url.trim_end_matches('/')
@@ -756,10 +763,12 @@ async fn convert_to_ticket(
         .json(&serde_json::json!({
             "drop_id": d.drop_id,
             "matter_code": d.matter_code,
-            "title": format!("Media Intake {}: {} ({} files, {} B)", d.drop_id, d.drop_intent, d.file_count, d.total_bytes),
+            "title": title,
+            "assignee_email": req.assignee_email,
+            "prep_path": d.prep_path,
             "description": format!(
-                "Verified Drop {} ({} | Subpoena Ref: {}). Custodian/Source Code: {}. TZ: {} -> {}. De-NIST: {}, OCR: {}, Dedupe: {}, Date Range: {} ({}). Confidentiality: {}. Raw Vault: {}. Prep Workspace: {}. Notes: {}",
-                d.drop_id, d.collection_source,
+                "{}\n\nDrop {} · {} files · {} bytes ({} | Subpoena Ref: {}). Custodian/Source Code: {}. TZ: {} -> {}. De-NIST: {}, OCR: {}, Dedupe: {}, Date Range: {} ({}). Confidentiality: {}. Raw Vault: {}. Prep Workspace: {}. Notes: {}",
+                instructions, d.drop_id, d.file_count, d.total_bytes, d.collection_source,
                 if d.subpoena_ref.is_empty() { "N/A" } else { &d.subpoena_ref },
                 d.custodian_label, d.source_timezone, d.target_timezone,
                 d.denist_enabled, d.ocr_enabled, d.dedupe_preference,
@@ -767,11 +776,11 @@ async fn convert_to_ticket(
                 d.raw_path, d.prep_path, d.handling_notes
             ),
             "priority": req.priority.unwrap_or_else(|| d.urgency.clone()),
-            "due_date": d.deadline_date,
+            "due_date": req.due_date.unwrap_or(d.deadline_date),
             "operator_email": claims.email,
             "evidence_seal_no": d.drop_id,
             "source_sha256": d.manifest_sha256,
-            "billing_code": req.billing_code.unwrap_or_else(|| "L310-INGEST".into())
+            "billing_code": req.billing_code.unwrap_or_default()
         }))
         .send()
         .await;
@@ -787,18 +796,18 @@ async fn convert_to_ticket(
     }
 
     let body: serde_json::Value = resp.json().await.unwrap_or_default();
-    let ticket_id = body
-        .get("ticket_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("TKT-NEW")
-        .to_string();
+    let Some(ticket_id) = body.get("ticket_id").and_then(|v| v.as_str()).filter(|v| !v.is_empty()) else {
+        return json_error(StatusCode::BAD_GATEWAY, "Desk did not return a ticket number.");
+    };
 
     {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = conn.execute(
+        if !matches!(conn.execute(
             "UPDATE data_drops SET status = 'TICKET_CREATED', linked_ticket_id = ?1 WHERE drop_id = ?2",
             params![ticket_id, drop_id],
-        );
+        ), Ok(1)) {
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Ticket created. Retry to finish linking the Drop.");
+        }
     }
 
     Json(serde_json::json!({

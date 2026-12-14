@@ -217,7 +217,7 @@ const { chromium } = require('playwright-core');
       assert.match(await page.locator('#it-detail-title').innerText(), /Replace laptop dock/);
       await click('#it-detail-modal [aria-label="Close"]');
       await click('[data-it-filter="All"]');
-      await click('#topbar-new-ticket');
+      await click('#it-new-ticket');
       assert.ok(await page.locator('#ticket-modal').isHidden());
       await page.fill('#it-location','Remote');
       await page.fill('[data-it-answer]', 'Laptop');
