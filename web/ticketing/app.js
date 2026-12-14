@@ -2335,13 +2335,48 @@ function renderSoundPicker() {
       deskAlerts.choose(row.dataset.sound);
       deskAlerts.preview(row.dataset.sound);
       renderSoundPicker();
+      renderKindSounds();
     };
+  });
+}
+
+// One row for each kind of notification: its own sound, the default, or none.
+const SOUND_KINDS = [
+  ['assignment', 'Assigned to you'], ['reassigned', 'Reassigned to you'], ['unassigned', 'Unassigned from you'],
+  ['update', 'Job updated'], ['comment', 'New comment'], ['reply', 'New reply'],
+];
+function renderKindSounds() {
+  const box = $('set-kind-sounds');
+  const options = (current) => `
+    <option value="default"${current === 'default' ? ' selected' : ''}>Default (${escapeHtml(deskAlerts.chosenName())})</option>
+    <option value="off"${current === 'off' ? ' selected' : ''}>No sound</option>
+    ${DeskSounds.groups.map((g) => `<optgroup label="${escapeHtml(g.name)}">${g.sounds.map((snd) =>
+      `<option value="${snd.id}"${current === snd.id ? ' selected' : ''}>${escapeHtml(snd.name)}</option>`).join('')}</optgroup>`).join('')}`;
+  box.innerHTML = SOUND_KINDS.map(([kind, label]) => `
+    <div class="kind-row" data-kind="${kind}">
+      <i class="kind-ico note-${kind}">${NOTE_KINDS[kind].icon}</i>
+      <label class="kind-name" for="kind-${kind}">${escapeHtml(label)}</label>
+      <select id="kind-${kind}" class="kind-select">${options(deskAlerts.kindSetting(kind))}</select>
+      <button type="button" class="sound-play" aria-label="Preview the sound for ${escapeHtml(label)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+    </div>`).join('');
+  box.querySelectorAll('.kind-row').forEach((row) => {
+    const kind = row.dataset.kind, select = row.querySelector('select'), play = row.querySelector('.sound-play');
+    const sync = () => { play.disabled = select.value === 'off'; };
+    sync();
+    select.onchange = () => {
+      deskAlerts.setKind(kind, select.value);
+      sync();
+      const id = deskAlerts.soundIdFor(kind);
+      if (id) deskAlerts.preview(id);
+    };
+    play.onclick = () => { const id = deskAlerts.soundIdFor(kind); if (id) deskAlerts.preview(id); };
   });
 }
 
 function openSettings() {
   deskAlerts.bind($('set-sound'));
   renderSoundPicker();
+  renderKindSounds();
   const vol = $('set-volume'), shown = $('set-volume-value');
   vol.value = deskAlerts.volume();
   shown.textContent = vol.value + '%';
@@ -4800,9 +4835,20 @@ const deskAlerts=(()=>{
   const volKey=()=> 'desk.volume.'+state.user?.email;
   const volume=()=>{const v=parseFloat(localStorage.getItem(volKey()));return Number.isFinite(v)?Math.min(100,Math.max(0,v)):50;};
   const setVolume=v=>localStorage.setItem(volKey(),String(Math.round(Math.min(100,Math.max(0,v)))));
-  function chime(){
+  // Each kind of notification can use the default sound, its own sound, or none ('off').
+  const mapKey=()=> 'desk.soundmap.'+state.user?.email;
+  const kindMap=()=>{try{return JSON.parse(localStorage.getItem(mapKey())||'{}')||{};}catch{return {};}};
+  const kindSetting=kind=>{const v=kindMap()[kind];return v==='off'||DeskSounds.find(v)?v:'default';};
+  const setKind=(kind,v)=>{const m=kindMap();if(v==='default')delete m[kind];else m[kind]=v;localStorage.setItem(mapKey(),JSON.stringify(m));};
+  // The sound id for a kind, or null when its sound is off.
+  const soundIdFor=kind=>{const v=kindSetting(kind);return v==='off'?null:v==='default'?chosen().id:v;};
+  // Plays one sound for a batch of new notifications: the first kind that isn't switched off.
+  function chime(kinds){
     if(muted() || audio?.state!=='running') return;
-    DeskSounds.play(chosen(),audio,volume()/50);
+    for(const kind of (kinds&&kinds.length?kinds:[undefined])){
+      const id=soundIdFor(kind);
+      if(id){DeskSounds.play(DeskSounds.find(id),audio,volume()/50);return;}
+    }
   }
   // Plays one sound from the picker, even when notification sounds are switched off.
   function preview(id){
@@ -4920,7 +4966,8 @@ const deskAlerts=(()=>{
       try{
         const data=await api('/api/notifications'+(version===undefined?'':'?since='+version));
         if(token!==state.token || !Array.isArray(data.items)) break;
-        if(latest!==undefined && data.items.some(r=>!r.seen&&r.id>latest)) chime();
+        const fresh=latest===undefined?[]:data.items.filter(r=>!r.seen&&r.id>latest);
+        if(fresh.length) chime(fresh.map(r=>r.kind));
         latest=Math.max(latest||0,...data.items.map(r=>r.id));
         paint(data);
         bell.title='Notifications';
@@ -4935,7 +4982,7 @@ const deskAlerts=(()=>{
     }
     if(polling===token) polling=null;
   }
-  return {start,bind,preview,choose,volume,setVolume,chosenId:()=>chosen().id,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
+  return {start,bind,preview,choose,volume,setVolume,kindSetting,setKind,soundIdFor,chosenId:()=>chosen().id,chosenName:()=>chosen().name,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
 })();
 
 
