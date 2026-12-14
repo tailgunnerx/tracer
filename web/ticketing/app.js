@@ -740,20 +740,9 @@ function renderDashboard() {
 
 function assignment(t) {
   if(t.assignee_email) { const who=personName(t.assignee_email); return `<span class="avatar-chip" title="${escapeHtml(t.assignee_email)}"><span class="avatar-dot">${initialsOfName(who)}</span>${escapeHtml(who)}</span>`; }
-  const claim=t.status!=='Closed' && state.user?.scopes?.some(s=>['admin:all','tickets:write'].includes(s));
-  return '<span class="muted">Unassigned</span>'+(claim?` <button type="button" class="btn-secondary btn-sm" data-claim="${escapeHtml(t.ticket_id)}">Assign to me</button>`:'');
+  // Assigning is done from the job's right-click menu, so nothing here can be clicked by accident.
+  return '<span class="muted">Unassigned</span>';
 }
-document.addEventListener('click',async event=>{
-  const button=event.target.closest('[data-claim]');
-  if(!button) return;
-  event.stopPropagation();
-  button.disabled=true;
-  try {
-    await api('/api/tickets/'+encodeURIComponent(button.dataset.claim),{method:'PATCH',body:JSON.stringify({claim:true})});
-  } catch(err) { window.alert(err.message); }
-  finally { button.disabled=false; }
-  await refreshData();
-},true);
 
 function getFilteredTickets() {
   const q = ($('filter-search')?.value || '').trim().toLowerCase();
@@ -6966,18 +6955,78 @@ async function showJobHistory(id){
 }
 
 // Job status from the right-click menu. Closing follows the same rules as the job page.
-const JOB_STATUSES=[['Open','Open'],['In Progress','In Progress'],['On Hold','On Hold (pause)'],['Closed','Mark completed']];
+const JOB_STATUSES=[['Open','Open'],['In Progress','In Progress'],['On Hold','On Hold'],['Closed','Completed']];
 function jobStatusItems(id){
   const t=state.tickets.find(x=>x.ticket_id===id);
   if(!t) return '';
   const canWrite=state.user?.scopes?.some(s=>s==='tickets:write'||s==='admin:all');
   if(!canWrite) return '';
-  return `<hr><span class="job-menu-label">Set status</span>`+JOB_STATUSES.map(([value,label])=>{
+  const items=JOB_STATUSES.map(([value,label])=>{
     const current=t.status===value;
     const blocked=value==='Closed'&&!t.can_close;
-    return `<button type="button" data-set-status="${value}" ${current||blocked?'disabled':''}
+    return `<button type="button" role="menuitem" data-set-status="${value}" ${current||blocked?'disabled':''}
       title="${blocked?'Finish Intake, Ingest and QC first. Coordinators, managers and admins can close.':''}"><i class="status-dot ${statusClass(value)}"></i>${label}${current?' <small>(current)</small>':''}</button>`;
   }).join('');
+  return jobSubmenu('Status',displayStatus(t.status),items);
+}
+// A row in the job menu that only opens a list. Nothing changes until an item inside it is chosen,
+// so a stray click on "Status" cannot change a job.
+function jobSubmenu(label,current,items){
+  return `<hr><div class="job-sub"><button type="button" class="job-sub-trigger" aria-haspopup="menu" aria-expanded="false"><span>${label}</span><small>${escapeHtml(current)}</small><i aria-hidden="true">&#9656;</i></button><div class="job-sub-menu" role="menu" hidden>${items}</div></div>`;
+}
+function wireJobSubmenus(){
+  const subs=[...jobMenu.querySelectorAll('.job-sub')];
+  const close=sub=>{sub.querySelector('.job-sub-menu').hidden=true;sub.querySelector('.job-sub-trigger').setAttribute('aria-expanded','false');};
+  const open=(sub,focus)=>{
+    subs.forEach(s=>{if(s!==sub) close(s);});
+    const trigger=sub.querySelector('.job-sub-trigger'), menu=sub.querySelector('.job-sub-menu');
+    menu.hidden=false; trigger.setAttribute('aria-expanded','true');
+    const t=trigger.getBoundingClientRect(), m=menu.getBoundingClientRect();
+    // Beside the row; flipped to its left when there is no room, and kept on screen.
+    menu.style.left=Math.max(6,t.right+m.width+8>innerWidth?t.left-m.width-2:t.right+2)+'px';
+    menu.style.top=Math.max(6,Math.min(t.top-5,innerHeight-m.height-6))+'px';
+    if(focus) (menu.querySelector('.job-sub-filter')||menu.querySelector('button:not(:disabled)'))?.focus();
+  };
+  subs.forEach(sub=>{
+    const trigger=sub.querySelector('.job-sub-trigger'), menu=sub.querySelector('.job-sub-menu');
+    let timer;
+    trigger.onclick=e=>{e.stopPropagation(); menu.hidden?open(sub):close(sub);};
+    trigger.onkeydown=e=>{if(e.key==='ArrowRight'){e.preventDefault();open(sub,true);}};
+    const find=menu.querySelector('.job-sub-filter');
+    if(find) find.oninput=()=>{const q=find.value.trim().toLowerCase();menu.querySelectorAll('[data-find]').forEach(b=>{b.hidden=!!q&&!b.dataset.find.includes(q);});};
+    menu.onkeydown=e=>{if(e.target.tagName==='INPUT'&&e.key!=='Escape') return; if(e.key==='ArrowLeft'||e.key==='Escape'){e.preventDefault();e.stopPropagation();close(sub);trigger.focus();}};
+    sub.onmouseenter=()=>{clearTimeout(timer); if(matchMedia('(hover:hover)').matches) timer=setTimeout(()=>open(sub),120);};
+    sub.onmouseleave=()=>{clearTimeout(timer); timer=setTimeout(()=>close(sub),200);};
+  });
+}
+// Assign: everyone can take an unassigned job for themselves; administrators can give a job to anyone.
+function jobAssignItems(id){
+  const t=state.tickets.find(x=>x.ticket_id===id);
+  if(!t||t.status==='Closed') return '';
+  const scopes=state.user?.scopes||[];
+  if(!scopes.some(s=>s==='tickets:write'||s==='admin:all')) return '';
+  const admin=scopes.includes('admin:all'), me=state.user.email;
+  const mine=t.assignee_email===me;
+  let rows='';
+  if(!mine&&(admin||!t.assignee_email)) rows+=`<button type="button" role="menuitem" data-assign="${escapeHtml(me)}"><strong>Assign to me</strong></button>`;
+  if(admin){
+    const people=pickerPeople('desk').filter(u=>u.email!==me);
+    if(people.length>7) rows+=`<input type="search" class="job-sub-filter" placeholder="Find a person" aria-label="Find a person" autocomplete="off">`;
+    rows+=people.map(u=>`<button type="button" role="menuitem" data-assign="${escapeHtml(u.email)}" data-find="${escapeHtml(((u.display_name||'')+' '+u.email+' '+(u.role||'')).toLowerCase())}" ${u.email===t.assignee_email?'disabled':''}><span class="avatar-dot">${initialsOfName(u.display_name||u.email)}</span>${escapeHtml(u.display_name||u.email)}${u.email===t.assignee_email?' <small>(current)</small>':''}${u.role?`<small class="job-sub-role">${escapeHtml(u.role)}</small>`:''}</button>`).join('');
+    if(t.assignee_email) rows+=`<button type="button" role="menuitem" data-assign="" class="job-sub-clear">Unassign</button>`;
+  }
+  if(!rows) return '';
+  return jobSubmenu('Assign',t.assignee_email?personName(t.assignee_email):'Nobody',rows);
+}
+async function setJobAssignee(id,email){
+  const t=state.tickets.find(x=>x.ticket_id===id);
+  try{
+    // Taking a free job uses the claim call, which stops two people taking the same one.
+    const body=(!t?.assignee_email&&email===state.user.email)?{claim:true}:{assignee_email:email};
+    await api('/api/tickets/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(body)});
+    await refreshData();
+    if(state.selectedTicketId===id) renderTicketDetail?.();
+  }catch(err){alert(err.message||'Unable to assign the job.');await refreshData().catch(()=>{});}
 }
 function jobTagItems(id){
   const t=state.tickets.find(x=>x.ticket_id===id);
@@ -6986,7 +7035,7 @@ function jobTagItems(id){
   if(!canWrite) return '';
   const rows=jobLabels().map(l=>`<button type="button" data-set-tag="${escapeHtml(l.name)}" ${t.tag===l.name?'disabled':''}><i class="status-dot" style="background:${l.color}"></i>${escapeHtml(l.name)}${t.tag===l.name?' <small>(current)</small>':''}</button>`).join('');
   const clear=t.tag?`<button type="button" data-set-tag="">Remove tag</button>`:'';
-  return `<hr><span class="job-menu-label">Tag</span>`+(rows||'<small class="job-menu-empty">No tags yet. An admin can add them in Admin, Job settings.</small>')+clear;
+  return jobSubmenu('Tag',t.tag||'None',(rows||'<small class="job-menu-empty">No tags yet. An admin can add them in Admin, Job settings.</small>')+clear);
 }
 async function setJobTag(id,tag){
   try{
@@ -7014,9 +7063,11 @@ function showJobMenu(id,x,y,trigger){
     <button type="button">Open job</button>
     <button type="button" data-follow-job="${escapeHtml(id)}">${followLabel(id)}</button>
     <button type="button">History</button>
-    ${jobStatusItems(id)}${jobTagItems(id)}`;
+    ${jobAssignItems(id)}${jobStatusItems(id)}${jobTagItems(id)}`;
   jobMenu.querySelector('button').onclick=()=>{jobMenu.hidden=true;openTicketIssue(id);};
   [...jobMenu.querySelectorAll('button')].find(b=>b.textContent==='History').onclick=()=>{jobMenu.hidden=true;showJobHistory(id);};
+  wireJobSubmenus();
+  jobMenu.querySelectorAll('[data-assign]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobAssignee(id,b.dataset.assign);});
   jobMenu.querySelectorAll('[data-set-tag]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobTag(id,b.dataset.setTag);});
   jobMenu.querySelectorAll('[data-set-status]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobStatus(id,b.dataset.setStatus);});
   if(trigger?.closest('[data-tab-tid]')){

@@ -363,7 +363,7 @@ input:focus, select:focus, textarea:focus {
 
 .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; }
 .badge-open { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-border); }
-.badge-hold { background: #fffbeb; color: #a16207; border-color: #fde68a; }
+.badge-hold { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 .badge-progress { background: var(--indigo-soft); color: var(--indigo); border-color: var(--indigo-border); }
 .badge-closed { background: var(--emerald-bg); color: var(--emerald-text); border-color: var(--emerald-border); }
 .badge-blocked { background: var(--danger-bg); color: var(--danger); border-color: #fecaca; }
@@ -1968,7 +1968,7 @@ input:focus, select:focus, textarea:focus {
 #job-menu .status-dot { width:9px; height:9px; border-radius:50%; border:1px solid; flex:none; }
 #job-menu .status-dot.badge-open { background:#e2e8f0; border-color:#94a3b8; }
 #job-menu .status-dot.badge-progress { background:var(--indigo); border-color:var(--indigo); }
-#job-menu .status-dot.badge-hold { background:#f59e0b; border-color:#d97706; }
+#job-menu .status-dot.badge-hold { background:#ef4444; border-color:#dc2626; }
 #job-menu .status-dot.badge-closed { background:#10b981; border-color:#059669; }
 
 /* Notifications panel: the header stays put and only the list scrolls, about six items tall. */
@@ -2410,3 +2410,19 @@ body.compact-rows .data-table th, body.compact-rows .data-table td { padding-top
 .wtab-new { display:inline-block; min-width:18px; height:18px; margin-left:7px; padding:0 5px; box-sizing:border-box; border-radius:9px; background:var(--indigo); color:#fff; font-size:11px; font-weight:700; line-height:18px; text-align:center; vertical-align:middle; animation:wtab-new-in 220ms ease-out; }
 @keyframes wtab-new-in { from { transform:scale(.4); opacity:0; } to { transform:scale(1); opacity:1; } }
 @media (prefers-reduced-motion: reduce) { .wtab-new { animation:none; } }
+
+/* Job menu: Status and Tag open as a side list, so one stray click never changes a job. */
+#job-menu .job-sub-trigger { display:flex; align-items:center; gap:8px; }
+#job-menu .job-sub-trigger span { font-weight:600; }
+#job-menu .job-sub-trigger small { margin-left:auto; color:#94a3b8; max-width:84px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#job-menu .job-sub-trigger i { font-style:normal; color:#64748b; }
+#job-menu .job-sub-trigger[aria-expanded="true"] { background:#edf4ff; color:#17499b; }
+#job-menu .job-sub-menu { position:fixed; z-index:10001; min-width:210px; max-width:min(280px,calc(100vw - 12px)); max-height:calc(100dvh - 12px); overflow:auto; background:#fff; border:1px solid #dbe2ed; border-radius:10px; padding:5px; box-shadow:0 14px 34px rgba(15,23,42,.18); }
+#job-menu .job-sub-menu[hidden] { display:none; }
+#job-menu .job-sub-menu [data-set-tag] { display:flex; align-items:center; gap:8px; }
+#job-menu .job-sub-menu [data-assign] { display:flex; align-items:center; gap:8px; }
+#job-menu .job-sub-menu [data-assign][hidden] { display:none; }
+#job-menu .job-sub-menu .job-sub-role { margin-left:auto; color:#94a3b8; font-size:11px; white-space:nowrap; }
+#job-menu .job-sub-menu .job-sub-clear { color:#ad2636; border-top:1px solid #e5eaf2; margin-top:4px; border-radius:0 0 5px 5px; }
+#job-menu .job-sub-filter { display:block; box-sizing:border-box; width:calc(100% - 8px); margin:4px; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; font-size:13px; }
+#job-menu .job-sub-menu:has([data-assign]) { max-height:min(360px,calc(100dvh - 12px)); }

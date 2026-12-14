@@ -17,10 +17,10 @@ const { chromium } = require('playwright-core');
     });
     await page.goto('http://localhost/');
     await page.evaluate(() => {
-      state.user = { email: 'pm@example.test', display_name: 'Pat Manager', role: 'Project Manager', scopes: ['tickets:write'] };
+      state.user = { email: 'pm@example.test', display_name: 'Pat Manager', role: 'Project Manager', scopes: ['tickets:write', 'admin:all'] };
       api = async () => [];
       showWorkspace();
-      state.directory = [{ display_name: 'Pat Manager', email: 'pm@example.test' }];
+      state.directory = [{ display_name: 'Pat Manager', email: 'pm@example.test', desk_access: true }, ...Array.from({ length: 9 }, (_, i) => ({ display_name: 'Staff ' + (i + 1), email: 'staff' + (i + 1) + '@example.test', role: 'Analyst', desk_access: true }))];
       state.matters = [{ name: 'Northwind', matter_code: '101', client: 'Northwind Group' }];
       state.jobLabels = [{ name: 'Waiting on client', color: '#1e40af' }, { name: 'Partner review', color: '#6d28d9' }];
       paintLabelMenus();
@@ -46,6 +46,19 @@ const { chromium } = require('playwright-core');
     await page.locator('#queue-tbody tr[data-open-tkt="TKT-1001"]').click({ button: 'right' });
     const menu = page.locator('#job-menu');
     await menu.waitFor();
+    // Assigning lives in the right-click menu only: no button on the rows, and the list can be searched.
+    assert.equal(await page.locator('#queue-tbody [data-claim]').count(), 0);
+    assert.equal(await menu.locator('.job-sub-trigger').count(), 3, 'Assign, Status and Tag');
+    await menu.locator('.job-sub-trigger').first().click();
+    assert.equal(await menu.locator('[data-assign]:visible').count(), 10, 'me, nine others and nothing to unassign yet');
+    await menu.locator('.job-sub-filter').fill('staff 3');
+    assert.equal(await menu.locator('[data-assign]:visible').count(), 2, 'Assign to me stays; the search narrows the rest');
+    // Status and Tag are rows that open a side list; the choices stay hidden until the row is opened.
+    assert.equal(await menu.locator('[data-set-status]:visible').count(), 0, 'no status can be clicked before opening the list');
+    await menu.locator('.job-sub-trigger').nth(1).click();
+    assert.deepEqual(await menu.locator('[data-set-status]:visible').evaluateAll(b => b.map(x => x.textContent.replace(/\s*\(current\)/, '').trim())), ['Open', 'In Progress', 'On Hold', 'Completed']);
+    await menu.locator('.job-sub-trigger').nth(2).click();
+    assert.equal(await menu.locator('[data-set-status]:visible').count(), 0, 'opening Tag closes Status');
     assert.equal(await menu.locator('[data-set-tag]').count(), 3, 'two tags and Remove tag');
     assert.equal(await menu.locator('[data-set-tag="Partner review"]').isDisabled(), true);
     assert.equal(await menu.locator('[data-set-tag=""]').textContent(), 'Remove tag');
