@@ -38,6 +38,7 @@ const { chromium } = require('playwright-core');
             return { roles: window.__roles, can_edit: true, catalog: window.__catalog, mine: [] };
           }
           if (url === '/api/roles') return { roles: window.__roles, can_edit: true, catalog: window.__catalog, mine: [] };
+          if (url === '/api/org-charts') return { live: { name: 'Current organization', since: '2026-01-01T00:00:00Z', roles: window.__roles.length }, charts: [] };
           return [];
         };
         showWorkspace();
