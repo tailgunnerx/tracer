@@ -367,6 +367,8 @@ input:focus, select:focus, textarea:focus {
 .badge-closed { background: var(--emerald-bg); color: var(--emerald-text); border-color: var(--emerald-border); }
 .badge-blocked { background: var(--danger-bg); color: var(--danger); border-color: #fecaca; }
 .badge-rush { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+/* Job tag badge: the tag's colour as text on a light tint of itself. */
+.tag-badge { color: var(--tag); background: color-mix(in srgb, var(--tag) 10%, #fff); border-color: color-mix(in srgb, var(--tag) 30%, #fff); }
 .badge-deadline { background: var(--danger-bg); color: var(--danger); border-color: #fecaca; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
@@ -1197,8 +1199,13 @@ input:focus, select:focus, textarea:focus {
 .phase-toggle:hover { color: var(--indigo); text-decoration: underline; }
 .phase-owner { color: #526176; font-size: 12.5px; }
 .phase-check { color: #087443; font-size: 15px; font-weight: 700; }
-.phase-clip { display: inline-flex; color: #50678d; }
-.phase-toggle:hover .phase-clip { color: var(--indigo); }
+.phase-header h3 { display: flex; align-items: center; gap: 4px; }
+.phase-check { margin-left: 4px; }
+/* Paperclip button: faint until a stage has files, then blue with a count. Opens the attachments window. */
+.phase-clip { display: inline-flex; align-items: center; gap: 2px; padding: 4px 5px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #94a3b8; font: 600 11.5px/1 system-ui, sans-serif; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.phase-clip.has-files { color: var(--indigo); }
+.phase-clip:hover { background: var(--indigo-soft); border-color: var(--indigo-border); color: var(--indigo); }
+.phase-clip:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
 .phase-status {
   width: auto; padding: 6px 10px; color: #475569; background: white; font-size: 13px;
   border-color: var(--border); font-weight: 600;
@@ -1756,8 +1763,11 @@ input:focus, select:focus, textarea:focus {
 .settings-switch[aria-checked=true] span { transform:translateX(18px); }
 
 /* Stage attachments */
-.phase-files { margin: 18px 0 16px; }
-.phase-body > .phase-files:first-child { margin-top: 0; }
+#stage-files { width:min(560px,92vw); max-height:80vh; box-sizing:border-box; padding:16px 18px 18px; border:1px solid #dae3f0; border-radius:12px; color:#182a48; }
+#stage-files::backdrop { background:#14284450; }
+#stage-files header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+#stage-files header strong { font-size:15px; }
+.phase-files { margin: 0; }
 .phase-files-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px; }
 .phase-files-head h4 { margin:0 !important; }
 .pf-count { display:inline-block; min-width:18px; margin-left:4px; padding:0 6px; border-radius:9px; background:#eef2f7; color:#526176; font-size:11.5px; font-weight:600; text-align:center; }
@@ -1795,3 +1805,21 @@ input:focus, select:focus, textarea:focus {
 .issue-due.is-overdue strong { background:#fee2e2; color:#b91c1c; }
 .issue-due.is-overdue svg { color:#b91c1c; }
 .issue-due.is-none { color:var(--muted); font-style:italic; }
+
+/* Job tags editor (Settings) */
+.settings-section + .settings-section { margin-top: 14px; }
+.settings-card { max-height: 86vh; overflow: auto; }
+.tag-chips { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 8px; }
+.tag-rows { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:6px; }
+.tag-rows li { display:grid; grid-template-columns:auto minmax(0,1fr) 116px auto auto; align-items:center; gap:8px; }
+.tag-rows .tag-name { min-width:0; padding:6px 8px; font-size:13.5px; }
+.tag-rows .tag-badge { justify-self:start; max-width:116px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tag-rows .x-close { width:28px; height:28px; font-size:18px; }
+.tag-rows .tag-move { font-size:15px; }
+.tag-rows .x-close:disabled { opacity:.35; cursor:not-allowed; background:transparent; border-color:transparent; color:var(--muted); }
+.tag-swatch { width:22px; height:22px; padding:0; border-radius:50%; border:2px solid #fff; background:var(--tag); box-shadow:0 0 0 1px #cbd5e1; cursor:pointer; transition:transform .1s, box-shadow .15s; }
+.tag-swatch:hover { transform:scale(1.12); box-shadow:0 0 0 2px var(--tag); }
+.tag-swatch.is-on { box-shadow:0 0 0 2px var(--tag); }
+.tag-palette { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:#f8fafc; }
+.tag-actions { display:flex; align-items:center; gap:10px; margin-top:10px; }
+.tag-status { flex:1; font-size:12.5px; color:var(--muted); }

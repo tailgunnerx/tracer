@@ -73,7 +73,36 @@ function statusClass(s) {
   return 'badge-open';
 }
 
+// Job tags (the Priority field) are managed by admins in Settings; each carries a colour.
+const FALLBACK_TAGS = [{ name: 'Standard', color: '#64748b' }, { name: 'Rush / Same-Day', color: '#c2410c' }];
+const jobTags = () => (state.jobTags?.length ? state.jobTags : FALLBACK_TAGS);
+const defaultTag = () => jobTags()[0].name;
+const findTag = name => jobTags().find(tag => tag.name.toLowerCase() === String(name || '').toLowerCase());
+function tagBadge(tag) {
+  return `<span class="badge tag-badge" style="--tag:${tag.color}">${escapeHtml(tag.name)}</span>`;
+}
+// Options for a tag menu. A value no longer in the list (renamed or legacy) stays selectable on that job.
+function tagOptions(selected = '') {
+  const known = jobTags().map(tag => `<option value="${escapeHtml(tag.name)}" ${tag.name === selected ? 'selected' : ''}>${escapeHtml(tag.name)}</option>`);
+  if (selected && !findTag(selected)) known.unshift(`<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)}</option>`);
+  return known.join('');
+}
+function paintTagMenus() {
+  const fill = (id, lead = '') => {
+    const select = $(id);
+    if (!select) return;
+    const value = select.value;
+    select.innerHTML = lead + tagOptions();
+    if ([...select.options].some(o => o.value === value)) select.value = value;
+  };
+  fill('nt-priority');
+  fill('tpl-priority');
+  fill('filter-priority', '<option value="">All Priorities</option>');
+}
+
 function priorityBadge(p) {
+  const tag = findTag(p);
+  if (tag) return tagBadge(tag);
   if (p === 'Court/SEC Deadline' || p === 'Critical Outage') return `<span class="badge badge-deadline">${escapeHtml(p)}</span>`;
   if (p === 'Rush / Same-Day') return `<span class="badge badge-rush">${escapeHtml(p)}</span>`;
   return `<span class="badge" style="background:#f3f4f6;color:#4b5563;">${escapeHtml(p || 'Standard')}</span>`;
@@ -778,6 +807,8 @@ function phaseGuidance(lines) {
   return `<ul class="phase-guidance">${lines.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`;
 }
 
+// The attachments window that is open ({ticket, key}), so it survives the job re-rendering.
+let stageFilesReopen = null;
 // Upload, preview, download and removal for stage attachments.
 function wireStageFiles(panel, t, attachments) {
   const base = `/api/tickets/${encodeURIComponent(t.ticket_id)}/attachments`;
@@ -1007,11 +1038,7 @@ async function renderTicketDetail() {
         </div>
         <div class="inspector-row">
           <label><span>Priority</span>
-            <select id="priority-select">
-              <option ${t.priority === 'Standard' ? 'selected' : ''}>Standard</option>
-              <option ${t.priority === 'Rush / Same-Day' ? 'selected' : ''}>Rush / Same-Day</option>
-              ${t.priority === 'Court/SEC Deadline' ? '<option selected>Court/SEC Deadline</option>' : ''}
-            </select>
+            <select id="priority-select">${tagOptions(t.priority || defaultTag())}</select>
           </label>
         </div>
         <div class="inspector-row">
@@ -1059,10 +1086,12 @@ async function renderTicketDetail() {
                   <path d="${phaseIcons[stage.key]}"/>
                 </svg>
                 <span>${stage.label} <small class="task-id">Task ID ${escapeHtml(taskId(t.ticket_id,stage.key))}</small></span>
-                ${doneBy ? '<span aria-hidden="true" class="phase-check">✓</span>' : ''}
-                ${(() => { const n = attachments.filter(f => f.phase === stage.key).length;
-                  return n ? `<span class="phase-clip" title="${n} attachment${n === 1 ? '' : 's'}" aria-label="${n} attachment${n === 1 ? '' : 's'}">${CLIP_ICON}</span>` : ''; })()}
               </button>
+              ${(() => { const n = attachments.filter(f => f.phase === stage.key).length;
+                if (!n && !canAttach) return '';
+                const label = n ? `${stage.label} attachments (${n})` : `Attach files to ${stage.label}`;
+                return `<button type="button" class="phase-clip${n ? ' has-files' : ''}" data-stage-files="${stage.key}" title="${label}" aria-label="${label}">${CLIP_ICON}${n ? `<span>${n}</span>` : ''}</button>`; })()}
+              ${doneBy ? '<span aria-hidden="true" class="phase-check">✓</span>' : ''}
             </h3>
             <span class="phase-owner">${doneBy ? 'Completed by ' + escapeHtml(doneBy) : stage.owner}</span>
             <select class="phase-status" aria-label="${stage.label} status" data-phase="${stage.key}" ${editable ? '' : 'disabled'}>
@@ -1073,7 +1102,6 @@ async function renderTicketDetail() {
             ${stage.key === 'cpuboss' ? intakeDetails : ''}
             ${stage.key === 'execution' ? loadSpecs : ''}
             ${stage.guidance ? phaseGuidance(t[stage.guidance]) : ''}
-            ${phaseFiles(stage, attachments, canAttach)}
             ${phaseNotes(stage, comments, view)}
           </div>
         </section>`;
@@ -1092,6 +1120,11 @@ async function renderTicketDetail() {
         <div>Images created <strong>${escapeHtml(t.images_created || 0)}</strong></div>
       </div>
     </section>` : ''}
+    <dialog id="stage-files" aria-labelledby="stage-files-title">
+      <header><strong id="stage-files-title"></strong>
+      <form method="dialog"><button class="x-close" aria-label="Close attachments">&times;</button></form></header>
+      <div class="stage-files-body"></div>
+    </dialog>
     <dialog id="earlier-activity" aria-labelledby="history-title">
       <header><strong id="history-title">History · Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
       <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
@@ -1206,7 +1239,22 @@ async function renderTicketDetail() {
     });
   });
   $('approve-ticket-btn')?.addEventListener('click', event => saveStageUpdate(event.target, { approve: true }));
-  wireStageFiles(panel, t, attachments);
+  const filesDialog = $('stage-files');
+  const openStageFiles = key => {
+    const stage = ticketStages.find(s => s.key === key);
+    if (!stage) return;
+    $('stage-files-title').textContent = `${stage.label} attachments · Task ID ${taskId(t.ticket_id, key)}`;
+    const body = filesDialog.querySelector('.stage-files-body');
+    body.innerHTML = phaseFiles(stage, attachments, canAttach);
+    wireStageFiles(body, t, attachments);
+    stageFilesReopen = { ticket: t.ticket_id, key };
+    if (!filesDialog.open) filesDialog.showModal();
+  };
+  panel.querySelectorAll('[data-stage-files]').forEach(button => button.onclick = () => openStageFiles(button.dataset.stageFiles));
+  filesDialog.addEventListener('close', () => { stageFilesReopen = null; filesDialog.querySelector('.stage-files-body').replaceChildren(); });
+  // Keep the window open when the job re-renders (an upload, a removal or a live update).
+  if (stageFilesReopen?.ticket === t.ticket_id) openStageFiles(stageFilesReopen.key);
+  else stageFilesReopen = null;
   panel.querySelectorAll('.phase-notes').forEach(section=>{
     section.ontoggle=()=>{ if(section.isConnected) view.drafts.get(section.dataset.phase).collapsed=!section.open; };
   });
@@ -1385,7 +1433,7 @@ function renderWorkflowBuilder() {
         $('tpl-desc').value = tpl.description;
         state.canvasStages=workflowSteps(tpl);
         $('tpl-title').value=tpl.ticket_title||'';
-        $('tpl-priority').value=tpl.priority||'Standard';
+        $('tpl-priority').value=tpl.priority||defaultTag();
         renderWorkflowBuilder();
       });
     });
@@ -1863,7 +1911,7 @@ function renderDirectory() {
 }
 
 async function refreshData() {
-  const [matters, tickets, billing, sows, clients, itResult, itTemplates, templates, opsReport, directory] = await Promise.all([
+  const [matters, tickets, billing, sows, clients, itResult, itTemplates, templates, opsReport, directory, jobTagReply] = await Promise.all([
     api('/api/matters'),
     api('/api/tickets'),
     api('/api/billing/summary'),
@@ -1877,7 +1925,9 @@ async function refreshData() {
     api('/api/templates').catch(() => []),
     api('/api/reports/operations').catch(() => null),
     api('/api/directory'),
+    api('/api/job-tags').catch(() => null),
   ]);
+  if (jobTagReply?.tags) { state.jobTags = jobTagReply.tags; state.tagPalette = jobTagReply.palette; paintTagMenus(); }
   state.matters = matters;
   state.tickets = tickets;
   openTicketTabs = openTicketTabs.filter(id => tickets.some(t => t.ticket_id === id));
@@ -2172,8 +2222,66 @@ $('setup-form')?.addEventListener('submit', async (e) => {
 });
 
 // Settings stays open while options are changed; only the X button or Escape closes it.
+// Job tags editor in Settings. Admins edit; everyone else sees the list.
+let tagDraft = [];
+function renderTagEditor(status = '') {
+  const box = $('tag-editor');
+  if (!isDeskAdmin()) {
+    box.innerHTML = `<div class="tag-chips">${jobTags().map(tagBadge).join('')}</div>
+      <p class="settings-hint">Only administrators can change job tags.</p>`;
+    return;
+  }
+  const palette = state.tagPalette || ['#64748b', '#1e40af', '#0e7490', '#047857', '#4d7c0f', '#a16207', '#c2410c', '#b91c1c', '#be185d', '#6d28d9'];
+  box.innerHTML = `<ul class="tag-rows">${tagDraft.map((tag, i) => `
+    <li data-i="${i}">
+      <button type="button" class="tag-swatch" style="--tag:${tag.color}" aria-label="Colour for ${escapeHtml(tag.name || 'new tag')}" aria-expanded="${!!tag.picking}"></button>
+      <input type="text" class="tag-name" maxlength="40" value="${escapeHtml(tag.name)}" aria-label="Tag name" placeholder="Tag name" />
+      ${tagBadge({ name: tag.name || 'Preview', color: tag.color })}
+      <button type="button" class="tag-move x-close" aria-label="Move up" title="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button type="button" class="tag-remove x-close" aria-label="Remove ${escapeHtml(tag.name)}"
+        title="${tag.open_jobs ? `On ${tag.open_jobs} open job${tag.open_jobs === 1 ? '' : 's'}. Change those jobs first.` : 'Remove tag'}" ${tag.open_jobs || tagDraft.length === 1 ? 'disabled' : ''}>&times;</button>
+      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}</div>` : ''}
+    </li>`).join('')}</ul>
+    <div class="tag-actions">
+      <button type="button" class="btn-secondary btn-sm" id="tag-add" ${tagDraft.length >= 20 ? 'disabled' : ''}>+ Add tag</button>
+      <span class="tag-status" role="status">${escapeHtml(status)}</span>
+      <button type="button" class="btn-primary btn-sm" id="tag-save">Save tags</button>
+    </div>`;
+  box.querySelectorAll('.tag-rows li').forEach(row => {
+    const tag = tagDraft[+row.dataset.i];
+    row.querySelector('.tag-name').oninput = e => { tag.name = e.target.value; row.querySelector('.tag-badge').textContent = tag.name || 'Preview'; };
+    row.querySelector('.tag-swatch').onclick = () => { tagDraft.forEach(t => { if (t !== tag) t.picking = false; }); tag.picking = !tag.picking; renderTagEditor(); };
+    row.querySelectorAll('.tag-palette [data-color]').forEach(b => b.onclick = () => { tag.color = b.dataset.color; tag.picking = false; renderTagEditor(); });
+    row.querySelector('.tag-move').onclick = () => { const i = +row.dataset.i; [tagDraft[i - 1], tagDraft[i]] = [tagDraft[i], tagDraft[i - 1]]; renderTagEditor(); };
+    row.querySelector('.tag-remove').onclick = () => { tagDraft.splice(+row.dataset.i, 1); renderTagEditor(); };
+  });
+  $('tag-add').onclick = () => {
+    const used = new Set(tagDraft.map(t => t.color));
+    tagDraft.push({ name: '', color: palette.find(c => !used.has(c)) || palette[0], open_jobs: 0 });
+    renderTagEditor();
+    box.querySelector('.tag-rows li:last-child .tag-name').focus();
+  };
+  $('tag-save').onclick = async () => {
+    const button = $('tag-save');
+    button.disabled = true;
+    try {
+      const saved = await api('/api/job-tags', { method: 'PUT', body: JSON.stringify({ tags: tagDraft.map(({ name, color, from }) => ({ name, color, from })) }) });
+      state.jobTags = saved.tags;
+      tagDraft = saved.tags.map(tag => ({ ...tag, from: tag.name }));
+      paintTagMenus();
+      renderTagEditor('Saved.');
+      refreshData().catch(() => {});
+    } catch (err) {
+      renderTagEditor(err.message);
+      box.querySelector('.tag-status').classList.add('text-danger');
+    }
+  };
+}
+
 function openSettings() {
   deskAlerts.bind($('set-sound'));
+  tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name }));
+  renderTagEditor();
   $('settings-modal').classList.remove('hidden');
   $('settings-close').focus();
 }
@@ -2350,7 +2458,7 @@ if (dzEl) {
 $('tpl-clear-canvas')?.addEventListener('click', () => {
   state.canvasStages = [];
   $('tpl-name').value = $('tpl-title').value = '';
-  $('tpl-priority').value='Standard';
+  $('tpl-priority').value=defaultTag();
   $('tpl-desc').value = '';
   renderWorkflowBuilder();
 });
@@ -2374,7 +2482,7 @@ $('tpl-save-btn')?.addEventListener('click', async () => {
   });
   msg.textContent = `Saved template "${name}"!`;
   $('tpl-name').value = $('tpl-title').value = '';
-  $('tpl-priority').value='Standard';
+  $('tpl-priority').value=defaultTag();
   $('tpl-desc').value = '';
   await refreshData();
 });
@@ -2461,14 +2569,14 @@ function applyDefaults() {
   const next={
     title:tpl?.ticket_title||tpl?.name||(selectedDrop?selectedDrop.custodian_label+' · '+selectedDrop.drop_intent:''),
     desc:[tpl?.description,steps].filter(Boolean).join('\n\n')||(selectedDrop?'Process the selected Drop using its intake specifications.':''),
-    priority:tpl?.priority||selectedDrop?.urgency||'Standard',
+    priority:tpl?.priority||(findTag(selectedDrop?.urgency)?.name)||defaultTag(),
     due:selectedDrop?.deadline_date||''
   };
   for(const [key,value] of Object.entries(next)){
     const field=$('nt-'+key);
-    if(!field.value || field.value===(defaults[key]??(key==='priority'?'Standard':''))) {
+    if(!field.value || field.value===(defaults[key]??(key==='priority'?defaultTag():''))) {
       field.value=value;
-      if(key==='priority'&&!field.value) field.value='Standard';
+      if(key==='priority'&&!field.value) field.value=defaultTag();
       defaults[key]=field.value;
     }
   }
