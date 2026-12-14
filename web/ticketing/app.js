@@ -337,7 +337,7 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
     $('jt-settings').classList.toggle('hidden', !isDeskAdmin());
     $('jl-settings').classList.toggle('hidden', !isDeskAdmin());
     $('rl-settings').classList.toggle('hidden', !isDeskAdmin());
-    if (isDeskAdmin()) loadRoles();
+    if (isDeskAdmin()) { loadCharts(); loadRoles(); }
     if (isDeskAdmin()) { labelDraft = jobLabels().map(l => ({ ...l, from: l.name })); renderLabelEditor(); }
     if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
@@ -3410,24 +3410,162 @@ function fillRoleChoices(roles) {
   const list = $('staff-roles');
   if (list && roles.length) list.innerHTML = roles.map(r => `<option value="${escapeHtml(r.name)}"></option>`).join('');
 }
+// ---- Several org charts: the one in use, drafts built beside it, and archived ones.
+let roleChart = { id: 'live', status: 'live', name: '' }, roleChartSaved = '';
+let chartList = { live: { name: '', since: '', roles: 0 }, charts: [] };
+const chartUi = { creating: false, activating: null, note: '', bad: false };
+const roleReadOnly = () => roleChart.status === 'archived';
+const roleLocked = (r) => roleChart.status === 'live' && r.people.length > 0;
+const chartDate = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+async function loadCharts() {
+  try { const got = await api('/api/org-charts'); if (!got?.live) return; chartList = got; } catch (err) { return; }
+  if (roleChart.id !== 'live' && !chartList.charts.some(c => String(c.id) === String(roleChart.id))) { await selectChart('live'); return; }
+  renderChartBar();
+}
+async function selectChart(id) {
+  chartUi.creating = false; chartUi.activating = null; chartUi.note = ''; chartUi.bad = false;
+  const c = id === 'live' ? null : chartList.charts.find(x => String(x.id) === String(id));
+  roleChart = c ? { id: c.id, status: c.status, name: c.name } : { id: 'live', status: 'live', name: chartList.live.name };
+  await loadRoles();
+}
 async function loadRoles() {
+  const live = roleChart.id === 'live';
   try {
-    const data = await api('/api/roles');
+    const data = await api(live ? '/api/roles' : `/api/org-charts/${roleChart.id}`);
+    if (!live) { roleChart = { id: data.chart.id, status: data.chart.status, name: data.chart.name }; roleChartSaved = data.chart.name; }
     state.roles = data.roles;
     state.roleCatalog = data.catalog || state.roleCatalog || [];
-    state.abilities = data.mine || state.abilities || [];
+    if (live) { state.abilities = data.mine || state.abilities || []; fillRoleChoices(data.roles); }
     roleDraft = data.roles.map(r => ({ ...r, saved: true }));
-    fillRoleChoices(data.roles);
-  } catch (err) { state.roles = []; roleDraft = []; }
+  } catch (err) {
+    if (!live) { await selectChart('live'); return; }
+    state.roles = []; roleDraft = [];
+  }
   renderRoles();
+  renderChartBar();
 }
+function chartOptions(selected) {
+  const opt = (v, t) => `<option value="${escapeHtml(String(v))}" ${String(selected) === String(v) ? 'selected' : ''}>${escapeHtml(t)}</option>`;
+  return opt('live', `In use: ${chartList.live.name}`) + chartList.charts.map(c => opt(c.id, `${c.status === 'draft' ? 'Draft' : 'Archived'}: ${c.name}`)).join('');
+}
+function activationPanel() {
+  const act = chartUi.activating;
+  if (!act) return '';
+  const rep = act.report;
+  if (!rep) return '<div class="rl-activate" role="status"><p>Checking what would change...</p></div>';
+  const label = (k) => (state.roleCatalog || []).find(x => x.key === k)?.label || k;
+  const roleOpts = (chosen) => roleDraft.filter(r => r.name.trim()).map(r => `<option value="${escapeHtml(r.name)}" ${chosen === r.name ? 'selected' : ''}>${escapeHtml(r.name)}</option>`).join('');
+  const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+  const moves = [...act.titles].map(([title, n]) => `<li><span><b>${escapeHtml(title)}</b><small>${people(n)} hold this title today</small></span>
+      <label>Move them to <select data-chart-move="${escapeHtml(title)}"><option value="">Choose a role...</option>${roleOpts(act.moves[title])}</select></label></li>`).join('');
+  const changes = rep.changes.map(c => `<li><b>${escapeHtml(plainName(c.name))}</b><span>${escapeHtml(c.from)}${c.from === c.to ? '' : ' &rarr; ' + escapeHtml(c.to)}</span>
+      ${c.lost.length ? `<em class="rl-lose">Loses: ${c.lost.map(k => escapeHtml(label(k))).join(', ')}</em>` : ''}${c.gained.length ? `<em class="rl-gain">Gains: ${c.gained.map(k => escapeHtml(label(k))).join(', ')}</em>` : ''}</li>`).join('');
+  return `<div class="rl-activate">
+    <h4>Make "${escapeHtml(roleChart.name)}" the chart in use?</h4>
+    <p>It has ${rep.roles} ${rep.roles === 1 ? 'role' : 'roles'}. The chart in use now (${escapeHtml(chartList.live.name)}) is kept as an archived chart, so you can copy it back later.</p>
+    ${moves ? `<p class="rl-step"><b>Where do these people go?</b> Their titles are not on the new chart.</p><ul class="rl-moves">${moves}</ul>` : ''}
+    ${rep.ready ? (changes ? `<p class="rl-step"><b>${people(rep.changes.length)} change role or access:</b></p><ul class="rl-changes">${changes}</ul>` : '<p class="rl-step">Nobody changes role or loses access.</p>') : ''}
+    <div class="tag-actions"><button type="button" class="btn-primary btn-sm" data-chart-confirm ${rep.ready ? '' : 'disabled'}>Make it the chart in use</button>
+      <button type="button" class="btn-secondary btn-sm" data-chart-stop>Cancel</button></div>
+  </div>`;
+}
+function renderChartBar() {
+  const box = $('rl-charts');
+  if (!box) return;
+  const cur = roleChart, drafts = chartList.charts.some(c => c.status === 'draft');
+  const copies = chartList.charts.map(c => `<option value="${c.id}">Copy of: ${escapeHtml(c.name)}</option>`).join('');
+  const create = chartUi.creating ? `<form class="rl-new" data-chart-create>
+      <label>Name <input type="text" id="rl-new-name" maxlength="60" placeholder="e.g. 2027 structure" required /></label>
+      <label>Start from <select id="rl-new-from"><option value="live">A copy of the chart in use</option><option value="blank">Scratch (empty)</option>${copies}</select></label>
+      <button type="submit" class="btn-primary btn-sm">Create draft</button><button type="button" class="btn-secondary btn-sm" data-chart-cancel>Cancel</button></form>` : '';
+  let banner = '';
+  if (cur.status === 'live') banner = `<p class="rl-banner">This chart is in use, so changes here apply to everyone right away. To work on a new structure without touching it, ${drafts ? 'open a draft or ' : ''}start a new chart.</p>`;
+  else if (cur.status === 'draft') banner = `<div class="rl-banner rl-draft"><span class="rl-pill">Draft</span>
+      <label class="rl-name">Name <input type="text" id="rl-chart-name" maxlength="60" value="${escapeHtml(cur.name)}" /></label>
+      <span class="rl-hint">Not in use yet: nothing here changes anyone's access until you make it the chart in use.</span>
+      <button type="button" class="btn-primary btn-sm" data-chart-activate ${chartUi.activating ? 'disabled' : ''}>Make it the chart in use</button>
+      <button type="button" class="btn-secondary btn-sm" data-chart-delete>Delete draft</button></div>`;
+  else banner = `<div class="rl-banner rl-archived"><span class="rl-pill">Archived</span><span class="rl-hint">Kept from ${escapeHtml(chartDate(chartList.charts.find(c => String(c.id) === String(cur.id))?.archived_at))}. It cannot be changed.</span>
+      <button type="button" class="btn-secondary btn-sm" data-chart-copy>Copy to a new draft</button><button type="button" class="btn-secondary btn-sm" data-chart-delete>Delete</button></div>`;
+  box.innerHTML = `<div class="rl-chartrow"><label class="rl-pick">Org chart <select id="rl-chart-pick">${chartOptions(cur.id)}</select></label>
+      <button type="button" class="btn-secondary btn-sm" data-chart-new ${chartUi.creating ? 'disabled' : ''}>+ New chart</button></div>
+    ${create}${banner}${activationPanel()}
+    ${chartUi.note ? `<p class="tag-status${chartUi.bad ? ' text-danger' : ''}" role="status">${escapeHtml(chartUi.note)}</p>` : ''}`;
+}
+async function previewActivation() {
+  const act = chartUi.activating;
+  try {
+    const rep = await api(`/api/org-charts/${roleChart.id}/activate`, { method: 'POST', body: JSON.stringify({ moves: act.moves, dry_run: true }) });
+    rep.missing.forEach(m => act.titles.set(m.title, m.people));
+    act.report = rep;
+  } catch (err) { chartUi.activating = null; chartUi.note = err.message; chartUi.bad = true; }
+  renderChartBar();
+}
+(function wireChartBar() {
+  const box = $('rl-charts');
+  if (!box) return;
+  const flash = (msg, bad = false) => { chartUi.note = msg; chartUi.bad = bad; renderChartBar(); };
+  box.addEventListener('change', (e) => {
+    if (e.target.id === 'rl-chart-pick') selectChart(e.target.value);
+    else if (e.target.matches('[data-chart-move]') && chartUi.activating) {
+      const act = chartUi.activating, title = e.target.dataset.chartMove;
+      if (e.target.value) act.moves[title] = e.target.value; else delete act.moves[title];
+      act.report = null; previewActivation();
+    }
+  });
+  box.addEventListener('input', (e) => {
+    if (e.target.id !== 'rl-chart-name') return;
+    roleChart.name = e.target.value;
+    orgSyncDirty();
+  });
+  box.addEventListener('submit', async (e) => {
+    if (!e.target.matches('[data-chart-create]')) return;
+    e.preventDefault();
+    try {
+      const made = await api('/api/org-charts', { method: 'POST', body: JSON.stringify({ name: $('rl-new-name').value, from: $('rl-new-from').value }) });
+      chartList = made;
+      await selectChart(made.id);
+      flash('Draft created. Nothing in it affects anyone until you make it the chart in use.');
+    } catch (err) { flash(err.message, true); }
+  });
+  box.addEventListener('click', async (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.matches('[data-chart-new]')) { chartUi.creating = true; chartUi.note = ''; renderChartBar(); $('rl-new-name')?.focus(); }
+    else if (t.matches('[data-chart-cancel]')) { chartUi.creating = false; renderChartBar(); }
+    else if (t.matches('[data-chart-stop]')) { chartUi.activating = null; renderChartBar(); }
+    else if (t.matches('[data-chart-activate]')) {
+      if (roleDirty()) { flash('Save your changes to this draft first, then make it the chart in use.', true); return; }
+      chartUi.note = ''; chartUi.activating = { moves: {}, titles: new Map(), report: null };
+      renderChartBar(); previewActivation();
+    } else if (t.matches('[data-chart-confirm]')) {
+      const name = roleChart.name;
+      try {
+        chartList = await api(`/api/org-charts/${roleChart.id}/activate`, { method: 'POST', body: JSON.stringify({ moves: chartUi.activating.moves }) });
+        chartUi.activating = null;
+        await selectChart('live');
+        flash(`"${name}" is now the chart in use. The previous chart is kept under Archived.`);
+        loadAbilities();
+      } catch (err) { flash(err.message, true); }
+    } else if (t.matches('[data-chart-delete]')) {
+      if (!confirm(`Delete "${roleChart.name}"? This cannot be undone.`)) return;
+      try { chartList = await api(`/api/org-charts/${roleChart.id}`, { method: 'DELETE' }); await selectChart('live'); flash('Deleted.'); }
+      catch (err) { flash(err.message, true); }
+    } else if (t.matches('[data-chart-copy]')) {
+      try {
+        const made = await api('/api/org-charts', { method: 'POST', body: JSON.stringify({ name: `Copy of ${roleChart.name}`.slice(0, 60), from: String(roleChart.id) }) });
+        chartList = made; await selectChart(made.id); flash('Copied to a new draft you can change.');
+      } catch (err) { flash(err.message, true); }
+    }
+  });
+})();
 // ---- The org chart: draw it, drag roles onto their manager, click a role for details, and fit it to the screen.
 let orgZoom = 'fit', orgScale = 1, orgPicked = '', orgDrag = '', orgNote = '';
 const orgCollapsed = new Set();
 const orgByKey = (key) => roleDraft.find(r => roleKey(r.name) === key);
 function roleDirty() {
   const flat = (list) => JSON.stringify(list.filter(r => r.name.trim()).map(r => [r.name, r.reports_to || '', r.description || '', [...(r.abilities || [])].sort()]));
-  return flat(state.roles || []) !== flat(roleDraft);
+  return flat(state.roles || []) !== flat(roleDraft) || (roleChart.id !== 'live' && roleChart.name !== roleChartSaved);
 }
 function orgKids(list, name) { return list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(name)); }
 function orgCard(r, below = [], folded = false, count = 0) {
@@ -3449,7 +3587,7 @@ function orgPanel(list) {
   const r = list.find(o => roleKey(o.name) === orgPicked);
   if (!r) return '';
   const n = r.people.length;
-  const why = n ? `${n} ${n === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove this role';
+  const why = roleLocked(r) ? `${n} ${n === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove this role';
   return `<aside class="org-panel" aria-label="${escapeHtml(r.name)} details">
     <div class="org-panel-head"><strong>${escapeHtml(r.name)}</strong><button type="button" class="x-close" data-org-close aria-label="Close details">&times;</button></div>
     <label class="org-field"><span>Reports to</span><select data-org-parent>${roleParentOptions(r)}</select></label>
@@ -3457,7 +3595,7 @@ function orgPanel(list) {
     <div class="org-field"><span>What it can do</span><div class="role-ability-grid">${abilityBoxes(r, 'data-org-ability')}</div></div>
     <div class="org-field"><span>People (${n})</span>${n ? `<ul class="org-roster">${r.people.map(p => `<li><i>${escapeHtml(initialsOfName(p.name))}</i><div><b>${escapeHtml(plainName(p.name))}</b><small>${escapeHtml(p.email)}</small></div></li>`).join('')}</ul>` : '<p class="settings-hint">Nobody holds this role yet.</p>'}</div>
     <form class="org-add" data-org-add><input type="text" maxlength="40" placeholder="New role under ${escapeHtml(r.name)}" aria-label="New role title" /><button type="submit" class="btn-secondary btn-sm">Add</button></form>
-    <button type="button" class="btn-secondary btn-sm org-remove" data-org-remove ${n ? 'disabled' : ''} title="${escapeHtml(why)}">Remove role</button>
+    <button type="button" class="btn-secondary btn-sm org-remove" data-org-remove ${roleLocked(r) ? 'disabled' : ''} title="${escapeHtml(why)}">Remove role</button>
   </aside>`;
 }
 // Scale the chart so all of it shows at once, or to the size the person chose. A phone gets an indented list instead.
@@ -3542,13 +3680,17 @@ function renderOrgChart() {
 }
 async function saveRoles() {
   try {
-    const saved = await api('/api/roles', { method: 'PUT', body: JSON.stringify({ roles: roleDraft.filter(r => r.name.trim()).map(({ name, reports_to, description, abilities }) => ({ name, reports_to, description, abilities: abilities || [] })) }) });
+    const live = roleChart.id === 'live';
+    const body = { roles: roleDraft.filter(r => r.name.trim()).map(({ name, reports_to, description, abilities }) => ({ name, reports_to, description, abilities: abilities || [] })) };
+    if (!live) body.name = roleChart.name;
+    const saved = await api(live ? '/api/roles' : `/api/org-charts/${roleChart.id}`, { method: 'PUT', body: JSON.stringify(body) });
     state.roles = saved.roles;
-    state.abilities = saved.mine || state.abilities;
+    if (live) { state.abilities = saved.mine || state.abilities; fillRoleChoices(saved.roles); }
+    else { roleChart.name = roleChartSaved = saved.chart.name; }
     roleDraft = saved.roles.map(r => ({ ...r, saved: true }));
-    fillRoleChoices(saved.roles);
     orgNote = 'Saved.';
     renderRoles('Saved.');
+    loadCharts();
   } catch (err) {
     orgNote = err.message;
     renderRoles(err.message);
@@ -3596,7 +3738,7 @@ function addRoleToDraft(parent, input) {
     if (t.closest('[data-org-close]')) { orgPicked = ''; renderRoles(); return; }
     if (t.closest('[data-org-remove]')) {
       const r = orgByKey(orgPicked);
-      if (r && !r.people.length) {
+      if (r && !roleLocked(r)) {
         roleDraft.forEach(o => { if (o.reports_to && roleKey(o.reports_to) === orgPicked) o.reports_to = r.reports_to; });
         roleDraft.splice(roleDraft.indexOf(r), 1); orgPicked = ''; renderRoles();
       }
@@ -3689,30 +3831,32 @@ function renderRoles(status = '') {
   box.classList.toggle('hidden', roleView !== 'list');
   $('org-chart').classList.toggle('hidden', roleView !== 'chart');
   renderOrgChart();
-  box.innerHTML = `<ul class="role-rows">${roleDraft.map((r, i) => {
+  $('org-chart').classList.toggle('org-readonly', roleReadOnly());
+  box.innerHTML = `<fieldset class="role-fs" ${roleReadOnly() ? 'disabled' : ''}><ul class="role-rows">${roleDraft.map((r, i) => {
     const people = r.people.length, options = roleParentOptions(r);
-    const why = people ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
+    const locked = roleLocked(r);
+    const why = locked ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
     return `<li data-i="${i}">
-      <div class="role-name">${r.saved && people
+      <div class="role-name">${r.saved && locked
         ? `<strong>${escapeHtml(r.name)}</strong>`
         : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
       <label class="role-field"><span>Reports to</span><select class="role-parent" aria-label="${escapeHtml(r.name || 'New role')} reports to">${options}</select></label>
       <input type="text" class="role-about" maxlength="120" value="${escapeHtml(r.description)}" placeholder="What this role does (optional)" aria-label="What ${escapeHtml(r.name || 'this role')} does" />
       <span class="role-count" title="People in this role">${people} ${people === 1 ? 'person' : 'people'}</span>
-      <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${people ? 'disabled' : ''}>&times;</button>
+      <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${locked ? 'disabled' : ''}>&times;</button>
       <details class="role-can" data-k="${escapeHtml(roleKey(r.name))}" ${roleCanOpen.has(roleKey(r.name)) ? 'open' : ''}>
         <summary>What this role can do <b>${abilitySummary(r)}</b></summary>
         <div class="role-ability-grid">${abilityBoxes(r, 'data-ability')}</div>
       </details>
     </li>`;
-  }).join('')}</ul>
-    <div class="tag-actions">
+  }).join('')}</ul></fieldset>
+    <div class="tag-actions" ${roleReadOnly() ? 'hidden' : ''}>
       <button type="button" class="btn-secondary btn-sm" id="role-add" ${roleDraft.length >= 60 ? 'disabled' : ''}>+ Add role</button>
       <button type="button" class="btn-primary btn-sm" id="role-save">Save roles</button>
       <span class="tag-status" role="status">${escapeHtml(status)}</span>
     </div>
     <p class="settings-hint" data-role-gaps ${abilityGapNote() ? '' : 'hidden'}>${escapeHtml(abilityGapNote())}</p>
-    <p class="settings-hint">Roles are job titles. Tick what each one is allowed to do in Desk; administrators can always do everything. A role with people in it cannot be renamed or removed: move them to another role first.</p>`;
+    <p class="settings-hint">${roleReadOnly() ? 'This chart is archived, so it cannot be changed. Copy it to a new draft to work from it.' : (roleChart.status === 'draft' ? 'This is a draft, so you can rename or remove any role. People are moved to a role on this chart when you make it the chart in use.' : 'Roles are job titles. Tick what each one is allowed to do in Desk; administrators can always do everything. A role with people in it cannot be renamed or removed: move them to another role first.')}</p>`;
   box.querySelectorAll('.role-rows li').forEach(row => {
     const index = +row.dataset.i, role = roleDraft[index], title = row.querySelector('.role-title');
     if (title) {

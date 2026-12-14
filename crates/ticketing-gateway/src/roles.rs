@@ -36,10 +36,10 @@ fn legacy(name: &str) -> &'static [&'static str] {
     }
 }
 
-fn csv(list: &[&str]) -> String {
+pub(super) fn csv(list: &[&str]) -> String {
     list.join(",")
 }
-fn parse(csv: &str) -> Vec<String> {
+pub(super) fn parse(csv: &str) -> Vec<String> {
     ABILITIES.iter().filter(|(k, _, _)| csv.split(',').any(|c| c.trim() == *k)).map(|(k, _, _)| (*k).to_string()).collect()
 }
 
@@ -120,17 +120,23 @@ fn adopt(db: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-type Res<T> = std::result::Result<T, Response>;
-fn fail(e: rusqlite::Error) -> Response {
+pub(super) type Res<T> = std::result::Result<T, Response>;
+pub(super) fn fail(e: rusqlite::Error) -> Response {
     tracing::error!("Roles: {e}");
     json_error(StatusCode::INTERNAL_SERVER_ERROR, "Unable to save roles.")
 }
 
+/// The chart in use, as JSON.
 fn load(db: &Connection) -> rusqlite::Result<Vec<serde_json::Value>> {
     let rows: Vec<(String, String, String, String)> = db
         .prepare("SELECT name,reports_to,description,COALESCE(abilities,'') FROM staff_roles ORDER BY position")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<std::result::Result<_, _>>()?;
+    describe(db, rows)
+}
+
+/// Roles as JSON for the page, with the staff who hold each title today. Works for any chart's rows.
+pub(super) fn describe(db: &Connection, rows: Vec<(String, String, String, String)>) -> rusqlite::Result<Vec<serde_json::Value>> {
     let mut people = db.prepare("SELECT email,display_name FROM staff_users WHERE role=?1 COLLATE NOCASE ORDER BY display_name COLLATE NOCASE")?;
     rows.into_iter()
         .map(|(name, parent, about, can)| {
@@ -142,8 +148,6 @@ fn load(db: &Connection) -> rusqlite::Result<Vec<serde_json::Value>> {
         .collect()
 }
 
-/// `mine` is what the signed-in person can do right now (everything, for an administrator), so the
-/// page can show or hide the matching buttons.
 fn payload(db: &Connection, access: &WorkflowAccess) -> Res<Response> {
     adopt(db).map_err(fail)?;
     let catalog: Vec<serde_json::Value> = ABILITIES.iter().map(|(k, l, h)| json!({"key": k, "label": l, "hint": h})).collect();
@@ -174,11 +178,11 @@ pub(super) struct SaveRoles {
 }
 
 #[derive(Debug, PartialEq)]
-struct Role {
-    name: String,
-    reports_to: String,
-    description: String,
-    abilities: Option<Vec<String>>,
+pub(super) struct Role {
+    pub(super) name: String,
+    pub(super) reports_to: String,
+    pub(super) description: String,
+    pub(super) abilities: Option<Vec<String>>,
 }
 
 fn clean(s: &str) -> String {
@@ -186,7 +190,7 @@ fn clean(s: &str) -> String {
 }
 
 /// Cleans the names and checks that the chart is a tree: every manager exists, nobody reports to themselves, and there are no loops.
-fn validate(input: Vec<RoleInput>) -> std::result::Result<Vec<Role>, String> {
+pub(super) fn validate(input: Vec<RoleInput>) -> std::result::Result<Vec<Role>, String> {
     if input.is_empty() || input.len() > MAX_ROLES {
         return Err(format!("Keep between 1 and {MAX_ROLES} roles."));
     }

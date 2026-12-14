@@ -32,6 +32,7 @@ mod attachments;
 mod job_tags;
 mod job_labels;
 mod roles;
+mod org_charts;
 mod storage;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
@@ -746,6 +747,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
     job_tags::init(&conn)?;
     job_labels::init(&conn)?;
     roles::init(&conn)?;
+    org_charts::init(&conn)?;
 
     {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -890,6 +892,9 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/job-tags", get(job_tags::list).put(job_tags::save))
         .route("/api/job-labels", get(job_labels::list).put(job_labels::save))
         .route("/api/roles", get(roles::list).put(roles::save))
+        .route("/api/org-charts", get(org_charts::list).post(org_charts::create))
+        .route("/api/org-charts/:id", get(org_charts::get).put(org_charts::save).delete(org_charts::remove))
+        .route("/api/org-charts/:id/activate", post(org_charts::activate))
         .route("/api/admin/storage", get(storage::report))
         .route(
             "/api/tickets/:ticket_id/attachments",
@@ -1262,7 +1267,9 @@ impl WorkflowAccess {
     fn load(conn: &Connection, claims: &Claims) -> Self {
         let role = conn.query_row("SELECT role FROM staff_users WHERE email = ?1",
             [&claims.email], |r| r.get::<_, String>(0)).unwrap_or_default();
-        let active = role == claims.role && has_current_scope(conn, claims, Scope::TicketsWrite);
+        // The title is read from the database on every request, so a person moved to another role has that
+        // role's abilities at once, without signing in again.
+        let active = has_current_scope(conn, claims, Scope::TicketsWrite);
         Self {
             admin: active && has_current_scope(conn, claims, Scope::AdminAll),
             abilities: if active { roles::abilities_for(conn, &role) } else { Vec::new() },
