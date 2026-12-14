@@ -1537,86 +1537,396 @@ function renderSows() {
     .join('');
 }
 
+const OPS_PRESETS = {
+  executive: { kpis: true, pulse: true, charts: true, employees: false, profit: true, audit: false },
+  throughput: { kpis: true, pulse: true, charts: true, employees: true, profit: false, audit: true },
+  revenue: { kpis: true, pulse: false, charts: true, employees: false, profit: true, audit: false },
+  audit: { kpis: true, pulse: true, charts: true, employees: true, profit: true, audit: true },
+};
+const OPS_VIEWS_KEY = 'tracer_desk_ops_views_v1';
+const opsBuilderState = {
+  preset: 'executive',
+  windowDays: '7',
+  matter: '',
+  category: '',
+  employee: '',
+  title: '',
+  audience: '',
+  sections: { ...OPS_PRESETS.executive },
+};
+
+function loadSavedOpsViews() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(OPS_VIEWS_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOpsViewsList(list) {
+  try { localStorage.setItem(OPS_VIEWS_KEY, JSON.stringify(list.slice(0, 20))); } catch {}
+}
+
+function populateOpsSavedViewsSelect(selectedId = '') {
+  const sel = $('ops-saved-views');
+  if (!sel) return;
+  const views = loadSavedOpsViews();
+  sel.innerHTML = `<option value="">Select a saved view…</option>${views
+    .map((v) => `<option value="${escapeHtml(v.id)}"${v.id === selectedId ? ' selected' : ''}>${escapeHtml(v.name)}</option>`)
+    .join('')}`;
+  $('ops-delete-view-btn')?.classList.toggle('hidden', !sel.value);
+}
+
+function syncOpsBuilderControls() {
+  document.querySelectorAll('.ops-preset-btn').forEach((btn) => {
+    btn.setAttribute('aria-selected', String(btn.dataset.opsPreset === opsBuilderState.preset));
+  });
+  if ($('ops-filter-window')) $('ops-filter-window').value = opsBuilderState.windowDays;
+  if ($('ops-filter-matter')) $('ops-filter-matter').value = opsBuilderState.matter;
+  if ($('ops-filter-category')) $('ops-filter-category').value = opsBuilderState.category;
+  if ($('ops-filter-employee')) $('ops-filter-employee').value = opsBuilderState.employee;
+  if ($('ops-custom-title')) $('ops-custom-title').value = opsBuilderState.title;
+  if ($('ops-custom-audience')) $('ops-custom-audience').value = opsBuilderState.audience;
+  document.querySelectorAll('#ops-section-chips input[data-ops-sec]').forEach((cb) => {
+    const key = cb.dataset.opsSec;
+    cb.checked = !!opsBuilderState.sections[key];
+    const secEl = $(`ops-sec-${key}`);
+    if (secEl) secEl.classList.toggle('hidden', !opsBuilderState.sections[key]);
+  });
+  const titleEl = $('ops-live-title');
+  const subEl = $('ops-live-subtitle');
+  if (titleEl) titleEl.textContent = opsBuilderState.title.trim() || 'Operations & Executive Report';
+  if (subEl) {
+    subEl.textContent = opsBuilderState.audience.trim()
+      ? `Prepared for ${opsBuilderState.audience.trim()} · Live team throughput, QA sign-offs, and SOW revenue.`
+      : 'Review recorded team activity, QA throughput, and SOW-backed revenue.';
+  }
+}
+
+function getOpsFilteredContext() {
+  const rep = state.opsReport || {};
+  const days = opsBuilderState.windowDays === 'all' ? null : Number(opsBuilderState.windowDays || 7);
+  const cutoffMs = days ? Date.now() - days * 86400000 : 0;
+  const matterCode = opsBuilderState.matter;
+  const category = opsBuilderState.category;
+  const employee = opsBuilderState.employee;
+
+  const inWindow = (ts) => {
+    if (!cutoffMs || !ts) return true;
+    const ms = Date.parse(ts);
+    return Number.isNaN(ms) ? true : ms >= cutoffMs;
+  };
+
+  const tickets = (state.tickets || []).filter((t) => {
+    if (matterCode && String(t.matter_code || '') !== matterCode) return false;
+    if (category && String(t.category || '') !== category) return false;
+    if (employee && String(t.assignee_email || '').toLowerCase() !== employee.toLowerCase()) return false;
+    if (cutoffMs && !inWindow(t.created_at || t.updated_at)) return false;
+    return true;
+  });
+
+  const matters = (rep.matter_profitability || []).filter((m) => {
+    if (matterCode && String(m.matter_code || '') !== matterCode) return false;
+    return true;
+  });
+
+  const employees = (rep.employee_daily_stats || []).filter((e) => {
+    if (employee && String(e.actor_email || '').toLowerCase() !== employee.toLowerCase()) return false;
+    return true;
+  });
+
+  const activity = (rep.recent_activity || []).filter((a) => {
+    if (a.action_type?.startsWith('IT_')) return false;
+    if (matterCode && String(a.matter_code || '') !== matterCode) return false;
+    if (employee && String(a.actor_email || '').toLowerCase() !== employee.toLowerCase() && String(a.actor_name || '').toLowerCase() !== employee.toLowerCase()) return false;
+    if (cutoffMs && !inWindow(a.created_at)) return false;
+    return true;
+  });
+
+  const isFiltered = !!(matterCode || category || employee || opsBuilderState.windowDays !== 'all');
+  const k = rep.company_kpis || {};
+  const estIngest = matterCode ? matters.reduce((s, m) => s + Number(m.ingestion_revenue || 0), 0) : Number(k.estimated_ingestion_revenue || 0);
+  const estHost = matterCode ? matters.reduce((s, m) => s + Number(m.hosting_revenue || 0), 0) : Number(k.estimated_hosting_revenue || 0);
+  const estConv = matterCode ? matters.reduce((s, m) => s + Number(m.conversion_revenue || 0), 0) : Number(k.estimated_conversion_revenue || 0);
+  const estProd = matterCode ? matters.reduce((s, m) => s + Number(m.production_revenue || 0), 0) : Number(k.estimated_production_revenue || 0);
+  const totalRev = matterCode ? matters.reduce((s, m) => s + Number(m.total_revenue || 0), 0) : Number(k.total_estimated_revenue || 0);
+  const totalPages = matterCode ? matters.reduce((s, m) => s + Number(m.pages_scanned || 0), 0) : Number(k.total_pages_scanned || 0);
+  const totalTickets = isFiltered ? tickets.length : Number(k.total_tickets ?? tickets.length);
+  const closedTickets = isFiltered ? tickets.filter((t) => t.status === 'Closed').length : Number(k.closed_tickets ?? 0);
+
+  return {
+    rep,
+    days,
+    tickets,
+    matters,
+    employees,
+    activity,
+    kpis: {
+      totalRev,
+      estIngest,
+      estHost,
+      estConv,
+      estProd,
+      totalPages,
+      totalTickets,
+      closedTickets,
+      qaSigned: Number(k.qa_signed_tickets || 0),
+      coordSigned: Number(k.coord_signed_tickets || 0),
+      activeSows: matterCode ? matters.filter((m) => m.sow_id).length : Number(k.active_sows || 0),
+    },
+  };
+}
+
+let opsBuilderWired = false;
+function wireOpsBuilder() {
+  if (opsBuilderWired || !$('ops-builder')) return;
+  opsBuilderWired = true;
+  populateOpsSavedViewsSelect();
+
+  document.querySelectorAll('.ops-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.opsPreset;
+      if (!OPS_PRESETS[p]) return;
+      opsBuilderState.preset = p;
+      opsBuilderState.sections = { ...OPS_PRESETS[p] };
+      syncOpsBuilderControls();
+      renderOperationsReport();
+    });
+  });
+
+  $('ops-customize-toggle')?.addEventListener('click', () => {
+    const drawer = $('ops-builder-drawer');
+    if (!drawer) return;
+    const willOpen = drawer.classList.contains('hidden');
+    drawer.classList.toggle('hidden', !willOpen);
+    $('ops-customize-toggle').setAttribute('aria-expanded', String(willOpen));
+  });
+
+  $('ops-filter-window')?.addEventListener('change', (e) => { opsBuilderState.windowDays = e.target.value; renderOperationsReport(); });
+  $('ops-filter-matter')?.addEventListener('change', (e) => { opsBuilderState.matter = e.target.value; renderOperationsReport(); });
+  $('ops-filter-category')?.addEventListener('change', (e) => { opsBuilderState.category = e.target.value; renderOperationsReport(); });
+  $('ops-filter-employee')?.addEventListener('change', (e) => { opsBuilderState.employee = e.target.value; renderOperationsReport(); });
+  $('ops-custom-title')?.addEventListener('input', (e) => { opsBuilderState.title = e.target.value; syncOpsBuilderControls(); });
+  $('ops-custom-audience')?.addEventListener('input', (e) => { opsBuilderState.audience = e.target.value; syncOpsBuilderControls(); });
+
+  document.querySelectorAll('#ops-section-chips input[data-ops-sec]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      opsBuilderState.sections[cb.dataset.opsSec] = cb.checked;
+      opsBuilderState.preset = 'custom';
+      syncOpsBuilderControls();
+    });
+  });
+
+  $('ops-save-view-btn')?.addEventListener('click', () => {
+    const views = loadSavedOpsViews();
+    const label = opsBuilderState.title.trim() || `${opsBuilderState.matter ? '#' + opsBuilderState.matter : 'All Matters'} (${opsBuilderState.windowDays === 'all' ? 'All Time' : opsBuilderState.windowDays + 'd'})`;
+    const id = 'v_' + Date.now();
+    views.unshift({
+      id,
+      name: label,
+      state: {
+        preset: opsBuilderState.preset,
+        windowDays: opsBuilderState.windowDays,
+        matter: opsBuilderState.matter,
+        category: opsBuilderState.category,
+        employee: opsBuilderState.employee,
+        title: opsBuilderState.title,
+        audience: opsBuilderState.audience,
+        sections: { ...opsBuilderState.sections },
+      },
+    });
+    saveOpsViewsList(views);
+    populateOpsSavedViewsSelect(id);
+  });
+
+  $('ops-saved-views')?.addEventListener('change', (e) => {
+    const id = e.target.value;
+    $('ops-delete-view-btn')?.classList.toggle('hidden', !id);
+    if (!id) return;
+    const found = loadSavedOpsViews().find((v) => v.id === id);
+    if (!found) return;
+    Object.assign(opsBuilderState, found.state, { sections: { ...found.state.sections } });
+    syncOpsBuilderControls();
+    renderOperationsReport();
+  });
+
+  $('ops-delete-view-btn')?.addEventListener('click', () => {
+    const sel = $('ops-saved-views');
+    if (!sel?.value) return;
+    const next = loadSavedOpsViews().filter((v) => v.id !== sel.value);
+    saveOpsViewsList(next);
+    populateOpsSavedViewsSelect('');
+  });
+
+  $('export-pm-csv')?.addEventListener('click', () => {
+    const ctx = getOpsFilteredContext();
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['Job ID', 'Matter', 'Category', 'Priority', 'Status', 'Assignee', 'Title', 'Created (UTC)'],
+      ...ctx.tickets.map((t) => [
+        formatJobId(t.ticket_id),
+        t.matter_code ? '#' + t.matter_code : '',
+        t.category || '',
+        t.priority || 'Standard',
+        t.status || '',
+        t.assignee_email || 'Unassigned',
+        t.title || '',
+        t.created_at || '',
+      ]),
+    ];
+    const csv = rows.map((r) => r.map(esc).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tracer-ops-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+}
+
 function renderOperationsReport() {
-  renderOpsWeeklyChanges();
+  wireOpsBuilder();
   const rep = state.opsReport;
   if (!rep || !$('ops-kpis')) return;
-  const k = rep.company_kpis;
+
+  // Populate dynamic Matter & Employee filter dropdowns while preserving selection
+  const matterSel = $('ops-filter-matter');
+  if (matterSel) {
+    const curM = opsBuilderState.matter;
+    const opts = (rep.matter_profitability || []).map(
+      (m) => `<option value="${escapeHtml(m.matter_code)}"${String(m.matter_code) === curM ? ' selected' : ''}>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</option>`
+    );
+    matterSel.innerHTML = `<option value="">All active matters</option>${opts.join('')}`;
+  }
+  const empSel = $('ops-filter-employee');
+  if (empSel) {
+    const curE = opsBuilderState.employee;
+    const opts = (rep.employee_daily_stats || []).map(
+      (e) => `<option value="${escapeHtml(e.actor_email)}"${String(e.actor_email).toLowerCase() === curE.toLowerCase() ? ' selected' : ''}>${escapeHtml(e.actor_name)} (${escapeHtml(e.actor_role)})</option>`
+    );
+    empSel.innerHTML = `<option value="">All team members</option>${opts.join('')}`;
+  }
+
+  syncOpsBuilderControls();
+  const ctx = getOpsFilteredContext();
+  const k = ctx.kpis;
+  const compPct = k.totalTickets ? Math.round((k.closedTickets / k.totalTickets) * 100) : 0;
+
+  if ($('ops-filter-summary')) {
+    const parts = [
+      opsBuilderState.matter ? `Matter #${opsBuilderState.matter}` : 'All Matters',
+      opsBuilderState.windowDays === 'all' ? 'All Time' : `${opsBuilderState.windowDays}-Day Window`,
+    ];
+    if (opsBuilderState.category) parts.push(opsBuilderState.category);
+    if (opsBuilderState.employee) parts.push(opsBuilderState.employee);
+    $('ops-filter-summary').textContent = parts.join(' · ');
+  }
+
+  renderOpsWeeklyChanges(ctx);
+
   $('ops-kpis').innerHTML = `
-    <div class="billing-kpi"><div class="billing-kpi-val">$${Number(k.total_estimated_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="billing-kpi-lbl">Est. Billable Revenue (SOW-Backed)</div></div>
-    <div class="billing-kpi"><div class="billing-kpi-val">${k.closed_tickets} / ${k.total_tickets}</div><div class="billing-kpi-lbl">Tickets Completed / Total</div></div>
-    <div class="billing-kpi"><div class="billing-kpi-val">${k.qa_signed_tickets} QC · ${k.coord_signed_tickets} Closed</div><div class="billing-kpi-lbl">QC and closure completed</div></div>
-    <div class="billing-kpi"><div class="billing-kpi-val">${k.total_pages_scanned.toLocaleString()} pgs · ${k.active_sows} SOWs</div><div class="billing-kpi-lbl">Physical Scans &amp; Active SOWs</div></div>
+    <div class="ops-kpi-card">
+      <div class="ops-kpi-label">Est. Billable Revenue</div>
+      <div class="ops-kpi-val">$${Number(k.totalRev || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+      <div class="ops-kpi-sub">${k.activeSows} active SOW${k.activeSows === 1 ? '' : 's'} backed</div>
+    </div>
+    <div class="ops-kpi-card kpi-emerald">
+      <div class="ops-kpi-label">Completion Rate</div>
+      <div class="ops-kpi-val">${k.closedTickets} / ${k.totalTickets}</div>
+      <div class="ops-kpi-sub">${compPct}% jobs closed in scope</div>
+    </div>
+    <div class="ops-kpi-card kpi-amber">
+      <div class="ops-kpi-label">QA &amp; Closure Sign-Offs</div>
+      <div class="ops-kpi-val">${k.qaSigned} QC · ${k.coordSigned} Closed</div>
+      <div class="ops-kpi-sub">Verified workflow checkpoints</div>
+    </div>
+    <div class="ops-kpi-card kpi-slate">
+      <div class="ops-kpi-label">Physical Scan Volume</div>
+      <div class="ops-kpi-val">${k.totalPages.toLocaleString()} pgs</div>
+      <div class="ops-kpi-sub">${ctx.matters.length} tracked matter${ctx.matters.length === 1 ? '' : 's'}</div>
+    </div>
   `;
+
+  if ($('ops-rev-total-pill')) {
+    $('ops-rev-total-pill').textContent = `$${Number(k.totalRev || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  const totalActions = ctx.employees.reduce((s, e) => s + Number(e.total_actions || 0), 0);
+  if ($('ops-act-total-pill')) {
+    $('ops-act-total-pill').textContent = `${totalActions.toLocaleString()} action${totalActions === 1 ? '' : 's'}`;
+  }
 
   renderBarChart(
     'ops-revenue-chart',
     [
-      { label: 'Ingestion Processing', val: k.estimated_ingestion_revenue || 0 },
-      { label: 'Monthly Vault Hosting', val: k.estimated_hosting_revenue || 0 },
-      { label: 'Physical Scan / OCR Conversion', val: k.estimated_conversion_revenue || 0 },
-      { label: 'Production Deliverables', val: k.estimated_production_revenue || 0 },
+      { label: 'Ingestion Processing', val: k.estIngest },
+      { label: 'Monthly Vault Hosting', val: k.estHost },
+      { label: 'Physical Scan / OCR Conversion', val: k.estConv },
+      { label: 'Production Deliverables', val: k.estProd },
     ],
     (v) => `$${Number(v).toFixed(2)}`
   );
 
   renderBarChart(
     'ops-employee-chart',
-    (rep.employee_daily_stats || []).map((e) => ({ label: `${e.actor_name} (${e.actor_role})`, val: e.total_actions })),
+    ctx.employees.map((e) => ({ label: `${e.actor_name} (${e.actor_role})`, val: e.total_actions })),
     (v) => `${v} actions`
   );
 
-  $('ops-employees-tbody').innerHTML = (rep.employee_daily_stats || []).length
-    ? rep.employee_daily_stats
+  if ($('ops-emp-count')) $('ops-emp-count').textContent = `${ctx.employees.length} staff`;
+  $('ops-employees-tbody').innerHTML = ctx.employees.length
+    ? ctx.employees
         .map(
           (e) => `
           <tr>
-            <td><strong>${e.actor_name}</strong><div class="muted" style="font-size:11.5px;">${e.actor_email}</div></td>
-            <td>${e.actor_role}</td>
-            <td>${e.tickets_created}</td>
-            <td>${e.phases_signed}</td>
-            <td>${e.conversion_updates}</td>
-            <td>${e.receipts_processed}</td>
-            <td>${e.tickets_closed}</td>
+            <td><strong>${escapeHtml(e.actor_name)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(e.actor_email)}</div></td>
+            <td>${escapeHtml(e.actor_role)}</td>
+            <td class="num">${e.tickets_created}</td>
+            <td class="num">${e.phases_signed}</td>
+            <td class="num">${e.conversion_updates}</td>
+            <td class="num">${e.receipts_processed}</td>
+            <td class="num">${e.tickets_closed}</td>
             <td><code>${formatUtc(e.last_active_utc)}</code></td>
           </tr>`
         )
         .join('')
-    : `<tr><td colspan="8" class="muted">No employee activity recorded.</td></tr>`;
+    : `<tr><td colspan="8" class="muted">No employee activity matches the active filters.</td></tr>`;
 
-  $('ops-profit-tbody').innerHTML = (rep.matter_profitability || []).length
-    ? rep.matter_profitability
+  if ($('ops-profit-count')) $('ops-profit-count').textContent = `${ctx.matters.length} matter${ctx.matters.length === 1 ? '' : 's'}`;
+  $('ops-profit-tbody').innerHTML = ctx.matters.length
+    ? ctx.matters
         .map(
           (m) => `
           <tr>
             <td><strong>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</strong></td>
             <td>${escapeHtml(m.client)}</td>
-            <td><code>${m.sow_id}</code></td>
-            <td>${m.ticket_count}</td>
-            <td>${m.pages_scanned.toLocaleString()}</td>
-            <td>$${(m.ingestion_revenue + m.hosting_revenue).toFixed(2)}</td>
-            <td>$${(m.conversion_revenue + m.production_revenue).toFixed(2)}</td>
-            <td><strong>$${m.total_revenue.toFixed(2)}</strong></td>
+            <td><code>${escapeHtml(m.sow_id)}</code></td>
+            <td class="num">${m.ticket_count}</td>
+            <td class="num">${m.pages_scanned.toLocaleString()}</td>
+            <td class="num">$${(m.ingestion_revenue + m.hosting_revenue).toFixed(2)}</td>
+            <td class="num">$${(m.conversion_revenue + m.production_revenue).toFixed(2)}</td>
+            <td class="num"><strong>$${m.total_revenue.toFixed(2)}</strong></td>
           </tr>`
         )
         .join('')
-    : `<tr><td colspan="8" class="muted">No matters synced yet.</td></tr>`;
+    : `<tr><td colspan="8" class="muted">No matters match the active filters.</td></tr>`;
 
-  const clientActivity = (rep.recent_activity || []).filter((a) => !a.action_type?.startsWith('IT_'));
-  $('ops-activity-tbody').innerHTML = clientActivity.length
-    ? clientActivity
+  if ($('ops-audit-count')) $('ops-audit-count').textContent = `${ctx.activity.length} event${ctx.activity.length === 1 ? '' : 's'}`;
+  $('ops-activity-tbody').innerHTML = ctx.activity.length
+    ? ctx.activity
         .map(
           (a) => `
           <tr>
             <td><code>${formatUtc(a.created_at)}</code></td>
-            <td><strong>${a.actor_name}</strong></td>
-            <td><span class="badge badge-open">${a.action_type}</span></td>
-            <td>${a.ticket_id || (a.matter_code ? '#' + a.matter_code : '—')}</td>
+            <td><strong>${escapeHtml(a.actor_name)}</strong></td>
+            <td><span class="badge badge-open">${escapeHtml(a.action_type)}</span></td>
+            <td>${escapeHtml(a.ticket_id || (a.matter_code ? '#' + a.matter_code : '—'))}</td>
             <td>${escapeHtml(a.summary)}</td>
           </tr>`
         )
         .join('')
-    : `<tr><td colspan="5" class="muted">No activity events recorded.</td></tr>`;
+    : `<tr><td colspan="5" class="muted">No activity events match the active filters.</td></tr>`;
 }
 
 function getClientExtras(key) {
@@ -2968,37 +3278,45 @@ $('refresh-sows')?.addEventListener('click', refreshData);
 $('refresh-reports')?.addEventListener('click', refreshData);
 
 $('export-pm-pdf')?.addEventListener('click', () => {
-  const report = state.opsReport || {};
-  const tickets = state.tickets || [];
+  const ctx = getOpsFilteredContext();
+  const tickets = ctx.tickets;
   const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
   const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
-  const rev = Number(report.total_sow_revenue || report.estimated_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
+  const rev = Number(ctx.kpis.totalRev || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const reportTitle = opsBuilderState.title.trim() || 'Tracer Legal Operations — Project Manager Brief';
+  const audienceLine = opsBuilderState.audience.trim() ? ` · Prepared for ${escapeHtml(opsBuilderState.audience.trim())}` : '';
+  const scopeText = $('ops-filter-summary')?.textContent || 'All Matters';
   const win = window.open('', 'tracer_pm_pdf_report', 'width=980,height=780');
   if (!win) return;
-  win.document.write(`<!doctype html><html><head><title>Tracer PM Operations Report — ${today}</title>
+  win.document.write(`<!doctype html><html><head><title>${escapeHtml(reportTitle)} — ${today}</title>
     <style>
       body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:32px;background:#fff;}
       h1{margin:0 0 4px;font-size:22px;} .sub{color:#64748b;font-size:13px;margin-bottom:20px;}
       .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px;}
-      .kpi{border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;background:#f8fafc;}
-      .kpi .v{font-size:22px;font-weight:700;color:#0f172a;} .kpi .l{font-size:11.5px;color:#64748b;margin-top:2px;}
-      table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px;}
+      .kpi{border:1px solid #cbd5e1;border-top:3px solid #1e40af;border-radius:8px;padding:12px 14px;background:#f8fafc;}
+      .kpi .v{font-size:20px;font-weight:700;color:#0f172a;} .kpi .l{font-size:11.5px;color:#64748b;margin-top:2px;}
+      h2{font-size:14.5px;margin:20px 0 8px;color:#0f172a;}
+      table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;}
       th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;}
       th{background:#f1f5f9;font-weight:700;}
       @media print { .no-print{display:none;} body{margin:16px;} }
     </style></head><body>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;">
-      <div><h1>Tracer Legal Operations — Project Manager Brief</h1><div class="sub">Prepared by ${state.user?.display_name || 'Project Manager'} · ${today}</div></div>
-      <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">Save as PDF / Print</button>
+      <div><h1>${escapeHtml(reportTitle)}</h1><div class="sub">Prepared by ${escapeHtml(state.user?.display_name || 'Project Manager')}${audienceLine} · ${today} · Scope: ${escapeHtml(scopeText)}</div></div>
+      <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#1e40af;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">Save as PDF / Print</button>
     </div>
-    <div class="kpis">
-      <div class="kpi"><div class="v">${tickets.length}</div><div class="l">Total Jobs</div></div>
+    ${opsBuilderState.sections.kpis ? `<div class="kpis">
+      <div class="kpi"><div class="v">${tickets.length}</div><div class="l">Jobs in Scope</div></div>
       <div class="kpi"><div class="v">${openCnt}</div><div class="l">Active / Open</div></div>
       <div class="kpi"><div class="v">${closedCnt}</div><div class="l">Completed</div></div>
       <div class="kpi"><div class="v">$${rev}</div><div class="l">SOW-Backed Revenue</div></div>
-    </div>
-    <h2 style="font-size:15px;margin:0 0 6px;">Active Job Queue</h2>
+    </div>` : ''}
+    ${opsBuilderState.sections.profit && ctx.matters.length ? `<h2>Matter Profitability &amp; SOW Revenue</h2>
+    <table><thead><tr><th>Matter</th><th>Client</th><th>SOW</th><th>Jobs</th><th>Total Est.</th></tr></thead><tbody>
+      ${ctx.matters.map((m) => `<tr><td><strong>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</strong></td><td>${escapeHtml(m.client)}</td><td>${escapeHtml(m.sow_id)}</td><td>${m.ticket_count}</td><td><strong>$${Number(m.total_revenue || 0).toFixed(2)}</strong></td></tr>`).join('')}
+    </tbody></table>` : ''}
+    <h2>Filtered Job Queue (${tickets.length})</h2>
     <table><thead><tr><th>Job ID</th><th>Matter</th><th>Priority</th><th>Status</th><th>Category</th><th>Title</th></tr></thead><tbody>
       ${tickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td>${escapeHtml(t.status)}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.title)}</td></tr>`).join('')}
     </tbody></table>
@@ -3735,22 +4053,30 @@ function weeklyRecordCounts() {
   return { newMatters: matters.length, closedMatters, openCnt, closedCnt, ingestCnt, prodCnt, urgentCnt };
 }
 
-function renderOpsWeeklyChanges() {
+function renderOpsWeeklyChanges(ctx) {
   const el = $('ops-weekly-changes');
   if (!el) return;
-  const { newMatters, closedMatters, openCnt, closedCnt, ingestCnt, prodCnt, urgentCnt } = weeklyRecordCounts();
+  const tickets = ctx?.tickets || state.tickets || [];
+  const matters = ctx?.matters || state.matters || [];
+  const closedMatters = (state.matters || []).filter((m) => String(m.status || '').toLowerCase() === 'closed' || m.archived).length;
+  const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
+  const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
+  const ingestCnt = tickets.filter((t) => /ingest/i.test(t.category || '')).length;
+  const prodCnt = tickets.filter((t) => /prod/i.test(t.category || '')).length;
+  const urgentCnt = tickets.filter((t) => /high|deadline|urgent|rush|sec/i.test(t.priority || '')).length;
+  const winLabel = opsBuilderState.windowDays === 'all' ? 'All Recorded Time' : `${opsBuilderState.windowDays}-Day Rolling Window`;
   el.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-      <h3 style="margin:0;font-size:15px;">Current status of records created in the last 7 days</h3>
-      <span class="badge badge-ok">7-Day Rolling Window</span>
+    <div class="ops-pulse-head">
+      <h3>Operational Activity Pulse</h3>
+      <span class="badge badge-ok">${winLabel}</span>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#0f172a;">${newMatters}</div><div class="muted" style="font-size:11.5px;">New Matters</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#64748b;">${closedMatters}</div><div class="muted" style="font-size:11.5px;">Closed Matters</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#2563eb;">${ingestCnt}</div><div class="muted" style="font-size:11.5px;">Ingestion Jobs</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#059669;">${prodCnt}</div><div class="muted" style="font-size:11.5px;">Productions</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#d97706;">${openCnt} / ${closedCnt}</div><div class="muted" style="font-size:11.5px;">Jobs Open / Closed</div></div>
-      <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#dc2626;">${urgentCnt}</div><div class="muted" style="font-size:11.5px;">High / Deadline Jobs</div></div>
+    <div class="ops-pulse-grid">
+      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#0f172a;">${matters.length}</div><div class="ops-pulse-lbl">Matters in Scope</div></div>
+      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#64748b;">${closedMatters}</div><div class="ops-pulse-lbl">Closed Matters</div></div>
+      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#1e40af;">${ingestCnt}</div><div class="ops-pulse-lbl">Ingestion Jobs</div></div>
+      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#059669;">${prodCnt}</div><div class="ops-pulse-lbl">Productions</div></div>
+      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#d97706;">${openCnt} / ${closedCnt}</div><div class="ops-pulse-lbl">Open / Closed</div></div>
+      <div class="ops-pulse-tile alert"><div class="ops-pulse-num" style="color:#dc2626;">${urgentCnt}</div><div class="ops-pulse-lbl">Rush / SEC Jobs</div></div>
     </div>`;
 }
 

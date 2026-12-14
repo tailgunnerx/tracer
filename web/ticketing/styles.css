@@ -2050,3 +2050,74 @@ body.compact-rows .data-table th, body.compact-rows .data-table td { padding-top
 .admin-pane > summary::-webkit-details-marker { display:none; }
 .admin-people-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin:0 0 12px; }
 .admin-people-head p { flex:1 1 360px; margin:0; }
+
+/* PM & Operations Report Studio — focused 1040px centered layout matching Onboarding & Settings */
+.ops-shell { max-width:1040px; margin:0 auto; padding-bottom:28px; display:flex; flex-direction:column; gap:16px; }
+.ops-header { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; padding-bottom:4px; }
+.ops-eyebrow { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--indigo); margin-bottom:4px; }
+.ops-header-title h1 { margin:0 0 3px; font-size:23px; letter-spacing:-0.02em; color:#0f172a; }
+.ops-header-title p { margin:0; font-size:13px; color:var(--muted); }
+.ops-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+
+.ops-builder { padding:14px 16px; border-radius:14px; border:1px solid var(--border); background:#fff; box-shadow:0 1px 3px rgba(15,23,42,0.04); display:flex; flex-direction:column; gap:12px; }
+.ops-builder-top { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.ops-presets { margin:0 !important; flex:1 1 420px; max-width:540px; }
+.ops-presets button { padding:7px 10px; font-size:12.5px; }
+.ops-builder-meta { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.ops-scope-pill { display:inline-flex; align-items:center; padding:4px 10px; border-radius:999px; background:var(--indigo-soft); border:1px solid var(--indigo-border); color:var(--indigo); font-size:11.5px; font-weight:600; }
+
+.ops-filter-row { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.ops-filter-field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.ops-filter-field > span { font-size:11.5px; font-weight:600; color:#475569; }
+.ops-filter-field select, .ops-filter-field input { padding:6px 9px; font-size:12.5px; border:1px solid #d1d5db; border-radius:8px; background:#fff; color:#0f172a; }
+
+.ops-builder-drawer { padding-top:12px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:12px; }
+.ops-drawer-grid { display:grid; grid-template-columns:1fr 1fr 1.2fr; gap:10px; }
+.ops-saved-row { display:flex; align-items:center; gap:6px; }
+.ops-saved-row select { flex:1; min-width:0; }
+.ops-sections-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.ops-sections-label { font-size:11.5px; font-weight:600; color:#475569; white-space:nowrap; }
+.ops-section-chips { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.ops-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border:1px solid var(--border); border-radius:999px; background:#f8fafc; font-size:12px; font-weight:500; color:#334155; cursor:pointer; user-select:none; transition:background .12s,border-color .12s,color .12s; }
+.ops-chip:hover { border-color:#c7d2fe; background:#eef2ff; }
+.ops-chip input { width:auto; margin:0; accent-color:var(--indigo); }
+.ops-chip:has(input:checked) { background:var(--indigo-soft); border-color:var(--indigo-border); color:var(--indigo); font-weight:600; }
+
+.ops-sec { margin:0; }
+.ops-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.ops-kpi-card { background:#fff; border:1px solid var(--border); border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:4px; box-shadow:0 1px 2px rgba(15,23,42,0.03); border-top:3px solid var(--indigo); }
+.ops-kpi-card.kpi-emerald { border-top-color:#059669; }
+.ops-kpi-card.kpi-amber { border-top-color:#d97706; }
+.ops-kpi-card.kpi-slate { border-top-color:#475569; }
+.ops-kpi-label { font-size:11.5px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }
+.ops-kpi-val { font-size:22px; font-weight:700; color:#0f172a; font-variant-numeric:tabular-nums; letter-spacing:-0.02em; line-height:1.2; }
+.ops-kpi-sub { font-size:12px; color:#64748b; font-variant-numeric:tabular-nums; }
+
+.ops-pulse-card { padding:14px 16px; border-radius:12px; }
+.ops-pulse-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+.ops-pulse-head h3 { margin:0; font-size:14px; color:#0f172a; }
+.ops-pulse-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; }
+.ops-pulse-tile { background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; }
+.ops-pulse-tile.alert { background:#fef2f2; border-color:#fecaca; }
+.ops-pulse-num { font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.2; }
+.ops-pulse-lbl { font-size:11px; color:var(--muted); margin-top:2px; }
+
+.ops-charts-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.ops-chart-card { padding:16px 18px; border-radius:12px; }
+.ops-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.ops-card-head h3 { margin:0 0 2px; font-size:14.5px; color:#0f172a; }
+.ops-card-head p { margin:0; font-size:12px; }
+.ops-mini-pill { flex:none; display:inline-flex; align-items:center; padding:3px 9px; border-radius:999px; background:#f1f5f9; border:1px solid #e2e8f0; color:#334155; font-size:11.5px; font-weight:600; font-variant-numeric:tabular-nums; }
+
+.ops-table-card { border-radius:12px; overflow:hidden; }
+.ops-table-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 16px; border-bottom:1px solid var(--border); background:#fcfcfd; }
+.ops-table-head h3 { margin:0 0 1px; font-size:14.5px; color:#0f172a; }
+.ops-table-head .muted { font-size:12px; }
+.ops-table-wrap { overflow-x:auto; }
+.ops-table-card .data-table th.num, .ops-table-card .data-table td.num { text-align:right; font-variant-numeric:tabular-nums; }
+
+@media (max-width:860px) {
+  .ops-filter-row, .ops-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ops-pulse-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .ops-charts-grid, .ops-drawer-grid { grid-template-columns:minmax(0,1fr); }
+}
