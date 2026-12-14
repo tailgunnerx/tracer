@@ -1755,86 +1755,782 @@ function renderSows() {
     .join('');
 }
 
+const OPS_PRESETS = {
+  executive: { kpis: true, pulse: true, charts: true, employees: false, profit: true, audit: false },
+  throughput: { kpis: true, pulse: true, charts: true, employees: true, profit: false, audit: true },
+  revenue: { kpis: true, pulse: false, charts: true, employees: false, profit: true, audit: false },
+  audit: { kpis: true, pulse: true, charts: true, employees: true, profit: true, audit: true },
+};
+const OPS_VIEWS_KEY = 'tracer_desk_ops_views_v1';
+const opsBuilderState = {
+  preset: 'executive',
+  windowDays: '7',
+  dateFrom: '',
+  dateTo: '',
+  matters: [],
+  firm: '',
+  category: '',
+  employees: [],
+  role: '',
+  pdfOrient: 'portrait',
+  title: '',
+  audience: '',
+  sections: { ...OPS_PRESETS.executive },
+};
+
+function getOpsDateBounds() {
+  const w = opsBuilderState.windowDays;
+  const now = new Date();
+  let startMs = 0;
+  let endMs = Infinity;
+  let label = 'All Time';
+  if (w === '1') { startMs = Date.now() - 86400000; label = 'Today (24h)'; }
+  else if (w === '7' || w === '14' || w === '30' || w === '90') { startMs = Date.now() - Number(w) * 86400000; label = `${w}-Day Window`; }
+  else if (w === 'qtd') { const qMonth = Math.floor(now.getUTCMonth() / 3) * 3; startMs = Date.UTC(now.getUTCFullYear(), qMonth, 1); label = 'QTD'; }
+  else if (w === 'ytd') { startMs = Date.UTC(now.getUTCFullYear(), 0, 1); label = 'YTD'; }
+  else if (w === 'custom') {
+    startMs = opsBuilderState.dateFrom ? Date.parse(opsBuilderState.dateFrom + 'T00:00:00Z') : 0;
+    endMs = opsBuilderState.dateTo ? Date.parse(opsBuilderState.dateTo + 'T23:59:59Z') : Infinity;
+    label = (opsBuilderState.dateFrom || 'Start') + ' → ' + (opsBuilderState.dateTo || 'Now');
+  }
+  return { startMs, endMs, label };
+}
+
+function getOpsMatterComboMatches(query = '') {
+  const all = state.opsReport?.matter_profitability || [];
+  const q = String(query || '').trim().toLowerCase();
+  const firm = (opsBuilderState.firm || '').toLowerCase();
+  return all.filter((m) => {
+    if (firm && String(m.client || '').toLowerCase() !== firm) return false;
+    if (!q) return true;
+    return `${m.matter_code} ${m.matter_name} ${m.client} ${m.sow_id || ''}`.toLowerCase().includes(q);
+  });
+}
+
+function renderOpsMatterComboList(query = '') {
+  const listEl = $('ops-matter-list');
+  const footEl = $('ops-matter-foot');
+  if (!listEl) return;
+  const all = state.opsReport?.matter_profitability || [];
+  const matches = getOpsMatterComboMatches(query);
+  const selected = new Set((opsBuilderState.matters || []).map(String));
+  const capped = matches.slice(0, 50);
+  listEl.innerHTML = capped.length
+    ? capped.map((m) => {
+        const code = String(m.matter_code);
+        const checked = selected.has(code);
+        return `<label class="ops-combo-opt${checked ? ' is-checked' : ''}">
+          <input type="checkbox" data-combo-matter="${escapeHtml(code)}"${checked ? ' checked' : ''} />
+          <span class="ops-combo-opt-body">
+            <span class="ops-combo-opt-title">#${escapeHtml(code)} · ${escapeHtml(m.matter_name)}</span>
+            <small>${escapeHtml(m.client || 'No client')}${m.sow_id ? ' · ' + escapeHtml(m.sow_id) : ''}</small>
+          </span>
+        </label>`;
+      }).join('')
+    : '<div class="muted" style="padding:10px 8px;font-size:12px;">No matching matters.</div>';
+
+  listEl.querySelectorAll('input[data-combo-matter]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const code = cb.dataset.comboMatter;
+      const set = new Set((opsBuilderState.matters || []).map(String));
+      if (cb.checked) set.add(code);
+      else set.delete(code);
+      opsBuilderState.matters = Array.from(set);
+      cb.closest('.ops-combo-opt')?.classList.toggle('is-checked', cb.checked);
+      renderOperationsReport();
+    });
+  });
+  if (footEl) {
+    footEl.textContent = matches.length > 50
+      ? `Showing 50 of ${matches.length} matches (${all.length} total)`
+      : `${matches.length} of ${all.length} matter${all.length === 1 ? '' : 's'}`;
+  }
+}
+
+function getOpsEmpComboMatches(query = '') {
+  const all = state.opsReport?.employee_daily_stats || [];
+  const q = String(query || '').trim().toLowerCase();
+  const role = (opsBuilderState.role || '').toLowerCase();
+  return all.filter((e) => {
+    if (role && String(e.actor_role || '').toLowerCase() !== role) return false;
+    if (!q) return true;
+    return `${e.actor_name} ${e.actor_email} ${e.actor_role}`.toLowerCase().includes(q);
+  });
+}
+
+function renderOpsEmpComboList(query = '') {
+  const listEl = $('ops-emp-list');
+  const footEl = $('ops-emp-foot');
+  if (!listEl) return;
+  const all = state.opsReport?.employee_daily_stats || [];
+  const matches = getOpsEmpComboMatches(query);
+  const selected = new Set((opsBuilderState.employees || []).map((x) => x.toLowerCase()));
+  const capped = matches.slice(0, 50);
+  listEl.innerHTML = capped.length
+    ? capped.map((e) => {
+        const email = String(e.actor_email || '');
+        const checked = selected.has(email.toLowerCase());
+        return `<label class="ops-combo-opt${checked ? ' is-checked' : ''}">
+          <input type="checkbox" data-combo-emp="${escapeHtml(email)}"${checked ? ' checked' : ''} />
+          <span class="ops-combo-opt-body">
+            <span class="ops-combo-opt-title">${escapeHtml(e.actor_name)}</span>
+            <small>${escapeHtml(e.actor_role)} · ${escapeHtml(email)}</small>
+          </span>
+        </label>`;
+      }).join('')
+    : '<div class="muted" style="padding:10px 8px;font-size:12px;">No matching team members.</div>';
+
+  listEl.querySelectorAll('input[data-combo-emp]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const em = cb.dataset.comboEmp;
+      const set = new Set((opsBuilderState.employees || []).map((x) => x.toLowerCase()));
+      if (cb.checked) set.add(em.toLowerCase());
+      else set.delete(em.toLowerCase());
+      opsBuilderState.employees = Array.from(set);
+      cb.closest('.ops-combo-opt')?.classList.toggle('is-checked', cb.checked);
+      renderOperationsReport();
+    });
+  });
+  if (footEl) {
+    footEl.textContent = matches.length > 50
+      ? `Showing 50 of ${matches.length} (${all.length} total)`
+      : `${matches.length} of ${all.length} staff`;
+  }
+}
+
+function loadSavedOpsViews() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(OPS_VIEWS_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOpsViewsList(list) {
+  try { localStorage.setItem(OPS_VIEWS_KEY, JSON.stringify(list.slice(0, 20))); } catch {}
+}
+
+function populateOpsSavedViewsSelect(selectedId = '') {
+  const sel = $('ops-saved-views');
+  if (!sel) return;
+  const views = loadSavedOpsViews();
+  sel.innerHTML = `<option value="">Select a saved view…</option>${views
+    .map((v) => `<option value="${escapeHtml(v.id)}"${v.id === selectedId ? ' selected' : ''}>${escapeHtml(v.name)}</option>`)
+    .join('')}`;
+  $('ops-delete-view-btn')?.classList.toggle('hidden', !sel.value);
+}
+
+function syncOpsBuilderControls() {
+  document.querySelectorAll('.ops-preset-btn').forEach((btn) => {
+    btn.setAttribute('aria-selected', String(btn.dataset.opsPreset === opsBuilderState.preset));
+  });
+  if ($('ops-filter-window')) $('ops-filter-window').value = opsBuilderState.windowDays;
+  if ($('ops-filter-matter')) $('ops-filter-matter').value = opsBuilderState.matter;
+  if ($('ops-filter-category')) $('ops-filter-category').value = opsBuilderState.category;
+  if ($('ops-filter-employee')) $('ops-filter-employee').value = opsBuilderState.employee;
+  if ($('ops-custom-title')) $('ops-custom-title').value = opsBuilderState.title;
+  if ($('ops-custom-audience')) $('ops-custom-audience').value = opsBuilderState.audience;
+  document.querySelectorAll('#ops-section-chips input[data-ops-sec]').forEach((cb) => {
+    const key = cb.dataset.opsSec;
+    cb.checked = !!opsBuilderState.sections[key];
+    const secEl = $(`ops-sec-${key}`);
+    if (secEl) secEl.classList.toggle('hidden', !opsBuilderState.sections[key]);
+  });
+  const titleEl = $('ops-live-title');
+  const subEl = $('ops-live-subtitle');
+  if (titleEl) titleEl.textContent = opsBuilderState.title.trim() || 'Operations & Executive Report';
+  if (subEl) {
+    subEl.textContent = opsBuilderState.audience.trim()
+      ? `Prepared for ${opsBuilderState.audience.trim()} · Live team throughput, QA sign-offs, and SOW revenue.`
+      : 'Review recorded team activity, QA throughput, and SOW-backed revenue.';
+  }
+}
+
+function getOpsFilteredContext() {
+  const rep = state.opsReport || {};
+  const { startMs, endMs, label: windowLabel } = getOpsDateBounds();
+  const selectedMatters = new Set((opsBuilderState.matters || []).map(String));
+  const firmFilter = (opsBuilderState.firm || '').toLowerCase();
+  const category = opsBuilderState.category;
+  const selectedEmps = new Set((opsBuilderState.employees || []).map((x) => x.toLowerCase()));
+  const roleFilter = (opsBuilderState.role || '').toLowerCase();
+  const hasMatterScope = selectedMatters.size > 0 || !!firmFilter;
+  const hasEmpScope = selectedEmps.size > 0 || !!roleFilter;
+
+  const firmMatterCodes = firmFilter
+    ? new Set((rep.matter_profitability || []).filter((m) => String(m.client || '').toLowerCase() === firmFilter).map((m) => String(m.matter_code)))
+    : null;
+  const roleEmpEmails = roleFilter
+    ? new Set((rep.employee_daily_stats || []).filter((e) => String(e.actor_role || '').toLowerCase() === roleFilter).map((e) => String(e.actor_email || '').toLowerCase()))
+    : null;
+
+  const matchesMatterScope = (code) => {
+    const c = String(code || '');
+    if (selectedMatters.size > 0 && !selectedMatters.has(c)) return false;
+    if (firmMatterCodes && !firmMatterCodes.has(c)) return false;
+    return true;
+  };
+  const matchesEmpScope = (email) => {
+    const em = String(email || '').toLowerCase();
+    if (selectedEmps.size > 0 && !selectedEmps.has(em)) return false;
+    if (roleEmpEmails && !roleEmpEmails.has(em)) return false;
+    return true;
+  };
+
+  const inWindow = (ts) => {
+    if (!startMs && endMs === Infinity) return true;
+    // With a time window chosen, a record with no usable date cannot be placed in it.
+    if (!ts) return false;
+    const ms = Date.parse(ts);
+    return Number.isNaN(ms) ? false : (ms >= startMs && ms <= endMs);
+  };
+
+  const tickets = (state.tickets || []).filter((t) => {
+    if (hasMatterScope && !matchesMatterScope(t.matter_code)) return false;
+    if (category && String(t.category || '') !== category) return false;
+    if (hasEmpScope && !matchesEmpScope(t.assignee_email)) return false;
+    if (!inWindow(t.created_at || t.updated_at)) return false;
+    return true;
+  });
+
+  const matters = (rep.matter_profitability || []).filter((m) => {
+    if (hasMatterScope && !matchesMatterScope(m.matter_code)) return false;
+    return true;
+  });
+
+  const employees = (rep.employee_daily_stats || []).filter((e) => {
+    if (hasEmpScope && !matchesEmpScope(e.actor_email)) return false;
+    return true;
+  });
+
+  const activity = (rep.recent_activity || []).filter((a) => {
+    if (a.action_type?.startsWith('IT_')) return false;
+    if (hasMatterScope && !matchesMatterScope(a.matter_code)) return false;
+    if (hasEmpScope && !matchesEmpScope(a.actor_email)) return false;
+    if (!inWindow(a.created_at)) return false;
+    return true;
+  });
+
+  const isFiltered = !!(hasMatterScope || category || hasEmpScope || opsBuilderState.windowDays !== 'all');
+  const k = rep.company_kpis || {};
+  const estIngest = hasMatterScope ? matters.reduce((s, m) => s + Number(m.ingestion_revenue || 0), 0) : Number(k.estimated_ingestion_revenue || 0);
+  const estHost = hasMatterScope ? matters.reduce((s, m) => s + Number(m.hosting_revenue || 0), 0) : Number(k.estimated_hosting_revenue || 0);
+  const estConv = hasMatterScope ? matters.reduce((s, m) => s + Number(m.conversion_revenue || 0), 0) : Number(k.estimated_conversion_revenue || 0);
+  const estProd = hasMatterScope ? matters.reduce((s, m) => s + Number(m.production_revenue || 0), 0) : Number(k.estimated_production_revenue || 0);
+  const totalRev = hasMatterScope ? matters.reduce((s, m) => s + Number(m.total_revenue || 0), 0) : Number(k.total_estimated_revenue || 0);
+  const totalPages = hasMatterScope ? matters.reduce((s, m) => s + Number(m.pages_scanned || 0), 0) : Number(k.total_pages_scanned || 0);
+  const totalTickets = isFiltered ? tickets.length : Number(k.total_tickets ?? tickets.length);
+  const closedTickets = isFiltered ? tickets.filter((t) => t.status === 'Closed').length : Number(k.closed_tickets ?? 0);
+
+  return {
+    rep,
+    windowLabel,
+    tickets,
+    matters,
+    employees,
+    activity,
+    kpis: {
+      totalRev,
+      estIngest,
+      estHost,
+      estConv,
+      estProd,
+      totalPages,
+      totalTickets,
+      closedTickets,
+      qaSigned: Number(k.qa_signed_tickets || 0),
+      coordSigned: Number(k.coord_signed_tickets || 0),
+      activeSows: hasMatterScope ? matters.filter((m) => m.sow_id).length : Number(k.active_sows || 0),
+    },
+  };
+}
+
+let opsBuilderWired = false;
+function wireOpsBuilder() {
+  if (opsBuilderWired || !$('ops-builder')) return;
+  opsBuilderWired = true;
+  populateOpsSavedViewsSelect();
+
+  document.querySelectorAll('.ops-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.opsPreset;
+      if (!OPS_PRESETS[p]) return;
+      opsBuilderState.preset = p;
+      opsBuilderState.sections = { ...OPS_PRESETS[p] };
+      syncOpsBuilderControls();
+      renderOperationsReport();
+    });
+  });
+
+  $('ops-customize-toggle')?.addEventListener('click', () => {
+    const drawer = $('ops-builder-drawer');
+    if (!drawer) return;
+    const willOpen = drawer.classList.contains('hidden');
+    drawer.classList.toggle('hidden', !willOpen);
+    $('ops-customize-toggle').setAttribute('aria-expanded', String(willOpen));
+  });
+
+  $('ops-filter-window')?.addEventListener('change', (e) => {
+    opsBuilderState.windowDays = e.target.value;
+    $('ops-custom-dates')?.classList.toggle('hidden', e.target.value !== 'custom');
+    renderOperationsReport();
+  });
+  $('ops-date-from')?.addEventListener('change', (e) => { opsBuilderState.dateFrom = e.target.value; renderOperationsReport(); });
+  $('ops-date-to')?.addEventListener('change', (e) => { opsBuilderState.dateTo = e.target.value; renderOperationsReport(); });
+  $('ops-filter-category')?.addEventListener('change', (e) => { opsBuilderState.category = e.target.value; renderOperationsReport(); });
+  $('ops-filter-employee')?.addEventListener('change', (e) => { opsBuilderState.employee = e.target.value; renderOperationsReport(); });
+
+  // Searchable Multi-Select Matter & Law Firm Combobox Dropdown (scales to 1,000+ matters)
+  const closeMatterCombo = () => {
+    $('ops-matter-menu')?.classList.add('hidden');
+    $('ops-matter-trigger')?.setAttribute('aria-expanded', 'false');
+  };
+  $('ops-matter-trigger')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const menu = $('ops-matter-menu');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !willOpen);
+    $('ops-matter-trigger').setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) {
+      if ($('ops-matter-search')) $('ops-matter-search').value = '';
+      renderOpsMatterComboList('');
+      $('ops-matter-search')?.focus();
+    }
+  });
+  $('ops-matter-search')?.addEventListener('input', (e) => renderOpsMatterComboList(e.target.value));
+  $('ops-matter-search')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMatterCombo();
+  });
+  $('ops-matter-firm-filter')?.addEventListener('change', (e) => {
+    opsBuilderState.firm = e.target.value;
+    renderOpsMatterComboList($('ops-matter-search')?.value || '');
+    renderOperationsReport();
+  });
+  $('ops-matter-select-all')?.addEventListener('click', () => {
+    const matches = getOpsMatterComboMatches($('ops-matter-search')?.value || '');
+    const set = new Set(opsBuilderState.matters.map(String));
+    matches.forEach((m) => set.add(String(m.matter_code)));
+    opsBuilderState.matters = Array.from(set);
+    renderOpsMatterComboList($('ops-matter-search')?.value || '');
+    renderOperationsReport();
+  });
+  $('ops-matter-clear')?.addEventListener('click', () => {
+    opsBuilderState.matters = [];
+    opsBuilderState.firm = '';
+    if ($('ops-matter-firm-filter')) $('ops-matter-firm-filter').value = '';
+    if ($('ops-matter-search')) $('ops-matter-search').value = '';
+    renderOpsMatterComboList('');
+    renderOperationsReport();
+  });
+  document.addEventListener('click', (ev) => {
+    if (!ev.target.closest?.('#ops-matter-combo')) closeMatterCombo();
+    if (!ev.target.closest?.('#ops-emp-combo')) closeEmpCombo();
+  });
+
+  // Searchable Multi-Select Team Member & Role Combobox Dropdown
+  const closeEmpCombo = () => {
+    $('ops-emp-menu')?.classList.add('hidden');
+    $('ops-emp-trigger')?.setAttribute('aria-expanded', 'false');
+  };
+  $('ops-emp-trigger')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const menu = $('ops-emp-menu');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !willOpen);
+    $('ops-emp-trigger').setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) {
+      if ($('ops-emp-search')) $('ops-emp-search').value = '';
+      renderOpsEmpComboList('');
+      $('ops-emp-search')?.focus();
+    }
+  });
+  $('ops-emp-search')?.addEventListener('input', (e) => renderOpsEmpComboList(e.target.value));
+  $('ops-emp-search')?.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeEmpCombo(); });
+  $('ops-emp-role-filter')?.addEventListener('change', (e) => {
+    opsBuilderState.role = e.target.value;
+    renderOpsEmpComboList($('ops-emp-search')?.value || '');
+    renderOperationsReport();
+  });
+  $('ops-emp-select-all')?.addEventListener('click', () => {
+    const matches = getOpsEmpComboMatches($('ops-emp-search')?.value || '');
+    const set = new Set((opsBuilderState.employees || []).map((x) => x.toLowerCase()));
+    matches.forEach((e) => set.add(String(e.actor_email || '').toLowerCase()));
+    opsBuilderState.employees = Array.from(set);
+    renderOpsEmpComboList($('ops-emp-search')?.value || '');
+    renderOperationsReport();
+  });
+  $('ops-emp-clear')?.addEventListener('click', () => {
+    opsBuilderState.employees = [];
+    opsBuilderState.role = '';
+    if ($('ops-emp-role-filter')) $('ops-emp-role-filter').value = '';
+    if ($('ops-emp-search')) $('ops-emp-search').value = '';
+    renderOpsEmpComboList('');
+    renderOperationsReport();
+  });
+  $('ops-custom-title')?.addEventListener('input', (e) => { opsBuilderState.title = e.target.value; syncOpsBuilderControls(); });
+  $('ops-custom-audience')?.addEventListener('input', (e) => { opsBuilderState.audience = e.target.value; syncOpsBuilderControls(); });
+
+  document.querySelectorAll('#ops-section-chips input[data-ops-sec]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      opsBuilderState.sections[cb.dataset.opsSec] = cb.checked;
+      opsBuilderState.preset = 'custom';
+      syncOpsBuilderControls();
+    });
+  });
+
+  $('ops-save-view-btn')?.addEventListener('click', () => {
+    const views = loadSavedOpsViews();
+    const label = opsBuilderState.title.trim() || `${opsBuilderState.matter ? '#' + opsBuilderState.matter : 'All Matters'} (${opsBuilderState.windowDays === 'all' ? 'All Time' : opsBuilderState.windowDays + 'd'})`;
+    const id = 'v_' + Date.now();
+    views.unshift({
+      id,
+      name: label,
+      state: {
+        preset: opsBuilderState.preset,
+        windowDays: opsBuilderState.windowDays,
+        matter: opsBuilderState.matter,
+        category: opsBuilderState.category,
+        employee: opsBuilderState.employee,
+        title: opsBuilderState.title,
+        audience: opsBuilderState.audience,
+        sections: { ...opsBuilderState.sections },
+      },
+    });
+    saveOpsViewsList(views);
+    populateOpsSavedViewsSelect(id);
+  });
+
+  $('ops-saved-views')?.addEventListener('change', (e) => {
+    const id = e.target.value;
+    $('ops-delete-view-btn')?.classList.toggle('hidden', !id);
+    if (!id) return;
+    const found = loadSavedOpsViews().find((v) => v.id === id);
+    if (!found) return;
+    Object.assign(opsBuilderState, found.state, { sections: { ...found.state.sections } });
+    syncOpsBuilderControls();
+    renderOperationsReport();
+  });
+
+  $('ops-delete-view-btn')?.addEventListener('click', () => {
+    const sel = $('ops-saved-views');
+    if (!sel?.value) return;
+    const next = loadSavedOpsViews().filter((v) => v.id !== sel.value);
+    saveOpsViewsList(next);
+    populateOpsSavedViewsSelect('');
+  });
+
+  $('export-pm-csv')?.addEventListener('click', () => {
+    const ctx = getOpsFilteredContext();
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['Job ID', 'Matter', 'Category', 'Priority', 'Status', 'Assignee', 'Title', 'Created (UTC)'],
+      ...ctx.tickets.map((t) => [
+        formatJobId(t.ticket_id),
+        t.matter_code ? '#' + t.matter_code : '',
+        t.category || '',
+        t.priority || 'Standard',
+        t.status || '',
+        t.assignee_email || 'Unassigned',
+        t.title || '',
+        t.created_at || '',
+      ]),
+    ];
+    const csv = rows.map((r) => r.map(esc).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tracer-ops-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+}
+
 function renderOperationsReport() {
-  renderOpsWeeklyChanges();
+  wireOpsBuilder();
   const rep = state.opsReport;
   if (!rep || !$('ops-kpis')) return;
-  const k = rep.company_kpis;
+
+  // Populate dynamic Matter (searchable multi-select combobox + law firm filter) & Employee dropdowns
+  const allMatters = rep.matter_profitability || [];
+  const firmSel = $('ops-matter-firm-filter');
+  if (firmSel) {
+    const firms = Array.from(new Set(allMatters.map((m) => m.client).filter(Boolean))).sort();
+    const curF = opsBuilderState.firm;
+    firmSel.innerHTML = `<option value="">All law firms / clients (${firms.length})</option>${firms
+      .map((f) => `<option value="${escapeHtml(f)}"${f === curF ? ' selected' : ''}>${escapeHtml(f)}</option>`)
+      .join('')}`;
+  }
+  const selCount = (opsBuilderState.matters || []).length;
+  if ($('ops-matter-label')) {
+    if (selCount === 1) {
+      const m = allMatters.find((x) => String(x.matter_code) === String(opsBuilderState.matters[0]));
+      $('ops-matter-label').textContent = m ? `#${m.matter_code} · ${m.matter_name}` : `Matter #${opsBuilderState.matters[0]}`;
+    } else if (selCount > 1) {
+      $('ops-matter-label').textContent = `${selCount} matters selected`;
+    } else if (opsBuilderState.firm) {
+      $('ops-matter-label').textContent = `${opsBuilderState.firm}`;
+    } else {
+      $('ops-matter-label').textContent = `All active matters (${allMatters.length})`;
+    }
+  }
+  const allEmps = rep.employee_daily_stats || [];
+  const roleSel = $('ops-emp-role-filter');
+  if (roleSel) {
+    const roles = Array.from(new Set(allEmps.map((e) => e.actor_role).filter(Boolean))).sort();
+    const curR = opsBuilderState.role;
+    roleSel.innerHTML = `<option value="">All roles (${roles.length})</option>${roles
+      .map((r) => `<option value="${escapeHtml(r)}"${r === curR ? ' selected' : ''}>${escapeHtml(r)}</option>`)
+      .join('')}`;
+  }
+  const empCount = (opsBuilderState.employees || []).length;
+  if ($('ops-emp-label')) {
+    if (empCount === 1) {
+      const found = allEmps.find((e) => String(e.actor_email).toLowerCase() === opsBuilderState.employees[0].toLowerCase());
+      $('ops-emp-label').textContent = found ? `${found.actor_name} (${found.actor_role})` : opsBuilderState.employees[0];
+    } else if (empCount > 1) {
+      $('ops-emp-label').textContent = `${empCount} team members selected`;
+    } else if (opsBuilderState.role) {
+      $('ops-emp-label').textContent = `Role: ${opsBuilderState.role}`;
+    } else {
+      $('ops-emp-label').textContent = `All team members (${allEmps.length})`;
+    }
+  }
+
+  syncOpsBuilderControls();
+  const ctx = getOpsFilteredContext();
+  const k = ctx.kpis;
+  const compPct = k.totalTickets ? Math.round((k.closedTickets / k.totalTickets) * 100) : 0;
+
+  if ($('ops-filter-summary')) {
+    const matterPart = selCount === 1
+      ? `Matter #${opsBuilderState.matters[0]}`
+      : selCount > 1
+      ? `${selCount} Matters Selected`
+      : opsBuilderState.firm
+      ? opsBuilderState.firm
+      : 'All Matters';
+    const parts = [matterPart, ctx.windowLabel];
+    if (opsBuilderState.category) parts.push(opsBuilderState.category);
+    if (empCount === 1) parts.push(opsBuilderState.employees[0]);
+    else if (empCount > 1) parts.push(`${empCount} Staff`);
+    else if (opsBuilderState.role) parts.push(`Role: ${opsBuilderState.role}`);
+    $('ops-filter-summary').textContent = parts.join(' · ');
+  }
+
+  renderOpsWeeklyChanges(ctx);
+
   $('ops-kpis').innerHTML = `
-    <div class="billing-kpi"><div class="billing-kpi-val">$${Number(k.total_estimated_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="billing-kpi-lbl">Est. Billable Revenue (SOW-Backed)</div></div>
-    <div class="billing-kpi"><div class="billing-kpi-val">${k.closed_tickets} / ${k.total_tickets}</div><div class="billing-kpi-lbl">Tickets Completed / Total</div></div>
-    <div class="billing-kpi"><div class="billing-kpi-val">${k.qa_signed_tickets} QC · ${k.coord_signed_tickets} Closed</div><div class="billing-kpi-lbl">QC and closure completed</div></div>
-    <div class="billing-kpi"><div class="billing-kpi-val">${k.total_pages_scanned.toLocaleString()} pgs · ${k.active_sows} SOWs</div><div class="billing-kpi-lbl">Physical Scans &amp; Active SOWs</div></div>
+    <div class="ops-kpi-card">
+      <div class="ops-kpi-label">Est. Billable Revenue</div>
+      <div class="ops-kpi-val">$${Number(k.totalRev || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+      <div class="ops-kpi-sub">${k.activeSows} active SOW${k.activeSows === 1 ? '' : 's'} backed</div>
+    </div>
+    <div class="ops-kpi-card kpi-emerald">
+      <div class="ops-kpi-label">Completion Rate</div>
+      <div class="ops-kpi-val">${k.closedTickets} / ${k.totalTickets}</div>
+      <div class="ops-kpi-sub">${compPct}% jobs closed in scope</div>
+    </div>
+    <div class="ops-kpi-card kpi-amber">
+      <div class="ops-kpi-label">QA &amp; Closure Sign-Offs</div>
+      <div class="ops-kpi-val">${k.qaSigned} QC · ${k.coordSigned} Closed</div>
+      <div class="ops-kpi-sub">Verified workflow checkpoints</div>
+    </div>
+    <div class="ops-kpi-card kpi-slate">
+      <div class="ops-kpi-label">Physical Scan Volume</div>
+      <div class="ops-kpi-val">${k.totalPages.toLocaleString()} pgs</div>
+      <div class="ops-kpi-sub">${ctx.matters.length} tracked matter${ctx.matters.length === 1 ? '' : 's'}</div>
+    </div>
   `;
+
+  if ($('ops-rev-total-pill')) {
+    $('ops-rev-total-pill').textContent = `$${Number(k.totalRev || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  const totalActions = ctx.employees.reduce((s, e) => s + Number(e.total_actions || 0), 0);
+  if ($('ops-act-total-pill')) {
+    $('ops-act-total-pill').textContent = `${totalActions.toLocaleString()} action${totalActions === 1 ? '' : 's'}`;
+  }
 
   renderBarChart(
     'ops-revenue-chart',
     [
-      { label: 'Ingestion Processing', val: k.estimated_ingestion_revenue || 0 },
-      { label: 'Monthly Vault Hosting', val: k.estimated_hosting_revenue || 0 },
-      { label: 'Physical Scan / OCR Conversion', val: k.estimated_conversion_revenue || 0 },
-      { label: 'Production Deliverables', val: k.estimated_production_revenue || 0 },
+      { label: 'Ingestion Processing', val: k.estIngest },
+      { label: 'Monthly Vault Hosting', val: k.estHost },
+      { label: 'Physical Scan / OCR Conversion', val: k.estConv },
+      { label: 'Production Deliverables', val: k.estProd },
     ],
     (v) => `$${Number(v).toFixed(2)}`
   );
 
   renderBarChart(
     'ops-employee-chart',
-    (rep.employee_daily_stats || []).map((e) => ({ label: `${e.actor_name} (${e.actor_role})`, val: e.total_actions })),
+    ctx.employees.map((e) => ({ label: `${e.actor_name} (${e.actor_role})`, val: e.total_actions })),
     (v) => `${v} actions`
   );
 
-  $('ops-employees-tbody').innerHTML = (rep.employee_daily_stats || []).length
-    ? rep.employee_daily_stats
+  if ($('ops-emp-count')) $('ops-emp-count').textContent = `${ctx.employees.length} staff`;
+  $('ops-employees-tbody').innerHTML = ctx.employees.length
+    ? ctx.employees
         .map(
           (e) => `
-          <tr>
-            <td><strong>${e.actor_name}</strong><div class="muted" style="font-size:11.5px;">${e.actor_email}</div></td>
-            <td>${e.actor_role}</td>
-            <td>${e.tickets_created}</td>
-            <td>${e.phases_signed}</td>
-            <td>${e.conversion_updates}</td>
-            <td>${e.receipts_processed}</td>
-            <td>${e.tickets_closed}</td>
+          <tr class="ops-clickable" data-ops-drill="emp" data-ops-key="${escapeHtml(e.actor_email)}">
+            <td><strong>${escapeHtml(e.actor_name)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(e.actor_email)}</div></td>
+            <td>${escapeHtml(e.actor_role)}</td>
+            <td class="num">${e.tickets_created}</td>
+            <td class="num">${e.phases_signed}</td>
+            <td class="num">${e.conversion_updates}</td>
+            <td class="num">${e.receipts_processed}</td>
+            <td class="num">${e.tickets_closed}</td>
             <td><code>${formatUtc(e.last_active_utc)}</code></td>
           </tr>`
         )
         .join('')
-    : `<tr><td colspan="8" class="muted">No employee activity recorded.</td></tr>`;
+    : `<tr><td colspan="8" class="muted">No employee activity matches the active filters.</td></tr>`;
 
-  $('ops-profit-tbody').innerHTML = (rep.matter_profitability || []).length
-    ? rep.matter_profitability
+  if ($('ops-profit-count')) $('ops-profit-count').textContent = `${ctx.matters.length} matter${ctx.matters.length === 1 ? '' : 's'}`;
+  $('ops-profit-tbody').innerHTML = ctx.matters.length
+    ? ctx.matters
         .map(
           (m) => `
-          <tr>
+          <tr class="ops-clickable" data-ops-drill="matter" data-ops-key="${escapeHtml(m.matter_code)}">
             <td><strong>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</strong></td>
             <td>${escapeHtml(m.client)}</td>
-            <td><code>${m.sow_id}</code></td>
-            <td>${m.ticket_count}</td>
-            <td>${m.pages_scanned.toLocaleString()}</td>
-            <td>$${(m.ingestion_revenue + m.hosting_revenue).toFixed(2)}</td>
-            <td>$${(m.conversion_revenue + m.production_revenue).toFixed(2)}</td>
-            <td><strong>$${m.total_revenue.toFixed(2)}</strong></td>
+            <td><code>${escapeHtml(m.sow_id)}</code></td>
+            <td class="num">${m.ticket_count}</td>
+            <td class="num">${m.pages_scanned.toLocaleString()}</td>
+            <td class="num">$${(m.ingestion_revenue + m.hosting_revenue).toFixed(2)}</td>
+            <td class="num">$${(m.conversion_revenue + m.production_revenue).toFixed(2)}</td>
+            <td class="num"><strong>$${m.total_revenue.toFixed(2)}</strong></td>
           </tr>`
         )
         .join('')
-    : `<tr><td colspan="8" class="muted">No matters synced yet.</td></tr>`;
+    : `<tr><td colspan="8" class="muted">No matters match the active filters.</td></tr>`;
 
-  const clientActivity = (rep.recent_activity || []).filter((a) => !a.action_type?.startsWith('IT_'));
-  $('ops-activity-tbody').innerHTML = clientActivity.length
-    ? clientActivity
+  if ($('ops-audit-count')) $('ops-audit-count').textContent = `${ctx.activity.length} event${ctx.activity.length === 1 ? '' : 's'}`;
+  $('ops-activity-tbody').innerHTML = ctx.activity.length
+    ? ctx.activity
         .map(
-          (a) => `
-          <tr>
+          (a, idx) => `
+          <tr class="ops-clickable" data-ops-drill="audit" data-ops-key="${idx}">
             <td><code>${formatUtc(a.created_at)}</code></td>
-            <td><strong>${a.actor_name}</strong></td>
-            <td><span class="badge badge-open">${a.action_type}</span></td>
-            <td>${a.ticket_id || (a.matter_code ? '#' + a.matter_code : '—')}</td>
+            <td><strong>${escapeHtml(a.actor_name)}</strong></td>
+            <td><span class="badge badge-open">${escapeHtml(a.action_type)}</span></td>
+            <td>${escapeHtml(a.ticket_id || (a.matter_code ? '#' + a.matter_code : '-'))}</td>
             <td>${escapeHtml(a.summary)}</td>
           </tr>`
         )
         .join('')
-    : `<tr><td colspan="5" class="muted">No activity events recorded.</td></tr>`;
+    : `<tr><td colspan="5" class="muted">No activity events match the active filters.</td></tr>`;
+
+  wireOpsDrillHandlers(ctx);
+}
+
+function showOpsInspector({ title, subtitle, stats = [], rowsHtml = '', headers = [], filterBtn = null }) {
+  const box = $('ops-inspector');
+  if (!box) return;
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <div class="ops-insp-head">
+      <div>
+        <h3>${escapeHtml(title)}</h3>
+        <div class="ops-insp-meta">${escapeHtml(subtitle)}</div>
+      </div>
+      <div class="ops-insp-actions">
+        ${filterBtn ? `<button type="button" id="ops-insp-apply-filter" class="btn-secondary btn-sm">${escapeHtml(filterBtn.label)}</button>` : ''}
+        <button type="button" id="ops-insp-close" class="ops-icon-btn" title="Close inspector" aria-label="Close inspector"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+    </div>
+    ${stats.length ? `<div class="ops-insp-stats">${stats.map(([v, l]) => `<div class="ops-insp-stat"><b>${escapeHtml(v)}</b><span>${escapeHtml(l)}</span></div>`).join('')}</div>` : ''}
+    ${headers.length ? `<div class="ops-table-wrap"><table class="data-table"><thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${headers.length}" class="muted">No matching records in current scope.</td></tr>`}</tbody></table></div>` : ''}
+  `;
+  $('ops-insp-close')?.addEventListener('click', () => box.classList.add('hidden'));
+  if (filterBtn) {
+    $('ops-insp-apply-filter')?.addEventListener('click', () => {
+      filterBtn.onClick();
+      box.classList.add('hidden');
+      renderOperationsReport();
+    });
+  }
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function wireOpsDrillHandlers(ctx) {
+  const root = $('tab-reports');
+  if (!root) return;
+  root.querySelectorAll('[data-ops-drill]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const kind = el.dataset.opsDrill;
+      const key = el.dataset.opsKey || '';
+      if (kind === 'matter') {
+        const m = ctx.matters.find((x) => String(x.matter_code) === key);
+        if (!m) return;
+        const mTickets = ctx.tickets.filter((t) => String(t.matter_code || '') === key);
+        showOpsInspector({
+          title: `Matter #${m.matter_code} · ${m.matter_name}`,
+          subtitle: `${m.client} · SOW ${m.sow_id || 'Unassigned'} · ${mTickets.length} job${mTickets.length === 1 ? '' : 's'} in active window`,
+          stats: [
+            [`$${Number(m.total_revenue || 0).toFixed(2)}`, 'Total Est. Revenue'],
+            [`$${Number(m.ingestion_revenue || 0).toFixed(2)}`, 'Ingestion Revenue'],
+            [`$${Number(m.hosting_revenue || 0).toFixed(2)}`, 'Vault Hosting'],
+            [`$${Number((m.conversion_revenue || 0) + (m.production_revenue || 0)).toFixed(2)}`, 'Scan + Production'],
+            [Number(m.pages_scanned || 0).toLocaleString(), 'Pages Scanned'],
+          ],
+          headers: ['Job ID', 'Category', 'Priority', 'Status', 'Assignee', 'Title'],
+          rowsHtml: mTickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>${escapeHtml(t.category || '-')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.assignee_email || 'Unassigned')}</td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+          filterBtn: { label: `Filter report to #${m.matter_code}`, onClick: () => { opsBuilderState.matter = String(m.matter_code); } },
+        });
+      } else if (kind === 'emp') {
+        const e = ctx.employees.find((x) => String(x.actor_email).toLowerCase() === key.toLowerCase());
+        if (!e) return;
+        const eTickets = ctx.tickets.filter((t) => String(t.assignee_email || '').toLowerCase() === key.toLowerCase());
+        showOpsInspector({
+          title: `${e.actor_name} (${e.actor_role})`,
+          subtitle: `${e.actor_email} · Last active ${formatUtc(e.last_active_utc)}`,
+          stats: [
+            [String(e.total_actions || 0), 'Total Actions'],
+            [String(e.tickets_created || 0), 'Jobs Created'],
+            [String(e.phases_signed || 0), 'Stages Completed'],
+            [String(e.receipts_processed || 0), 'Receipts Processed'],
+            [String(e.tickets_closed || 0), 'Jobs Closed'],
+          ],
+          headers: ['Job ID', 'Matter', 'Category', 'Priority', 'Status', 'Title'],
+          rowsHtml: eTickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '-')}</td><td>${escapeHtml(t.category || '-')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+          filterBtn: { label: `Filter report to ${e.actor_name}`, onClick: () => { opsBuilderState.employee = e.actor_email; } },
+        });
+      } else if (kind === 'pulse') {
+        let subset = ctx.tickets;
+        let label = 'All Jobs in Scope';
+        if (key === 'ingest') { subset = ctx.tickets.filter((t) => /ingest/i.test(t.category || '')); label = 'Ingestion Jobs'; }
+        else if (key === 'prod') { subset = ctx.tickets.filter((t) => /prod/i.test(t.category || '')); label = 'Production Export Jobs'; }
+        else if (key === 'open') { subset = ctx.tickets.filter((t) => t.status !== 'Closed'); label = 'Active / Open Jobs'; }
+        else if (key === 'rush') { subset = ctx.tickets.filter((t) => /high|deadline|urgent|rush|sec/i.test(t.priority || '')); label = 'Rush / SEC Priority Jobs'; }
+        showOpsInspector({
+          title: `${label} (${subset.length})`,
+          subtitle: `Drill-down from Operational Activity Pulse · ${$('ops-filter-summary')?.textContent || ''}`,
+          headers: ['Job ID', 'Matter', 'Category', 'Priority', 'Status', 'Assignee', 'Title'],
+          rowsHtml: subset.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '-')}</td><td>${escapeHtml(t.category || '-')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.assignee_email || 'Unassigned')}</td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+        });
+      } else if (kind === 'audit') {
+        const a = ctx.activity[Number(key)];
+        if (!a) return;
+        showOpsInspector({
+          title: `${a.action_type} · ${a.ticket_id || (a.matter_code ? '#' + a.matter_code : 'System Event')}`,
+          subtitle: `Recorded ${formatUtc(a.created_at)} by ${a.actor_name}`,
+          stats: [
+            [a.actor_name || '-', 'Actor'],
+            [a.action_type || '-', 'Event Type'],
+            [a.ticket_id || '-', 'Ticket Ref'],
+            [a.matter_code ? '#' + a.matter_code : '-', 'Matter Ref'],
+          ],
+          headers: ['Event Summary'],
+          rowsHtml: `<tr><td>${escapeHtml(a.summary || 'No additional detail recorded.')}</td></tr>`,
+        });
+      }
+    });
+  });
 }
 
 function getClientExtras(key) {
@@ -3198,43 +3894,98 @@ $('refresh-billing').addEventListener('click', refreshData);
 $('refresh-sows')?.addEventListener('click', refreshData);
 $('refresh-reports')?.addEventListener('click', refreshData);
 
-$('export-pm-pdf')?.addEventListener('click', () => {
-  const report = state.opsReport || {};
-  const tickets = state.tickets || [];
+function buildOpsPdfMarkup() {
+  const ctx = getOpsFilteredContext();
+  const tickets = ctx.tickets;
   const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
   const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
-  const rev = Number(report.total_sow_revenue || report.estimated_revenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
+  const rev = Number(ctx.kpis.totalRev || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-  const win = window.open('', 'tracer_pm_pdf_report', 'width=980,height=780');
+  const reportTitle = opsBuilderState.title.trim() || 'Tracer Legal Operations - Project Manager Brief';
+  const audienceLine = opsBuilderState.audience.trim() ? ` · Prepared for ${escapeHtml(opsBuilderState.audience.trim())}` : '';
+  const scopeText = $('ops-filter-summary')?.textContent || 'All Matters';
+  const incProfit = $('ops-pdf-inc-profit') ? $('ops-pdf-inc-profit').checked : !!opsBuilderState.sections.profit;
+  const incEmp = $('ops-pdf-inc-emp') ? $('ops-pdf-inc-emp').checked : !!opsBuilderState.sections.employees;
+  const incJobs = $('ops-pdf-inc-jobs') ? $('ops-pdf-inc-jobs').checked : true;
+
+  const bodyHtml = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:18px;">
+      <div>
+        <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#1e40af;margin-bottom:4px;">Tracer Desk · Legal Operations</div>
+        <h1 style="margin:0 0 4px;font-size:20px;color:#0f172a;">${escapeHtml(reportTitle)}</h1>
+        <div style="color:#64748b;font-size:12px;">Prepared by ${escapeHtml(state.user?.display_name || 'Project Manager')}${audienceLine} · ${today}</div>
+      </div>
+      <div style="text-align:right;font-size:11.5px;color:#475569;">
+        <div style="font-weight:600;color:#0f172a;">Report Scope</div>
+        <div>${escapeHtml(scopeText)}</div>
+      </div>
+    </div>
+    ${opsBuilderState.sections.kpis ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px;">
+      <div style="border:1px solid #cbd5e1;border-top:3px solid #1e40af;border-radius:6px;padding:10px 12px;background:#f8fafc;"><div style="font-size:18px;font-weight:700;color:#0f172a;">$${rev}</div><div style="font-size:11px;color:#64748b;margin-top:2px;">SOW-Backed Revenue</div></div>
+      <div style="border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:6px;padding:10px 12px;background:#f8fafc;"><div style="font-size:18px;font-weight:700;color:#0f172a;">${closedCnt} / ${tickets.length}</div><div style="font-size:11px;color:#64748b;margin-top:2px;">Completed / In Scope</div></div>
+      <div style="border:1px solid #cbd5e1;border-top:3px solid #d97706;border-radius:6px;padding:10px 12px;background:#f8fafc;"><div style="font-size:18px;font-weight:700;color:#0f172a;">${openCnt}</div><div style="font-size:11px;color:#64748b;margin-top:2px;">Active / Open Jobs</div></div>
+      <div style="border:1px solid #cbd5e1;border-top:3px solid #475569;border-radius:6px;padding:10px 12px;background:#f8fafc;"><div style="font-size:18px;font-weight:700;color:#0f172a;">${ctx.kpis.totalPages.toLocaleString()}</div><div style="font-size:11px;color:#64748b;margin-top:2px;">Pages Scanned</div></div>
+    </div>` : ''}
+    ${incProfit && ctx.matters.length ? `<h2 style="font-size:13.5px;margin:16px 0 6px;color:#0f172a;">Matter Profitability &amp; SOW Revenue (${ctx.matters.length})</h2>
+    <table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-bottom:14px;"><thead><tr><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Matter</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Client</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">SOW</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Jobs</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Total Est.</th></tr></thead><tbody>
+      ${ctx.matters.map((m) => `<tr><td style="border:1px solid #cbd5e1;padding:6px 8px;"><strong>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</strong></td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(m.client)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(m.sow_id)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">${m.ticket_count}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;"><strong>$${Number(m.total_revenue || 0).toFixed(2)}</strong></td></tr>`).join('')}
+    </tbody></table>` : ''}
+    ${incEmp && ctx.employees.length ? `<h2 style="font-size:13.5px;margin:16px 0 6px;color:#0f172a;">Employee Scorecard (${ctx.employees.length})</h2>
+    <table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-bottom:14px;"><thead><tr><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Employee</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Role</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Created</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Stages</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:right;">Closed</th></tr></thead><tbody>
+      ${ctx.employees.map((e) => `<tr><td style="border:1px solid #cbd5e1;padding:6px 8px;"><strong>${escapeHtml(e.actor_name)}</strong></td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(e.actor_role)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">${e.tickets_created}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">${e.phases_signed}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;"><strong>${e.tickets_closed}</strong></td></tr>`).join('')}
+    </tbody></table>` : ''}
+    ${incJobs ? `<h2 style="font-size:13.5px;margin:16px 0 6px;color:#0f172a;">Filtered Job Queue (${tickets.length})</h2>
+    <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Job ID</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Matter</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Priority</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Status</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Category</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Title</th></tr></thead><tbody>
+      ${tickets.map((t) => `<tr><td style="border:1px solid #cbd5e1;padding:6px 8px;"><strong>${formatJobId(t.ticket_id)}</strong></td><td style="border:1px solid #cbd5e1;padding:6px 8px;">#${escapeHtml(t.matter_code || '-')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.priority || 'Standard')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.status)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.category || '-')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.title)}</td></tr>`).join('')}
+    </tbody></table>` : ''}
+  `;
+  return { reportTitle, today, bodyHtml };
+}
+
+function renderOpsPdfPreview() {
+  const sheet = $('ops-pdf-sheet');
+  if (!sheet) return;
+  const isLand = opsBuilderState.pdfOrient === 'landscape';
+  sheet.classList.toggle('is-landscape', isLand);
+  sheet.classList.toggle('is-portrait', !isLand);
+  if ($('ops-pdf-page-meta')) {
+    $('ops-pdf-page-meta').textContent = isLand ? 'US Letter (11" × 8.5") · Landscape' : 'US Letter (8.5" × 11") · Portrait';
+  }
+  document.querySelectorAll('.ops-orient-btn').forEach((b) => {
+    b.setAttribute('aria-checked', String(b.dataset.opsOrient === opsBuilderState.pdfOrient));
+  });
+  sheet.innerHTML = buildOpsPdfMarkup().bodyHtml;
+}
+
+document.querySelectorAll('.ops-orient-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    opsBuilderState.pdfOrient = b.dataset.opsOrient === 'landscape' ? 'landscape' : 'portrait';
+    renderOpsPdfPreview();
+  });
+});
+
+$('export-pm-pdf')?.addEventListener('click', () => {
+  const modal = $('ops-pdf-modal');
+  if (!modal) return;
+  if ($('ops-pdf-inc-profit')) $('ops-pdf-inc-profit').checked = !!opsBuilderState.sections.profit;
+  if ($('ops-pdf-inc-emp')) $('ops-pdf-inc-emp').checked = !!opsBuilderState.sections.employees;
+  if ($('ops-pdf-inc-jobs')) $('ops-pdf-inc-jobs').checked = true;
+  renderOpsPdfPreview();
+  modal.classList.remove('hidden');
+});
+['ops-pdf-inc-profit', 'ops-pdf-inc-emp', 'ops-pdf-inc-jobs'].forEach((id) => {
+  $(id)?.addEventListener('change', renderOpsPdfPreview);
+});
+$('ops-pdf-close-btn')?.addEventListener('click', () => $('ops-pdf-modal')?.classList.add('hidden'));
+$('ops-pdf-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('ops-pdf-modal')) $('ops-pdf-modal').classList.add('hidden');
+});
+$('ops-pdf-print-btn')?.addEventListener('click', () => {
+  const { reportTitle, today, bodyHtml } = buildOpsPdfMarkup();
+  const orient = opsBuilderState.pdfOrient === 'landscape' ? 'landscape' : 'portrait';
+  const win = window.open('', 'tracer_pm_pdf_report', orient === 'landscape' ? 'width=1120,height=780' : 'width=900,height=920');
   if (!win) return;
-  win.document.write(`<!doctype html><html><head><title>Tracer PM Operations Report — ${today}</title>
-    <style>
-      body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:32px;background:#fff;}
-      h1{margin:0 0 4px;font-size:22px;} .sub{color:#64748b;font-size:13px;margin-bottom:20px;}
-      .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px;}
-      .kpi{border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;background:#f8fafc;}
-      .kpi .v{font-size:22px;font-weight:700;color:#0f172a;} .kpi .l{font-size:11.5px;color:#64748b;margin-top:2px;}
-      table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px;}
-      th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;}
-      th{background:#f1f5f9;font-weight:700;}
-      @media print { .no-print{display:none;} body{margin:16px;} }
-    </style></head><body>
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
-      <div><h1>Tracer Legal Operations — Project Manager Brief</h1><div class="sub">Prepared by ${state.user?.display_name || 'Project Manager'} · ${today}</div></div>
-      <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">Save as PDF / Print</button>
-    </div>
-    <div class="kpis">
-      <div class="kpi"><div class="v">${tickets.length}</div><div class="l">Total Jobs</div></div>
-      <div class="kpi"><div class="v">${openCnt}</div><div class="l">Active / Open</div></div>
-      <div class="kpi"><div class="v">${closedCnt}</div><div class="l">Completed</div></div>
-      <div class="kpi"><div class="v">$${rev}</div><div class="l">SOW-Backed Revenue</div></div>
-    </div>
-    <h2 style="font-size:15px;margin:0 0 6px;">Active Job Queue</h2>
-    <table><thead><tr><th>Job ID</th><th>Matter</th><th>Priority</th><th>Status</th><th>Category</th><th>Title</th></tr></thead><tbody>
-      ${tickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td>${escapeHtml(t.status)}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.title)}</td></tr>`).join('')}
-    </tbody></table>
-    <script>setTimeout(() => window.print(), 250);</script>
-  </body></html>`);
+  win.document.write(`<!doctype html><html><head><title>${escapeHtml(reportTitle)} - ${today}</title><style>@page{size:letter ${orient};margin:0.5in;}body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:24px;background:#fff;}@media print{body{margin:0;}}</style></head><body>${bodyHtml}<script>setTimeout(()=>window.print(),250);</script></body></html>`);
   win.document.close();
 });
 
@@ -4004,22 +4755,38 @@ function weeklyRecordCounts() {
   return { newMatters: matters.length, closedMatters, openCnt, closedCnt, ingestCnt, prodCnt, urgentCnt };
 }
 
-function renderOpsWeeklyChanges() {
+function renderOpsWeeklyChanges(ctx) {
   const el = $('ops-weekly-changes');
   if (!el) return;
-  const { newMatters, closedMatters, openCnt, closedCnt, ingestCnt, prodCnt, urgentCnt } = weeklyRecordCounts();
+  // Opened from the sidebar without a report context, so use the chosen time window the same way the report does.
+  const tickets = ctx?.tickets || getOpsFilteredContext().tickets || [];
+  // Matters are counted by when they were created, inside the chosen time window.
+  const { startMs, endMs } = getOpsDateBounds();
+  const inWin = (r) => {
+    if (!startMs && endMs === Infinity) return true;
+    const ms = Date.parse(r.created_at);
+    return !Number.isNaN(ms) && ms >= startMs && ms <= endMs;
+  };
+  const matters = ctx?.matters || (state.matters || []).filter(inWin);
+  const closedMatters = (state.matters || []).filter((m) => inWin(m) && (String(m.status || '').toLowerCase() === 'closed' || m.archived)).length;
+  const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
+  const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
+  const ingestCnt = tickets.filter((t) => /ingest/i.test(t.category || '')).length;
+  const prodCnt = tickets.filter((t) => /prod/i.test(t.category || '')).length;
+  const urgentCnt = tickets.filter((t) => /high|deadline|urgent|rush|sec/i.test(t.priority || '')).length;
+  const winLabel = opsBuilderState.windowDays === 'all' ? 'All Recorded Time' : `${opsBuilderState.windowDays}-Day Rolling Window`;
   el.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-      <h3 style="margin:0;font-size:15px;">Current status of records created in the last 7 days</h3>
-      <span class="badge badge-ok">7-Day Rolling Window</span>
+    <div class="ops-pulse-head">
+      <h3>Operational Activity Pulse</h3>
+      <span class="badge badge-ok">${winLabel}</span>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#0f172a;">${newMatters}</div><div class="muted" style="font-size:11.5px;">New Matters</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#64748b;">${closedMatters}</div><div class="muted" style="font-size:11.5px;">Closed Matters</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#2563eb;">${ingestCnt}</div><div class="muted" style="font-size:11.5px;">Ingestion Jobs</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#059669;">${prodCnt}</div><div class="muted" style="font-size:11.5px;">Productions</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#d97706;">${openCnt} / ${closedCnt}</div><div class="muted" style="font-size:11.5px;">Jobs Open / Closed</div></div>
-      <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#dc2626;">${urgentCnt}</div><div class="muted" style="font-size:11.5px;">High / Deadline Jobs</div></div>
+    <div class="ops-pulse-grid">
+      <div class="ops-pulse-tile ops-clickable" data-ops-drill="pulse" data-ops-key="all" title="Inspect jobs in scope"><div class="ops-pulse-num" style="color:#0f172a;">${matters.length}</div><div class="ops-pulse-lbl">Matters in Scope</div></div>
+      <div class="ops-pulse-tile"><div class="ops-pulse-num" style="color:#64748b;">${closedMatters}</div><div class="ops-pulse-lbl">Closed Matters</div></div>
+      <div class="ops-pulse-tile ops-clickable" data-ops-drill="pulse" data-ops-key="ingest" title="Inspect ingestion jobs"><div class="ops-pulse-num" style="color:#1e40af;">${ingestCnt}</div><div class="ops-pulse-lbl">Ingestion Jobs</div></div>
+      <div class="ops-pulse-tile ops-clickable" data-ops-drill="pulse" data-ops-key="prod" title="Inspect production jobs"><div class="ops-pulse-num" style="color:#059669;">${prodCnt}</div><div class="ops-pulse-lbl">Productions</div></div>
+      <div class="ops-pulse-tile ops-clickable" data-ops-drill="pulse" data-ops-key="open" title="Inspect active open jobs"><div class="ops-pulse-num" style="color:#d97706;">${openCnt} / ${closedCnt}</div><div class="ops-pulse-lbl">Open / Closed</div></div>
+      <div class="ops-pulse-tile alert ops-clickable" data-ops-drill="pulse" data-ops-key="rush" title="Inspect Rush and SEC jobs"><div class="ops-pulse-num" style="color:#dc2626;">${urgentCnt}</div><div class="ops-pulse-lbl">Rush / SEC Jobs</div></div>
     </div>`;
 }
 

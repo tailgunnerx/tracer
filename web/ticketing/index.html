@@ -729,79 +729,303 @@
 
       <!-- TAB 5: OPS & CEO REPORTS (@pm -> @ceo) -->
       <section id="tab-reports" class="tab-panel subpage-scroll hidden">
-        <div class="page-header">
-          <div>
-            <h1>Project Manager &amp; Operations Reports</h1>
-            <p class="muted">Review recorded team activity, QA throughput and estimated SOW revenue.</p>
+        <div class="ops-shell">
+          <div class="ops-header">
+            <div class="ops-header-title">
+              <div class="ops-eyebrow">Project Management &amp; Operations</div>
+              <h1 id="ops-live-title">Operations &amp; Executive Report</h1>
+              <p id="ops-live-subtitle" class="muted">Review recorded team activity, QA throughput, and SOW-backed revenue.</p>
+            </div>
+            <div class="ops-header-actions">
+              <button id="refresh-reports" type="button" class="btn-secondary btn-sm">Refresh</button>
+              <button id="export-pm-csv" type="button" class="btn-secondary btn-sm">Export CSV</button>
+              <button id="export-pm-png" type="button" class="btn-secondary btn-sm">Export PNG</button>
+              <button id="export-pm-pdf" type="button" class="btn-primary btn-sm">Export PDF</button>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="refresh-reports" class="btn-secondary">Refresh</button>
-            <button id="export-pm-pdf" class="btn-primary">Export PDF Report</button>
-            <button id="export-pm-png" class="btn-secondary">Export PNG Image</button>
+
+          <!-- Report Builder Studio Bar -->
+          <div class="ops-builder card" id="ops-builder">
+            <div class="ops-builder-top">
+              <div class="ops-presets set-seg" role="tablist" aria-label="Report presets">
+                <button type="button" class="ops-preset-btn" data-ops-preset="executive" aria-selected="true">Executive Brief</button>
+                <button type="button" class="ops-preset-btn" data-ops-preset="throughput" aria-selected="false">Team Throughput</button>
+                <button type="button" class="ops-preset-btn" data-ops-preset="revenue" aria-selected="false">Revenue &amp; SOW</button>
+                <button type="button" class="ops-preset-btn" data-ops-preset="audit" aria-selected="false">Full Ops Audit</button>
+              </div>
+              <div class="ops-builder-meta">
+                <span id="ops-filter-summary" class="ops-scope-pill">All Matters · 7-Day Window</span>
+                <button type="button" id="ops-customize-toggle" class="ops-icon-btn" title="Customize report" aria-label="Customize report" aria-expanded="false" aria-controls="ops-builder-drawer"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+              </div>
+            </div>
+
+            <div class="ops-filter-row">
+              <label class="ops-filter-field">
+                <span>Date Window</span>
+                <select id="ops-filter-window">
+                  <option value="1">Today (24h)</option>
+                  <option value="7" selected>Last 7 days</option>
+                  <option value="14">Last 14 days</option>
+                  <option value="30">Last 30 days</option>
+                  <option value="90">Last 90 days</option>
+                  <option value="qtd">Quarter to date (QTD)</option>
+                  <option value="ytd">Year to date (YTD)</option>
+                  <option value="custom">Custom date range…</option>
+                  <option value="all">All recorded time</option>
+                </select>
+              </label>
+              <div class="ops-filter-field">
+                <span>Matter</span>
+                <div class="ops-combo" id="ops-matter-combo">
+                  <button type="button" id="ops-matter-trigger" class="ops-combo-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="ops-matter-label" class="ops-combo-label">All active matters</span>
+                    <svg class="ops-combo-caret" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div id="ops-matter-menu" class="ops-combo-menu hidden" role="listbox" aria-multiselectable="true">
+                    <div class="ops-combo-search-wrap">
+                      <input id="ops-matter-search" type="text" placeholder="Search #code, matter, or law firm…" autocomplete="off" />
+                      <select id="ops-matter-firm-filter" aria-label="Filter matters by law firm" style="margin-top:6px;">
+                        <option value="">All law firms / clients</option>
+                      </select>
+                    </div>
+                    <div id="ops-matter-list" class="ops-combo-list"></div>
+                    <div class="ops-combo-foot ops-combo-foot-bar">
+                      <span id="ops-matter-foot"></span>
+                      <div style="display:flex;gap:6px;">
+                        <button type="button" id="ops-matter-select-all" class="ops-link-btn">Select matching</button>
+                        <button type="button" id="ops-matter-clear" class="ops-link-btn">Clear</button>
+                      </div>
+                    </div>
+                  </div>
+                  <select id="ops-filter-matter" class="hidden" aria-hidden="true" tabindex="-1">
+                    <option value="">All active matters</option>
+                  </select>
+                </div>
+              </div>
+              <label class="ops-filter-field">
+                <span>Job category</span>
+                <select id="ops-filter-category">
+                  <option value="">All categories</option>
+                  <option value="Ingestion">Ingestion</option>
+                  <option value="Metadata Overlay">Metadata Overlay</option>
+                  <option value="Rollback">Rollback</option>
+                  <option value="Production Export">Production Export</option>
+                </select>
+              </label>
+              <div class="ops-filter-field">
+                <span>Team member</span>
+                <div class="ops-combo" id="ops-emp-combo">
+                  <button type="button" id="ops-emp-trigger" class="ops-combo-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="ops-emp-label" class="ops-combo-label">All team members</span>
+                    <svg class="ops-combo-caret" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div id="ops-emp-menu" class="ops-combo-menu hidden" role="listbox" aria-multiselectable="true">
+                    <div class="ops-combo-search-wrap">
+                      <input id="ops-emp-search" type="text" placeholder="Search name, email, or role…" autocomplete="off" />
+                      <select id="ops-emp-role-filter" aria-label="Filter team members by role" style="margin-top:6px;">
+                        <option value="">All roles</option>
+                      </select>
+                    </div>
+                    <div id="ops-emp-list" class="ops-combo-list"></div>
+                    <div class="ops-combo-foot ops-combo-foot-bar">
+                      <span id="ops-emp-foot"></span>
+                      <div style="display:flex;gap:6px;">
+                        <button type="button" id="ops-emp-select-all" class="ops-link-btn">Select matching</button>
+                        <button type="button" id="ops-emp-clear" class="ops-link-btn">Clear</button>
+                      </div>
+                    </div>
+                  </div>
+                  <select id="ops-filter-employee" class="hidden" aria-hidden="true" tabindex="-1">
+                    <option value="">All team members</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div id="ops-custom-dates" class="ops-custom-dates hidden">
+              <label class="ops-filter-field">
+                <span>From date</span>
+                <input id="ops-date-from" type="date" />
+              </label>
+              <label class="ops-filter-field">
+                <span>To date</span>
+                <input id="ops-date-to" type="date" />
+              </label>
+            </div>
+
+            <div id="ops-builder-drawer" class="ops-builder-drawer hidden">
+              <div class="ops-drawer-grid">
+                <label class="ops-filter-field">
+                  <span>Custom report title</span>
+                  <input id="ops-custom-title" type="text" placeholder="Operations & Executive Report" />
+                </label>
+                <label class="ops-filter-field">
+                  <span>Prepared for / audience</span>
+                  <input id="ops-custom-audience" type="text" placeholder="e.g. Managing Partner, Litigation Ops" />
+                </label>
+                <div class="ops-filter-field">
+                  <span>Saved report views</span>
+                  <div class="ops-saved-row">
+                    <select id="ops-saved-views">
+                      <option value="">Select a saved view…</option>
+                    </select>
+                    <button type="button" id="ops-save-view-btn" class="btn-secondary btn-sm">Save View</button>
+                    <button type="button" id="ops-delete-view-btn" class="btn-secondary btn-sm hidden">Delete</button>
+                  </div>
+                </div>
+              </div>
+              <div class="ops-sections-bar">
+                <span class="ops-sections-label">Include sections</span>
+                <div class="ops-section-chips" id="ops-section-chips">
+                  <label class="ops-chip"><input type="checkbox" data-ops-sec="kpis" checked /><span>KPI Summary</span></label>
+                  <label class="ops-chip"><input type="checkbox" data-ops-sec="pulse" checked /><span>Activity Pulse</span></label>
+                  <label class="ops-chip"><input type="checkbox" data-ops-sec="charts" checked /><span>Visual Charts</span></label>
+                  <label class="ops-chip"><input type="checkbox" data-ops-sec="employees" checked /><span>Employee Scorecard</span></label>
+                  <label class="ops-chip"><input type="checkbox" data-ops-sec="profit" checked /><span>Matter Profitability</span></label>
+                  <label class="ops-chip"><input type="checkbox" data-ops-sec="audit" checked /><span>Audit Trail</span></label>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-        <div id="ops-kpis" class="billing-kpi-grid"></div>
-        <div id="ops-weekly-changes" class="card" style="margin-bottom:18px;"></div>
-        <div class="dash-grid-2" style="margin-bottom:18px;">
-          <div class="card">
-            <h3 style="margin:0 0 10px;font-size:15px;">Revenue Breakdown by Stream (SOW-Backed)</h3>
-            <div id="ops-revenue-chart"></div>
+
+          <div id="ops-sec-kpis" class="ops-sec">
+            <div id="ops-kpis" class="ops-kpi-grid"></div>
           </div>
-          <div class="card">
-            <h3 style="margin:0 0 10px;font-size:15px;">Employee Activity (All Recorded Actions)</h3>
-            <div id="ops-employee-chart"></div>
+
+          <div id="ops-inspector" class="card ops-inspector hidden" aria-live="polite"></div>
+
+          <div id="ops-sec-pulse" class="ops-sec">
+            <div id="ops-weekly-changes" class="card ops-pulse-card"></div>
           </div>
-        </div>
-        <div class="card table-card" style="margin-bottom:18px;">
-          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Employee Scorecard (All Recorded Activity)</h3>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Employee</th>
-                <th>Role</th>
-                <th>Created</th>
-                <th>Stages completed</th>
-                <th>Conversions</th>
-                <th>Receipts</th>
-                <th>Closed</th>
-                <th>Last Active (UTC)</th>
-              </tr>
-            </thead>
-            <tbody id="ops-employees-tbody"></tbody>
-          </table>
-        </div>
-        <div class="card table-card" style="margin-bottom:18px;">
-          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Matter Profitability &amp; SOW Revenue Summary</h3>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Matter</th>
-                <th>Client</th>
-                <th>SOW</th>
-                <th>Jobs</th>
-                <th>Pages Scanned</th>
-                <th>Ingest + Host Rev</th>
-                <th>Scan + Prod Rev</th>
-                <th>Total Est. Revenue</th>
-              </tr>
-            </thead>
-            <tbody id="ops-profit-tbody"></tbody>
-          </table>
-        </div>
-        <div class="card table-card" id="audit-trail">
-          <h3 style="margin:0;padding:12px 14px;border-bottom:1px solid var(--border);font-size:14.5px;">Recent Activity Log (Audit Trail)</h3>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Timestamp (UTC)</th>
-                <th>Employee</th>
-                <th>Action</th>
-                <th>Ref</th>
-                <th>Summary</th>
-              </tr>
-            </thead>
-            <tbody id="ops-activity-tbody"></tbody>
-          </table>
+
+          <div id="ops-sec-charts" class="ops-sec ops-charts-grid">
+            <div class="card ops-chart-card">
+              <div class="ops-card-head">
+                <div>
+                  <h3>Revenue Breakdown by Stream</h3>
+                  <p class="muted">SOW-backed estimated revenue by workflow category</p>
+                </div>
+                <span id="ops-rev-total-pill" class="ops-mini-pill">$0.00</span>
+              </div>
+              <div id="ops-revenue-chart"></div>
+            </div>
+            <div class="card ops-chart-card">
+              <div class="ops-card-head">
+                <div>
+                  <h3>Team Activity Distribution</h3>
+                  <p class="muted">Recorded job creations, stage completions, and closures</p>
+                </div>
+                <span id="ops-act-total-pill" class="ops-mini-pill">0 actions</span>
+              </div>
+              <div id="ops-employee-chart"></div>
+            </div>
+          </div>
+
+          <div id="ops-sec-employees" class="ops-sec card table-card ops-table-card">
+            <div class="ops-table-head">
+              <div>
+                <h3>Employee Scorecard</h3>
+                <span class="muted">Recorded throughput and sign-offs across the team</span>
+              </div>
+              <span id="ops-emp-count" class="ops-mini-pill">0 staff</span>
+            </div>
+            <div class="ops-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Role</th>
+                    <th class="num">Created</th>
+                    <th class="num">Stages</th>
+                    <th class="num">Conversions</th>
+                    <th class="num">Receipts</th>
+                    <th class="num">Closed</th>
+                    <th>Last Active (UTC)</th>
+                  </tr>
+                </thead>
+                <tbody id="ops-employees-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="ops-sec-profit" class="ops-sec card table-card ops-table-card">
+            <div class="ops-table-head">
+              <div>
+                <h3>Matter Profitability &amp; SOW Revenue</h3>
+                <span class="muted">Per-matter job volume, scanned pages, and billable streams</span>
+              </div>
+              <span id="ops-profit-count" class="ops-mini-pill">0 matters</span>
+            </div>
+            <div class="ops-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Matter</th>
+                    <th>Client</th>
+                    <th>SOW</th>
+                    <th class="num">Jobs</th>
+                    <th class="num">Pages</th>
+                    <th class="num">Ingest + Host</th>
+                    <th class="num">Scan + Prod</th>
+                    <th class="num">Total Est.</th>
+                  </tr>
+                </thead>
+                <tbody id="ops-profit-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="ops-sec-audit" class="ops-sec card table-card ops-table-card">
+            <div id="audit-trail">
+              <div class="ops-table-head">
+                <div>
+                  <h3>Recent Activity Log (Audit Trail)</h3>
+                  <span class="muted">Operational audit trail for matter and ticket events</span>
+                </div>
+                <span id="ops-audit-count" class="ops-mini-pill">0 events</span>
+              </div>
+              <div class="ops-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Timestamp (UTC)</th>
+                      <th>Employee</th>
+                      <th>Action</th>
+                      <th>Ref</th>
+                      <th>Summary</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ops-activity-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live PDF Export Preview Modal -->
+          <div id="ops-pdf-modal" class="ops-pdf-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ops-pdf-modal-title">
+            <div class="ops-pdf-shell">
+              <div class="ops-pdf-bar">
+                <div>
+                  <h3 id="ops-pdf-modal-title" style="margin:0;font-size:15px;color:#0f172a;">PDF Export Preview</h3>
+                  <span id="ops-pdf-page-meta" class="muted" style="font-size:12px;">US Letter (8.5&quot; &times; 11&quot;) &middot; Portrait</span>
+                </div>
+                <div class="ops-pdf-bar-actions">
+                  <div class="ops-orient-seg" role="radiogroup" aria-label="Page orientation">
+                    <button type="button" class="ops-orient-btn" data-ops-orient="portrait" aria-checked="true">Portrait</button>
+                    <button type="button" class="ops-orient-btn" data-ops-orient="landscape" aria-checked="false">Landscape</button>
+                  </div>
+                  <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-profit" checked /><span>Matter Revenue</span></label>
+                  <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-emp" /><span>Scorecard</span></label>
+                  <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-jobs" checked /><span>Job Queue</span></label>
+                  <button type="button" id="ops-pdf-print-btn" class="btn-primary btn-sm">Print report</button>
+                  <button type="button" id="ops-pdf-close-btn" class="ops-icon-btn" title="Close preview" aria-label="Close preview"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                </div>
+              </div>
+              <div class="ops-pdf-stage">
+                <div id="ops-pdf-sheet" class="ops-pdf-sheet is-portrait"></div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
