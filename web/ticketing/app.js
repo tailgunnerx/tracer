@@ -4108,9 +4108,13 @@ const timePreview = (() => {
   const startSelect = $('time-start');
   const endSelect = $('time-end');
   for (let m = 0; m < 1440; m += 15) startSelect.add(new Option(clock(m), m));
+  // Until the person picks an end time themselves, the end follows the start by 15 minutes.
+  let endTouched = false;
+  const nudgeButtons = [...document.querySelectorAll('[data-nudge]')];
   function setEndOptions(previous) {
     endSelect.options.length = 1;
     endSelect.disabled = startSelect.value === '';
+    nudgeButtons.forEach(b => b.disabled = endSelect.disabled);
     if (endSelect.disabled) return;
     const start = Number(startSelect.value);
     for (let m = start + 15; m <= 1440; m += 15) endSelect.add(new Option(clock(m), m));
@@ -4147,6 +4151,8 @@ const timePreview = (() => {
         ? 'This overlaps another entry. Adjust the start or end time.' : '';
     const worked = minutes > 0 ? minutes : 0;
     $('time-duration').textContent = worked ? duration(worked) : '—';
+    // A plain running total next to the buttons, in decimal hours: 90 minutes reads "1.5 hr".
+    $('time-entry-total').textContent = worked ? 'Total: ' + +(worked/60).toFixed(2) + ' hr' : '';
     if (billSelect.dataset.worked !== String(worked)) {
       billSelect.dataset.worked = worked;
       billSelect.disabled = !worked;
@@ -4161,10 +4167,21 @@ const timePreview = (() => {
     return {start,end,minutes,error};
   }
   startSelect.onchange = () => {
-    setEndOptions(endSelect.value);
+    const start = Number(startSelect.value);
+    setEndOptions(endTouched ? endSelect.value : '');
+    if (startSelect.value !== '' && endSelect.value === '') endSelect.value = start + 15;
     readRange();
   };
-  endSelect.onchange = readRange;
+  endSelect.onchange = () => { endTouched = true; readRange(); };
+  // +15 / +30 / +1 hr / -15 move the end time without opening the list. The end never goes before start + 15 or past midnight.
+  nudgeButtons.forEach(button => button.onclick = () => {
+    if (startSelect.value === '') return;
+    const start = Number(startSelect.value);
+    const current = Number(endSelect.value) || start + 15;
+    endSelect.value = Math.min(1440, Math.max(start + 15, current + Number(button.dataset.nudge)));
+    endTouched = true;
+    readRange();
+  });
   function options() {
     const query = $('time-search').value.trim().toLowerCase();
     const email = day.email;
@@ -4220,8 +4237,12 @@ const timePreview = (() => {
     delete billSelect.dataset.worked;
     $('time-heading').textContent = label(ticket);
     $('time-context').textContent = context(ticket);
-    startSelect.value = entry?.start ?? '';
+    // A new entry picks up where the day's last one ended, so the day stays continuous.
+    const resume = entry ? 0 : day.entries.reduce((n, e) => Math.max(n, e.end), 0);
+    startSelect.value = entry ? entry.start : (resume && resume < 1440 ? resume : '');
+    endTouched = Boolean(entry);
     setEndOptions(entry?.end);
+    if (!entry && startSelect.value !== '') endSelect.value = Number(startSelect.value) + 15;
     readRange();
     $('time-description').value = entry?.description || '';
     $('time-service').value = entry?.service || '';
@@ -4297,7 +4318,7 @@ const timePreview = (() => {
     $('time-confirm').hidden = team || day.submitted;
     $('time-recap').querySelector('.mt-notice').textContent = native ?
       (team?'Submitted days for '+date.slice(0,7)+' · Change the work date to review another month.':'Review hours and billing details before submission.') : team
-      ? 'Session preview only. Admins can simulate Project Manager approval. No data goes to ERPNext.'
+      ? 'Session preview only. Admins can simulate Project Manager approval.'
       : 'Preview only · Nothing will be sent to Accounting.';
     $('time-rows').innerHTML = rows.map(d =>
       '<section class="mt-day"><div class="mt-row"><h3>'+h(d.name || d.email)+' · '+h(d.date)+'</h3>'+
