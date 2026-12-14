@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-reports-5" />
+  <link rel="stylesheet" href="/styles.css?v=desk-load-5" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -507,6 +507,7 @@
               <p class="muted">Open a request to review Intake, Ingest and QC.</p>
             </div>
             <div class="queue-actions">
+              <button type="button" id="queue-workload" class="btn-secondary queue-workload" aria-expanded="false" aria-controls="workload-panel" title="See who has how many open jobs"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Workload</span></button>
               <button type="button" id="queue-refresh" class="btn-secondary queue-refresh" title="Refresh the job list" aria-label="Refresh the job list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span>Refresh</span></button>
               <button id="open-new-ticket" class="btn-primary">+ New Job</button>
             </div>
@@ -519,16 +520,16 @@
             <button type="button" class="q-pill" data-qview="mine">Assigned to Me</button>
             <button type="button" class="q-pill" data-qview="ready">Ready for me</button>
             <button type="button" class="q-pill" data-qview="qa">QC or closure</button>
-            <button type="button" class="q-pill" data-qview="closed">Closed</button>
+            <button type="button" class="q-pill" data-qview="closed">Completed</button>
           </div>
 
           <div id="queue-refresh-message" class="muted" role="status"></div>
           <div class="filter-bar">
             <input id="filter-search" type="text" placeholder="Search Job ID, Task ID, title, tracking #, seal #, box ID..." autocomplete="off" />
             <div class="matter-filter">
-              <input id="filter-matter-find" type="search" list="matter-find-list" placeholder="Find a matter by name or number" autocomplete="off" aria-label="Find a matter by name or number" />
+              <input id="filter-matter-find" type="search" list="matter-find-list" placeholder="All matters. Type a name or number" autocomplete="off" aria-label="Filter jobs by matter: type a name or number, or clear for all matters" />
               <datalist id="matter-find-list"></datalist>
-              <select id="filter-matter" aria-label="Filter jobs by matter">
+              <select id="filter-matter" class="hidden" aria-hidden="true" tabindex="-1">
                 <option value="">All Matters</option>
               </select>
             </div>
@@ -551,6 +552,10 @@
               <option value="Rush / Same-Day">Rush / Same-Day</option>
               <option value="Standard">Standard</option>
             </select>
+            <select id="filter-tag" aria-label="Filter by tag">
+              <option value="">All Tags</option>
+              <option value="__none">No tag</option>
+            </select>
             <input id="filter-assignee" type="search" placeholder="All assignees" autocomplete="off" data-person-picker="all" aria-label="Filter by assignee">
           </div>
 
@@ -563,6 +568,7 @@
                   <th>Job ID</th>
                   <th id="queue-sort-matter" class="sortable" tabindex="0" title="Click to sort by matter name" aria-sort="none">Summary &amp; Matter</th>
                   <th>Category</th>
+                  <th>Tag</th>
                   <th>Priority</th>
                   <th>Assignee</th>
                   <th>Workflow Progress</th>
@@ -939,7 +945,7 @@
                     <th class="num">Stages</th>
                     <th class="num">Conversions</th>
                     <th class="num">Receipts</th>
-                    <th class="num">Closed</th>
+                    <th class="num">Completed</th>
                     <th>Last Active (UTC)</th>
                   </tr>
                 </thead>
@@ -1336,9 +1342,14 @@
           <div id="storage-panel"><p>Loading...</p></div>
         </details>
         <details id="jt-settings" class="admin-pane hidden" data-admin-pane="jobs" open>
-          <summary>Job tags</summary>
-          <p>Tags fill the Priority field on every job, for everyone. The first tag is the default for new jobs.</p>
+          <summary>Priority</summary>
+          <p>These fill the Priority field on every job, for everyone. The first one is the default for new jobs.</p>
           <div id="tag-editor"></div>
+        </details>
+        <details id="jl-settings" class="admin-pane hidden" data-admin-pane="jobs" open>
+          <summary>Tags</summary>
+          <p>Tags are your own labels, separate from Priority, such as "Waiting on client" or "Partner review". They start empty. A job carries one tag, shown in its own column, and the Jobs list can be filtered by it. Anyone with ticket access can set a job's tag from its right-click menu.</p>
+          <div id="label-editor"></div>
         </details>
         <details id="df-settings" class="admin-pane hidden" data-admin-pane="files" open>
           <summary>Files &amp; folder access</summary>
@@ -1565,6 +1576,10 @@
             </select>
           </label>
           <label>
+            <span>Tag</span>
+            <select id="nt-tag"><option value="">No tag</option></select>
+          </label>
+          <label>
             <span>Due date</span>
             <input id="nt-due" type="date" />
           </label>
@@ -1768,7 +1783,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-reports-5"></script>
-  <script src="/app.js?v=desk-reports-5"></script>
+  <script src="/sounds.js?v=desk-load-5"></script>
+  <script src="/app.js?v=desk-load-5"></script>
 </body>
 </html>

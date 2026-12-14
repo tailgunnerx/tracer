@@ -173,11 +173,11 @@ const { chromium } = require('playwright-core');
       });
       await click('[data-wtab="requests"]');
       for (const [matter, count] of [['101', 1], ['', 2]]) {
-        await page.selectOption('#filter-matter', matter);
+        await page.fill('#filter-matter-find', matter);
         assert.equal(await page.locator('#queue-tbody [data-open-tkt]').count(), count);
         assert.equal(await page.evaluate(() => getFilteredTickets().length), count);
       }
-      await page.selectOption('#filter-matter', '101');
+      await page.fill('#filter-matter-find', '101');
       await page.evaluate(() => {
         const rows = ['Open', 'In Progress', 'Resolved', 'Closed'].map((status, i) => ({
           it_ticket_id:'IT-' + (1001+i), status, title:['Replace laptop dock','Restore VPN access','Install PDF editor','Reset workstation'][i],
@@ -324,9 +324,16 @@ const { chromium } = require('playwright-core');
         const host = document.querySelector('#open-ticket-tabs');
         const box = host.getBoundingClientRect();
         const active = host.querySelector('.active').getBoundingClientRect();
-        return host.scrollWidth > host.clientWidth && active.left >= box.left - 1 && active.right <= box.right + 1;
+        return active.left >= box.left - 1 && active.right <= box.right + 1;
       });
-      if (!mobile) {
+      // Open jobs show only their number, so a dozen of them fit on a desktop screen without scrolling;
+      // details appear on hover. Phones still scroll.
+      const overflows = await strip.evaluate(el => el.scrollWidth > el.clientWidth);
+      const labels = await strip.locator('.chrome-ticket-tab .chrome-tab-label').allTextContents();
+      assert.ok(labels.every(text => !text.includes(' · ')), 'tabs show the job number only');
+      assert.ok(await strip.locator('.chrome-ticket-tab[title]').count() === await strip.locator('.chrome-ticket-tab').count(), 'every tab carries its details for hover');
+      if (!mobile) assert.equal(overflows, false, 'a dozen open jobs fit without a scroll bar');
+      if (!mobile && overflows) {
         await strip.hover();
         const offset = await strip.evaluate(el => el.scrollLeft);
         await page.mouse.wheel(0, 140);

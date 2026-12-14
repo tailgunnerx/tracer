@@ -30,6 +30,7 @@ mod drops;
 mod notifications;
 mod attachments;
 mod job_tags;
+mod job_labels;
 mod storage;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
@@ -83,6 +84,8 @@ pub struct Ticket {
     pub description: String,
     pub status: String,
     pub priority: String,
+    #[serde(default)]
+    pub tag: String,
     pub due_date: String,
     pub requester_email: String,
     pub assignee_email: String,
@@ -385,6 +388,7 @@ struct CreateTicketRequest {
     category: String,
     description: String,
     priority: Option<String>,
+    tag: Option<String>,
     due_date: Option<String>,
     assignee_email: Option<String>,
     carrier_tracking: Option<String>,
@@ -407,6 +411,7 @@ struct UpdateTicketRequest {
     claim: Option<bool>,
     status: Option<String>,
     priority: Option<String>,
+    tag: Option<String>,
     due_date: Option<String>,
     assignee_email: Option<String>,
     approve: Option<bool>,
@@ -738,6 +743,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
     )?;
     conn.execute_batch(attachments::SCHEMA)?;
     job_tags::init(&conn)?;
+    job_labels::init(&conn)?;
 
     {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -798,6 +804,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         "ALTER TABLE workflow_templates ADD COLUMN ticket_title TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE workflow_templates ADD COLUMN priority TEXT NOT NULL DEFAULT 'Standard'",
         "ALTER TABLE tickets ADD COLUMN priority TEXT NOT NULL DEFAULT 'Standard'",
+        "ALTER TABLE tickets ADD COLUMN tag TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE tickets ADD COLUMN due_date TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE tickets ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'Not Required'",
         "ALTER TABLE tickets ADD COLUMN approved_by TEXT",
@@ -861,6 +868,7 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/tickets/:ticket_id", patch(update_ticket))
         .route("/api/tickets/:ticket_id/audit", get(export_ticket_audit))
         .route("/api/job-tags", get(job_tags::list).put(job_tags::save))
+        .route("/api/job-labels", get(job_labels::list).put(job_labels::save))
         .route("/api/admin/storage", get(storage::report))
         .route(
             "/api/tickets/:ticket_id/attachments",
@@ -1205,6 +1213,7 @@ fn map_ticket_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Ticket> {
         receipt_count: r.get(37)?,
         created_at: r.get(38)?,
         updated_at: r.get(39)?,
+        tag: r.get(41)?,
     })
 }
 
@@ -1269,7 +1278,7 @@ async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Res
                   t.phase_qa_by, t.phase_qa_at, t.phase_coord_by, t.phase_coord_at,
                   (SELECT COUNT(*) FROM operational_receipts r
                    WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id) AS receipt_count,
-                  t.created_at, t.updated_at, t.phase_status
+                  t.created_at, t.updated_at, t.phase_status, t.tag
            FROM tickets t
            ORDER BY t.ticket_id DESC"#,
     ) {
@@ -1322,6 +1331,10 @@ async fn create_ticket(
         .unwrap_or_else(|| job_tags::default_tag(&conn));
     if !job_tags::exists(&conn, &priority) {
         return json_error(StatusCode::BAD_REQUEST, "Choose one of the job tags.");
+    }
+    let tag = req.tag.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+    if !job_labels::exists(&conn, &tag) {
+        return json_error(StatusCode::BAD_REQUEST, "Choose one of the tags, or leave it empty.");
     }
     let due_date = req.due_date.unwrap_or_default();
     let assignee = req
@@ -1394,6 +1407,9 @@ async fn create_ticket(
             now
         ],
     );
+    if res.is_ok() && !tag.is_empty() {
+        let _ = conn.execute("UPDATE tickets SET tag=?1 WHERE ticket_id=?2", params![tag, ticket_id]);
+    }
     match res {
         Ok(_) => {
             state.changes.send_modify(|v| *v += 1);
@@ -1417,6 +1433,7 @@ async fn create_ticket(
                     description: req.description,
                     status: "Open".into(),
                     priority,
+                    tag,
                     due_date,
                     requester_email: claims.email.clone(),
                     assignee_email: assignee,
@@ -1542,9 +1559,9 @@ fn update_workflow(conn: &Connection, claims: &Claims, id: &str, matter: &str,
 fn job_details(db: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     db.query_row(
         "SELECT status, priority, due_date, assignee_email, conversion_required,
-         media_type, conversion_stage, box_id, pages_scanned, images_created, conversion_tech
+         media_type, conversion_stage, box_id, pages_scanned, images_created, conversion_tech, tag
          FROM tickets WHERE ticket_id=?1", [id], |row| {
-            (0..11).map(|idx| Ok(match row.get_ref(idx)? {
+            (0..12).map(|idx| Ok(match row.get_ref(idx)? {
                 rusqlite::types::ValueRef::Text(v) => String::from_utf8_lossy(v).into_owned(),
                 rusqlite::types::ValueRef::Integer(n) if idx==4 => (n!=0).to_string(),
                 rusqlite::types::ValueRef::Integer(n) => n.to_string(),
@@ -1555,7 +1572,7 @@ fn job_details(db: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
 
 fn record_details(db:&Connection, id:&str, actor:&Claims, now:&str, previous:Vec<String>) -> rusqlite::Result<bool> {
     let labels=["Status","Priority","Due date","Assignee","Conversion required","Media type",
-        "Conversion stage","Box ID","Pages scanned","Images created","Conversion technician"];
+        "Conversion stage","Box ID","Pages scanned","Images created","Conversion technician","Tag"];
     let mut lines=Vec::new();
     for ((label,old),new) in labels.into_iter().zip(previous).zip(job_details(db,id)?) {
         if old==new { continue; }
@@ -1679,6 +1696,16 @@ async fn update_ticket(
             params![pr, now, ticket_id],
         );
     }
+    if let Some(ref tag) = req.tag {
+        let tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !job_labels::exists(&conn, &tag) {
+            return json_error(StatusCode::BAD_REQUEST, "Choose one of the tags, or clear it.");
+        }
+        let _ = conn.execute(
+            "UPDATE tickets SET tag = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+            params![tag, now, ticket_id],
+        );
+    }
     if let Some(ref dd) = req.due_date {
         let _ = conn.execute(
             "UPDATE tickets SET due_date = ?1, updated_at = ?2 WHERE ticket_id = ?3",
@@ -1800,7 +1827,7 @@ async fn export_ticket_audit(
                       t.phase_qa_by, t.phase_qa_at, t.phase_coord_by, t.phase_coord_at,
                       (SELECT COUNT(*) FROM operational_receipts r
                        WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id),
-                      t.created_at, t.updated_at, t.phase_status
+                      t.created_at, t.updated_at, t.phase_status, t.tag
                FROM tickets t WHERE t.ticket_id = ?1"#,
             params![ticket_id],
             map_ticket_row,
