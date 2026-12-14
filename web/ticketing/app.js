@@ -2316,6 +2316,7 @@ function renderTagEditor(status = '') {
 
 function openSettings() {
   deskAlerts.bind($('set-sound'));
+  $('set-sound-test').onclick = () => deskAlerts.test();
   $('settings-modal').classList.remove('hidden');
   $('settings-close').focus();
 }
@@ -2470,6 +2471,16 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
 ['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
   $(id)?.addEventListener(id === 'filter-search' || id === 'filter-assignee' ? 'input' : 'change', renderQueue);
 });
+
+// Manual refresh for the job list, without reloading the page.
+$('queue-refresh').onclick = async () => {
+  const button = $('queue-refresh');
+  if (button.classList.contains('is-busy')) return;
+  button.classList.add('is-busy');
+  try { await refreshData(); }
+  catch (err) { button.title = err.message || 'Refresh failed'; }
+  finally { setTimeout(() => button.classList.remove('is-busy'), 400); }
+};
 
 // Searchable people picker for every assignee box ([data-person-picker]): type part of a
 // name, email or role and pick from the list. Works with long staff lists and the keyboard.
@@ -4680,8 +4691,10 @@ const deskAlerts=(()=>{
   let audio, polling, latest, through=0;
   const key=()=> 'desk.muted.'+state.user?.email;
   const muted=()=>localStorage.getItem(key())==='1';
+  // Browsers only allow sound after someone clicks or types on the page, so the audio
+  // is switched on by the first click or key press, including the one that signs in.
   function unlock(){
-    if(!state.user || muted() || !window.AudioContext) return;
+    if(!window.AudioContext) return;
     try {
       audio ||= new AudioContext();
       if(audio.state==='suspended') audio.resume().catch(()=>{});
@@ -4689,16 +4702,21 @@ const deskAlerts=(()=>{
   }
   document.addEventListener('pointerdown',unlock);
   document.addEventListener('keydown',unlock);
+  // A soft two-note chime (E6 then A6), loud enough to notice over other sounds.
   function chime(){
     if(muted() || audio?.state!=='running') return;
-    const tone=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime;
-    tone.frequency.value=620;
-    gain.gain.setValueAtTime(0,t);
-    gain.gain.linearRampToValueAtTime(.025,t+.012);
-    gain.gain.exponentialRampToValueAtTime(.0001,t+.19);
-    tone.connect(gain).connect(audio.destination);
-    tone.start(t);
-    tone.stop(t+.2);
+    const start=audio.currentTime;
+    [[1318.5,0],[1760,.13]].forEach(([freq,delay])=>{
+      const tone=audio.createOscillator(), gain=audio.createGain(), t=start+delay;
+      tone.type='sine';
+      tone.frequency.value=freq;
+      gain.gain.setValueAtTime(0,t);
+      gain.gain.linearRampToValueAtTime(.16,t+.015);
+      gain.gain.exponentialRampToValueAtTime(.0001,t+.55);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(t);
+      tone.stop(t+.6);
+    });
   }
   // Binds an on/off switch (role="switch") to this user's per-browser sound preference.
   function bind(btn){
@@ -4803,7 +4821,7 @@ const deskAlerts=(()=>{
     }
     if(polling===token) polling=null;
   }
-  return {start,bind};
+  return {start,bind,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
 })();
 
 
