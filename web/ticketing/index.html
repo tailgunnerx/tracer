@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-tags-2" />
+  <link rel="stylesheet" href="/styles.css?v=desk-storage-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -1035,6 +1035,10 @@
           <button type="button" id="open-new-staff-btn" class="btn-primary hidden" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
         </div>
 
+        <details id="st-settings" class="hidden" open>
+          <summary>Server storage</summary>
+          <div id="storage-panel"><p>Loading...</p></div>
+        </details>
         <details id="jt-settings" class="hidden" open>
           <summary>Job tags</summary>
           <p>Tags fill the Priority field on every job, for everyone. The first tag is the default for new jobs.</p>
@@ -1386,6 +1390,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-tags-2"></script>
+  <script src="/app.js?v=desk-storage-1"></script>
 </body>
 </html>

@@ -240,6 +240,8 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
   });
   document.querySelectorAll('.tab-panel:not(#tab-it)').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + tabName));
   if (tabName === 'directory') {
+    $('st-settings').classList.toggle('hidden', !isDeskAdmin());
+    if (isDeskAdmin()) renderStorage();
     $('jt-settings').classList.toggle('hidden', !isDeskAdmin());
     if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
@@ -2224,6 +2226,42 @@ $('setup-form')?.addEventListener('submit', async (e) => {
 });
 
 // Settings stays open while options are changed; only the X button or Escape closes it.
+// Server storage on the Admin page: which server this is and how full its disk is.
+function formatSize(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let n = Number(bytes) || 0, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
+}
+async function renderStorage() {
+  const box = $('storage-panel');
+  try {
+    const r = await api('/api/admin/storage');
+    const d = r.disk;
+    const pct = d.total_bytes ? Math.round(d.used_bytes / d.total_bytes * 100) : 0;
+    const tracerPct = d.total_bytes ? Math.max(d.tracer_bytes / d.total_bytes * 100, d.tracer_bytes ? 0.6 : 0) : 0;
+    const level = pct >= 90 ? 'is-full' : pct >= 75 ? 'is-high' : '';
+    const advice = pct >= 90 ? 'Almost full. Increase the disk or move data soon.'
+      : pct >= 75 ? 'Getting full. Plan to increase the disk.' : 'Plenty of room.';
+    const server = r.cloud?.name
+      ? `<strong>${escapeHtml(r.cloud.name)}</strong> <span>${escapeHtml([r.cloud.provider, r.cloud.shape, r.cloud.region].filter(Boolean).join(' · '))}</span>`
+      : `<strong>${escapeHtml(r.host)}</strong>`;
+    box.innerHTML = `
+      <div class="st-server">${STORAGE_ICON}<div>${server}</div></div>
+      <div class="st-numbers"><strong>${formatSize(d.used_bytes)}</strong> used of ${formatSize(d.total_bytes)} · <strong>${formatSize(d.available_bytes)}</strong> free</div>
+      <div class="st-bar ${level}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Disk used: ${pct}%">
+        <span class="st-used" style="width:${pct}%"></span><span class="st-tracer" style="width:${Math.min(tracerPct, pct)}%"></span>
+      </div>
+      <div class="st-legend"><span><i class="st-dot st-dot-tracer"></i>Tracer data ${formatSize(d.tracer_bytes)}</span><span><i class="st-dot st-dot-used"></i>System and other files</span><span class="st-pct ${level}">${pct}% full. ${advice}</span></div>
+      <table class="st-parts"><tbody>${d.parts.map(p => `<tr><td>${escapeHtml(p.name)}</td><td>${formatSize(p.bytes)}</td></tr>`).join('')}</tbody></table>
+      <p class="st-foot">Data folder ${escapeHtml(d.path)} · checked ${escapeHtml(new Date(r.checked_at).toLocaleString())} <button type="button" class="btn-secondary btn-sm" id="storage-refresh">Refresh</button></p>`;
+    $('storage-refresh').onclick = () => { box.querySelector('.st-foot').style.opacity = .5; renderStorage(); };
+  } catch (err) {
+    box.innerHTML = `<p class="text-danger">${escapeHtml(err.message || 'Unable to read server storage.')}</p>`;
+  }
+}
+const STORAGE_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></svg>';
+
 // Job tags editor on the Admin page (admins only); the tags apply to every job.
 var tagDraft = [];
 function renderTagEditor(status = '') {
