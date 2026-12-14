@@ -2011,6 +2011,18 @@ $('setup-form')?.addEventListener('submit', async (e) => {
   }
 });
 
+// Settings stays open while options are changed; only the X button or Escape closes it.
+function openSettings() {
+  deskAlerts.bind($('set-sound'));
+  $('settings-modal').classList.remove('hidden');
+  $('settings-close').focus();
+}
+function closeSettings() { $('settings-modal').classList.add('hidden'); }
+$('settings-close').addEventListener('click', closeSettings);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('settings-modal').classList.contains('hidden')) closeSettings();
+});
+
 function openChangePassword() {
   $('change-password-form').reset();
   $('cp-error').classList.add('hidden');
@@ -2096,7 +2108,6 @@ $('desk-workspace').addEventListener('change', (e) => {
   const isIT = e.target.value === 'it';
   $('app-view').classList.toggle('it-workspace', isIT);
   $('tab-it').classList.toggle('hidden', !isIT);
-  $('topbar-new-ticket').textContent = isIT ? '+ New IT Ticket' : '+ Create';
 });
 let ticketDraft = false;
 $('new-ticket-form').addEventListener('input', () => { ticketDraft = true; });
@@ -2113,10 +2124,7 @@ function openNewTicket() {
   $('ticket-modal').classList.remove('hidden');
 }
 
-$('topbar-new-ticket').addEventListener('click', () => {
-  if ($('desk-workspace').value === 'it') return openNewItTicket();
-  openNewTicket();
-});
+$('it-new-ticket').addEventListener('click', () => openNewItTicket());
 $('open-new-ticket').addEventListener('click', openNewTicket);
 
 // Dashboard shortcuts
@@ -2984,7 +2992,7 @@ function mountEnterpriseUserMenus() {
           <div class="user-pop-email">${state.user.email}</div>
           <span class="user-pop-role">${state.user.role}</span>
         </div>
-        <button type="button" class="user-pop-item" role="menuitemcheckbox" data-upop="sound"></button>
+        <button type="button" class="user-pop-item" role="menuitem" data-upop="settings">Settings</button>
         <button type="button" class="user-pop-item" role="menuitem" data-upop="hub">Workspace Hub</button>
         <button type="button" class="user-pop-item" role="menuitem" data-upop="drop">Open tracer Drop</button>
         ${isDemoAccount(state.user.email) ? '' : '<button type="button" class="user-pop-item" role="menuitem" data-upop="password">Change password</button>'}
@@ -2992,13 +3000,17 @@ function mountEnterpriseUserMenus() {
         <button type="button" class="user-pop-item user-pop-danger" role="menuitem" data-upop="logout">Sign out</button>
       </div>
     `;
-    deskAlerts.bind(wrap.querySelector('[data-upop=sound]'));
     const trig = wrap.querySelector('.user-trigger-btn');
     const pop = wrap.querySelector('.user-popover');
     trig.addEventListener('click', (e) => {
       e.stopPropagation();
       const open = pop.classList.toggle('hidden');
       trig.setAttribute('aria-expanded', String(!open));
+    });
+    wrap.querySelector('[data-upop="settings"]').addEventListener('click', () => {
+      pop.classList.add('hidden');
+      trig.setAttribute('aria-expanded', 'false');
+      openSettings();
     });
     wrap.querySelector('[data-upop="hub"]').addEventListener('click', () => {
       pop.classList.add('hidden');
@@ -4327,21 +4339,32 @@ const deskAlerts=(()=>{
     tone.start(t);
     tone.stop(t+.2);
   }
+  // Binds an on/off switch (role="switch") to this user's per-browser sound preference.
   function bind(btn){
-    btn.textContent='Notification sounds · '+(muted()?'Off':'On');
     btn.setAttribute('aria-checked',String(!muted()));
     btn.onclick=()=>{
       localStorage.setItem(key(),muted()?'0':'1');
-      document.querySelectorAll('[data-upop=sound]').forEach(bind);
-      btn.closest('.user-popover').classList.add('hidden');
-      btn.closest('.user-menu-wrap').querySelector('.user-trigger-btn').setAttribute('aria-expanded','false');
+      document.querySelectorAll('[data-sound-switch]').forEach(bind);
       unlock();
     };
+  }
+  // Anchor the panel under the bell, so banners above the header can't push the bell beneath it.
+  function place(){
+    if(inbox.hidden) return;
+    inbox.style.maxWidth=(innerWidth-16)+'px';
+    const r=bell.getBoundingClientRect(), top=Math.round(r.bottom+8);
+    inbox.style.top=top+'px';
+    // Line up with the bell's right edge, but keep the whole panel on screen on narrow layouts.
+    inbox.style.right=Math.max(8,Math.round(Math.min(innerWidth-r.right,innerWidth-inbox.offsetWidth-12)))+'px';
+    inbox.style.maxHeight=Math.max(160,innerHeight-top-12)+'px';
   }
   function toggle(open){
     inbox.hidden=!open;
     bell.setAttribute('aria-expanded',String(open));
+    place();
   }
+  addEventListener('resize',place);
+  addEventListener('scroll',place,true);
   bell.onclick=()=>toggle(inbox.hidden);
   document.addEventListener('click',e=>{if(!bell.contains(e.target)&&!inbox.contains(e.target))toggle(false);});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!inbox.hidden){toggle(false);bell.focus();}});

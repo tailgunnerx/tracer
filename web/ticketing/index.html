@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-work-pool-1" />
+  <link rel="stylesheet" href="/styles.css?v=desk-settings-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -215,7 +215,6 @@
       <button id="desk-bell" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="desk-inbox">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4V2.5h3V4"/><path d="M9 4.5h6l2.5 2.8v6.2l2.5 2.7v1.3H4v-1.3l2.5-2.7V7.3L9 4.5Z"/><path d="M9.5 17.5l1 2.5h3l1-2.5"/><path d="M10.5 8.5h3"/></svg><span hidden></span></button>
       <aside id="desk-inbox" hidden><header><strong>Notifications</strong><button type="button" class="btn-secondary btn-sm">Mark all read</button></header><div></div></aside>
-      <button type="button" id="topbar-new-ticket" class="btn-primary btn-sm">+ Create</button>
       <div class="home-user-bar">
         <div style="text-align:right;line-height:1.25;">
           <div id="user-name" class="user-name"></div>
@@ -940,6 +939,7 @@
             <p class="muted">Staff requests for workstations, software, connectivity and access.</p>
           </div>
           <div class="it-support-actions">
+            <button type="button" id="it-new-ticket" class="btn-primary">+ New IT Ticket</button>
             <button type="button" id="manage-it-templates" class="btn-secondary hidden">Manage templates</button>
             <button type="button" id="refresh-it" class="btn-secondary">Refresh</button>
           </div>
@@ -1351,6 +1351,25 @@
   </div>
 
   <!-- CHANGE PASSWORD -->
+  <div id="settings-modal" class="modal-backdrop hidden" style="z-index:95;">
+    <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="settings-head">
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" id="settings-close" class="settings-close" aria-label="Close settings">&times;</button>
+      </div>
+      <section class="settings-section">
+        <h3>Notifications</h3>
+        <div class="settings-row">
+          <div>
+            <div class="settings-label" id="set-sound-label">Notification sounds</div>
+            <div class="settings-hint">Play a soft chime when a new notification arrives. Saved in this browser.</div>
+          </div>
+          <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label" data-sound-switch><span></span></button>
+        </div>
+      </section>
+    </div>
+  </div>
+
   <div id="change-password-modal" class="modal-backdrop hidden" style="z-index:95;">
     <div class="modal-card" style="max-width:440px;">
       <h2 style="margin:0 0 4px;font-size:18px;">Change your password</h2>
@@ -1368,6 +1387,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-work-pool-1"></script>
+  <script src="/app.js?v=desk-settings-1"></script>
 </body>
 </html>
