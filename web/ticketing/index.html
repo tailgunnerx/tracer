@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-files-1" />
+  <link rel="stylesheet" href="/styles.css?v=desk-work-pool-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -124,7 +124,7 @@
             <span class="badge badge-closed">Authorized</span>
           </div>
           <h2>Ticketing &amp; Workflow Command</h2>
-          <p class="muted">Full legal ops dashboard, task queues &amp; Kanban boards, drag-and-drop workflow templates, SOW rate cards, IT Helpdesk, and Project Manager reports.</p>
+          <p class="muted">Full legal ops dashboard, job queues &amp; Kanban boards, drag-and-drop workflow templates, SOW rate cards, IT Helpdesk, and Project Manager reports.</p>
           <div id="hub-desk-stats" class="hub-stats"></div>
           <div class="hub-actions">
             <button type="button" id="enter-desk-btn" class="btn-primary full-width">Open tracer Desk</button>
@@ -152,7 +152,7 @@
             <span class="badge badge-closed">Authorized</span>
           </div>
           <h2>Secure Client Transfer &amp; Staging</h2>
-          <p class="muted">Multi-firm segmented SFTP drop portal with automatic MD5/SHA-256 sealing, matter-gated explorer, and human-in-the-loop ticket conversion.</p>
+          <p class="muted">Multi-firm web upload portal with automatic MD5/SHA-256 sealing, matter-gated explorer, and human-in-the-loop ticket conversion.</p>
           <div class="hub-stats">
             <span>Opens in dedicated tab (isolated staging gateway)</span>
           </div>
@@ -212,6 +212,9 @@
           <option value="it">Internal IT</option>
         </select>
       </label>
+      <button id="desk-bell" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="desk-inbox">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 11a7 7 0 0 1 14 0q0 4 2 6H3q2-2 2-6ZM10 20q2 3 4 0"/></svg><span hidden></span></button>
+      <aside id="desk-inbox" hidden><header><strong>Notifications</strong><button type="button" class="btn-secondary btn-sm">Mark all read</button></header><div></div></aside>
       <button type="button" id="topbar-new-ticket" class="btn-primary btn-sm">+ Create</button>
       <div class="home-user-bar">
         <div style="text-align:right;line-height:1.25;">
@@ -255,7 +258,7 @@
       <div id="flyout-workspace" data-owner="workspace" class="flyout-menu hidden">
         <div class="flyout-col">
           <div class="flyout-heading">Client Operations</div>
-          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="all">All Jobs / Tickets <span id="badge-requests" class="nav-badge">0</span></button>
+          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="all">All Jobs <span id="badge-requests" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="mine">My Assigned Jobs</button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="ready">Ready for me</button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="qa">QC or closure</button>
@@ -286,14 +289,14 @@
         <!-- Multi-Tab Workspace Strip -->
         <div class="workspace-tabbar">
           <button type="button" class="wtab active" data-wtab="dashboard">Dashboard - All Matters</button>
-          <button type="button" class="wtab" data-wtab="requests">Jobs &amp; Tickets</button>
+          <button type="button" class="wtab" data-wtab="requests">Jobs</button>
           <button type="button" class="wtab" data-wtab="time">Time Entries</button>
           <button type="button" class="wtab" data-wtab="clients">Clients</button>
           <button type="button" class="wtab" data-wtab="templates">Workflow Builder</button>
           <button type="button" class="wtab" data-wtab="reports">PM &amp; Ops Reports</button>
           <button type="button" class="wtab" data-wtab="files">Files</button>
         </div>
-        <nav id="open-ticket-tabs" class="chrome-ticket-tabs" aria-label="Open tickets"></nav>
+        <nav id="open-ticket-tabs" class="chrome-ticket-tabs" aria-label="Open jobs"></nav>
 
         <main class="main-canvas">
 
@@ -302,11 +305,11 @@
             <div class="page-header">
               <div>
                 <h1>All Matters Operations Dashboard</h1>
-                <p class="muted">Real-time overview of clients, active matters, ticket status, team workload, eDiscovery workflow phases, and SOW revenue.</p>
+                <p class="muted">Real-time overview of clients, active matters, job status, team workload, eDiscovery workflow phases, and SOW revenue.</p>
               </div>
               <div style="display:flex;gap:8px;">
                 <button type="button" id="dash-open-builder" class="btn-secondary">+ Workflow Template</button>
-                <button type="button" id="dash-new-ticket" class="btn-primary">+ New Service Request</button>
+                <button type="button" id="dash-new-ticket" class="btn-primary">+ New Job</button>
               </div>
             </div>
 
@@ -315,7 +318,7 @@
             <div class="dash-grid-2" style="margin-bottom:16px;">
               <div class="card">
                 <div class="card-head-row">
-                  <h3>Ticket Status Distribution</h3>
+                  <h3>Job Status Distribution</h3>
                   <button type="button" class="btn-ghost-sm" id="dash-goto-kanban">Open Board</button>
                 </div>
                 <div id="dash-status-donut" class="donut-wrap"></div>
@@ -332,7 +335,7 @@
             <div class="card" style="margin-bottom:16px;">
               <div class="card-head-row">
                 <h3>Jobs by eDiscovery Workflow Phase</h3>
-                <span class="muted" style="font-size:12px;">Current stage and closure status</span>
+                <span class="muted" style="font-size:12px;">Current task and closure status</span>
               </div>
               <div id="dash-phase-curve"></div>
             </div>
@@ -345,7 +348,7 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Task ID</th>
+                    <th>Job ID</th>
                     <th>Summary</th>
                     <th>Matter</th>
                     <th>Priority</th>
@@ -478,7 +481,7 @@
         <div id="queue-shell">
           <div class="page-header">
             <div>
-              <h1>Service Request Queue</h1>
+              <h1>Job Queue</h1>
               <p class="muted">Open a request to review Intake, Ingest and QC.</p>
             </div>
             <div class="queue-actions">
@@ -486,13 +489,14 @@
                 <button type="button" id="view-table-btn" class="view-btn active">Queue Table</button>
                 <button type="button" id="view-kanban-btn" class="view-btn">Kanban Board</button>
               </div>
-              <button id="open-new-ticket" class="btn-primary">+ New Request</button>
+              <button id="open-new-ticket" class="btn-primary">+ New Job</button>
             </div>
           </div>
 
           <div class="queue-pills" id="queue-quick-pills">
-            <button type="button" class="q-pill active" data-qview="all">All Tickets</button>
+            <button type="button" class="q-pill active" data-qview="all">All Jobs</button>
             <button type="button" class="q-pill" data-qview="active">Active Only</button>
+            <button type="button" class="q-pill" data-qview="unassigned">Unassigned</button>
             <button type="button" class="q-pill" data-qview="mine">Assigned to Me</button>
             <button type="button" class="q-pill" data-qview="ready">Ready for me</button>
             <button type="button" class="q-pill" data-qview="qa">QC or closure</button>
@@ -502,8 +506,8 @@
 
           <div id="queue-refresh-message" class="muted" role="status"></div>
           <div class="filter-bar">
-            <input id="filter-search" type="text" placeholder="Search Task ID, title, tracking #, seal #, box ID..." autocomplete="off" />
-            <select id="filter-matter" aria-label="Filter jobs and tickets by matter">
+            <input id="filter-search" type="text" placeholder="Search Job ID, Task ID, title, tracking #, seal #, box ID..." autocomplete="off" />
+            <select id="filter-matter" aria-label="Filter jobs by matter">
               <option value="">All Matters</option>
             </select>
             <select id="filter-status">
@@ -535,7 +539,7 @@
             <table class="data-table queue-table">
               <thead>
                 <tr>
-                  <th>Task ID</th>
+                  <th>Job ID</th>
                   <th>Summary &amp; Matter</th>
                   <th>Category</th>
                   <th>Priority</th>
@@ -553,7 +557,7 @@
           <div id="queue-kanban-wrap" class="kanban-board hidden"></div>
         </div>
 
-        <div id="issue-shell" class="hidden" role="region" aria-label="Ticket details" tabindex="0">
+        <div id="issue-shell" class="hidden" role="region" aria-label="Job details" tabindex="0">
           <div class="ticket-column">
             <button type="button" id="back-to-queue-btn" class="btn-secondary btn-sm">← Back to Queue</button>
             <div id="ticket-detail"></div>
@@ -566,7 +570,7 @@
         <div class="page-header">
           <div>
             <h1>Custom Workflow Template Builder</h1>
-            <p class="muted">Drag workflow stages from the palette onto the canvas, reorder steps by dragging, assign owners &amp; SLA hours, and save reusable eDiscovery templates.</p>
+            <p class="muted">Set job defaults and reusable work instructions. Steps guide the team without changing stage permissions or assigning anyone.</p>
           </div>
           <button type="button" id="tpl-clear-canvas" class="btn-secondary">Reset Canvas</button>
         </div>
@@ -584,7 +588,7 @@
             <div class="modal-grid-2" style="margin-bottom:12px;">
               <label>
                 <span>Template Name *</span>
-                <input id="tpl-name" type="text" placeholder="e.g., Rush SEC Production & Slipsheet Workflow" />
+                <input id="tpl-name" type="text" />
               </label>
               <label>
                 <span>Category</span>
@@ -597,12 +601,19 @@
               </label>
             </div>
             <label style="display:block;margin-bottom:12px;">
-              <span>Template Description</span>
-              <input id="tpl-desc" type="text" placeholder="Describe when CPU and Project Managers should apply this workflow..." />
+              <span>Default job title (blank uses template name)</span>
+              <input id="tpl-title" type="text" />
+            </label>
+            <label><span>Default priority</span>
+              <select id="tpl-priority"><option>Standard</option><option>Rush / Same-Day</option><option>Court/SEC Deadline</option></select>
+            </label>
+            <label style="display:block;margin:12px 0">
+              <span>Job instructions</span>
+              <textarea id="tpl-desc" rows="3"></textarea>
             </label>
 
             <div class="canvas-drop-header">
-              <strong>Workflow Stage Sequence (Drag to Reorder)</strong>
+              <strong>Work steps · Drag to reorder</strong>
               <span id="tpl-stage-count" class="muted" style="font-size:12px;">0 stages</span>
             </div>
             <div id="workflow-dropzone" class="workflow-dropzone"></div>
@@ -748,7 +759,7 @@
                 <th>Matter</th>
                 <th>Client</th>
                 <th>SOW</th>
-                <th>Tickets</th>
+                <th>Jobs</th>
                 <th>Pages Scanned</th>
                 <th>Ingest + Host Rev</th>
                 <th>Scan + Prod Rev</th>
@@ -791,7 +802,7 @@
               <tr>
                 <th>Matter</th>
                 <th>Client</th>
-                <th>Tickets (Active / Total)</th>
+                <th>Jobs (Active / Total)</th>
                 <th>Receipts</th>
                 <th>Docs Processed</th>
                 <th>Deduped / De-NISTed</th>
@@ -1202,10 +1213,17 @@
   <div id="ticket-modal" class="modal-backdrop hidden">
     <div class="modal-card modal-wide">
       <div class="modal-header">
-        <h2>New Service Request</h2>
+        <h2>New Job</h2>
         <button id="close-modal" class="btn-ghost-sm">✕</button>
       </div>
+      <datalist id="desk-assignees"></datalist>
       <form id="new-ticket-form" class="modal-form">
+        <details id="drop-picker"><summary>Find a submission in Drop</summary>
+          <input type="search" aria-label="Search Drop by matter, sender, custodian or ID" id="drop-search">
+          <button type="button" class="btn-secondary btn-sm" id="drop-refresh">Refresh</button>
+          <div id="drop-results"></div>
+        </details>
+        <div id="drop-choice" hidden><span></span> <button type="button" class="btn-secondary btn-sm">Remove</button></div>
         <div class="modal-grid-2">
           <label>
             <span>Workflow Template</span>
@@ -1233,29 +1251,25 @@
             </select>
           </label>
           <label>
-            <span>SLA Due Date</span>
+            <span>Due date</span>
             <input id="nt-due" type="date" />
           </label>
           <label>
             <span>Assignee</span>
-            <select id="nt-assignee"></select>
-          </label>
-          <label>
-            <span>Billing / Phase Code</span>
-            <input id="nt-billing" type="text" placeholder="e.g., L310-INGEST" />
+            <input id="nt-assignee" list="desk-assignees" placeholder="Unassigned" autocomplete="off">
           </label>
         </div>
 
         <label>
           <span>Title *</span>
-          <input id="nt-title" type="text" placeholder="e.g., SEC Production #1: Imaging, Slipsheeting & Load File Export" required />
+          <input id="nt-title" type="text" required />
         </label>
         <label>
-          <span>Operational &amp; Counsel Instructions *</span>
-          <textarea id="nt-desc" rows="3" placeholder="Scope, Bates prefix, slipsheet rules, and handling instructions (no sensitive PII or raw passwords)" required></textarea>
+          <span>Work instructions *</span>
+          <textarea id="nt-desc" rows="5" required></textarea>
         </label>
 
-        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin:10px 0;">
+        <div id="nt-manual-source" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin:10px 0;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
             <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Ingestion Data Source Mode</strong>
             <div style="display:flex;gap:6px;">
@@ -1266,13 +1280,13 @@
           <div id="nt-src-path-wrap">
             <label style="margin:0;">
               <span>Working / Staging File Path Location</span>
-              <input id="nt-file-path" type="text" placeholder="e.g., \\vault\prep\Matter_1002\Custodian_Batch_01\ or /tracer-ftp/clients/kroll/Matter_1002/01_PREP_WORKSPACE/" />
+              <input id="nt-file-path" type="text" />
             </label>
           </div>
           <div id="nt-src-media-wrap" class="hidden">
             <label style="margin:0;">
               <span>Linked Media Ticket / Drop ID</span>
-              <input id="nt-media-ticket-ref" type="text" placeholder="e.g., MED-1004 or DROP-SPX-Q4" />
+              <input id="nt-media-ticket-ref" type="text" />
             </label>
           </div>
         </div>
@@ -1282,19 +1296,19 @@
           <div class="modal-grid-2">
             <label>
               <span>Carrier &amp; Tracking #</span>
-              <input id="nt-carrier" type="text" placeholder="e.g., FedEx 7749-8821-0041" />
+              <input id="nt-carrier" type="text" />
             </label>
             <label>
               <span>Tamper-Evident Bag / Seal #</span>
-              <input id="nt-seal" type="text" placeholder="e.g., SL-884129" />
+              <input id="nt-seal" type="text" />
             </label>
             <label>
               <span>Media Type &amp; Serial #</span>
-              <input id="nt-serial" type="text" placeholder="e.g., Encrypted 2TB USB · SN-9941A" />
+              <input id="nt-serial" type="text" />
             </label>
             <label>
               <span>Out-of-Band HSM / Key Vault Ref</span>
-              <input id="nt-hsm" type="text" placeholder="e.g., HSM-VAULT-KEY-041" />
+              <input id="nt-hsm" type="text" />
             </label>
             <label>
               <span>Physical-to-Scanned Conversion?</span>
@@ -1315,7 +1329,7 @@
             </label>
             <label>
               <span>Box / Media Barcode ID</span>
-              <input id="nt-box-id" type="text" placeholder="e.g., BOX-2026-014" />
+              <input id="nt-box-id" type="text" />
             </label>
             <label>
               <span>Initial Pages Scanned</span>
@@ -1324,13 +1338,13 @@
           </div>
           <label style="margin-top:8px;">
             <span>Source Media SHA-256 Hash</span>
-            <input id="nt-sha256" type="text" placeholder="64-character hex SHA-256 digest" />
+            <input id="nt-sha256" type="text" />
           </label>
         </div>
 
         <div class="modal-actions">
-          <button type="button" id="cancel-modal" class="btn-secondary">Cancel</button>
-          <button type="submit" class="btn-primary">Create Service Request</button>
+          <span id="nt-error" role="alert" class="text-danger"></span><button type="button" id="cancel-modal" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Create Job</button>
         </div>
       </form>
     </div>
@@ -1354,6 +1368,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-files-1"></script>
+  <script src="/app.js?v=desk-work-pool-1"></script>
 </body>
 </html>

@@ -16,29 +16,29 @@ const state = {
   queueViewMode: 'table',
   selectedTicketId: null,
   canvasStages: [
-    { id: 'intake', label: 'CPU Intake', owner: '@cpu', sla_hrs: 2 },
-    { id: 'cpuboss', label: 'CPU Supervisor Verification', owner: '@supervisor', sla_hrs: 2 },
-    { id: 'ingest', label: '9-Stage ESI Ingestion', owner: '@disco1', sla_hrs: 8 },
-    { id: 'qa', label: 'Specialist QA Check', owner: '@disco2', sla_hrs: 4 },
-    { id: 'coord', label: 'Coordinator Release', owner: '@coord1', sla_hrs: 2 },
+    { id: 'intake', label: 'CPU Intake', owner: 'Intake' },
+    { id: 'cpuboss', label: 'CPU Supervisor Verification', owner: 'Supervisor' },
+    { id: 'ingest', label: '9-Stage ESI Ingestion', owner: 'eDiscovery Specialist' },
+    { id: 'qa', label: 'Specialist QA Check', owner: 'QA Specialist' },
+    { id: 'coord', label: 'Coordinator Release', owner: 'Project Coordinator' },
   ],
 };
 
 const STAGE_PALETTE = [
-  { id: 'intake', label: 'CPU Intake & Instructions', owner: '@cpu', sla_hrs: 2 },
-  { id: 'scan', label: 'Physical Media Scan / OCR', owner: '@cpu', sla_hrs: 12 },
-  { id: 'cpuboss', label: 'CPU Supervisor QC Check', owner: '@cpuboss', sla_hrs: 2 },
-  { id: 'ingest', label: '9-Stage ESI Vault Ingestion', owner: '@disco1', sla_hrs: 8 },
-  { id: 'image', label: 'TIFF Imaging & Slipsheeting', owner: '@disco1', sla_hrs: 8 },
-  { id: 'tag', label: 'Production Set Tagging', owner: '@john', sla_hrs: 4 },
-  { id: 'counsel_qc', label: 'Counsel Pre-Production QC', owner: '@lawyer', sla_hrs: 12 },
-  { id: 'prod_run', label: 'Production Burn & Load Files', owner: '@john', sla_hrs: 6 },
-  { id: 'qa', label: 'Specialist QA Verification', owner: '@disco2', sla_hrs: 4 },
-  { id: 'coord', label: 'Coordinator Release', owner: '@coord1', sla_hrs: 2 },
+  { id: 'intake', label: 'CPU Intake & Instructions', owner: 'Intake' },
+  { id: 'scan', label: 'Physical Media Scan / OCR', owner: 'Intake' },
+  { id: 'cpuboss', label: 'CPU Supervisor QC Check', owner: 'Supervisor' },
+  { id: 'ingest', label: '9-Stage ESI Vault Ingestion', owner: 'eDiscovery Specialist' },
+  { id: 'image', label: 'TIFF Imaging & Slipsheeting', owner: 'eDiscovery Specialist' },
+  { id: 'tag', label: 'Production Set Tagging', owner: 'Production Lead' },
+  { id: 'counsel_qc', label: 'Counsel Pre-Production QC', owner: 'Counsel' },
+  { id: 'prod_run', label: 'Production Burn & Load Files', owner: 'Production Lead' },
+  { id: 'qa', label: 'Specialist QA Verification', owner: 'QA Specialist' },
+  { id: 'coord', label: 'Coordinator Release', owner: 'Project Coordinator' },
 ];
 
 const $ = (id) => document.getElementById(id);
-const formatTaskId = (id) => String(id || '').replace(/^TKT-/i, '');
+const formatJobId = (id) => String(id || '').replace(/^TKT-/i, '');
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -89,6 +89,7 @@ const ticketStages = [
   { key: 'execution', label: 'Ingest', owner: 'eDiscovery Specialist or Discovery Production Lead', guidance: 'ingest_checks' },
   { key: 'qa', label: 'QC', owner: 'QA Specialist', guidance: 'qc_checks' },
 ];
+const taskId=(job,phase)=>formatJobId(job)+'.'+({cpuboss:'01',execution:'02',qa:'03'})[phase];
 const ticketGroups = [
   ...ticketStages,
   { key: 'closure', label: 'Awaiting closure' },
@@ -197,18 +198,19 @@ function renderMatters() {
   }
 }
 
+function resolveAssignee(input) {
+  const query=input.value.trim().toLowerCase();
+  if (!query || query==='unassigned') return input.value='';
+  const matches=state.directory.filter(u=>u.desk_access && [u.email,u.display_name].some(v=>v?.toLowerCase()===query));
+  if (matches.length===1) return input.value=matches[0].email;
+  input.setCustomValidity('Select a Desk user by name or email, or clear to leave unassigned.');
+  input.reportValidity();
+  return null;
+}
+$('nt-assignee').oninput=e=>e.target.setCustomValidity('');
 function populateAssigneeDropdowns() {
   const eligible = state.directory.filter((u) => u.desk_access || u.discovery_access);
-  const ntAssignee = $('nt-assignee');
-  if (ntAssignee) {
-    const previous = ntAssignee.value;
-    ntAssignee.innerHTML = eligible
-      .map(
-        (u) => `<option value="${escapeHtml(u.email)}" ${u.email === 'disco1@tracerlegal.com' ? 'selected' : ''}>${escapeHtml(u.display_name)} (${escapeHtml(u.role)})</option>`
-      )
-      .join('');
-    if (ticketDraft && previous) ntAssignee.value = previous;
-  }
+  $('desk-assignees').replaceChildren(...eligible.filter(u=>u.desk_access).map(u=>new Option(u.display_name+' · '+u.role,u.email)));
   const fAssignee = $('filter-assignee');
   if (fAssignee) {
     const prev = fAssignee.value;
@@ -224,6 +226,7 @@ function populateAssigneeDropdowns() {
       `<option value="">Custom / Ad-Hoc Request</option>` +
       state.templates.map((t) => `<option value="${escapeHtml(t.template_id)}">${escapeHtml(t.name)} (${escapeHtml(t.category)})</option>`).join('');
     if (ticketDraft && previous) ntTpl.value = previous;
+    if(selectedDrop) syncSource();
   }
 }
 
@@ -357,7 +360,7 @@ function renderDashboard() {
   renderSvgDonut(
     'dash-workload-donut',
     Object.entries(byAssignee).map(([email, val], idx) => ({
-      label: email.split('@')[0],
+      label: email.split('@')[0] || 'Unassigned',
       val,
       color: palette[idx % palette.length],
     }))
@@ -379,22 +382,39 @@ function renderDashboard() {
         .map((t) => {
           const st = ticketStageInfo(t);
           return `<tr data-open-tkt="${t.ticket_id}" style="cursor:pointer;">
-            <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
+            <td><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</td>
             <td>${escapeHtml(t.title)}</td>
             <td>#${escapeHtml(t.matter_code)}</td>
             <td>${priorityBadge(t.priority)}</td>
-            <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span></td>
+            <td>${assignment(t)}</td>
             <td>${escapeHtml(st.stageLabel)} (${st.done}/${st.total})</td>
             <td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td>
           </tr>`;
         })
         .join('')
-    : `<tr><td colspan="7" class="muted">No service requests yet. Click "+ New Service Request" to launch a workflow.</td></tr>`;
+    : `<tr><td colspan="7" class="muted">No jobs yet. Click "+ New Job" to launch a workflow.</td></tr>`;
 
   tbody.querySelectorAll('tr[data-open-tkt]').forEach((row) => {
     row.addEventListener('click', () => openTicketIssue(row.dataset.openTkt));
   });
 }
+
+function assignment(t) {
+  if(t.assignee_email) return `<span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span>`;
+  const claim=t.status!=='Closed' && state.user?.scopes?.some(s=>['admin:all','tickets:write'].includes(s));
+  return '<span class="muted">Unassigned</span>'+(claim?` <button type="button" class="btn-secondary btn-sm" data-claim="${escapeHtml(t.ticket_id)}">Assign to me</button>`:'');
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-claim]');
+  if(!button) return;
+  event.stopPropagation();
+  button.disabled=true;
+  try {
+    await api('/api/tickets/'+encodeURIComponent(button.dataset.claim),{method:'PATCH',body:JSON.stringify({claim:true})});
+  } catch(err) { window.alert(err.message); }
+  finally { button.disabled=false; }
+  await refreshData();
+},true);
 
 function getFilteredTickets() {
   const q = ($('filter-search')?.value || '').trim().toLowerCase();
@@ -408,6 +428,7 @@ function getFilteredTickets() {
     if (state.activeQuickView === 'active' && t.status === 'Closed') return false;
     if (state.activeQuickView === 'closed' && t.status !== 'Closed') return false;
     if (state.activeQuickView === 'ready' && !(t.can_update_phase || t.can_approve || t.can_close)) return false;
+    if (state.activeQuickView === 'unassigned' && (t.assignee_email || t.status==='Closed')) return false;
     if (state.activeQuickView === 'mine' && t.assignee_email !== state.user?.email) return false;
     if (state.activeQuickView === 'qa' && !pendingQcOrClosure(t)) return false;
     if (state.activeQuickView === 'deadline' && t.priority !== 'Court/SEC Deadline') return false;
@@ -416,7 +437,7 @@ function getFilteredTickets() {
     if (pri && t.priority !== pri) return false;
     if (asg && t.assignee_email !== asg) return false;
     if (q) {
-      const hay = `${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
+      const hay = `${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -430,20 +451,20 @@ function renderQueue() {
   // Table View
   const tbody = $('queue-tbody');
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="muted">No service requests match the current filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">No jobs match the current filters.</td></tr>`;
   } else {
     tbody.innerHTML = filtered
       .map((t) => {
         const st = ticketStageInfo(t);
         return `<tr data-open-tkt="${t.ticket_id}">
-          <td><strong>${formatTaskId(t.ticket_id)}</strong></td>
+          <td><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</td>
           <td>
             <div style="font-weight:600;color:var(--text);">${escapeHtml(t.title)}</div>
             <div class="muted" style="font-size:11.5px;">Matter #${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
           </td>
           <td>${t.category}</td>
           <td>${priorityBadge(t.priority)}</td>
-          <td><span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span></td>
+          <td>${assignment(t)}</td>
           <td>
             <div class="queue-phase">${escapeHtml(st.stageLabel)}</div>
             <div class="prog-wrap">
@@ -475,13 +496,13 @@ function renderQueue() {
           .map(
             (t) => `<div class="kanban-card" data-open-tkt="${t.ticket_id}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                <strong style="font-size:12px;color:var(--indigo);">${formatTaskId(t.ticket_id)}</strong>
+                <strong style="font-size:12px;color:var(--indigo);">${formatJobId(t.ticket_id)}${jobMenuButton(t.ticket_id)}</strong>
                 ${priorityBadge(t.priority)}
               </div>
               <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${escapeHtml(t.title)}</div>
               <div class="muted" style="font-size:11.5px;">#${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</div>
               <div class="queue-phase">${escapeHtml(ticketStageInfo(t).stageLabel)}</div>
-              <div class="muted" style="font-size:11.5px;margin-top:4px;">Assignee: ${escapeHtml(t.assignee_email)}</div>
+              <div class="muted" style="font-size:11.5px;margin-top:4px;">${assignment(t)}</div>
             </div>`
           )
           .join('')}
@@ -537,12 +558,12 @@ function renderOpenTicketTabs(activeTicketId = null) {
   host.innerHTML = openTicketTabs
     .map((tid) => {
       const t = (state.tickets || []).find((x) => x.ticket_id === tid);
-      const label = escapeHtml('#' + formatTaskId(tid) + (t?.title ? ' · ' + t.title : ''));
+      const label = escapeHtml('#' + formatJobId(tid) + (t?.title ? ' · ' + t.title : ''));
       const isAct = activeTicketId === tid;
       return `
         <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${escapeHtml(tid)}" title="${label}">
           <button type="button" class="chrome-tab-label" aria-controls="issue-shell" ${isAct ? 'aria-current="page"' : ''}>${label}</button>
-          <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close ticket #${escapeHtml(formatTaskId(tid))}">&times;</button>
+          <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close job #${escapeHtml(formatJobId(tid))}">&times;</button>
         </div>`;
     })
     .join('');
@@ -593,24 +614,25 @@ function renderOpenTicketTabs(activeTicketId = null) {
   host.querySelectorAll('.chrome-tab-x').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const closeId = btn.dataset.closeTid;
-      const idx = openTicketTabs.indexOf(closeId);
-      if (idx !== -1) openTicketTabs.splice(idx, 1);
-      phaseViews.delete(closeId);
-      persistOpenTicketTabs();
-      if (state.selectedTicketId === closeId) {
-        const nextId = openTicketTabs[Math.min(idx, openTicketTabs.length - 1)] || null;
-        if (nextId) {
-          openTicketIssue(nextId);
-        } else {
-          renderOpenTicketTabs(null);
-          switchTab('requests');
-        }
-      } else {
-        renderOpenTicketTabs(state.selectedTicketId);
-      }
+      closeJobTabs([btn.dataset.closeTid]);
     });
   });
+}
+
+function closeJobTabs(ids) {
+  const drafts=ids.flatMap(id=>Array.from(phaseViews.get(id)?.drafts.values()||[]));
+  if(drafts.some(d=>d.pending)) return alert('Wait for the note to finish saving before closing.');
+  if(drafts.some(d=>d.text.trim()) && !confirm('Discard unsent notes in the tabs you are closing?')) return;
+  const current=state.selectedTicketId, index=openTicketTabs.indexOf(current);
+  openTicketTabs=openTicketTabs.filter(id=>!ids.includes(id));
+  ids.forEach(id=>phaseViews.delete(id));
+  persistOpenTicketTabs();
+  if(ids.includes(current)){
+    const next=openTicketTabs[Math.min(index,openTicketTabs.length-1)];
+    if(next) return openTicketIssue(next);
+    switchTab('requests');
+  }
+  renderOpenTicketTabs(state.selectedTicketId);
 }
 
 async function openTicketIssue(ticketId) {
@@ -647,20 +669,33 @@ const phaseIcons = {
   qa: 'M8 5H5v16h14V5h-3 M8 3h8v4H8z M8 14l2.5 2.5L16 11',
 };
 
-function renderNotes(notes) {
-  return notes.map(note => {
+function renderNotes(notes, writable=false) {
+  const authors = new Map(), roots = new Map(), threads = new Map();
+  for(const n of notes) {
+    const root=roots.get(n.reply_to)||n;
+    roots.set(n.comment_id,root);
+    if(!threads.has(root)) threads.set(root,[]);
+    threads.get(root).push(n);
+    if(!authors.has(n.author_email)) authors.set(n.author_email,authors.size);
+  }
+  const byId=new Map(notes.map(n=>[n.comment_id,n]));
+  return [...threads.values()].flat().map(note => {
+    const parent=byId.get(note.reply_to);
+    const hue=[213,158,269,34,342,186][authors.get(note.author_email)%6];
     const author = note.author_name || note.author_email || 'Unknown author';
-    const names = author.split('@')[0].trim().split(/[\s._-]+/);
+    const names = author.replace(/[(][^)]*[)]/g,'').split('@')[0].trim().split(/[\s._-]+/);
     const monogram = [names[0], ...(names.length > 1 ? [names.at(-1)] : [])]
       .map(name => name.charAt(0)).join('').toUpperCase();
-    return `<article class="comment-item">
+    return `<article class="comment-item ${parent?'is-reply':''}" style="--tone:${hue}" data-comment-id="${Number(note.comment_id)}">
       <span class="comment-avatar" aria-hidden="true">${escapeHtml(monogram)}</span>
       <div>
         <div class="comment-head">
           <span><strong>${escapeHtml(author)}</strong>${note.author_name && note.author_email ? ` <span class="muted">(${escapeHtml(note.author_email)})</span>` : ''}</span>
           <time class="comment-ts">${escapeHtml(formatUtc(note.created_at))}</time>
         </div>
+        ${parent?`<blockquote>${escapeHtml(parent.author_name||parent.author_email)} · ${escapeHtml(parent.body.slice(0,96))}</blockquote>`:''}
         <div class="comment-body">${escapeHtml(note.body)}</div>
+        ${writable && note.comment_id?'<button type="button" class="reply-link">Reply</button>':''}
       </div>
     </article>`;
   }).join('');
@@ -672,15 +707,16 @@ function phaseNotes(stage, comments, view) {
   const writable = state.user?.scopes?.some(scope => scope === 'tickets:write' || scope === 'admin:all');
   if (!view.drafts.has(phase)) view.drafts.set(phase, { text: '', pending: false, error: '' });
   const draft = view.drafts.get(phase);
-  return `<section class="phase-notes" data-phase="${phase}">
-    <h4>${stage.label} notes</h4>
-    ${renderNotes(notes)}
+  return `<details class="phase-notes" data-phase="${phase}" ${draft.collapsed?'':'open'}>
+    <summary>${stage.label} notes <span>${notes.length}</span></summary>
+    <div class="phase-thread">${renderNotes(notes,writable)}</div>
     ${writable ? `<form class="phase-note-form" data-phase="${phase}">
+      <div class="reply-preview" hidden><span></span><button type="button" aria-label="Cancel reply">×</button></div>
       <textarea name="body" rows="2" aria-label="New ${stage.label} note" placeholder="Write a shared note…" required ${draft.pending ? 'disabled' : ''}></textarea>
       <button type="submit" class="btn-secondary btn-sm" ${draft.pending || !draft.text.trim() ? 'disabled' : ''}>${draft.pending ? 'Adding…' : 'Add note'}</button>
       <div class="phase-note-error text-danger" role="alert">${escapeHtml(draft.error)}</div>
     </form>` : !notes.length ? '<p class="muted">No notes yet.</p>' : ''}
-  </section>`;
+  </details>`;
 }
 
 function phaseGuidance(lines) {
@@ -709,11 +745,7 @@ async function renderTicketDetail() {
   if (renderId !== ticketRenderId || state.selectedTicketId !== t.ticket_id) return;
   const earlier = comments.filter(note => !note.phase);
 
-  const assigneeOpts = state.directory
-    .map(
-      (u) => `<option value="${escapeHtml(u.email)}" ${u.email === t.assignee_email ? 'selected' : ''}>${escapeHtml(u.display_name)}</option>`
-    )
-    .join('');
+  const assigneeOpts = escapeHtml(t.assignee_email||'');
 
   const approvalHtml =
     t.approval_status === 'Pending Approval'
@@ -748,7 +780,7 @@ async function renderTicketDetail() {
       <dl>
         <dt>Due date</dt><dd>${escapeHtml(t.due_date || '—')}</dd>
         <dt>Priority</dt><dd>${escapeHtml(t.priority || '—')}</dd>
-        <dt>SOW billing code</dt><dd>${escapeHtml(t.billing_code || '—')}</dd>
+        ${t.billing_code ? `<dt>Billing reference</dt><dd>${escapeHtml(t.billing_code)}</dd>` : ''}
       </dl>
     </div>
     <div class="ticket-path">
@@ -790,7 +822,7 @@ async function renderTicketDetail() {
     <div class="issue-topbar">
       <h2 class="issue-heading">${escapeHtml(t.title)}</h2>
       <div class="issue-context">
-        <strong>#${escapeHtml(formatTaskId(t.ticket_id))}</strong>
+        <strong>Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
         <span>${escapeHtml(resolvedClientName)}</span>
         <span>Matter #${escapeHtml(t.matter_code)}</span>
         <span>${escapeHtml(t.category)}</span>
@@ -798,19 +830,22 @@ async function renderTicketDetail() {
       <div class="issue-summary">
         <span class="badge ${statusClass(t.status)}">${escapeHtml(displayStatus(t.status))}</span>
         ${priorityBadge(t.priority)}
-        <span class="issue-assignee">Assigned to <strong>${escapeHtml(assigneeDisplay)}</strong></span>
+        <span class="issue-assignee">${t.assignee_email ? 'Assigned to '+escapeHtml(assigneeDisplay) : assignment(t)}</span>
       </div>
-      <button type="button" id="ticket-props-toggle-btn" class="btn-secondary btn-sm" title="Edit Ticket Properties">
+      <button type="button" id="ticket-props-toggle-btn" class="btn-secondary btn-sm" aria-label="Job menu" title="Job menu">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-          <path d="M3 7h9m6 0h3M3 17h3m6 0h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/>
+          <path d="M3 5h18M3 12h18M3 19h18"/>
         </svg>
-        Properties
       </button>
 
       <div id="ticket-props-menu" class="hidden" style="position:absolute;top:calc(100% + 8px);right:0;width:320px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,0.16);padding:16px;z-index:80;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
-          <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Ticket Properties</strong>
+          <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Job properties</strong>
           <button type="button" id="ticket-props-close-btn" style="background:none;border:none;font-size:18px;line-height:1;color:#64748b;cursor:pointer;padding:2px 6px;" title="Close">&times;</button>
+        </div>
+        <div class="inspector-row">
+          <button type="button" class="btn-secondary btn-sm" id="job-history">History</button>
+          <button type="button" class="btn-secondary btn-sm" data-follow-job="${escapeHtml(t.ticket_id)}">${followLabel(t.ticket_id)}</button>
         </div>
         <div class="inspector-row">
           <label><span>Status</span>
@@ -832,21 +867,17 @@ async function renderTicketDetail() {
         </div>
         <div class="inspector-row">
           <label><span>Assignee</span>
-            <select id="assignee-select">${assigneeOpts}</select>
+            <input id="assignee-select" list="desk-assignees" autocomplete="off" placeholder="Unassigned" value="${assigneeOpts}">
           </label>
         </div>
         <div class="inspector-row">
-          <label><span>SLA Due Date</span>
+          <label><span>Due date</span>
             <input id="due-select" type="date" value="${t.due_date || ''}" />
           </label>
         </div>
         <div style="margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0;">
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;margin-bottom:6px;">Chain-of-Custody &amp; Billing</div>
           <div class="inspector-kv"><span class="muted">Reporter</span><strong>${escapeHtml(t.requester_email)}</strong></div>
-          <div class="inspector-kv"><span class="muted">Billing Code</span><code>${escapeHtml(t.billing_code || '—')}</code></div>
-          <div class="inspector-kv"><span class="muted">Carrier / Drop</span><span>${escapeHtml(t.carrier_tracking || '—')}</span></div>
-          <div class="inspector-kv"><span class="muted">Seal #</span><span>${escapeHtml(t.evidence_seal_no || '—')}</span></div>
-          <div class="inspector-kv"><span class="muted">HSM Key Ref</span><code>${escapeHtml(t.hsm_key_ref || '—')}</code></div>
+          ${t.billing_code ? `<div class="inspector-kv"><span class="muted">Billing reference</span><span>${escapeHtml(t.billing_code)}</span></div>` : ''}
           <div class="inspector-kv"><span class="muted">Created</span><span>${formatUtc(t.created_at)}</span></div>
         </div>
       </div>
@@ -858,7 +889,7 @@ async function renderTicketDetail() {
     ${approvalHtml}
     ${!nextPendingStage && t.status !== 'Closed' ? `<div class="closure-note">
       <strong>Awaiting closure</strong>
-      ${t.can_close ? 'Choose Closed under Properties to close the ticket.' : 'A Project Coordinator, Operations Manager or administrator can close this ticket.'}
+      ${t.can_close ? 'Choose Closed in the job menu to close the ticket.' : 'A Project Coordinator, Operations Manager or administrator can close this ticket.'}
     </div>` : ''}
     <div class="ticket-phases">
       ${ticketStages.map(stage => {
@@ -875,7 +906,7 @@ async function renderTicketDetail() {
                 <svg class="phase-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="${phaseIcons[stage.key]}"/>
                 </svg>
-                <span>${stage.label}</span>
+                <span>${stage.label} <small class="task-id">Task ID ${escapeHtml(taskId(t.ticket_id,stage.key))}</small></span>
                 ${doneBy ? '<span aria-hidden="true" class="phase-check">✓</span>' : ''}
               </button>
             </h3>
@@ -906,10 +937,13 @@ async function renderTicketDetail() {
         <div>Images created <strong>${escapeHtml(t.images_created || 0)}</strong></div>
       </div>
     </section>` : ''}
-    ${earlier.length ? `<details id="earlier-activity">
-      <summary>Earlier activity (${earlier.length})</summary>
-      ${renderNotes(earlier)}
-    </details>` : ''}
+    <dialog id="earlier-activity" aria-labelledby="history-title">
+      <header><strong id="history-title">History · Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
+      <form method="dialog"><button class="btn-secondary btn-sm">Close</button></form></header>
+      <div class="history-list">${renderNotes(earlier.reverse())}</div>
+      <p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>
+    </dialog>
+
   `;
 
   $('retry-notes')?.addEventListener('click', renderTicketDetail);
@@ -921,6 +955,15 @@ async function renderTicketDetail() {
       setTimeout(() => { btn.textContent = 'Copy Path'; }, 1500);
     } catch {}
   });
+  $('job-history').onclick=async()=>{
+    $('ticket-props-menu').classList.add('hidden');
+    const dialog=$('earlier-activity');
+    dialog.showModal();
+    try {
+      const history=await api(notesUrl);
+      dialog.querySelector('.history-list').innerHTML=renderNotes(history.filter(n=>!n.phase).reverse());
+    }catch(err){dialog.querySelector('.history-list').textContent=err.message;}
+  };
   $('ticket-props-toggle-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
     $('ticket-props-menu')?.classList.toggle('hidden');
@@ -954,10 +997,15 @@ async function renderTicketDetail() {
     await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ due_date: e.target.value }) });
     await refreshData();
   });
-  $('assignee-select').addEventListener('change', async (e) => {
-    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ assignee_email: e.target.value }) });
-    await refreshData();
-  });
+  $('assignee-select').onchange = async ({target}) => {
+    const email = resolveAssignee(target);
+    if (email === null || email === t.assignee_email) return;
+    try {
+      await api('/api/tickets/'+encodeURIComponent(t.ticket_id), {method:'PATCH',body:JSON.stringify({assignee_email:email})});
+      await refreshData();
+    } catch(error) { target.setCustomValidity(error.message); target.reportValidity(); }
+  };
+  $('assignee-select').oninput = e=>e.target.setCustomValidity('');
   panel.querySelectorAll('.phase-toggle').forEach(button => {
     button.addEventListener('click', () => {
       const key = button.dataset.phase;
@@ -999,11 +1047,31 @@ async function renderTicketDetail() {
     });
   });
   $('approve-ticket-btn')?.addEventListener('click', event => saveStageUpdate(event.target, { approve: true }));
+  panel.querySelectorAll('.phase-notes').forEach(section=>{
+    section.ontoggle=()=>{ if(section.isConnected) view.drafts.get(section.dataset.phase).collapsed=!section.open; };
+  });
   panel.querySelectorAll('.phase-note-form').forEach(form => {
     const phase = form.dataset.phase;
     const draft = view.drafts.get(phase);
     const input = form.elements.body;
-    const submit = form.querySelector('button');
+    const submit = form.querySelector('[type=submit]');
+    const preview=form.querySelector('.reply-preview');
+    function replyTo(reply) {
+      draft.reply=reply;
+      preview.hidden=!reply;
+      preview.querySelector('span').textContent=reply?'Replying to '+reply.label:'';
+      submit.textContent=draft.pending?'Adding…':reply?'Send reply':'Add note';
+    }
+    replyTo(draft.reply);
+    form.closest('.phase-notes').onclick=e=>{
+      if(draft.pending) return;
+      if(e.target.closest('.reply-link')){
+        const row=e.target.closest('article');
+        replyTo({id:Number(row.dataset.commentId),label:row.querySelector('strong').textContent+' · '+row.querySelector('.comment-body').textContent.slice(0,96)});
+      } else if(e.target.closest('.reply-preview button')) replyTo(null);
+      else return;
+      input.focus();
+    };
     input.value = draft.text;
     input.addEventListener('input', () => {
       draft.text = input.value;
@@ -1020,7 +1088,8 @@ async function renderTicketDetail() {
       input.disabled = submit.disabled = true;
       submit.textContent = 'Adding…';
       try {
-        await api(notesUrl, { method: 'POST', body: JSON.stringify({ phase, body }) });
+        await api(notesUrl, { method: 'POST', body: JSON.stringify({ phase, body, reply_to:draft.reply?.id }) });
+        draft.reply=null;
         draft.text = '';
       } catch (err) {
         draft.error = err.message || 'Unable to add note. Try again.';
@@ -1033,8 +1102,8 @@ async function renderTicketDetail() {
       if (current) {
         current.elements.body.value = draft.text;
         current.elements.body.disabled = false;
-        current.querySelector('button').disabled = !draft.text.trim();
-        current.querySelector('button').textContent = 'Add note';
+        current.querySelector('[type=submit]').disabled = !draft.text.trim();
+        current.querySelector('[type=submit]').textContent = draft.reply?'Send reply':'Add note';
         current.querySelector('.phase-note-error').textContent = draft.error;
       }
       if (!draft.error) await renderTicketDetail();
@@ -1043,6 +1112,14 @@ async function renderTicketDetail() {
 }
 
 // ===== DRAG-AND-DROP WORKFLOW TEMPLATE BUILDER =====
+const ownerRoles={'@cpu':'Intake','@supervisor':'Supervisor','@cpuboss':'Supervisor','@disco1':'eDiscovery Specialist','@disco2':'QA Specialist','@coord1':'Project Coordinator','@john':'Production Lead','@lawyer':'Counsel'};
+function workflowSteps(tpl) {
+  try {
+    return JSON.parse(tpl.stages_json).map(({id,label,owner,instructions})=>({
+      id,label,owner:Object.hasOwn(ownerRoles,owner)?ownerRoles[owner]:owner||'',instructions:instructions||''
+    }));
+  } catch {return [];}
+}
 function renderWorkflowBuilder() {
   if ($('badge-templates')) $('badge-templates').textContent = state.templates.length;
   const pal = $('stage-palette');
@@ -1050,7 +1127,7 @@ function renderWorkflowBuilder() {
     pal.innerHTML = STAGE_PALETTE.map(
       (s, idx) => `
       <div class="palette-item" draggable="true" data-pal-idx="${idx}">
-        <div><strong>${s.label}</strong><small>${s.owner} · ${s.sla_hrs}h SLA</small></div>
+        <div><strong>${s.label}</strong><small>${s.owner}</small></div>
         <button type="button" class="btn-ghost-sm" data-add-pal="${idx}">+</button>
       </div>`
     ).join('');
@@ -1079,10 +1156,10 @@ function renderWorkflowBuilder() {
           (s, idx) => `
           <div class="canvas-stage" draggable="true" data-c-idx="${idx}">
             <span class="canvas-stage-num">${idx + 1}</span>
-            <input type="text" value="${s.label}" data-edit-lbl="${idx}" />
-            <input type="text" value="${s.owner}" data-edit-own="${idx}" />
-            <input type="number" min="1" value="${s.sla_hrs}" data-edit-sla="${idx}" title="SLA Hours" />
+            <input type="text" aria-label="Step name" value="${escapeHtml(s.label)}" data-edit-lbl="${idx}" />
+            <input type="text" aria-label="Responsible role" value="${escapeHtml(s.owner)}" data-edit-own="${idx}" />
             <button type="button" class="btn-ghost-sm" data-rm-c="${idx}">✕</button>
+            <label class="step-instructions">Instructions<textarea rows="2" data-step-text="${idx}">${escapeHtml(s.instructions||'')}</textarea></label>
           </div>`
         )
         .join('');
@@ -1112,8 +1189,8 @@ function renderWorkflowBuilder() {
       dz.querySelectorAll('input[data-edit-own]').forEach((inp) => {
         inp.addEventListener('change', () => { state.canvasStages[Number(inp.dataset.editOwn)].owner = inp.value; });
       });
-      dz.querySelectorAll('input[data-edit-sla]').forEach((inp) => {
-        inp.addEventListener('change', () => { state.canvasStages[Number(inp.dataset.editSla)].sla_hrs = Number(inp.value) || 2; });
+      dz.querySelectorAll('[data-step-text]').forEach(input=>{
+        input.oninput=()=>{state.canvasStages[Number(input.dataset.stepText)].instructions=input.value;};
       });
       dz.querySelectorAll('button[data-rm-c]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1128,15 +1205,14 @@ function renderWorkflowBuilder() {
   if (lib) {
     lib.innerHTML = state.templates
       .map((tpl) => {
-        let stages = [];
-        try { stages = JSON.parse(tpl.stages_json || '[]'); } catch {}
+        const stages=workflowSteps(tpl);
         return `<div class="tpl-card">
           <div class="tpl-card-head">
             <strong style="font-size:13px;">${escapeHtml(tpl.name)}</strong>
             <button type="button" class="btn-ghost-sm" data-load-tpl="${tpl.template_id}">Load</button>
           </div>
-          <div class="muted" style="font-size:11.5px;">${tpl.category} · ${stages.length} stages</div>
-          <div class="tpl-stage-chips">${stages.map((s) => `<span class="tpl-chip">${s.label} (${s.owner})</span>`).join('')}</div>
+          <div class="muted" style="font-size:11.5px;">${escapeHtml(tpl.category)} · ${stages.length} steps</div>
+          <div class="tpl-stage-chips">${stages.map((s) => `<span class="tpl-chip">${escapeHtml(s.label)} (${escapeHtml(s.owner)})</span>`).join('')}</div>
         </div>`;
       })
       .join('');
@@ -1147,7 +1223,9 @@ function renderWorkflowBuilder() {
         $('tpl-name').value = `${tpl.name} (Copy)`;
         $('tpl-category').value = tpl.category;
         $('tpl-desc').value = tpl.description;
-        try { state.canvasStages = JSON.parse(tpl.stages_json || '[]'); } catch {}
+        state.canvasStages=workflowSteps(tpl);
+        $('tpl-title').value=tpl.ticket_title||'';
+        $('tpl-priority').value=tpl.priority||'Standard';
         renderWorkflowBuilder();
       });
     });
@@ -1523,7 +1601,7 @@ function openStaffDetailModal(u) {
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Display Name</div><strong>${u.display_name}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Work Email</div><strong>${escapeHtml(u.email)}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Role Title</div><strong>${u.role || '—'}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Active Assigned Tasks</div><strong>${assignedCount}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">Active Assigned Jobs</div><strong>${assignedCount}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Desk Access</div><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Discovery Access</div><span class="badge ${u.discovery_access ? 'badge-closed' : 'badge-blocked'}">${u.discovery_access ? 'Allowed' : '403 Blocked'}</span></div>
     </div>
@@ -1739,6 +1817,7 @@ async function bootAuthenticated(goDirectlyToWorkspace = false) {
     $('user-name').textContent = state.user.display_name;
     $('user-role').textContent = state.user.role;
     await refreshData();
+    deskAlerts.start();
     const urlParams = new URLSearchParams(window.location.search);
     const deepTicket = urlParams.get('ticket');
     if (deepTicket && state.tickets.some((t) => t.ticket_id === deepTicket)) {
@@ -2030,7 +2109,7 @@ function openNewTicket() {
     if (inQueue && $('filter-matter').value) matter.value = $('filter-matter').value;
     else matter.selectedIndex = 0;
   }
-  $('coc-section').classList.toggle('hidden', $('nt-category').value !== 'Ingestion');
+  syncSource();
   $('ticket-modal').classList.remove('hidden');
 }
 
@@ -2070,24 +2149,26 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
     $('queue-quick-pills').querySelectorAll('.q-pill').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.activeQuickView = btn.dataset.qview;
+    if(state.activeQuickView==='unassigned') $('filter-assignee').value='';
     const notice = $('queue-refresh-message');
     notice.textContent = '';
     renderQueue();
-    if (state.activeQuickView !== 'ready') return;
+    const selectedView=state.activeQuickView;
+    if (!['ready','unassigned'].includes(selectedView)) return;
     // Pick up handoffs made in other sessions without resetting local filters.
     const previous = state.tickets;
     btn.disabled = true;
     notice.textContent = 'Checking for handoffs...';
     try {
       const tickets = await api('/api/tickets');
-      if (state.activeQuickView !== 'ready') return;
+      if (state.activeQuickView !== selectedView) return;
       if (state.tickets === previous) {
         state.tickets = tickets;
         renderQueue();
       }
       notice.textContent = '';
     } catch {
-      if (state.activeQuickView === 'ready') notice.textContent = 'Showing saved results. Select Ready for me to retry.';
+      if (state.activeQuickView===selectedView) notice.textContent='Showing saved results. Select the filter to retry.';
     } finally {
       btn.disabled = false;
     }
@@ -2117,7 +2198,8 @@ if (dzEl) {
 }
 $('tpl-clear-canvas')?.addEventListener('click', () => {
   state.canvasStages = [];
-  $('tpl-name').value = '';
+  $('tpl-name').value = $('tpl-title').value = '';
+  $('tpl-priority').value='Standard';
   $('tpl-desc').value = '';
   renderWorkflowBuilder();
 });
@@ -2133,26 +2215,117 @@ $('tpl-save-btn')?.addEventListener('click', async () => {
     body: JSON.stringify({
       name,
       category: $('tpl-category').value,
+      ticket_title:$('tpl-title').value.trim(),
+      priority:$('tpl-priority').value,
       description: $('tpl-desc').value.trim(),
       stages_json: JSON.stringify(state.canvasStages),
     }),
   });
   msg.textContent = `Saved template "${name}"!`;
-  $('tpl-name').value = '';
+  $('tpl-name').value = $('tpl-title').value = '';
+  $('tpl-priority').value='Standard';
   $('tpl-desc').value = '';
   await refreshData();
 });
 
-$('nt-template')?.addEventListener('change', (e) => {
-  const tpl = state.templates.find((x) => x.template_id === e.target.value);
-  if (!tpl) return;
-  $('nt-category').value = tpl.category;
-  if (!$('nt-desc').value.trim()) $('nt-desc').value = tpl.description;
-  $('coc-section').classList.toggle('hidden', tpl.category !== 'Ingestion');
+let selectedDrop=null, dropRows=[], previousMatter='';
+function syncSource() {
+  const linked=!!selectedDrop;
+  $('nt-manual-source').hidden=linked;
+  $('coc-section').classList.toggle('hidden',linked || ntSourceMode==='filepath');
+  $('nt-category').disabled=$('nt-matter').disabled=linked;
+  $('drop-choice').hidden=!linked;
+  for(const option of $('nt-template').options) {
+    option.disabled=linked && !!option.value && state.templates.find(t=>t.template_id===option.value)?.category!=='Ingestion';
+  }
+  if(linked) {
+    const d=selectedDrop;
+    if(!Array.from($('nt-matter').options).some(o=>o.value===d.matter_code)){
+      const opt=new Option(d.matter_code,d.matter_code);
+      opt.dataset.drop='1';
+      $('nt-matter').add(opt);
+    }
+    $('nt-matter').value=d.matter_code;
+    $('drop-choice').querySelector('span').textContent=[d.drop_id,d.custodian_label,formatBytes(d.total_bytes),d.prep_path,d.handling_notes].filter(Boolean).join(' · ');
+  }
+}
+function drawDrops(){
+  const query=$('drop-search').value.trim().toLowerCase();
+  const rows=dropRows.filter(d=>[d.matter_code,d.drop_id,d.custodian_label,d.sender_name].join(' ').toLowerCase().includes(query));
+  $('drop-results').replaceChildren(...rows.map(d=>{
+    const b=document.createElement('button');
+    b.type='button';
+    b.textContent=[d.matter_code,d.custodian_label,d.sender_name,d.drop_id,formatBytes(d.total_bytes),d.linked_ticket_id?'Open '+d.linked_ticket_id:'Use Drop'].join(' · ');
+    b.onclick=async()=>{
+      if(d.linked_ticket_id){
+        try {
+          state.tickets=await api('/api/tickets');
+          if(!state.tickets.some(t=>t.ticket_id===d.linked_ticket_id)) throw Error('Linked ticket unavailable.');
+          $('ticket-modal').classList.add('hidden');
+          await openTicketIssue(d.linked_ticket_id);
+        }catch(err){$('nt-error').textContent=err.message;}
+        return;
+      }
+      if(!selectedDrop) previousMatter=$('nt-matter').value;
+      selectedDrop=d;
+      ticketDraft=true;
+      $('drop-picker').open=false;
+      syncSource();
+      if($('nt-template').selectedOptions[0]?.disabled) $('nt-template').value='';
+      applyDefaults();
+    };
+    return b;
+  }));
+  if(!rows.length) $('drop-results').textContent='No matching submissions.';
+}
+async function loadDrops(){
+  dropRows=[];
+  $('drop-results').textContent='Loading…';
+  try { dropRows=await api('/api/incoming-drops'); drawDrops(); }
+  catch(e){ $('drop-results').textContent=e.message; }
+}
+$('drop-picker').ontoggle=e=>{if(e.target.open) loadDrops();};
+$('drop-refresh').onclick=loadDrops;
+$('drop-search').oninput=drawDrops;
+$('drop-search').onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
+function clearDrop(){
+  selectedDrop=null;
+  $('nt-matter').querySelectorAll('[data-drop]').forEach(o=>o.remove());
+  $('nt-matter').value=previousMatter;
+  syncSource();
+}
+$('drop-choice').querySelector('button').onclick=()=>{clearDrop();applyDefaults();};
+$('new-ticket-form').addEventListener('reset',()=>{
+  defaults={};
+  $('nt-error').textContent='';
+  $('nt-assignee').setCustomValidity('');
+  $('drop-picker').open=false;
+  setNtSourceMode('filepath');
+  clearDrop();
 });
-$('nt-category')?.addEventListener('change', () => {
-  $('coc-section').classList.toggle('hidden', $('nt-category').value !== 'Ingestion');
-});
+let defaults={};
+function applyDefaults() {
+  const tpl=state.templates.find(t=>t.template_id===$('nt-template').value);
+  const steps=tpl?workflowSteps(tpl).map((s,i)=>`${i+1}. ${s.label}${s.owner?' ('+s.owner+')':''}${s.instructions?' — '+s.instructions:''}`).join('\n'):'';
+  const next={
+    title:tpl?.ticket_title||tpl?.name||(selectedDrop?selectedDrop.custodian_label+' · '+selectedDrop.drop_intent:''),
+    desc:[tpl?.description,steps].filter(Boolean).join('\n\n')||(selectedDrop?'Process the selected Drop using its intake specifications.':''),
+    priority:tpl?.priority||selectedDrop?.urgency||'Standard',
+    due:selectedDrop?.deadline_date||''
+  };
+  for(const [key,value] of Object.entries(next)){
+    const field=$('nt-'+key);
+    if(!field.value || field.value===(defaults[key]??(key==='priority'?'Standard':''))) {
+      field.value=value;
+      if(key==='priority'&&!field.value) field.value='Standard';
+      defaults[key]=field.value;
+    }
+  }
+  $('nt-category').value=selectedDrop?'Ingestion':tpl?.category||'Ingestion';
+  syncSource();
+}
+$('nt-template').onchange=applyDefaults;
+$('nt-category').onchange=syncSource;
 
 $('logout-btn').addEventListener('click', () => {
   localStorage.removeItem('tracer_desk_token');
@@ -2212,14 +2385,14 @@ $('export-pm-pdf')?.addEventListener('click', () => {
       <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">Save as PDF / Print</button>
     </div>
     <div class="kpis">
-      <div class="kpi"><div class="v">${tickets.length}</div><div class="l">Total Tasks</div></div>
+      <div class="kpi"><div class="v">${tickets.length}</div><div class="l">Total Jobs</div></div>
       <div class="kpi"><div class="v">${openCnt}</div><div class="l">Active / Open</div></div>
       <div class="kpi"><div class="v">${closedCnt}</div><div class="l">Completed</div></div>
       <div class="kpi"><div class="v">$${rev}</div><div class="l">SOW-Backed Revenue</div></div>
     </div>
-    <h2 style="font-size:15px;margin:0 0 6px;">Active Task Queue</h2>
-    <table><thead><tr><th>Task ID</th><th>Matter</th><th>Priority</th><th>Status</th><th>Category</th><th>Title</th></tr></thead><tbody>
-      ${tickets.map((t) => `<tr><td><strong>${formatTaskId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td>${escapeHtml(t.status)}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.title)}</td></tr>`).join('')}
+    <h2 style="font-size:15px;margin:0 0 6px;">Active Job Queue</h2>
+    <table><thead><tr><th>Job ID</th><th>Matter</th><th>Priority</th><th>Status</th><th>Category</th><th>Title</th></tr></thead><tbody>
+      ${tickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td>${escapeHtml(t.status)}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.title)}</td></tr>`).join('')}
     </tbody></table>
     <script>setTimeout(() => window.print(), 250);</script>
   </body></html>`);
@@ -2280,7 +2453,7 @@ $('export-pm-png')?.addEventListener('click', async () => {
   const kpis = [
     ['New Matters (7 days)', String(newMatters), '#0f172a'],
     ['New Matters Now Closed', String(closedMatters), '#64748b'],
-    ['New Tasks (Open / Closed)', `${openCnt} / ${closedCnt}`, '#d97706'],
+    ['New Jobs (Open / Closed)', `${openCnt} / ${closedCnt}`, '#d97706'],
     ['Est. SOW Revenue (Total)', `$${rev}`, '#1d4ed8'],
   ];
   const kpiGap = 15;
@@ -2307,7 +2480,7 @@ $('export-pm-png')?.addEventListener('click', async () => {
   ctx.strokeRect(M, M + 230, CW, 36);
   ctx.fillStyle = '#1e3a8a';
   ctx.font = '600 13px Segoe UI, sans-serif';
-  ctx.fillText(`Created in the last 7 days:  ${openCnt + closedCnt} Tasks  ·  ${ingestCnt} Ingestion Jobs  ·  ${prodCnt} Productions  ·  ${urgentCnt} High / Deadline Tasks`, M + 16, M + 253);
+  ctx.fillText(`Created in the last 7 days:  ${openCnt + closedCnt} Jobs  ·  ${ingestCnt} Ingestion Jobs  ·  ${prodCnt} Productions  ·  ${urgentCnt} High / Deadline Jobs`, M + 16, M + 253);
 
   // Despite the field name, employee_daily_stats aggregates all recorded events.
   const rx = M, ry = M + 282, rw = CW, rh = 440;
@@ -2340,7 +2513,7 @@ $('export-pm-png')?.addEventListener('click', async () => {
     ctx.fillRect(rx + 24, y + 8, ((rw - 48) * p.actions) / topMax, 14);
   });
 
-  // Active Task Queue Summary (full margin width)
+  // Active Job Queue Summary (full margin width)
   const bx = M, by = ry + rh + 22, bw = CW, bh = 756;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(bx, by, bw, bh);
@@ -2348,19 +2521,19 @@ $('export-pm-png')?.addEventListener('click', async () => {
   ctx.strokeRect(bx, by, bw, bh);
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 18px Segoe UI, sans-serif';
-  ctx.fillText('Active Operational Tasks', bx + 24, by + 34);
+  ctx.fillText('Active Operational Jobs', bx + 24, by + 34);
   ctx.fillStyle = '#f1f5f9';
   ctx.fillRect(bx + 24, by + 50, bw - 48, 32);
   ctx.fillStyle = '#334155';
   ctx.font = 'bold 12.5px Segoe UI, sans-serif';
-  ctx.fillText('TASK ID', bx + 36, by + 71);
+  ctx.fillText('JOB ID', bx + 36, by + 71);
   ctx.fillText('MATTER', bx + 126, by + 71);
   ctx.fillText('PRIORITY', bx + 224, by + 71);
   ctx.fillText('STATUS', bx + 374, by + 71);
   ctx.fillText('TITLE', bx + 494, by + 71);
 
   const activeTickets = tickets.filter((t) => t.status !== 'Closed');
-  if (!activeTickets.length) ctx.fillText('No active tasks.', bx + 36, by + 108);
+  if (!activeTickets.length) ctx.fillText('No active jobs.', bx + 36, by + 108);
   activeTickets.slice(0, 20).forEach((t, i) => {
     const y = by + 108 + i * 32;
     if (i % 2 === 1) {
@@ -2369,7 +2542,7 @@ $('export-pm-png')?.addEventListener('click', async () => {
     }
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 12.5px Segoe UI, sans-serif';
-    ctx.fillText(formatTaskId(t.ticket_id), bx + 36, y);
+    ctx.fillText(formatJobId(t.ticket_id), bx + 36, y);
     ctx.font = '12.5px Segoe UI, sans-serif';
     ctx.fillText(`#${t.matter_code || '—'}`, bx + 126, y);
     ctx.fillText(String(t.priority || 'Standard').slice(0, 18), bx + 224, y);
@@ -2742,15 +2915,18 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
   const carrierVal = ntSourceMode === 'filepath'
     ? (directPath || $('nt-carrier').value.trim())
     : (mediaRef || $('nt-carrier').value.trim());
-  const created = await api('/api/tickets', {
-    method: 'POST',
-    body: JSON.stringify({
+  if(resolveAssignee($('nt-assignee'))===null) return;
+  const submit=e.target.querySelector('[type=submit]');
+  if(submit.disabled) return;
+  submit.disabled=true;
+  $('nt-error').textContent='';
+  try {
+    const fields={
       matter_code: $('nt-matter').value,
       category: $('nt-category').value,
       priority: $('nt-priority').value,
       due_date: $('nt-due').value,
       assignee_email: $('nt-assignee').value,
-      billing_code: $('nt-billing').value.trim(),
       title: $('nt-title').value.trim(),
       description: $('nt-desc').value.trim(),
       carrier_tracking: carrierVal,
@@ -2762,12 +2938,16 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
       media_type: $('nt-media-type')?.value || '',
       box_id: $('nt-box-id')?.value.trim() || '',
       pages_scanned: Number($('nt-pages')?.value) || 0,
-    }),
-  });
-  $('ticket-modal').classList.add('hidden');
-  $('new-ticket-form').reset();
-  await refreshData();
-  await openTicketIssue(created.ticket_id);
+    };
+    const path=selectedDrop?'/api/incoming-drops/'+encodeURIComponent(selectedDrop.drop_id)+'/convert':'/api/tickets';
+    const {title,description,priority,due_date,assignee_email}=fields;
+    const created=await api(path,{method:'POST',body:JSON.stringify(selectedDrop?{title,instructions:description,priority,due_date,assignee_email}:fields)});
+    $('ticket-modal').classList.add('hidden');
+    $('new-ticket-form').reset();
+    await refreshData();
+    await openTicketIssue(created.ticket_id);
+  }catch(err){ $('nt-error').textContent=err.message; }
+  finally{ submit.disabled=false; }
 });
 
 const _deskDirectLaunch = new URLSearchParams(window.location.search).get('view') === 'desk';
@@ -2804,6 +2984,7 @@ function mountEnterpriseUserMenus() {
           <div class="user-pop-email">${state.user.email}</div>
           <span class="user-pop-role">${state.user.role}</span>
         </div>
+        <button type="button" class="user-pop-item" role="menuitemcheckbox" data-upop="sound"></button>
         <button type="button" class="user-pop-item" role="menuitem" data-upop="hub">Workspace Hub</button>
         <button type="button" class="user-pop-item" role="menuitem" data-upop="drop">Open tracer Drop</button>
         ${isDemoAccount(state.user.email) ? '' : '<button type="button" class="user-pop-item" role="menuitem" data-upop="password">Change password</button>'}
@@ -2811,6 +2992,7 @@ function mountEnterpriseUserMenus() {
         <button type="button" class="user-pop-item user-pop-danger" role="menuitem" data-upop="logout">Sign out</button>
       </div>
     `;
+    deskAlerts.bind(wrap.querySelector('[data-upop=sound]'));
     const trig = wrap.querySelector('.user-trigger-btn');
     const pop = wrap.querySelector('.user-popover');
     trig.addEventListener('click', (e) => {
@@ -2891,8 +3073,8 @@ function renderOpsWeeklyChanges() {
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#64748b;">${closedMatters}</div><div class="muted" style="font-size:11.5px;">Closed Matters</div></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#2563eb;">${ingestCnt}</div><div class="muted" style="font-size:11.5px;">Ingestion Jobs</div></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#059669;">${prodCnt}</div><div class="muted" style="font-size:11.5px;">Productions</div></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#d97706;">${openCnt} / ${closedCnt}</div><div class="muted" style="font-size:11.5px;">Tasks Open / Closed</div></div>
-      <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#dc2626;">${urgentCnt}</div><div class="muted" style="font-size:11.5px;">High / Deadline Tasks</div></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#d97706;">${openCnt} / ${closedCnt}</div><div class="muted" style="font-size:11.5px;">Jobs Open / Closed</div></div>
+      <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;"><div style="font-size:20px;font-weight:700;color:#dc2626;">${urgentCnt}</div><div class="muted" style="font-size:11.5px;">High / Deadline Jobs</div></div>
     </div>`;
 }
 
@@ -3272,9 +3454,9 @@ const timePreview = (() => {
     editing.partial = billSelect.value === billSelect.dataset.worked ? null : Number(billSelect.value);
     updateBalance();
   };
-  const label = t => '#' + formatTaskId(t.ticket_id) + ' · ' + t.title;
+  const label = t => '#' + formatJobId(t.ticket_id) + ' · ' + t.title;
   const context = t => [t.client_name || state.matters.find(m=>m.matter_code===t.matter_code)?.client,
-    t.matter_code && 'Matter #'+t.matter_code, t.billing_code || 'No billing code'].filter(Boolean).join(' · ');
+    t.matter_code && 'Matter #'+t.matter_code, t.billing_code].filter(Boolean).join(' · ');
   const h = escapeHtml;
   let date = dateKey(new Date()), day, editing;
   const range = e => clock(e.start) + ' – ' + clock(e.end);
@@ -3655,6 +3837,7 @@ const deskFiles = (() => {
   const key=(r,id)=>JSON.stringify([r.key,id]);
   const children=(r,id)=>(cache.get(r.key)||[]).filter(n=>n.parent===id);
   function clear() {
+    closeMenu();
     generation++;
     if (url) URL.revokeObjectURL(url);
     url='';
@@ -3673,6 +3856,7 @@ const deskFiles = (() => {
     return [title(r),...parts].join(' / ');
   }
   function render() {
+    closeMenu();
     tree.replaceChildren();
     for (const shared of [true,false]) {
       const section=document.createElement('h3');
@@ -3698,6 +3882,119 @@ const deskFiles = (() => {
     icon.innerHTML='<svg viewBox="0 0 24 24" width="19" height="19" stroke-width="1.4" stroke-linejoin="round">'+
       (folder?folderPath:filePath)+'</svg>';
     return icon;
+  }
+  const menu=document.createElement('div');
+  menu.id='df-menu';
+  menu.hidden=true;
+  menu.setAttribute('role','menu');
+  document.body.append(menu);
+  let anchor=null;
+  function closeMenu(restore=false) {
+    if(!anchor) return;
+    anchor.setAttribute('aria-expanded','false');
+    if(restore) anchor.focus({preventScroll:true});
+    anchor=null;
+    menu.hidden=true;
+    menu.replaceChildren();
+  }
+  function actions(row,r,item) {
+    const wrap=document.createElement('div');
+    wrap.className='df-actions';
+    const more=document.createElement('button');
+    more.className='df-more';
+    more.textContent='•••';
+    more.title='Actions for '+item.name;
+    more.setAttribute('aria-label',more.title);
+    more.setAttribute('aria-haspopup','menu');
+    more.setAttribute('aria-expanded','false');
+    wrap.append(row,more);
+    function show(event) {
+      event.preventDefault();
+      const toggle=anchor===more && event.type==='click';
+      closeMenu();
+      if(toggle) return;
+      anchor=more;
+      more.setAttribute('aria-expanded','true');
+      menu.setAttribute('aria-label',more.title);
+      const heading=document.createElement('strong');
+      heading.textContent=item.name;
+      menu.append(heading);
+      function add(label,run,danger=false) {
+        const b=document.createElement('button');
+        b.textContent=label;
+        b.setAttribute('role','menuitem');
+        b.tabIndex=-1;
+        if(danger) b.className='df-danger';
+        b.onclick=async ()=>{
+          closeMenu(true);
+          try {await run();} catch(err){report(err);}
+        };
+        menu.append(b);
+      }
+      add('Open',()=>{
+        if(item.parent!=null) expanded.add(key(r,item.parent));
+        return select(r,item);
+      });
+      if(!item.folder) {
+        if(previewable(item)) add('Pop out',()=>popOut(item));
+        add('Download',()=>download(item));
+      } else if(r.rights.upload) {
+        add('New folder',async ()=>{
+          if(!cache.has(r.key)) await load(r);
+          dialog('new',r,item);
+        });
+        add('Upload files',()=>chooseFiles(r,item));
+      }
+      add('Copy path',async ()=>{
+        await navigator.clipboard.writeText(path(r,item.id));
+        message('Path copied.');
+      });
+      if(item.id && r.rights.reorganize) add('Move…',()=>dialog('move',r,item));
+      if(r.rights.delete && (item.id || r.key.startsWith('s:'))) add('Delete…',()=>removeItem(r,item),true);
+      menu.hidden=false;
+      const rect=more.getBoundingClientRect();
+      const pointer=event.type==='contextmenu' && (event.clientX || event.clientY);
+      const x=pointer?event.clientX:rect.right-menu.offsetWidth;
+      const y=pointer?event.clientY:rect.bottom;
+      menu.style.left=Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+'px';
+      menu.style.top=Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+'px';
+      menu.querySelector('button').focus({preventScroll:true});
+    }
+    more.onclick=wrap.oncontextmenu=show;
+    wrap.onkeydown=e=>{
+      if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')) show(e);
+    };
+    return wrap;
+  }
+  menu.onkeydown=e=>{
+    if(e.key==='Escape'||e.key==='Tab') { closeMenu(true);return; }
+    const buttons=[...menu.querySelectorAll('button')];
+    const i=buttons.indexOf(document.activeElement);
+    const next={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:buttons.length-1}[e.key];
+    if(typeof next==='number') {
+      e.preventDefault();
+      buttons[(next+buttons.length)%buttons.length].focus();
+    }
+  };
+  document.addEventListener('pointerdown',e=>{
+    if(anchor && !menu.contains(e.target) && e.target!==anchor) closeMenu();
+  },true);
+  window.addEventListener('resize',()=>closeMenu());
+  window.addEventListener('blur',()=>closeMenu());
+  document.addEventListener('scroll',e=>{if(anchor && e.target!==menu) closeMenu();},true);
+  function popOut(item) {
+    const win=window.open('','_blank','popup,width=960,height=780');
+    if(!win) throw new Error('Allow pop-ups for Desk to open this preview.');
+    win.opener=null;
+    const doc=win.document;
+    doc.title=item.name;
+    const style=doc.createElement('style');
+    style.textContent='body{margin:0;display:flex;flex-direction:column;height:100vh;background:#f4f6fa;font:14px system-ui;color:#243452}header{padding:14px;background:white;overflow-wrap:anywhere}main{flex:1;overflow:auto}img{display:block;max-width:100%;margin:auto}iframe{border:0;width:100%;height:100%}pre,article{white-space:pre-wrap;overflow-wrap:anywhere;max-width:820px;padding:24px;margin:20px auto;background:white;line-height:1.6}';
+    doc.head.append(style);
+    const heading=doc.createElement('header'), target=doc.createElement('main');
+    heading.textContent=item.name;
+    doc.body.append(heading,target);
+    return preview(item,null,target,win);
   }
   function branch(r,item,level) {
     const row=document.createElement('button');
@@ -3731,7 +4028,7 @@ const deskFiles = (() => {
         if(dragging?.r===r) move(r,dragging.item,item.id).catch(report);
       };
     }
-    tree.append(row);
+    tree.append(actions(row,r,item));
     if(open) for(const n of children(r,item.id)) branch(r,n,level+1);
   }
   async function load(r) {
@@ -3787,7 +4084,7 @@ const deskFiles = (() => {
       info.textContent=n.folder?'Folder':formatBytes(n.bytes);
       b.append(itemIcon(n.folder),n.name,info);
       b.onclick=()=>{expanded.add(k);select(r,n).catch(report);};
-      view.append(b);
+      view.append(actions(b,r,n));
     }
     message(rights.upload?'Drop files here or use Upload · 25 MB per file':'');
   }
@@ -3798,42 +4095,46 @@ const deskFiles = (() => {
     if(!res.ok) throw new Error((await res.json().catch(()=>({}))).error||'File unavailable.');
     return res.arrayBuffer();
   }
-  async function preview(item,request) {
+  const types=new Map(Object.entries({pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'}));
+  const previewable=item=>/\.(pdf|png|jpe?g|gif|webp|bmp|docx|xml|txt|csv|json|md|log)$/i.test(item.name);
+  async function preview(item,request,target=view,win=window) {
+    const active=()=>request===null?!win.closed && target.isConnected:request===generation;
+    const notify=text=>request===null?target.previousSibling.textContent=item.name+' · '+text:message(text);
     const ext=item.name.split('.').pop().toLowerCase();
-    const types=new Map(Object.entries({pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'}));
     const word=ext==='docx';
-    if(!types.has(ext)&&!word&&!['xml','txt','csv','json','md','log'].includes(ext)) {
-      view.textContent='Download this file to open it in its original application.';return;
+    if(!previewable(item)) {
+      target.textContent='Download this file to open it in its original application.';return;
     }
-    view.textContent='Opening…';
+    target.textContent='Opening…';
     let data;
     try {data=await bytes(item,word);}
-    catch(err){if(request===generation) view.textContent=err.message;return;}
-    if(request!==generation) return;
-    view.replaceChildren();
+    catch(err){if(active()) target.textContent=err.message;return;}
+    if(!active()) return;
+    target.replaceChildren();
     if(types.has(ext)) {
-      const media=document.createElement(ext==='pdf'?'iframe':'img');
+      const media=target.ownerDocument.createElement(ext==='pdf'?'iframe':'img');
       media.title=media.alt=item.name;
-      url=URL.createObjectURL(new Blob([data],{type:types.get(ext)}));
-      media.src=url;
-      media.onerror=()=>message('Preview unavailable. Download the original.');
-      view.append(media);
+      const src=win.URL.createObjectURL(new Blob([data],{type:types.get(ext)}));
+      if(request!==null) url=src;
+      media.src=src;
+      media.onerror=()=>notify('Preview unavailable. Download the original.');
+      target.append(media);
       return;
     }
     const raw=new TextDecoder().decode(data);
-    const page=document.createElement(word?'article':'pre');
+    const page=target.ownerDocument.createElement(word?'article':'pre');
     if(word) {
       const doc=new DOMParser().parseFromString(raw,'application/xml');
       if(doc.querySelector('parsererror')) throw new Error('Unable to read the Word document.');
       const ns=doc.documentElement.namespaceURI;
       page.textContent=Array.from(doc.getElementsByTagNameNS(ns,'p'),p=>
         Array.from(p.getElementsByTagNameNS(ns,'t'),t=>t.textContent).join('')).join('\n\n');
-      message('Word text preview · Download for original formatting and images.');
+      notify('Word text preview · Download for original formatting and images.');
     } else page.textContent=raw;
-    view.append(page);
+    target.append(page);
   }
-  el('download').onclick=async ()=>{
-    const item=current;
+  el('download').onclick=()=>download(current);
+  async function download(item) {
     try {
       const data=await bytes(item);
       const link=document.createElement('a');
@@ -3856,8 +4157,8 @@ const deskFiles = (() => {
     await refresh(r,parent);
     message('Moved '+item.name+'.');
   }
-  function dialog(operation) {
-    const r=location,n=current,moving=operation==='move';
+  function dialog(operation,r=location,n=current) {
+    const moving=operation==='move';
     el('heading').textContent=moving?'Move '+n.name:'Add new folder';
     el('ok').textContent=moving?'Move':'Create';
     el('label').hidden=moving;
@@ -3903,16 +4204,15 @@ const deskFiles = (() => {
   }
   for(const action of ['root','new','move']) el(action).onclick=()=>dialog(action);
   el('cancel').onclick=()=>el('dialog').close();
-  el('delete').onclick=async ()=>{
-    const n=current,r=location;
+  el('delete').onclick=()=>removeItem(location,current);
+  async function removeItem(r,n) {
     if(!confirm('Delete '+n.name+'? Only empty folders can be deleted.')) return;
     try{
       await edit({action:'delete',space:r.key,id:n.id});
       if(n.id) await refresh(r,n.parent);else await open();
     } catch(err){report(err);}
   };
-  async function upload(files) {
-    const r=location,n=current;
+  async function upload(files,r=location,n=current) {
     if(!n?.folder||!r.rights.upload) return;
     const errors=[];
     for(const file of files) {
@@ -3924,14 +4224,29 @@ const deskFiles = (() => {
         });
       } catch(err){errors.push(file.name+' · '+err.message);}
     }
-    cache.delete(r.key);
     if(location===r && current===n){
       await refresh(r,n.id);
-      if(errors.length) message(errors.join(' / '));
+    } else {
+      await load(r);
+      expanded.add(key(r,n.id));
+      render();
+      message('Uploaded to '+n.name+'.');
     }
+    if(errors.length) message(errors.join(' / '));
   }
-  el('upload').onclick=()=>el('input').click();
-  el('input').onchange=e=>{upload([...e.target.files]).catch(report);e.target.value='';};
+  let uploadTarget=null;
+  el('input').onchange=e=>{
+    const [r,n]=uploadTarget||[location,current];
+    uploadTarget=null;
+    upload([...e.target.files],r,n).catch(report);
+    e.target.value='';
+  };
+  el('input').oncancel=()=>{uploadTarget=null;};
+  function chooseFiles(r,n) {
+    uploadTarget=[r,n];
+    el('input').click();
+  }
+  el('upload').onclick=()=>chooseFiles(location,current);
   view.ondragover=e=>e.preventDefault();
   view.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length) upload([...e.dataTransfer.files]).catch(report);};
 
@@ -3984,3 +4299,215 @@ const deskFiles = (() => {
   el('reset').onclick=()=>save(true);
   return {open,clear,settings};
 })();
+
+
+// Long polling keeps the notification list and open discussion in sync without rebuilding forms.
+const deskAlerts=(()=>{
+  const bell=$('desk-bell'), inbox=$('desk-inbox'), badge=bell.querySelector('span');
+  let audio, polling, latest, through=0;
+  const key=()=> 'desk.muted.'+state.user?.email;
+  const muted=()=>localStorage.getItem(key())==='1';
+  function unlock(){
+    if(!state.user || muted() || !window.AudioContext) return;
+    try {
+      audio ||= new AudioContext();
+      if(audio.state==='suspended') audio.resume().catch(()=>{});
+    } catch {}
+  }
+  document.addEventListener('pointerdown',unlock);
+  document.addEventListener('keydown',unlock);
+  function chime(){
+    if(muted() || audio?.state!=='running') return;
+    const tone=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime;
+    tone.frequency.value=620;
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(.025,t+.012);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.19);
+    tone.connect(gain).connect(audio.destination);
+    tone.start(t);
+    tone.stop(t+.2);
+  }
+  function bind(btn){
+    btn.textContent='Notification sounds · '+(muted()?'Off':'On');
+    btn.setAttribute('aria-checked',String(!muted()));
+    btn.onclick=()=>{
+      localStorage.setItem(key(),muted()?'0':'1');
+      document.querySelectorAll('[data-upop=sound]').forEach(bind);
+      btn.closest('.user-popover').classList.add('hidden');
+      btn.closest('.user-menu-wrap').querySelector('.user-trigger-btn').setAttribute('aria-expanded','false');
+      unlock();
+    };
+  }
+  function toggle(open){
+    inbox.hidden=!open;
+    bell.setAttribute('aria-expanded',String(open));
+  }
+  bell.onclick=()=>toggle(inbox.hidden);
+  document.addEventListener('click',e=>{if(!bell.contains(e.target)&&!inbox.contains(e.target))toggle(false);});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!inbox.hidden){toggle(false);bell.focus();}});
+  const mark=body=>api('/api/notifications',{method:'PATCH',body:JSON.stringify(body)});
+  inbox.querySelector('button').onclick=()=>mark({through}).catch(e=>alert(e.message));
+  async function visit(row){
+    try {
+      state.tickets=await api('/api/tickets');
+      const ticket=state.tickets.find(t=>t.ticket_id===row.ticket);
+      if(!ticket) throw Error('Ticket unavailable.');
+      $('desk-workspace').value='client';
+      $('desk-workspace').dispatchEvent(new Event('change'));
+      if(row.phase) phaseView(row.ticket,ticketStageInfo(ticket).current?.key).expanded.add(row.phase);
+      if(state.selectedTicketId===row.ticket) await renderTicketDetail();
+      else await openTicketIssue(row.ticket);
+      toggle(false);
+      const notes=document.querySelector('.phase-notes[data-phase="'+row.phase+'"]');
+      if(notes) notes.open=true;
+      document.querySelector('[data-comment-id="'+Number(row.comment)+'"]')?.scrollIntoView({block:'center'});
+      if(!row.seen) await mark({id:row.id});
+    }catch(e){alert(e.message);}
+  }
+  function paint(data){
+    paintFollowing(data.following||[]);
+    through=data.through;
+    badge.hidden=!data.count;
+    badge.textContent=data.count>99?'99+':data.count;
+    bell.setAttribute('aria-label','Notifications, '+data.count+' unread');
+    inbox.querySelector('button').disabled=!data.count;
+    const list=inbox.querySelector('div');
+    list.replaceChildren(...data.items.map(row=>{
+      const b=document.createElement('button');
+      b.type='button';
+      b.classList.toggle('unread',!row.seen);
+      const label=row.kind==='assignment'?'Assigned to you':row.kind==='update'?'Job updated':(row.author||'Someone')+(row.kind==='reply'?' replied':' commented');
+      b.innerHTML=`<strong>${escapeHtml(label)}</strong> · ${escapeHtml(row.title)}<small>${escapeHtml(row.body||'')}</small><small>${escapeHtml(formatUtc(row.created))}</small>`;
+      b.onclick=()=>visit(row);
+      return b;
+    }));
+    if(!data.items.length) list.textContent='No notifications yet.';
+  }
+  async function syncNotes(){
+    const ticket=state.selectedTicketId, render=ticketRenderId;
+    if(!ticket || !$('ticket-detail').querySelector('.phase-thread')) return;
+    const notes=await api('/api/tickets/'+encodeURIComponent(ticket)+'/comments');
+    if(ticket!==state.selectedTicketId || render!==ticketRenderId) return;
+    $('ticket-detail').querySelectorAll('.phase-notes').forEach(section=>{
+      const items=notes.filter(n=>n.phase===section.dataset.phase);
+      section.querySelector('.phase-thread').innerHTML=renderNotes(items,!!section.querySelector('form'));
+      section.querySelector('summary span').textContent=items.length;
+      if(items.length) section.querySelector('p.muted')?.remove();
+    });
+  }
+  async function start(){
+    const token=state.token;
+    if(!token || polling===token) return;
+    polling=token;
+    let version;
+    latest=undefined;
+    while(token===state.token && polling===token){
+      try{
+        const data=await api('/api/notifications'+(version===undefined?'':'?since='+version));
+        if(token!==state.token || !Array.isArray(data.items)) break;
+        if(latest!==undefined && data.items.some(r=>!r.seen&&r.id>latest)) chime();
+        latest=Math.max(latest||0,...data.items.map(r=>r.id));
+        paint(data);
+        bell.title='Notifications';
+        if(version!==data.version || state.selectedTicketId) await syncNotes();
+        version=data.version;
+      }catch(e){
+        bell.title='Notifications disconnected. Retrying…';
+        if([401,403].includes(e.status)) break;
+        await new Promise(resolve=>setTimeout(resolve,3000));
+      }
+    }
+    if(polling===token) polling=null;
+  }
+  return {start,bind};
+})();
+
+
+let followedJobs=new Set();
+function followLabel(id){return followedJobs.has(id)?'Stop following':'Get notifications';}
+function jobMenuButton(id){
+  return `<button type="button" class="job-actions" aria-label="Job ${escapeHtml(formatJobId(id))} actions" aria-haspopup="true" data-job-actions="${escapeHtml(id)}">${followedJobs.has(id)?'★':'⋯'}</button>`;
+}
+function paintFollowing(ids){
+  followedJobs=new Set(ids);
+  document.querySelectorAll('[data-follow-job]').forEach(b=>b.textContent=followLabel(b.dataset.followJob));
+  document.querySelectorAll('[data-job-actions]').forEach(b=>b.textContent=followedJobs.has(b.dataset.jobActions)?'★':'⋯');
+}
+const jobMenu=document.createElement('div');
+jobMenu.id='job-menu';
+jobMenu.hidden=true;
+document.body.append(jobMenu);
+let jobTrigger;
+function showJobMenu(id,x,y,trigger){
+  jobTrigger=trigger;
+  jobMenu.innerHTML=`<strong>Job #${escapeHtml(formatJobId(id))}</strong>
+    <button type="button">Open job</button>
+    <button type="button" data-follow-job="${escapeHtml(id)}">${followLabel(id)}</button>
+    <button type="button">History</button>`;
+  jobMenu.querySelector('button').onclick=()=>{jobMenu.hidden=true;openTicketIssue(id);};
+  jobMenu.lastElementChild.onclick=async()=>{
+    jobMenu.hidden=true;
+    await openTicketIssue(id);
+    $('job-history')?.click();
+  };
+  if(trigger?.closest('[data-tab-tid]')){
+    const index=openTicketTabs.indexOf(id);
+    const actions=[
+      ['Close tab',[id]],
+      ['Close other tabs',openTicketTabs.filter(t=>t!==id)],
+      ['Close tabs to the right',openTicketTabs.slice(index+1)],
+      ['Close all tabs',openTicketTabs.slice()]
+    ];
+    jobMenu.append(document.createElement('hr'));
+    for(const [label,ids] of actions){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=label;
+      button.disabled=!ids.length;
+      button.onclick=()=>{jobMenu.hidden=true;closeJobTabs(ids);};
+      jobMenu.append(button);
+    }
+  }
+  jobMenu.hidden=false;
+  jobMenu.style.left=Math.max(6,Math.min(x,innerWidth-jobMenu.offsetWidth-6))+'px';
+  jobMenu.style.top=Math.max(6,Math.min(y,innerHeight-jobMenu.offsetHeight-6))+'px';
+  jobMenu.querySelector('button').focus({preventScroll:true});
+}
+document.addEventListener('contextmenu',e=>{
+  if(e.target.closest('input,textarea,select,a') || (!e.target.closest('[data-tab-tid]') && window.getSelection().toString())) return;
+  const row=e.target.closest('[data-open-tkt],[data-tab-tid],.issue-topbar');
+  if(!row) return;
+  e.preventDefault();
+  showJobMenu(row.dataset.openTkt||row.dataset.tabTid||state.selectedTicketId,e.clientX,e.clientY,row.querySelector('button'));
+});
+document.addEventListener('click',async e=>{
+  const action=e.target.closest('[data-job-actions]');
+  if(action){
+    e.stopPropagation();
+    const rect=action.getBoundingClientRect();
+    showJobMenu(action.dataset.jobActions,rect.left,rect.bottom,action);
+    return;
+  }
+  if(!jobMenu.contains(e.target)) jobMenu.hidden=true;
+  const b=e.target.closest('[data-follow-job]');
+  if(!b) return;
+  const id=b.dataset.followJob, following=!followedJobs.has(id);
+  b.disabled=true;
+  try{
+    await api('/api/tickets/'+encodeURIComponent(id)+'/follow',{method:'PATCH',body:JSON.stringify({following})});
+    if(following) followedJobs.add(id); else followedJobs.delete(id);
+    paintFollowing(followedJobs);
+    jobMenu.hidden=true;
+  }catch(err){alert(err.message);}
+  finally{b.disabled=false;}
+},true);
+document.addEventListener('keydown',e=>{
+  if(!jobMenu.hidden && ['ArrowDown','ArrowUp'].includes(e.key)){
+    e.preventDefault();
+    const items=[...jobMenu.querySelectorAll('button:enabled')];
+    items[(items.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();
+  }
+  if(!jobMenu.hidden && e.key==='Escape'){jobMenu.hidden=true;jobTrigger?.focus();}
+});
+jobMenu.onfocusout=e=>{if(e.relatedTarget&&!jobMenu.contains(e.relatedTarget))jobMenu.hidden=true;};
+window.addEventListener('resize',()=>jobMenu.hidden=true);

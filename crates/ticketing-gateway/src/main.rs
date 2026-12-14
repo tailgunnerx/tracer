@@ -26,6 +26,8 @@ mod setup;
 mod it_templates;
 mod billing;
 mod files;
+mod drops;
+mod notifications;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
 static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
@@ -35,6 +37,7 @@ static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> 
 
 #[derive(Clone)]
 pub struct DeskState {
+    changes: tokio::sync::watch::Sender<u64>,
     pub db: Arc<Mutex<Connection>>,
     pub jwt_secret: String,
     pub internal_service_key: String,
@@ -49,6 +52,7 @@ impl DeskState {
     pub fn new(conn: Connection, jwt_secret: String, internal_service_key: String) -> Self {
         let demo = setup::read_setup_state(&conn).ok() == Some(shared_models::SetupState::Demo);
         Self {
+            changes: tokio::sync::watch::channel(0).0,
             db: Arc::new(Mutex::new(conn)),
             jwt_secret,
             internal_service_key,
@@ -248,6 +252,8 @@ pub struct WorkflowTemplate {
     pub category: String,
     pub description: String,
     pub stages_json: String,
+    pub ticket_title: String,
+    pub priority: String,
     pub created_by: String,
     pub created_at: String,
 }
@@ -258,6 +264,8 @@ struct CreateTemplateRequest {
     category: String,
     description: Option<String>,
     stages_json: String,
+    ticket_title: Option<String>,
+    priority: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -276,6 +284,7 @@ pub struct EmployeeActivityRow {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TicketComment {
+    pub reply_to: Option<i64>,
     pub phase: Option<String>,
     pub comment_id: i64,
     pub ticket_id: String,
@@ -344,6 +353,8 @@ struct UserView {
 
 #[derive(Debug, Deserialize)]
 struct InternalDropTicketRequest {
+    assignee_email: Option<String>,
+    prep_path: Option<String>,
     drop_id: String,
     matter_code: String,
     title: String,
@@ -390,6 +401,7 @@ struct CreateTicketRequest {
 
 #[derive(Debug, Deserialize)]
 struct UpdateTicketRequest {
+    claim: Option<bool>,
     status: Option<String>,
     priority: Option<String>,
     due_date: Option<String>,
@@ -434,6 +446,7 @@ struct UpdateSowRequest {
 
 #[derive(Debug, Deserialize)]
 struct CreateCommentRequest {
+    reply_to: Option<i64>,
     phase: Option<String>,
     body: String,
 }
@@ -731,21 +744,21 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
                 "Standard ESI Ingestion & QA",
                 "Ingestion",
                 "End-to-end electronic data intake from Tracer Drop through 9-stage Rust ingestion and dual QA sign-off.",
-                r#"[{"id":"intake","label":"CPU Intake","owner":"@cpu","sla_hrs":2},{"id":"cpuboss","label":"CPU Boss Verification","owner":"@cpuboss","sla_hrs":2},{"id":"ingest","label":"9-Stage ESI Ingestion","owner":"@disco1","sla_hrs":8},{"id":"qa","label":"Specialist QA Check","owner":"@disco2","sla_hrs":4},{"id":"coord","label":"Coordinator Final Sign-Off","owner":"@coord1","sla_hrs":2}]"#,
+                r#"[{"id":"intake","label":"CPU Intake","owner":"@cpu"},{"id":"cpuboss","label":"CPU Boss Verification","owner":"@cpuboss"},{"id":"ingest","label":"9-Stage ESI Ingestion","owner":"@disco1"},{"id":"qa","label":"Specialist QA Check","owner":"@disco2"},{"id":"coord","label":"Coordinator Final Sign-Off","owner":"@coord1"}]"#,
             ),
             (
                 "TPL-PHYS-SCAN",
                 "Physical Media Scan, OCR & Load",
                 "Ingestion",
                 "Paper boxes and physical drives: chain-of-custody logging, scanning/OCR conversion markers, and vault loading.",
-                r#"[{"id":"intake","label":"Physical CoC Intake","owner":"@cpu","sla_hrs":2},{"id":"scan","label":"Box Scan & OCR Conversion","owner":"@cpu","sla_hrs":12},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"@cpuboss","sla_hrs":2},{"id":"ingest","label":"Vault Load & Indexing","owner":"@disco1","sla_hrs":6},{"id":"qa","label":"Specialist QA Audit","owner":"@disco2","sla_hrs":4},{"id":"coord","label":"Coordinator Sign-Off","owner":"@coord1","sla_hrs":2}]"#,
+                r#"[{"id":"intake","label":"Physical CoC Intake","owner":"@cpu"},{"id":"scan","label":"Box Scan & OCR Conversion","owner":"@cpu"},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"@cpuboss"},{"id":"ingest","label":"Vault Load & Indexing","owner":"@disco1"},{"id":"qa","label":"Specialist QA Audit","owner":"@disco2"},{"id":"coord","label":"Coordinator Sign-Off","owner":"@coord1"}]"#,
             ),
             (
                 "TPL-SEC-PROD",
                 "SEC Production Deliverable & Slipsheeting",
                 "Production Export",
                 "Full production workflow: TIFF imaging, counsel-specified slipsheeting, @lawyer Pre-QC, Concordance/Opticon packaging.",
-                r#"[{"id":"intake","label":"Production Spec Intake","owner":"@cpu","sla_hrs":2},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"@cpuboss","sla_hrs":2},{"id":"image","label":"Imaging & Slipsheeting","owner":"@disco1","sla_hrs":8},{"id":"tag","label":"Production Set Tagging","owner":"@john","sla_hrs":4},{"id":"counsel_qc","label":"Counsel Pre-Production QC","owner":"@lawyer","sla_hrs":12},{"id":"run","label":"Production Burn & Load Files","owner":"@john","sla_hrs":6},{"id":"qa","label":"Specialist QA Verification","owner":"@disco2","sla_hrs":4},{"id":"coord","label":"Coordinator Final Release","owner":"@coord1","sla_hrs":2}]"#,
+                r#"[{"id":"intake","label":"Production Spec Intake","owner":"@cpu"},{"id":"cpuboss","label":"CPU Boss Spec Check","owner":"@cpuboss"},{"id":"image","label":"Imaging & Slipsheeting","owner":"@disco1"},{"id":"tag","label":"Production Set Tagging","owner":"@john"},{"id":"counsel_qc","label":"Counsel Pre-Production QC","owner":"@lawyer"},{"id":"run","label":"Production Burn & Load Files","owner":"@john"},{"id":"qa","label":"Specialist QA Verification","owner":"@disco2"},{"id":"coord","label":"Coordinator Final Release","owner":"@coord1"}]"#,
             ),
         ];
         for (id, name, cat, desc, stages) in defaults {
@@ -758,6 +771,10 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
 
     // Idempotent migrations for existing tickets.db files
     let migrations = [
+        "ALTER TABLE tickets ADD COLUMN source_drop_id TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ticket_drop ON tickets(source_drop_id)",
+        "ALTER TABLE workflow_templates ADD COLUMN ticket_title TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE workflow_templates ADD COLUMN priority TEXT NOT NULL DEFAULT 'Standard'",
         "ALTER TABLE tickets ADD COLUMN priority TEXT NOT NULL DEFAULT 'Standard'",
         "ALTER TABLE tickets ADD COLUMN due_date TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE tickets ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'Not Required'",
@@ -788,6 +805,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         "ALTER TABLE tickets ADD COLUMN phase_coord_by TEXT",
         "ALTER TABLE tickets ADD COLUMN phase_coord_at TEXT",
         "ALTER TABLE ticket_comments ADD COLUMN phase TEXT",
+        "ALTER TABLE ticket_comments ADD COLUMN reply_to INTEGER REFERENCES ticket_comments(comment_id)",
         "ALTER TABLE tickets ADD COLUMN phase_status TEXT NOT NULL DEFAULT 'Not started'",
         "ALTER TABLE operational_receipts ADD COLUMN documents_denisted INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE operational_receipts ADD COLUMN raw_bytes INTEGER NOT NULL DEFAULT 0",
@@ -797,6 +815,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         let _ = conn.execute(sql, []);
     }
 
+    notifications::init(&conn)?;
     Ok(conn)
 }
 
@@ -811,6 +830,10 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/admin/switch-to-production", post(setup::switch_to_production))
         .route("/api/staff/reset-password", post(setup::reset_staff_password))
         .route("/internal/admin/switch-to-production", post(setup::internal_switch_to_production))
+        .route("/api/tickets/:ticket_id/follow", axum::routing::patch(notifications::follow))
+        .route("/api/notifications", get(notifications::list).patch(notifications::mark))
+        .route("/api/incoming-drops", get(drops::list))
+        .route("/api/incoming-drops/:id/convert", post(drops::convert))
         .route("/api/matters", get(list_matters))
         .route("/api/tickets", get(list_tickets).post(create_ticket))
         .route("/api/tickets/:ticket_id", patch(update_ticket))
@@ -1264,7 +1287,7 @@ async fn create_ticket(
     let assignee = req
         .assignee_email
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "disco1@tracerlegal.com".into());
+        .unwrap_or_default();
     let needs_approval = matches!(
         req.category.as_str(),
         "Metadata Overlay" | "Rollback" | "Production Export"
@@ -1333,6 +1356,7 @@ async fn create_ticket(
     );
     match res {
         Ok(_) => {
+            state.changes.send_modify(|v| *v += 1);
             log_activity(
                 &conn,
                 &claims.email,
@@ -1473,6 +1497,38 @@ fn update_workflow(conn: &Connection, claims: &Claims, id: &str, matter: &str,
     Json(serde_json::json!({"ticket_id":id,"updated_at":now})).into_response()
 }
 
+// Record actual stored values in the same transaction as each edit. Workflow
+// transitions already write their own history entries in update_workflow.
+fn job_details(db: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+    db.query_row(
+        "SELECT status, priority, due_date, assignee_email, conversion_required,
+         media_type, conversion_stage, box_id, pages_scanned, images_created, conversion_tech
+         FROM tickets WHERE ticket_id=?1", [id], |row| {
+            (0..11).map(|idx| Ok(match row.get_ref(idx)? {
+                rusqlite::types::ValueRef::Text(v) => String::from_utf8_lossy(v).into_owned(),
+                rusqlite::types::ValueRef::Integer(n) if idx==4 => (n!=0).to_string(),
+                rusqlite::types::ValueRef::Integer(n) => n.to_string(),
+                _ => String::new(),
+            })).collect()
+        })
+}
+
+fn record_details(db:&Connection, id:&str, actor:&Claims, now:&str, previous:Vec<String>) -> rusqlite::Result<bool> {
+    let labels=["Status","Priority","Due date","Assignee","Conversion required","Media type",
+        "Conversion stage","Box ID","Pages scanned","Images created","Conversion technician"];
+    let mut lines=Vec::new();
+    for ((label,old),new) in labels.into_iter().zip(previous).zip(job_details(db,id)?) {
+        if old==new { continue; }
+        let empty=if label=="Assignee" {"Unassigned"} else {"Unset"};
+        let display=|v:String| if v.is_empty(){empty.to_string()}else{v};
+        lines.push(format!("{label} changed from {} to {}",display(old),display(new)));
+    }
+    if lines.is_empty() {return Ok(false);}
+    db.execute("INSERT INTO ticket_comments(ticket_id,author_email,author_name,body,created_at)
+                VALUES (?1,?2,?3,?4,?5)",params![id,actor.email,actor.display_name,lines.join("\n"),now])?;
+    Ok(true)
+}
+
 async fn update_ticket(
     State(state): State<DeskState>,
     headers: HeaderMap,
@@ -1497,7 +1553,41 @@ async fn update_ticket(
     };
 
     if req.complete_phase.is_some() || req.phase_status.is_some() || req.approve == Some(true) {
-        return update_workflow(&conn, &claims, &ticket_id, &matter_code, &req, &now);
+        let result=update_workflow(&conn, &claims, &ticket_id, &matter_code, &req, &now);
+        if result.status().is_success() {
+            notifications::changed(&conn,&ticket_id,&claims.email,&now,None);
+            state.changes.send_modify(|v| *v += 1);
+        }
+        return result;
+    }
+
+    let save_error=||json_error(StatusCode::INTERNAL_SERVER_ERROR,"Could not save job history.");
+    let Ok(conn)=conn.unchecked_transaction() else {return save_error();};
+    let Ok(previous)=job_details(&conn,&ticket_id) else {return save_error();};
+    if req.claim == Some(true) {
+        if !has_current_scope(&conn, &claims, Scope::TicketsWrite) {
+            return json_error(StatusCode::FORBIDDEN, "Desk write access required.");
+        }
+        // Check and assign in one statement so two people cannot claim the same job.
+        return match conn.execute(
+            "UPDATE tickets SET assignee_email=?1, updated_at=?2
+             WHERE ticket_id=?3 AND assignee_email='' AND status!='Closed'",
+            params![claims.email, now, ticket_id],
+        ) {
+            Ok(1) => {
+                notifications::changed(&conn,&ticket_id,&claims.email,&now,None);
+
+                log_activity(&conn, &claims.email, &claims.display_name, &claims.role,
+                    "TICKET_CLAIMED", Some(&ticket_id), Some(&matter_code), "Assigned ticket to self");
+                if record_details(&conn,&ticket_id,&claims,&now,previous).is_err() || conn.commit().is_err() {
+                    return save_error();
+                }
+                state.changes.send_modify(|v| *v += 1);
+                Json(serde_json::json!({"assignee_email":claims.email})).into_response()
+            }
+            Ok(_) => json_error(StatusCode::CONFLICT, "This ticket was already assigned or closed."),
+            Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not claim ticket."),
+        };
     }
 
     if let Some(ref st) = req.status {
@@ -1549,11 +1639,16 @@ async fn update_ticket(
             params![dd, now, ticket_id],
         );
     }
+    let mut assigned=None;
     if let Some(ref asg) = req.assignee_email {
-        let _ = conn.execute(
-            "UPDATE tickets SET assignee_email = ?1, updated_at = ?2 WHERE ticket_id = ?3",
+        match conn.execute(
+            "UPDATE tickets SET assignee_email = ?1, updated_at = ?2 WHERE ticket_id = ?3 AND assignee_email<>?1",
             params![asg, now, ticket_id],
-        );
+        ) {
+            Ok(1) => assigned=Some(asg.as_str()),
+            Ok(_) => (),
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not update assignee."),
+        }
     }
     if req.conversion_required.is_some()
         || req.media_type.is_some()
@@ -1621,6 +1716,14 @@ async fn update_ticket(
             ),
         );
     }
+    let Ok(changed)=record_details(&conn,&ticket_id,&claims,&now,previous) else {return save_error();};
+    if changed {
+        notifications::changed(&conn,&ticket_id,&claims.email,&now,assigned);
+    }
+    if conn.commit().is_err() {return save_error();}
+    if changed {
+        state.changes.send_modify(|v| *v += 1);
+    }
     Json(serde_json::json!({ "ticket_id": ticket_id, "updated_at": now })).into_response()
 }
 
@@ -1660,11 +1763,12 @@ async fn export_ticket_audit(
     };
 
     let comments: Vec<TicketComment> = conn
-        .prepare("SELECT comment_id, ticket_id, author_email, author_name, body, created_at, phase FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC")
+        .prepare("SELECT comment_id, ticket_id, author_email, author_name, body, created_at, phase, reply_to FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC")
         .and_then(|mut s| {
             s.query_map(params![ticket_id], |r| {
                 Ok(TicketComment {
                     phase: r.get(6)?,
+                    reply_to: r.get(7)?,
                     comment_id: r.get(0)?,
                     ticket_id: r.get(1)?,
                     author_email: r.get(2)?,
@@ -1743,7 +1847,7 @@ async fn list_comments(
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
-        "SELECT comment_id, ticket_id, author_email, author_name, body, created_at, phase FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC",
+        "SELECT comment_id, ticket_id, author_email, author_name, body, created_at, phase, reply_to FROM ticket_comments WHERE ticket_id = ?1 ORDER BY comment_id ASC",
     ) {
         Ok(s) => s,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -1752,6 +1856,7 @@ async fn list_comments(
         .query_map(params![ticket_id], |r| {
             Ok(TicketComment {
                 phase: r.get(6)?,
+                reply_to: r.get(7)?,
                 comment_id: r.get(0)?,
                 ticket_id: r.get(1)?,
                 author_email: r.get(2)?,
@@ -1785,22 +1890,33 @@ async fn create_comment(
     if req.phase.as_deref().is_some_and(|phase| !PHASES.iter().any(|(key, _)| *key == phase)) {
         return json_error(StatusCode::BAD_REQUEST, "Unknown ticket stage");
     }
+    if let Some(parent) = req.reply_to {
+        let valid = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ticket_comments WHERE comment_id=?1 AND ticket_id=?2 AND phase=?3)",
+            params![parent, ticket_id, req.phase], |row| row.get::<_, bool>(0),
+        );
+        if !matches!(valid, Ok(true)) {
+            return json_error(StatusCode::BAD_REQUEST, "Reply to a note in this ticket and stage.");
+        }
+    }
     let body = req.body.trim().to_owned();
     if body.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "Enter a note first");
     }
     let now = Utc::now().to_rfc3339();
     match conn.execute(
-        "INSERT INTO ticket_comments (ticket_id, author_email, author_name, body, created_at, phase)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![ticket_id, claims.email, claims.display_name, body, now, req.phase],
+        "INSERT INTO ticket_comments (ticket_id, author_email, author_name, body, created_at, phase, reply_to)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![ticket_id, claims.email, claims.display_name, body, now, req.phase, req.reply_to],
     ) {
         Ok(_) => {
+            state.changes.send_modify(|v| *v += 1);
             let id = conn.last_insert_rowid();
             (
                 StatusCode::CREATED,
                 Json(TicketComment {
                     comment_id: id,
+                    reply_to: req.reply_to,
                     phase: req.phase,
                     ticket_id,
                     author_email: claims.email,
@@ -2280,7 +2396,7 @@ async fn list_templates(State(state): State<DeskState>, headers: HeaderMap) -> R
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
-        "SELECT template_id, name, category, description, stages_json, created_by, created_at FROM workflow_templates ORDER BY created_at DESC",
+        "SELECT template_id, name, category, description, stages_json, created_by, created_at, ticket_title, priority FROM workflow_templates ORDER BY created_at DESC",
     ) {
         Ok(s) => s,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -2293,6 +2409,8 @@ async fn list_templates(State(state): State<DeskState>, headers: HeaderMap) -> R
                 category: r.get(2)?,
                 description: r.get(3)?,
                 stages_json: r.get(4)?,
+                ticket_title: r.get(7)?,
+                priority: r.get(8)?,
                 created_by: r.get(5)?,
                 created_at: r.get(6)?,
             })
@@ -2323,9 +2441,14 @@ async fn create_template(
     let template_id = format!("TPL-CUSTOM-{:03}", count + 1);
     let now = Utc::now().to_rfc3339();
     let desc = req.description.unwrap_or_default();
+    let ticket_title = req.ticket_title.unwrap_or_default();
+    let priority = req.priority.unwrap_or_else(|| "Standard".into());
+    if !matches!(priority.as_str(), "Standard" | "Rush / Same-Day" | "Court/SEC Deadline") {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid template priority");
+    }
     let res = conn.execute(
-        "INSERT INTO workflow_templates (template_id, name, category, description, stages_json, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![template_id, req.name.trim(), req.category.trim(), desc, req.stages_json, claims.email, now],
+        "INSERT INTO workflow_templates (template_id, name, category, description, stages_json, created_by, created_at, ticket_title, priority) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![template_id, req.name.trim(), req.category.trim(), desc, req.stages_json, claims.email, now, ticket_title, priority],
     );
     match res {
         Ok(_) => (
@@ -2336,6 +2459,8 @@ async fn create_template(
                 category: req.category.trim().into(),
                 description: desc,
                 stages_json: req.stages_json,
+                ticket_title,
+                priority,
                 created_by: claims.email,
                 created_at: now,
             }),
@@ -2821,6 +2946,13 @@ async fn internal_drop_ticket(
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let now = Utc::now().to_rfc3339();
+    // Repeated conversions (including retries after a lost response) return the same ticket.
+    match conn.query_row("SELECT ticket_id FROM tickets WHERE source_drop_id=?1", [&req.drop_id],
+        |r| r.get::<_, String>(0)).optional() {
+        Ok(Some(id)) => return Json(serde_json::json!({"ticket_id": id,"drop_id":req.drop_id})).into_response(),
+        Ok(None) => {}
+        Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Cannot check linked ticket"),
+    }
     // Ensure matter exists in Desk if dropped against a matter code
     let _ = conn.execute(
         "INSERT OR IGNORE INTO matters (matter_code, name, client, status, created_at) VALUES (?1, ?2, 'Client', 'Active', ?3)",
@@ -2835,10 +2967,10 @@ async fn internal_drop_ticket(
            (ticket_id, matter_code, title, category, description, status, priority, due_date,
             requester_email, assignee_email, approval_status, carrier_tracking, evidence_seal_no,
             media_serial_no, hsm_key_ref, source_sha256, billing_code, sec_checklist_json,
-            phase_intake_by, phase_intake_at, created_at, updated_at)
-           VALUES (?1, ?2, ?3, 'Ingestion', ?4, 'Open', ?5, ?6, ?7, 'disco1@tracerlegal.com', 'Not Required',
+            phase_intake_by, phase_intake_at, created_at, updated_at, source_drop_id)
+           VALUES (?1, ?2, ?3, 'Ingestion', ?4, 'Open', ?5, ?6, ?7, ?13, 'Not Required',
                    ?8, ?9, 'Tracer Drop Staging Package', 'N/A (HTTPS Transfer)', ?10, ?11, '[]',
-                   ?7, ?12, ?12, ?12)"#,
+                   ?7, ?12, ?12, ?12, ?14)"#,
         params![
             ticket_id,
             req.matter_code,
@@ -2847,15 +2979,18 @@ async fn internal_drop_ticket(
             req.priority,
             req.due_date,
             req.operator_email,
-            format!("Tracer Drop {}", req.drop_id),
+            req.prep_path.filter(|v| !v.is_empty()).unwrap_or_else(|| format!("Tracer Drop {}", req.drop_id)),
             req.evidence_seal_no,
             req.source_sha256,
             req.billing_code,
-            now
+            now,
+            req.assignee_email.unwrap_or_default(),
+            req.drop_id
         ],
     );
     match res {
         Ok(_) => {
+            state.changes.send_modify(|v| *v += 1);
             log_activity(
                 &conn,
                 &req.operator_email,
@@ -3164,7 +3299,7 @@ mod tests {
         assert_eq!(change(&maker, "cpuboss", "Completed").await.status(), StatusCode::OK);
         let post = |phase: &str, body: &str| {
             create_comment(State(state.clone()), analyst.clone(), AxumPath("T".into()),
-                Json(CreateCommentRequest { phase: Some(phase.into()), body: body.into() }))
+                Json(CreateCommentRequest { reply_to: None, phase: Some(phase.into()), body: body.into() }))
         };
         assert_eq!(post("invalid", "Test").await.status(), StatusCode::BAD_REQUEST);
         assert_eq!(post("qa", "  ").await.status(), StatusCode::BAD_REQUEST);

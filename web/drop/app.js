@@ -33,8 +33,9 @@ function ico(name) {
 }
 
 function updateLiveFtpPreview() {
-  if ($('live-sftp-host')) {
-    $('live-sftp-host').textContent = `sftp://${window.location.hostname || 'drop.tracerlegal.local'}`;
+  if ($('drop-origin')) {
+    $('drop-origin').textContent = window.location.origin;
+    $('drop-origin').href = window.location.origin;
   }
   const firmSlug = slugify($('d-firm')?.value || $('d-sender-email')?.value.split('@')[1], 'client-firm');
   const matter = ($('d-matter')?.value || '').trim() || 'ID';
@@ -313,7 +314,7 @@ function showDropToast(message, isError = false) {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${staffToken}`,
           },
-          body: JSON.stringify({ billing_code: 'L310-INGEST' }),
+          body: JSON.stringify({}),
         });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
