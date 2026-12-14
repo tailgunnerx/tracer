@@ -265,6 +265,7 @@ const tabRail = {
 
 let queueScrollTop = 0;
 function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null) {
+  if (tabName !== 'dashboard') dashboardLayout.leave();
   closeFlyouts();
   const requests = $('tab-requests');
   if (!requests.classList.contains('hidden') && !state.selectedTicketId) {
@@ -416,14 +417,14 @@ function renderSvgDonut(containerId, items) {
     .filter((x) => x.val > 0)
     .map((x) => {
       const len = (x.val / total) * c;
-      const svg = `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${x.color}" stroke-width="20" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 70 70)" />`;
+      const svg = `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${x.color}" stroke-width="15" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 70 70)" />`;
       offset += len;
       return svg;
     })
     .join('');
   el.innerHTML = `
     <svg width="140" height="140" viewBox="0 0 140 140" aria-hidden="true">
-      <circle cx="70" cy="70" r="${r}" fill="none" stroke="#eef2f6" stroke-width="20" />
+      <circle cx="70" cy="70" r="${r}" fill="none" stroke="#eef2f6" stroke-width="15" />
       ${arcs}
       <text x="70" y="68" text-anchor="middle" font-size="18" font-weight="800" fill="#111827">${total}</text>
       <text x="70" y="84" text-anchor="middle" font-size="10.5" fill="#6b7280">Total</text>
@@ -441,44 +442,165 @@ function renderSvgDonut(containerId, items) {
   `;
 }
 
-function renderPhaseCurve(containerId, points) {
-  const el = $(containerId);
-  if (!el) return;
-  const w = 760;
-  const h = 150;
-  const padX = 56;
-  const padY = 24;
-  const maxVal = Math.max(...points.map((p) => p.val), 1);
-  const stepX = (w - padX * 2) / Math.max(points.length - 1, 1);
-  const coords = points.map((p, i) => ({
-    x: padX + i * stepX,
-    y: h - padY - (p.val / maxVal) * (h - padY * 2 - 14),
-    label: p.label,
-    val: p.val,
-  }));
-  let d = `M ${coords[0].x} ${coords[0].y}`;
-  for (let i = 1; i < coords.length; i++) {
-    const prev = coords[i - 1];
-    const curr = coords[i];
-    const cx = (prev.x + curr.x) / 2;
-    d += ` C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`;
+// Panels stay mounted on a hidden shelf so data refreshes work even while editing.
+const dashboardLayout = (() => {
+  const board = $('dash-board');
+  const shelf = $('dash-shelf');
+  const panels = new Map([...document.querySelectorAll('#tab-dashboard [data-panel]')]
+    .map(panel => [panel.dataset.panel, panel]));
+  const defaults = [...board.children].map(panel => panel.dataset.panel);
+  let key, saved = defaults, draft = null, dragging = null;
+  const title = id => panels.get(id).getAttribute('aria-label');
+
+  function controls(id, index) {
+    const tools = document.createElement('div');
+    tools.className = 'dash-move';
+    tools.innerHTML = `
+      <span draggable="true" data-drag title="Drag ${title(id)}">
+        <svg width="16" height="18" viewBox="0 0 16 18" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 4h0M11 4h0M5 9h0M11 9h0M5 14h0M11 14h0"/></svg>
+        ${title(id)}
+      </span>
+      <button type="button" data-move="up" aria-label="Move ${title(id)} earlier" ${index === 0 ? 'disabled' : ''}>↑</button>
+      <button type="button" data-move="down" aria-label="Move ${title(id)} later" ${index === draft.length - 1 ? 'disabled' : ''}>↓</button>
+      <button type="button" data-hide aria-label="Hide ${title(id)}" ${draft.length === 1 ? 'disabled' : ''}>Hide</button>`;
+    return tools;
   }
-  const area = `${d} L ${coords[coords.length - 1].x} ${h - padY} L ${coords[0].x} ${h - padY} Z`;
-  el.innerHTML = `
-    <svg viewBox="0 0 ${w} ${h + 22}" style="width:100%;height:auto;display:block;">
-      <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="#e5e7eb" stroke-width="1" />
-      <path d="${area}" fill="rgba(30, 64, 175, 0.08)" />
-      <path d="${d}" fill="none" stroke="#1e40af" stroke-width="2.5" />
-      ${coords
-        .map(
-          (pt) => `
-          <circle cx="${pt.x}" cy="${pt.y}" r="4.5" fill="#1e40af" />
-          <text x="${pt.x}" y="${pt.y - 10}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#111827">${pt.val}</text>
-          <text x="${pt.x}" y="${h + 4}" text-anchor="middle" font-size="11" fill="#64748b">${pt.label}</text>`
-        )
-        .join('')}
-    </svg>
-  `;
+  function display() {
+    const layout = draft || saved;
+    $('dash-edit').hidden = !!draft;
+    $('dash-actions').hidden = $('dash-tools').hidden = !draft;
+    $('dash-error').textContent = '';
+    $('dash-add').replaceChildren();
+    board.classList.toggle('editing', !!draft);
+    for (const [id, panel] of panels) {
+      panel.querySelector('.dash-move')?.remove();
+      if (layout.includes(id)) continue;
+      shelf.append(panel);
+      if (draft) {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.dataset.add = id;
+        add.className = 'btn-secondary btn-sm';
+        add.textContent = '+ ' + title(id);
+        $('dash-add').append(add);
+      }
+    }
+    layout.forEach((id, index) => {
+      const panel = panels.get(id);
+      if (draft) panel.prepend(controls(id, index));
+      board.append(panel);
+    });
+  }
+  function sync() {
+    const userKey = 'desk.dashboard.v1.' + state.user?.email;
+    if (key === userKey) return;
+    key = userKey;
+    draft = null;
+    saved = defaults;
+    try {
+      const ids = JSON.parse(localStorage.getItem(key));
+      if (Array.isArray(ids)) {
+        const valid = [...new Set(ids.filter(id => panels.has(id)))];
+        if (valid.length) saved = valid;
+      }
+    } catch { /* Use the default layout when local preferences are unavailable. */ }
+    display();
+  }
+  function stopDrag() {
+    dragging = null;
+    board.querySelectorAll('.dash-target').forEach(el => el.classList.remove('dash-target'));
+  }
+  function leave() {
+    if (!draft) return;
+    stopDrag();
+    draft = null;
+    display();
+  }
+  $('dash-edit').onclick = () => {
+    sync();
+    draft = saved.slice();
+    display();
+    $('dash-save').focus();
+  };
+  $('dash-cancel').onclick = () => { leave(); $('dash-edit').focus(); };
+  $('dash-reset').onclick = () => {
+    if (!draft) return;
+    draft = defaults.slice();
+    display();
+  };
+  $('dash-save').onclick = () => {
+    if (!draft) return;
+    try { localStorage.setItem(key, JSON.stringify(draft)); }
+    catch {
+      $('dash-error').textContent = 'Could not save this layout. Enable site storage or cancel your edits.';
+      return;
+    }
+    saved = draft;
+    leave();
+    $('dash-edit').focus();
+  };
+  $('dash-add').onclick = event => {
+    const id = event.target.dataset.add;
+    if (!draft || !panels.has(id) || draft.includes(id)) return;
+    draft.push(id);
+    display();
+    panels.get(id).querySelector('[data-move="up"]').focus();
+  };
+  function move(id, index) {
+    if (!draft || !draft.includes(id) || index < 0 || index >= draft.length) return;
+    draft.splice(draft.indexOf(id), 1);
+    draft.splice(index, 0, id);
+    display();
+  }
+  board.addEventListener('click', event => {
+    const button = event.target.closest('.dash-move button');
+    if (!draft || !button) return;
+    const panel = button.closest('[data-panel]');
+    const id = panel.dataset.panel;
+    const index = draft.indexOf(id);
+    if (button.hasAttribute('data-hide')) {
+      if (draft.length === 1) return;
+      draft.splice(index, 1);
+      display();
+      $('dash-add').querySelector(`[data-add="${id}"]`).focus({preventScroll:true});
+    } else {
+      const direction = button.dataset.move;
+      move(id, index + (direction === 'up' ? -1 : 1));
+      const next = panel.querySelector(`[data-move="${direction}"]`);
+      (next.disabled ? panel.querySelector('[data-move]:enabled') : next)?.focus();
+    }
+  });
+  board.addEventListener('dragstart', event => {
+    if (!draft || !event.target.closest('[data-drag]')) return;
+    dragging = event.target.closest('[data-panel]').dataset.panel;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', dragging);
+  });
+  board.addEventListener('dragover', event => {
+    if (!draft || !dragging) return;
+    event.preventDefault();
+    const target = event.target.closest('[data-panel]');
+    board.querySelectorAll('.dash-target').forEach(el => el.classList.remove('dash-target'));
+    if (target && target.dataset.panel !== dragging) target.classList.add('dash-target');
+  });
+  board.addEventListener('drop', event => {
+    if (!draft || !dragging) return;
+    event.preventDefault();
+    const target = event.target.closest('[data-panel]');
+    if (target) move(dragging, draft.indexOf(target.dataset.panel));
+    stopDrag();
+  });
+  board.addEventListener('dragend', stopDrag);
+  return {sync, leave};
+})();
+
+function dashboardBars(id, entries) {
+  const max = Math.max(1, ...entries.map(row => row.val));
+  $(id).innerHTML = entries.map(row => `<div>
+    <span title="${escapeHtml(row.label)}">${escapeHtml(row.label)}</span>
+    <span class="dash-track"><span style="width:${100 * row.val / max}%;background:${row.color}"></span></span>
+    <strong>${row.val}</strong>
+  </div>`).join('') || '<p class="muted">No active jobs.</p>';
 }
 
 function renderDashboard() {
@@ -488,44 +610,64 @@ function renderDashboard() {
   const closedCount = tickets.filter((t) => t.status === 'Closed').length;
   const openCount = openOnly + inProg;
   const qaPending = tickets.filter(pendingQcOrClosure).length;
-  const estRev = state.opsReport?.company_kpis?.total_estimated_revenue || 0;
-
-  $('dash-kpis').innerHTML = `
-    <div class="dash-kpi"><div class="dash-kpi-val">${state.sows.length}</div><div class="dash-kpi-lbl">Active Client SOWs</div><div class="dash-kpi-sub">Rate cards live</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${state.matters.length}</div><div class="dash-kpi-lbl">Active Matters</div><div class="dash-kpi-sub">Synced with Discovery</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${openCount}</div><div class="dash-kpi-lbl">Active Jobs</div><div class="dash-kpi-sub">${closedCount} completed</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${qaPending}</div><div class="dash-kpi-lbl">QC or closure</div><div class="dash-kpi-sub">Awaiting review or closure</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">$${Number(estRev).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="dash-kpi-lbl">SOW-Backed Revenue</div><div class="dash-kpi-sub">PM margin tracking</div></div>
-  `;
+  dashboardLayout.sync();
+  const kpis = state.opsReport?.company_kpis;
+  const revenue = kpis?.total_estimated_revenue;
+  const stats = [
+    ['Active jobs', openCount, `${closedCount} closed`, 'M4 7h16v13H4zM9 7V4h6v3M4 12h16M12 11v3'],
+    ['QC or closure', qaPending, 'Awaiting review', 'M5 4h14v16H5zM8 12l3 3 5-6'],
+    ['Matters', state.matters.length, 'Synced with Discovery', 'M3 5h7l2 3h9v12H3zM3 11h18'],
+    ['Active SOWs', kpis?.active_sows ?? state.sows.filter(s => s.status === 'Active').length, 'Client agreements', 'M5 3h10l4 4v14H5zM9 11h6M9 15h6M14 3v5h5'],
+    ['Est. revenue', revenue == null ? '—' : Number(revenue).toLocaleString('en-US', {style:'currency', currency:'USD'}), 'Based on SOW rates', 'M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6'],
+  ];
+  $('dash-kpis').innerHTML = stats.map(([label, value, note, path]) => `
+    <div class="dash-kpi">
+      <div class="dash-stat-label">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>
+        ${label}
+      </div>
+      <strong>${escapeHtml(value)}</strong>
+      <small>${note}</small>
+    </div>`).join('');
 
   renderSvgDonut('dash-status-donut', [
-    { label: 'Open', val: openOnly, color: '#2563eb' },
-    { label: 'In Progress', val: inProg, color: '#f59e0b' },
-    { label: 'Closed / Verified', val: closedCount, color: '#10b981' },
+    { label: 'Open', val: openOnly, color: '#285cdb' },
+    { label: 'In progress', val: inProg, color: '#eea135' },
+    { label: 'Closed', val: closedCount, color: '#11988c' },
   ]);
-
-  const byAssignee = {};
-  tickets.filter((t) => t.status !== 'Closed').forEach((t) => {
-    byAssignee[t.assignee_email] = (byAssignee[t.assignee_email] || 0) + 1;
-  });
-  const palette = ['#1e40af', '#047857', '#0369a1', '#d97706', '#7c3aed', '#db2777'];
-  renderSvgDonut(
-    'dash-workload-donut',
-    Object.entries(byAssignee).map(([email, val], idx) => ({
-      label: (email && email !== 'undefined' && email !== '' ? personName(email) : 'Unassigned'),
-      val,
-      color: palette[idx % palette.length],
-    }))
-  );
-
-  const stageCounts = {};
-  tickets.forEach(t => {
-    const key = ticketStageInfo(t).stageKey;
-    stageCounts[key] = (stageCounts[key] || 0) + 1;
-  });
-  renderPhaseCurve('dash-phase-curve', ticketGroups.map(group => ({
-    label: group.label, val: stageCounts[group.key] || 0,
+  const active = tickets.filter(t => t.status !== 'Closed');
+  const byAssignee = new Map(), stages = new Map(), priorities = new Map();
+  const count = (group, key) => group.set(key, (group.get(key) || 0) + 1);
+  for (const t of active) {
+    count(byAssignee, t.assignee_email || '');
+    count(priorities, t.priority || 'Standard');
+  }
+  tickets.forEach(t => count(stages, ticketStageInfo(t).stageKey));
+  dashboardBars('dash-workload', [...byAssignee].sort((a,b) => b[1] - a[1]).map(([email,val]) => ({
+    label: email ? personName(email) : 'Unassigned', val, color: email ? '#285cdb' : '#e19a2c',
   })));
+  dashboardBars('dash-stages', ticketGroups.map(group => ({
+    label: group.label, val: stages.get(group.key) || 0, color: '#0d9689',
+  })));
+  dashboardBars('dash-priority', Array.from(priorities, ([label,val]) => ({
+    label, val, color: label === 'Standard' ? '#285cdb' : '#dd8522',
+  })));
+
+  const due = active.filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t.due_date) && Number.isFinite(Date.parse(t.due_date)))
+    .sort((a,b) => a.due_date.localeCompare(b.due_date));
+  const today = new Date().setHours(0,0,0,0);
+  $('dash-deadlines').innerHTML = due.map(t => {
+    const day = new Date(t.due_date + 'T00:00:00');
+    const label = day.toLocaleDateString('en-US', {month:'short',day:'numeric',year:day.getFullYear() === new Date(today).getFullYear() ? undefined : 'numeric'});
+    return `<button type="button" data-due-job="${escapeHtml(t.ticket_id)}">
+      <span>#${escapeHtml(formatJobId(t.ticket_id))}</span><strong>${escapeHtml(t.title)}</strong>
+      <time datetime="${t.due_date}" class="${day < today ? 'late' : ''}">${day < today ? 'Overdue · ' : ''}${+day === today ? 'Today' : label}</time>
+    </button>`;
+  }).join('') || '<p class="muted">No active jobs with due dates.</p>';
+  $('dash-deadlines').onclick = event => {
+    const button = event.target.closest('[data-due-job]');
+    if (button) openTicketIssue(button.dataset.dueJob);
+  };
 
   const tbody = $('dash-recent-tbody');
   tbody.innerHTML = tickets.slice(0, 8).length
@@ -544,7 +686,7 @@ function renderDashboard() {
           </tr>`;
         })
         .join('')
-    : `<tr><td colspan="7" class="muted">No jobs yet. Click "+ New Job" to launch a workflow.</td></tr>`;
+    : `<tr><td colspan="7" class="muted">No jobs yet.</td></tr>`;
 
   tbody.querySelectorAll('tr[data-open-tkt]').forEach((row) => {
     row.addEventListener('click', () => openTicketIssue(row.dataset.openTkt));
@@ -2099,6 +2241,7 @@ function userHasDiscoveryScope(user) {
 }
 
 function showHome() {
+  dashboardLayout.leave();
   $('login-view').classList.add('hidden');
   $('app-view').classList.add('hidden');
   $('home-view').classList.remove('hidden');
@@ -2680,6 +2823,7 @@ document.querySelectorAll('.wtab[data-wtab]').forEach((btn) => {
 $('desk-workspace').addEventListener('change', (e) => {
   closeFlyouts();
   const isIT = e.target.value === 'it';
+  if (isIT) dashboardLayout.leave();
   $('app-view').classList.toggle('it-workspace', isIT);
   $('tab-it').classList.toggle('hidden', !isIT);
 });
@@ -2702,8 +2846,6 @@ $('it-new-ticket').addEventListener('click', () => openNewItTicket());
 $('open-new-ticket').addEventListener('click', openNewTicket);
 
 // Dashboard shortcuts
-$('dash-new-ticket')?.addEventListener('click', openNewTicket);
-$('dash-open-builder')?.addEventListener('click', () => switchTab('templates'));
 $('dash-goto-queue')?.addEventListener('click', () => switchTab('requests'));
 $('dash-goto-reports')?.addEventListener('click', () => switchTab('reports'));
 $('dash-goto-kanban')?.addEventListener('click', () => switchTab('requests'));
