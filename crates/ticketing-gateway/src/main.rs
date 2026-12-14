@@ -1254,7 +1254,8 @@ fn current_phase(completed: [bool; 3]) -> Option<usize> {
 // and role so a prior login cannot retain a revoked workflow permission.
 struct WorkflowAccess {
     admin: bool,
-    role: String,
+    /// What the person's role lets them do (see `roles::ABILITIES`). Empty if their grant or title changed since sign-in.
+    abilities: Vec<String>,
 }
 
 impl WorkflowAccess {
@@ -1264,18 +1265,13 @@ impl WorkflowAccess {
         let active = role == claims.role && has_current_scope(conn, claims, Scope::TicketsWrite);
         Self {
             admin: active && has_current_scope(conn, claims, Scope::AdminAll),
-            role: if active { role.trim().to_ascii_lowercase() } else { String::new() },
+            abilities: if active { roles::abilities_for(conn, &role) } else { Vec::new() },
         }
     }
 
     fn allows(&self, key: &str, pending: bool) -> bool {
         if pending && key == "execution" { return false; }
-        self.admin || matches!((key, self.role.as_str()),
-            ("cpuboss", "cpu ticket maker" | "cpu supervisor") |
-            ("execution", "ediscovery specialist" | "ediscovery specialist #1" | "discovery production lead") |
-            ("qa", "qa specialist" | "ediscovery specialist #2 (qa)") |
-            ("coord", "project coordinator" | "operations manager") |
-            ("approve", "qa specialist" | "ediscovery specialist #2 (qa)" | "lead counsel"))
+        self.admin || self.abilities.iter().any(|a| a == key)
     }
 }
 

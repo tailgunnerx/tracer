@@ -87,11 +87,13 @@ const { chromium } = require('playwright-core');
       await click('[data-day="1"]');
       assert.equal(await page.innerText('#time-total'), '2h 15m');
       assert.deepEqual(await page.evaluate(() => window.timeWrites), []);
-      // Only Project Managers and admins see Team review.
-      for (const role of ['Project Coordinator','Operations Manager','Project Manager','staff']) {
-        await page.evaluate(role => { state.user.role = role; }, role);
+      // Only people whose role can review time (and admins) see Team review. It follows the role's
+      // abilities, not the title, so a custom title with the ability sees it and a Project Manager title without it does not.
+      for (const [role, abilities] of [['Project Coordinator', ['coord']], ['Operations Manager', ['coord']], ['Project Manager', ['time_review']],
+          ['staff', []], ['Quality Reviewer', ['time_review']], ['Project Manager', []]]) {
+        await page.evaluate(([role, abilities]) => { state.user.role = role; state.abilities = abilities; }, [role, abilities]);
         await click('[data-wtab="time"]');
-        assert.equal(await page.locator('#time-team').isVisible(), role === 'Project Manager');
+        assert.equal(await page.locator('#time-team').isVisible(), abilities.includes('time_review'), role + ' ' + abilities);
       }
       await rail('directory');
       assert.ok(await page.locator('#billing-settings').isHidden());

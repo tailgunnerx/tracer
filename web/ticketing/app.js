@@ -2799,6 +2799,17 @@ $('it-tbody').addEventListener('change', (event) => {
 function canProvisionStaff() {
   return (state.user?.scopes || []).includes('admin:all');
 }
+// What this person's role lets them do in Desk (administrators can do everything). Loaded when Desk opens.
+function hasAbility(key) {
+  return canProvisionStaff() || (state.abilities || []).includes(key);
+}
+async function loadAbilities() {
+  try {
+    const data = await api('/api/roles');
+    state.abilities = data.mine || [];
+    state.roleCatalog = data.catalog || [];
+  } catch (err) { state.abilities = []; }
+}
 
 function openStaffDetailModal(u) {
   const canEditIT = canProvisionStaff() && u.desk_access && !u.is_admin && u.can_edit_it_access;
@@ -3029,6 +3040,7 @@ async function bootAuthenticated(goDirectlyToWorkspace = false) {
   try {
     state.user = await api('/api/auth/me');
     layoutPrefs.apply();
+    await loadAbilities();
     await timePreview.loadSettings();
     $('user-name').textContent = state.user.display_name;
     $('user-role').textContent = state.user.role;
@@ -3372,8 +3384,21 @@ function renderLabelEditor(status = '') {
   };
 }
 
-// Roles and the org chart (Admin, Roles). Roles are job titles with a place in the company, not permissions.
+// Roles and the org chart (Admin, Roles). Roles are job titles with a place in the company and a list of abilities.
 let roleDraft = [], roleView = 'list';
+const roleCanOpen = new Set();
+function abilityBoxes(r, attr) {
+  return (state.roleCatalog || []).map(x => `<label class="role-ability" title="${escapeHtml(x.hint)}"><input type="checkbox" ${attr}="${escapeHtml(x.key)}" ${(r.abilities || []).includes(x.key) ? 'checked' : ''} /><span><b>${escapeHtml(x.label)}</b><small>${escapeHtml(x.hint)}</small></span></label>`).join('');
+}
+function abilitySummary(r) {
+  const n = (r.abilities || []).length;
+  return n ? `${n} ${n === 1 ? 'ability' : 'abilities'}` : 'No abilities';
+}
+// Abilities that no role has yet: only administrators can do these, which is worth saying out loud.
+function abilityGapNote() {
+  const gaps = (state.roleCatalog || []).filter(x => !roleDraft.some(r => (r.abilities || []).includes(x.key)));
+  return gaps.length ? `Only administrators can do this for now, because no role has it: ${gaps.map(x => x.label).join(', ')}.` : '';
+}
 function roleKey(name) { return String(name || '').trim().toLowerCase(); }
 function roleBelow(list, name) {
   const out = new Set();
@@ -3389,6 +3414,8 @@ async function loadRoles() {
   try {
     const data = await api('/api/roles');
     state.roles = data.roles;
+    state.roleCatalog = data.catalog || state.roleCatalog || [];
+    state.abilities = data.mine || state.abilities || [];
     roleDraft = data.roles.map(r => ({ ...r, saved: true }));
     fillRoleChoices(data.roles);
   } catch (err) { state.roles = []; roleDraft = []; }
@@ -3399,7 +3426,7 @@ let orgZoom = 'fit', orgScale = 1, orgPicked = '', orgDrag = '', orgNote = '';
 const orgCollapsed = new Set();
 const orgByKey = (key) => roleDraft.find(r => roleKey(r.name) === key);
 function roleDirty() {
-  const flat = (list) => JSON.stringify(list.filter(r => r.name.trim()).map(r => [r.name, r.reports_to || '', r.description || '']));
+  const flat = (list) => JSON.stringify(list.filter(r => r.name.trim()).map(r => [r.name, r.reports_to || '', r.description || '', [...(r.abilities || [])].sort()]));
   return flat(state.roles || []) !== flat(roleDraft);
 }
 function orgKids(list, name) { return list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(name)); }
@@ -3422,14 +3449,15 @@ function orgPanel(list) {
   const r = list.find(o => roleKey(o.name) === orgPicked);
   if (!r) return '';
   const n = r.people.length;
-  const why = r.system ? 'Built in: Desk uses this title to decide who can do what.' : n ? `${n} ${n === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove this role';
+  const why = n ? `${n} ${n === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove this role';
   return `<aside class="org-panel" aria-label="${escapeHtml(r.name)} details">
-    <div class="org-panel-head"><strong>${escapeHtml(r.name)}</strong>${r.system ? '<span class="role-lock" title="Built in: Desk uses this title to decide who can do what.">Built in</span>' : ''}<button type="button" class="x-close" data-org-close aria-label="Close details">&times;</button></div>
+    <div class="org-panel-head"><strong>${escapeHtml(r.name)}</strong><button type="button" class="x-close" data-org-close aria-label="Close details">&times;</button></div>
     <label class="org-field"><span>Reports to</span><select data-org-parent>${roleParentOptions(r)}</select></label>
     <label class="org-field"><span>What this role does</span><input type="text" maxlength="120" data-org-about value="${escapeHtml(r.description)}" placeholder="Optional" /></label>
+    <div class="org-field"><span>What it can do</span><div class="role-ability-grid">${abilityBoxes(r, 'data-org-ability')}</div></div>
     <div class="org-field"><span>People (${n})</span>${n ? `<ul class="org-roster">${r.people.map(p => `<li><i>${escapeHtml(initialsOfName(p.name))}</i><div><b>${escapeHtml(plainName(p.name))}</b><small>${escapeHtml(p.email)}</small></div></li>`).join('')}</ul>` : '<p class="settings-hint">Nobody holds this role yet.</p>'}</div>
     <form class="org-add" data-org-add><input type="text" maxlength="40" placeholder="New role under ${escapeHtml(r.name)}" aria-label="New role title" /><button type="submit" class="btn-secondary btn-sm">Add</button></form>
-    <button type="button" class="btn-secondary btn-sm org-remove" data-org-remove ${r.system || n ? 'disabled' : ''} title="${escapeHtml(why)}">Remove role</button>
+    <button type="button" class="btn-secondary btn-sm org-remove" data-org-remove ${n ? 'disabled' : ''} title="${escapeHtml(why)}">Remove role</button>
   </aside>`;
 }
 // Scale the chart so all of it shows at once, or to the size the person chose. A phone gets an indented list instead.
@@ -3514,8 +3542,9 @@ function renderOrgChart() {
 }
 async function saveRoles() {
   try {
-    const saved = await api('/api/roles', { method: 'PUT', body: JSON.stringify({ roles: roleDraft.filter(r => r.name.trim()).map(({ name, reports_to, description }) => ({ name, reports_to, description })) }) });
+    const saved = await api('/api/roles', { method: 'PUT', body: JSON.stringify({ roles: roleDraft.filter(r => r.name.trim()).map(({ name, reports_to, description, abilities }) => ({ name, reports_to, description, abilities: abilities || [] })) }) });
     state.roles = saved.roles;
+    state.abilities = saved.mine || state.abilities;
     roleDraft = saved.roles.map(r => ({ ...r, saved: true }));
     fillRoleChoices(saved.roles);
     orgNote = 'Saved.';
@@ -3530,7 +3559,7 @@ function addRoleToDraft(parent, input) {
   const title = input.value.split(/\s+/).filter(Boolean).join(' ');
   if (!title) { input.focus(); return; }
   if (roleDraft.some(r => roleKey(r.name) === roleKey(title))) { orgNote = `"${title}" is already on the chart.`; renderRoles(); return; }
-  roleDraft.push({ name: title, reports_to: parent, description: '', system: false, people: [], saved: false });
+  roleDraft.push({ name: title, reports_to: parent, description: '', abilities: [], people: [], saved: false });
   orgPicked = roleKey(title); orgNote = '';
   if (parent) orgCollapsed.delete(roleKey(parent));
   renderRoles();
@@ -3567,7 +3596,7 @@ function addRoleToDraft(parent, input) {
     if (t.closest('[data-org-close]')) { orgPicked = ''; renderRoles(); return; }
     if (t.closest('[data-org-remove]')) {
       const r = orgByKey(orgPicked);
-      if (r && !r.system && !r.people.length) {
+      if (r && !r.people.length) {
         roleDraft.forEach(o => { if (o.reports_to && roleKey(o.reports_to) === orgPicked) o.reports_to = r.reports_to; });
         roleDraft.splice(roleDraft.indexOf(r), 1); orgPicked = ''; renderRoles();
       }
@@ -3584,6 +3613,11 @@ function addRoleToDraft(parent, input) {
     if (e.target.matches('[data-org-parent]')) { const r = orgByKey(orgPicked); if (r) { r.reports_to = e.target.value; if (e.target.value) orgCollapsed.delete(roleKey(e.target.value)); orgNote = ''; renderRoles(); } }
   });
   // The description is saved into the draft as you type; only the "unsaved" bar needs refreshing, so nothing is redrawn under the pointer.
+  box.addEventListener('change', (e) => {
+    if (!e.target.matches('[data-org-ability]')) return;
+    const r = orgByKey(orgPicked);
+    if (r) { r.abilities = [...box.querySelectorAll('[data-org-ability]:checked')].map(x => x.dataset.orgAbility); orgSyncDirty(); }
+  });
   box.addEventListener('input', (e) => { if (e.target.matches('[data-org-about]')) { const r = orgByKey(orgPicked); if (r) { r.description = e.target.value; orgSyncDirty(); } } });
   box.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -3655,18 +3689,21 @@ function renderRoles(status = '') {
   box.classList.toggle('hidden', roleView !== 'list');
   $('org-chart').classList.toggle('hidden', roleView !== 'chart');
   renderOrgChart();
-  const builtIn = 'Built in: Desk uses this title to decide who can do what.';
   box.innerHTML = `<ul class="role-rows">${roleDraft.map((r, i) => {
     const people = r.people.length, options = roleParentOptions(r);
-    const why = r.system ? builtIn : people ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
+    const why = people ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
     return `<li data-i="${i}">
-      <div class="role-name">${r.saved
-        ? `<strong>${escapeHtml(r.name)}</strong>${r.system ? `<span class="role-lock" title="${builtIn}">Built in</span>` : ''}`
+      <div class="role-name">${r.saved && people
+        ? `<strong>${escapeHtml(r.name)}</strong>`
         : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
       <label class="role-field"><span>Reports to</span><select class="role-parent" aria-label="${escapeHtml(r.name || 'New role')} reports to">${options}</select></label>
       <input type="text" class="role-about" maxlength="120" value="${escapeHtml(r.description)}" placeholder="What this role does (optional)" aria-label="What ${escapeHtml(r.name || 'this role')} does" />
       <span class="role-count" title="People in this role">${people} ${people === 1 ? 'person' : 'people'}</span>
-      <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${r.system || people ? 'disabled' : ''}>&times;</button>
+      <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${people ? 'disabled' : ''}>&times;</button>
+      <details class="role-can" data-k="${escapeHtml(roleKey(r.name))}" ${roleCanOpen.has(roleKey(r.name)) ? 'open' : ''}>
+        <summary>What this role can do <b>${abilitySummary(r)}</b></summary>
+        <div class="role-ability-grid">${abilityBoxes(r, 'data-ability')}</div>
+      </details>
     </li>`;
   }).join('')}</ul>
     <div class="tag-actions">
@@ -3674,7 +3711,8 @@ function renderRoles(status = '') {
       <button type="button" class="btn-primary btn-sm" id="role-save">Save roles</button>
       <span class="tag-status" role="status">${escapeHtml(status)}</span>
     </div>
-    <p class="settings-hint">A saved title cannot be renamed, because staff access is tied to it. If a role has nobody in it, remove it and add it again under the new name.</p>`;
+    <p class="settings-hint" data-role-gaps ${abilityGapNote() ? '' : 'hidden'}>${escapeHtml(abilityGapNote())}</p>
+    <p class="settings-hint">Roles are job titles. Tick what each one is allowed to do in Desk; administrators can always do everything. A role with people in it cannot be renamed or removed: move them to another role first.</p>`;
   box.querySelectorAll('.role-rows li').forEach(row => {
     const index = +row.dataset.i, role = roleDraft[index], title = row.querySelector('.role-title');
     if (title) {
@@ -3688,6 +3726,16 @@ function renderRoles(status = '') {
       box.querySelector(`.role-rows li[data-i="${index}"] .role-parent`)?.focus();
     };
     row.querySelector('.role-about').oninput = e => { role.description = e.target.value; };
+    const can = row.querySelector('.role-can');
+    can.ontoggle = () => { can.open ? roleCanOpen.add(can.dataset.k) : roleCanOpen.delete(can.dataset.k); };
+    can.querySelectorAll('[data-ability]').forEach(box_ => {
+      box_.onchange = () => {
+        role.abilities = [...can.querySelectorAll('[data-ability]:checked')].map(x => x.dataset.ability);
+        can.querySelector('summary b').textContent = abilitySummary(role);
+        const gap = box.querySelector('[data-role-gaps]');
+        if (gap) { gap.textContent = abilityGapNote(); gap.hidden = !gap.textContent; }
+      };
+    });
     row.querySelector('.role-remove').onclick = () => {
       roleDraft.forEach(o => { if (o.reports_to && roleKey(o.reports_to) === roleKey(role.name)) o.reports_to = role.reports_to; });
       roleDraft.splice(index, 1);
@@ -3695,7 +3743,7 @@ function renderRoles(status = '') {
     };
   });
   $('role-add').onclick = () => {
-    roleDraft.push({ name: '', reports_to: '', description: '', system: false, people: [], saved: false });
+    roleDraft.push({ name: '', reports_to: '', description: '', abilities: [], people: [], saved: false });
     renderRoles();
     box.querySelector('.role-rows li:last-child .role-title').focus();
   };
@@ -5582,7 +5630,7 @@ const timePreview = (() => {
       ? 'Save each entry, then submit the day for review. Submitted days are locked until returned.'
       : 'Demo only. Reloading clears these entries.';
     $('time-confirm').textContent=live?'Submit day':'Simulate submission';
-    $('time-invoices').hidden=!(live && (canProvisionStaff() || state.user.role?.trim().toLowerCase()==='accounting'));
+    $('time-invoices').hidden=!(live && hasAbility('invoices'));
   }
   const controls = [...bt('admin').querySelectorAll('input[id]')].filter(el=>el.id!=='bt-tplrequired');
   const message = text => bt('message').textContent = text;
@@ -5890,7 +5938,7 @@ const timePreview = (() => {
   const status = d => !d.submitted ? (d.returned ? 'Changes requested' : 'Draft') :
     d.pending ? 'Pending · '+approvalLabel :
     d.accounting ? 'Ready for Accounting' : 'Review complete';
-  const canReview = () => canProvisionStaff() || state.user?.role?.trim().toLowerCase() === 'project manager';
+  const canReview = () => hasAbility('time_review');
   function mayAct(d) {
     // Only an admin can simulate both sides of their own submission.
     return d.submitted && d.pending && canReview() && ((!native && canProvisionStaff()) || d.email.toLowerCase() !== state.user.email.toLowerCase());

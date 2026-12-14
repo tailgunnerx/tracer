@@ -22,20 +22,22 @@ const { chromium } = require('playwright-core');
         const person = (n, email) => ({ name: n, email });
         window.__saved = null;
         window.__roles = [
-          { name: 'Administrator', reports_to: '', description: 'Runs the system', system: true, people: [person('Ada Admin', 'admin@example.test')] },
-          { name: 'Operations Manager', reports_to: 'Administrator', description: '', system: true, people: [person('Morgan Vance', 'pm@example.test')] },
-          { name: 'QA Specialist', reports_to: 'Operations Manager', description: '', system: true, people: [] },
-          { name: 'Paralegal', reports_to: '', description: '', system: false, people: [person('Pat Lee', 'pat@example.test')] },
-          { name: 'Intern', reports_to: '', description: '', system: false, people: [] },
+          { name: 'Administrator', reports_to: '', description: 'Runs the system', abilities: [], people: [person('Ada Admin', 'admin@example.test')] },
+          { name: 'Operations Manager', reports_to: 'Administrator', description: '', abilities: ['coord'], people: [person('Morgan Vance', 'pm@example.test')] },
+          { name: 'QA Specialist', reports_to: 'Operations Manager', description: '', abilities: ['qa', 'approve'], people: [] },
+          { name: 'Paralegal', reports_to: '', description: '', abilities: [], people: [person('Pat Lee', 'pat@example.test')] },
+          { name: 'Intern', reports_to: '', description: '', abilities: [], people: [] },
         ];
+        window.__catalog = [['cpuboss', 'Verify processing tickets'], ['execution', 'Run ingest and production'], ['qa', 'Do QA checks'], ['approve', 'Approve productions'],
+          ['coord', 'Coordinate jobs'], ['time_review', 'Review time'], ['invoices', 'Issue invoices']].map(([key, label]) => ({ key, label, hint: 'What ' + label + ' allows' }));
         api = async (url, options) => {
           if (url === '/api/roles' && options?.method === 'PUT') {
             window.__saved = JSON.parse(options.body).roles;
             if (window.__saved.some(r => r.name === 'Loop')) throw new Error('"Loop" is part of a loop. Someone further up must not report back down.');
-            window.__roles = window.__saved.map(r => ({ ...r, system: window.__roles.some(o => o.name === r.name && o.system), people: (window.__roles.find(o => o.name === r.name) || {}).people || [] }));
-            return { roles: window.__roles, can_edit: true };
+            window.__roles = window.__saved.map(r => ({ ...r, people: (window.__roles.find(o => o.name === r.name) || {}).people || [] }));
+            return { roles: window.__roles, can_edit: true, catalog: window.__catalog, mine: [] };
           }
-          if (url === '/api/roles') return { roles: window.__roles, can_edit: true };
+          if (url === '/api/roles') return { roles: window.__roles, can_edit: true, catalog: window.__catalog, mine: [] };
           return [];
         };
         showWorkspace();
@@ -51,13 +53,32 @@ const { chromium } = require('playwright-core');
       assert.deepEqual(await panes(), ['jt-settings', 'jl-settings'], 'Job settings owns Priority and Tags');
       await page.click('[data-admin-tab="roles"]');
       assert.deepEqual(await panes(), ['rl-settings'], 'no other section shows under Roles');
-      // The editor: built-in titles are locked, a role with people cannot be removed, an empty custom one can.
+      // The editor: a role with people cannot be removed, an empty one can, whatever its title.
       const rows = page.locator('.role-rows li');
       assert.equal(await rows.count(), 5);
-      assert.equal(await rows.nth(0).locator('.role-lock').count(), 1);
-      assert.equal(await rows.nth(0).locator('.role-remove').isDisabled(), true, 'built in');
+      assert.equal(await page.locator('.role-lock').count(), 0, 'no title is locked');
+      assert.equal(await rows.nth(0).locator('.role-remove').isDisabled(), true, 'has a person in it');
       assert.equal(await rows.nth(3).locator('.role-remove').isDisabled(), true, 'has a person in it');
+      assert.equal(await rows.nth(2).locator('.role-remove').isDisabled(), false, 'an empty role goes, whatever its title');
       assert.equal(await rows.nth(4).locator('.role-remove').isDisabled(), false, 'empty custom role');
+      assert.equal(await rows.nth(4).locator('.role-title').count(), 1, 'an empty saved role can be renamed');
+      assert.equal(await rows.nth(3).locator('.role-title').count(), 0, 'a role with people in it cannot');
+      // What each role can do, as a checklist per role.
+      const can = (i) => rows.nth(i).locator('.role-can');
+      assert.equal(await can(2).locator('summary b').innerText(), '2 abilities');
+      assert.equal(await can(3).locator('summary b').innerText(), 'No abilities');
+      assert.match(await page.locator('[data-role-gaps]').innerText(), /Only administrators can do this for now[\s\S]*Issue invoices/);
+      await can(2).locator('summary').click();
+      assert.equal(await can(2).locator('[data-ability="qa"]').isChecked(), true);
+      assert.equal(await can(2).locator('[data-ability="time_review"]').isChecked(), false);
+      await can(2).locator('[data-ability="approve"]').uncheck();
+      assert.equal(await can(2).locator('summary b').innerText(), '1 ability');
+      await can(2).locator('[data-ability="time_review"]').check();
+      await can(3).locator('summary').click();
+      await can(3).locator('[data-ability="invoices"]').check();
+      const gaps = await page.locator('[data-role-gaps]').innerText();
+      assert.match(gaps, /Verify processing tickets/);
+      assert.doesNotMatch(gaps, /Issue invoices|Review time/, 'an ability that a role has is no longer listed');
       assert.equal(await rows.nth(3).locator('.role-title').count(), 0, 'a saved title is not editable');
       assert.match(await rows.nth(1).innerText(), /1 person/);
       // A role cannot be placed under itself or anything below it.
@@ -74,6 +95,9 @@ const { chromium } = require('playwright-core');
       const saved = await page.evaluate(() => window.__saved);
       assert.equal(saved.find(r => r.name === 'Administrator').reports_to, 'CEO');
       assert.equal(saved.find(r => r.name === 'CEO').reports_to, '');
+      assert.deepEqual(saved.find(r => r.name === 'QA Specialist').abilities, ['qa', 'time_review']);
+      assert.deepEqual(saved.find(r => r.name === 'Paralegal').abilities, ['invoices']);
+      assert.equal(await can(2).locator('summary b').innerText(), '2 abilities', 'saved, and still open after the redraw');
       // Removing a role hands its reports to its manager.
       await page.getByRole('button', { name: 'Remove Intern' }).click();
       assert.equal(await rows.count(), 5);
@@ -131,8 +155,17 @@ const { chromium } = require('playwright-core');
         // Click a role for its details; change who it reports to, add a role under it, and remove an empty one.
         await node('QA Specialist').click();
         const panel = page.locator('.org-panel');
-        assert.match(await panel.innerText(), /QA Specialist[\s\S]*Built in[\s\S]*People \(0\)/);
-        assert.equal(await panel.locator('[data-org-remove]').isDisabled(), true, 'a built in role cannot be removed');
+        assert.match(await panel.innerText(), /QA Specialist[\s\S]*What it can do[\s\S]*People \(0\)/);
+        assert.equal(await panel.locator('[data-org-remove]').isDisabled(), false, 'an empty role can be removed, whatever its title');
+        assert.equal(await panel.locator('[data-org-ability]').count(), 7);
+        assert.equal(await panel.locator('[data-org-ability="time_review"]').isChecked(), true);
+        assert.equal(await panel.locator('[data-org-ability="invoices"]').isChecked(), false);
+        assert.equal(await dirty(), false);
+        await panel.locator('[data-org-ability="invoices"]').check();
+        assert.equal(await dirty(), true, 'ticking an ability is an unsaved change');
+        await page.click('[data-org-discard]');
+        assert.equal(await dirty(), false);
+        assert.equal(await panel.locator('[data-org-ability="invoices"]').isChecked(), false, 'discarding puts the checklist back');
         await panel.locator('[data-org-parent]').selectOption('Administrator');
         assert.equal(await dirty(), true);
         await panel.locator('[data-org-add] input').fill('Reviewer');
@@ -159,7 +192,7 @@ const { chromium } = require('playwright-core');
         let f = await fits();
         assert.equal(f.inside && f.onScreen, true, 'the whole chart is on one 27 inch screen');
         assert.equal(f.pct >= 100 && f.pct <= 125, true, 'a small chart grows a little on a big monitor');
-        await page.evaluate(() => { for (let i = 0; i < 30; i++) roleDraft.push({ name: 'Team ' + i, reports_to: 'Operations Manager', description: '', system: false, people: [], saved: false }); renderRoles(); });
+        await page.evaluate(() => { for (let i = 0; i < 30; i++) roleDraft.push({ name: 'Team ' + i, reports_to: 'Operations Manager', description: '', abilities: [], people: [], saved: false }); renderRoles(); });
         f = await fits();
         assert.equal(f.inside && f.onScreen, true, 'a large chart still fits without scrolling');
         assert.equal(f.pct < 100, true, 'and is scaled down to do it');

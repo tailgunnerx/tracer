@@ -1,8 +1,8 @@
 //! Job tags: free labels that anyone running the queue can add to a job, separate from its Priority.
 //!
 //! Priority is a fixed ladder (see `job_tags`). Tags start out empty and are whatever the team
-//! wants, such as "Needs partner review" or "Waiting on client". Administrators, project
-//! coordinators and operations managers keep the list; renaming a tag updates every job that
+//! wants, such as "Needs partner review" or "Waiting on client". Administrators and roles that can
+//! coordinate jobs keep the list; renaming a tag updates every job that
 //! carries it, and a tag that open jobs still carry cannot be removed.
 use super::*;
 use serde_json::json;
@@ -93,7 +93,7 @@ pub(super) async fn save(State(state): State<DeskState>, headers: HeaderMap, Jso
     let c = extract_desk_claims(&headers, &state)?;
     let db = state.db.lock().unwrap_or_else(|e| e.into_inner());
     if !WorkflowAccess::load(&db, &c).allows("coord", false) {
-        return Err(json_error(StatusCode::FORBIDDEN, "Only administrators, project coordinators and operations managers can change tags."));
+        return Err(json_error(StatusCode::FORBIDDEN, "Only administrators and roles that can coordinate jobs can change tags."));
     }
     let tags = validate(req.tags).map_err(|m| json_error(StatusCode::BAD_REQUEST, m))?;
     let tx = db.unchecked_transaction().map_err(fail)?;
