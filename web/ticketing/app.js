@@ -3886,6 +3886,109 @@ const timePreview = (() => {
   const enabled = key => bt(key).checked;
   const value = key => bt(key).value.trim();
   const splitList = str => str.split(',').map(x=>x.trim()).filter(Boolean);
+  // ---- Work description templates -------------------------------------------------------------
+  // Management writes a sentence with {Field} blanks. Staff fill in the blanks, so every description
+  // the client reads is worded the same way. These helpers match the server's, which writes the
+  // final text on save.
+  const tidy = text => {
+    const join = s => s.split(/\s+/).filter(Boolean).join(' ');
+    let s = join(text);
+    for (;;) {
+      const before = s;
+      for (const empty of ['( )','()','[ ]','[]']) s = s.split(empty).join('');
+      for (const p of [',','.',';',':',')']) s = s.split(' '+p).join(p);
+      s = join(s);
+      if (s === before) break;
+    }
+    return s.split(',.').join('.').replace(/[,;:\s]+$/,'').trimStart();
+  };
+  // Returns {text, error}. With lenient set, blank required answers are skipped so a preview can show progress.
+  function renderTpl(t, answers, lenient=false) {
+    let out = '', cur = null;
+    for (const ch of t.pattern) {
+      if (ch === '{') { cur = ''; continue; }
+      if (ch !== '}') { if (cur === null) out += ch; else cur += ch; continue; }
+      const name = (cur ?? '').trim().toLowerCase();
+      cur = null;
+      const f = t.fields.find(x => x.title.trim().toLowerCase() === name);
+      if (!f) return {text:'',error:'This description template is invalid.'};
+      const v = String(answers[f.title] ?? '').split(/\s+/).filter(Boolean).join(' ');
+      if (!v) {
+        if (f.mandatory && !lenient) return {text:'',error:'Complete all required description fields.'};
+      } else if (v.length > 200 || /[{}]/.test(v)) {
+        return {text:'',error:'Check the description answers.'};
+      } else if (f.type === 'Choice' && !splitList(f.choices).includes(v)) {
+        return {text:'',error:'Choose an available description option.'};
+      } else if (f.type === 'Number' && !Number.isFinite(Number(v))) {
+        return {text:'',error:'Enter a number where a number is asked for.'};
+      }
+      out += v;
+    }
+    const text = tidy(out);
+    return text.length > 500 ? {text,error:'The work description is too long.'} : {text,error:''};
+  }
+  const blankBilling = () => ({enabled:false,services:[],units:[],quantityRequired:false,quantityMin:'',quantityMax:'',
+    whole:false,minBillable:0,increment:15});
+  const F = (title, type='Text', mandatory=false, choices='') => ({title,type,choices,mandatory});
+  const starterTemplates = () => [
+    ['Document review','Reviewed {Number of documents} {Document type} for {Purpose}. {Notes}',
+      [F('Number of documents','Number',true),F('Document type','Choice',true,'Emails, Contracts, Financial records, Memoranda, Spreadsheets, Other documents'),
+       F('Purpose','Choice',true,'responsiveness, privilege, issue coding, quality control'),F('Notes')]],
+    ['Processing and loading','Processed and loaded {Data source} ({Volume}) into the review platform. {Notes}',
+      [F('Data source','Text',true),F('Volume'),F('Notes')]],
+    ['Quality control','Performed quality control on {Scope}, resolving {Issues resolved} issues. {Notes}',
+      [F('Scope','Choice',true,'coding, privilege log, production set, redactions'),F('Issues resolved','Number',true),F('Notes')]],
+    ['Production','Prepared production {Production name} ({Number of documents} documents) for {Recipient}. {Notes}',
+      [F('Production name','Text',true),F('Number of documents','Number',true),F('Recipient','Text',true),F('Notes')]],
+    ['Client communication','{Method} with {Contact} regarding {Topic}. {Notes}',
+      [F('Method','Choice',true,'Call, Email, Meeting'),F('Contact','Text',true),F('Topic','Text',true),F('Notes')]]
+  ].map(([name,pattern,fields]) => ({name,pattern,active:true,fields,billing:blankBilling()}));
+  let tpls = starterTemplates(), requireTpl = false;
+  const tplClean = t => {
+    const list = a => a.map(x=>x.trim()).filter(Boolean);
+    const b = t.billing;
+    return {name:t.name.trim(),pattern:t.pattern.trim(),active:!!t.active,
+      fields:t.fields.map(f=>({title:f.title.trim(),type:f.type,choices:f.type==='Choice'?f.choices.trim():'',mandatory:!!f.mandatory})),
+      billing:{enabled:!!b.enabled,services:list(b.services),units:list(b.units),quantityRequired:!!b.quantityRequired,
+        quantityMin:String(b.quantityMin??'').trim(),quantityMax:String(b.quantityMax??'').trim(),whole:!!b.whole,
+        minBillable:Number(b.minBillable)||0,increment:Number(b.increment)||15}};
+  };
+  const tplTokens = p => {
+    const out = []; let cur = null;
+    for (const ch of p) {
+      if (ch === '{') { if (cur !== null) return null; cur = ''; }
+      else if (ch === '}') { if (cur === null) return null; out.push(cur); cur = null; }
+      else if (cur !== null) cur += ch;
+    }
+    return cur === null ? out : null;
+  };
+  // The first problem with a template, in plain words, or an empty string.
+  function tplError(t) {
+    const name = t.name.trim(), lc = x => x.trim().toLowerCase(), q = '“'+name+'”: ';
+    if (!name) return 'Give every template a name.';
+    if (tpls.filter(x=>lc(x.name)===lc(name)).length > 1) return 'Give each template a different name.';
+    if (!t.pattern.trim()) return q+'write the wording the client will read.';
+    const used = tplTokens(t.pattern);
+    if (!used) return q+'check the { } braces in the wording.';
+    const titles = t.fields.map(f=>lc(f.title));
+    if (titles.some(x=>!x)) return q+'name every field.';
+    if (new Set(titles).size !== titles.length) return q+'give each field a different name.';
+    if (t.fields.some(f=>/[{}]/.test(f.title))) return q+'field names cannot contain { }.';
+    if (t.fields.some(f=>f.type==='Choice' && !splitList(f.choices).length)) return q+'enter choices for each choice field.';
+    const unknown = used.find(u=>!titles.includes(lc(u)));
+    if (unknown !== undefined) return q+'{'+unknown+'} is not one of its fields.';
+    const unused = t.fields.find(f=>!used.some(u=>lc(u)===lc(f.title)));
+    if (unused) return q+'put {'+unused.title.trim()+'} in the wording or remove the field.';
+    const b = t.billing, dup = a => new Set(a.map(lc)).size !== a.length;
+    if (b.enabled) {
+      if (dup(b.services.filter(x=>x.trim())) || dup(b.units.filter(x=>x.trim()))) return q+'services and units must be different from each other.';
+      const mn = Number(b.quantityMin), mx = Number(b.quantityMax);
+      if (b.quantityMin !== '' && b.quantityMax !== '' && mn > mx) return q+'the minimum quantity is above the maximum.';
+    }
+    return '';
+  }
+  const templateIssue = () => tpls.map(tplError).find(Boolean) ||
+    (requireTpl && !tpls.some(t=>t.active) ? 'Add an active template, or turn off required templates.' : '');
   for (const key of ['services','units']) {
     bt(key).value = Array.from($('mt-'+key).options,o=>o.value).join(', ');
   }
@@ -3924,12 +4027,12 @@ const timePreview = (() => {
     $('time-confirm').textContent=live?'Submit day':'Simulate submission';
     $('time-invoices').hidden=!(live && (canProvisionStaff() || state.user.role?.trim().toLowerCase()==='accounting'));
   }
-  const controls = [...bt('admin').querySelectorAll('input[id]')];
+  const controls = [...bt('admin').querySelectorAll('input[id]')].filter(el=>el.id!=='bt-tplrequired');
   const message = text => bt('message').textContent = text;
   function snapshot() {
     return {switches:{...config},defaults:Object.fromEntries(controls.map(el=>[
       el.id.slice(3),el.type==='checkbox'?el.checked:el.value.trim()])),
-      rates:rules('rates',true),fields:rules('fields',true)};
+      rates:rules('rates',true),fields:rules('fields',true),templates:tpls.map(tplClean),requireTemplate:requireTpl};
   }
   const initial = snapshot();
   function applySettings(data) {
@@ -3943,6 +4046,10 @@ const timePreview = (() => {
       bt(kind).replaceChildren();
       data[kind].forEach(row=>addRule(kind,row));
     }
+    tpls = (data.templates||[]).map(t=>({...t,fields:t.fields.map(f=>({...f})),billing:{...blankBilling(),...t.billing}}));
+    requireTpl = !!data.requireTemplate;
+    bt('tplrequired').checked = requireTpl;
+    drawTemplates();
     validateSetup();
     document.querySelector('[data-wtab="time"]').classList.toggle('hidden', !config.enabled);
     settings();
@@ -3955,7 +4062,8 @@ const timePreview = (() => {
       const result=await api('/api/billing/settings',{cache:'no-store'});
       if (!Number.isInteger(result.revision)) throw new Error('Invalid settings response');
       mode(!result.demo);
-      applySettings(result.settings || initial);
+      // Templates are only offered once an admin has saved them; demo accounts get the starter set.
+      applySettings(result.settings || (result.demo ? initial : {...initial,templates:[]}));
       revision=result.revision;
       bt('import').disabled=!!result.demo;
       bt('save').disabled=!canProvisionStaff() || !!result.demo;
@@ -4011,10 +4119,139 @@ const timePreview = (() => {
       'Use unique activity and email pairs, and unique custom field labels.' :
       fields.some(r=>r.type==='Choice' && !splitList(r.choices).length) ? 'Enter choices for each choice field.' :
       enabled('activity') && !availableRates().size ? 'Add an activity available to this employee.' : '';
-    bt('error').textContent = error;
-    return error;
+    const issue = error || templateIssue();
+    bt('error').textContent = issue;
+    return issue;
   }
   bt('add-rate').onclick = ()=>addRule('rates');
+  // ---- Template builder (Admin > Time & billing) ------------------------------------------------
+  const tplHost = bt('templates');
+  const eh = escapeHtml;
+  const blankTemplate = () => ({name:'',pattern:'Reviewed {Item}.',active:true,fields:[F('Item','Text',true)],billing:blankBilling()});
+  const minOptions = increment => [0,15,30,45,60,90,120].filter(m=>m===0 || m%increment===0);
+  const listBlock = (kind,title,hint,items) => '<div class="bt-list"><h5>'+title+'</h5><small>'+hint+'</small>'+
+    items.map((v,i)=>'<div class="bt-listrow"><input data-l="'+kind+'" data-i="'+i+'" maxlength="60" value="'+eh(v)+'" aria-label="'+title+' '+(i+1)+'">'+
+      '<button type="button" class="x-close" data-act="list-up" data-kind="'+kind+'" data-i="'+i+'" aria-label="Move up"'+(i?'':' disabled')+'>↑</button>'+
+      '<button type="button" class="x-close" data-act="list-down" data-kind="'+kind+'" data-i="'+i+'" aria-label="Move down"'+(i<items.length-1?'':' disabled')+'>↓</button>'+
+      '<button type="button" class="x-close" data-act="list-del" data-kind="'+kind+'" data-i="'+i+'" aria-label="Remove">&times;</button></div>').join('')+
+    '<button type="button" class="btn-secondary btn-sm" data-act="list-add" data-kind="'+kind+'">+ Add</button></div>';
+  const fieldRow = (f,fi,last) => '<div class="bt-tplfield" data-fi="'+fi+'">'+
+    '<label>Question<input data-f="title" maxlength="40" value="'+eh(f.title)+'"></label>'+
+    '<label>Answer type<select data-f="type">'+['Text','Number','Choice'].map(x=>'<option'+(f.type===x?' selected':'')+'>'+x+'</option>').join('')+'</select></label>'+
+    '<label>Choices<input data-f="choices" maxlength="400" placeholder="Separate with commas" value="'+eh(f.choices)+'"'+(f.type==='Choice'?'':' disabled')+'></label>'+
+    '<label class="bt-check"><input type="checkbox" data-f="mandatory"'+(f.mandatory?' checked':'')+'> Required</label>'+
+    '<span class="bt-rowbtns"><button type="button" class="x-close" data-act="field-up" aria-label="Move up"'+(fi?'':' disabled')+'>↑</button>'+
+    '<button type="button" class="x-close" data-act="field-down" aria-label="Move down"'+(last?' disabled':'')+'>↓</button>'+
+    '<button type="button" class="x-close" data-act="field-del" aria-label="Remove field">&times;</button></span></div>';
+  function templateHtml(t,ti) {
+    const b = t.billing;
+    return '<details class="bt-tpl" data-ti="'+ti+'" open><summary></summary><div class="bt-tpl-body">'+
+      '<div class="bt-grid"><label>Template name<input data-t="name" maxlength="60" value="'+eh(t.name)+'"></label>'+
+      '<label class="bt-check"><input type="checkbox" data-t="active"'+(t.active?' checked':'')+'> Available to staff</label>'+
+      '<button type="button" class="btn-secondary" data-act="remove-template">Remove template</button></div>'+
+      '<label class="bt-wide">Wording the client reads<textarea data-t="pattern" rows="2" maxlength="400">'+eh(t.pattern)+'</textarea></label>'+
+      '<div class="bt-chips" data-chips></div>'+
+      '<h4>Questions staff answer</h4>'+t.fields.map((f,fi)=>fieldRow(f,fi,fi===t.fields.length-1)).join('')+
+      '<button type="button" class="btn-secondary btn-sm" data-act="add-field"'+(t.fields.length>=10?' disabled':'')+'>+ Add question</button>'+
+      '<details class="bt-billing"'+(b.enabled?' open':'')+'><summary>Additional billing details</summary>'+
+      '<label class="bt-check"><input type="checkbox" data-b="enabled"'+(b.enabled?' checked':'')+'> Use these billing rules when staff pick this template</label>'+
+      '<div class="bt-billing-body"'+(b.enabled?'':' hidden')+'>'+
+      '<div class="bt-two">'+listBlock('services','Services','The choices for the Service box. Leave empty to allow any.',b.services)+
+      listBlock('units','Units','The choices for the Unit box, such as GB or documents.',b.units)+'</div>'+
+      '<div class="bt-grid"><label class="bt-check"><input type="checkbox" data-b="quantityRequired"'+(b.quantityRequired?' checked':'')+'> Require a service, quantity and unit</label>'+
+      '<label>Minimum quantity<input type="number" min="0" step="any" data-b="quantityMin" value="'+eh(b.quantityMin)+'"></label>'+
+      '<label>Maximum quantity<input type="number" min="0" step="any" data-b="quantityMax" value="'+eh(b.quantityMax)+'"></label>'+
+      '<label class="bt-check"><input type="checkbox" data-b="whole"'+(b.whole?' checked':'')+'> Whole numbers only</label>'+
+      '<label>Billing increment<select data-b="increment">'+[[15,'15 minutes'],[30,'30 minutes'],[60,'1 hour']].map(([v,l])=>'<option value="'+v+'"'+(b.increment===v?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
+      '<label>Smallest billable time<select data-b="minBillable">'+minOptions(b.increment).map(m=>'<option value="'+m+'"'+(b.minBillable===m?' selected':'')+'>'+(m?m+' minutes':'No minimum')+'</option>').join('')+'</select></label></div>'+
+      '<small>Time is billed in whole increments, and anything under the smallest billable time is not billed.</small></div></details>'+
+      '<div class="bt-preview"><strong>What the client reads</strong><p data-preview></p><p class="bt-warn" data-warn role="alert"></p></div></div></details>';
+  }
+  // Refreshes the parts of a card that depend on what was typed, without rebuilding its inputs.
+  function refreshCard(card,t) {
+    const issue = tplError(t);
+    card.querySelector('summary').innerHTML = '<span class="bt-tplname">'+eh(t.name.trim()||'Untitled template')+'</span><small>'+t.fields.length+
+      ' question'+(t.fields.length===1?'':'s')+'</small>'+(t.active?'':'<em>Not available</em>')+(issue?'<em class="bt-bad">Needs attention</em>':'');
+    const sample = Object.fromEntries(t.fields.map(f=>[f.title,f.type==='Number'?'25':f.type==='Choice'?(splitList(f.choices)[0]||''):'['+f.title.trim()+']']));
+    const used = tplTokens(t.pattern) ? renderTpl(tplClean(t),sample,true) : {text:'',error:''};
+    card.querySelector('[data-preview]').textContent = used.text || 'Write the wording above to see it here.';
+    card.querySelector('[data-warn]').textContent = issue;
+    card.querySelector('[data-chips]').innerHTML = t.fields.some(f=>f.title.trim()) ? '<span>Add a question’s answer to the wording:</span>'+
+      t.fields.filter(f=>f.title.trim()).map(f=>'<button type="button" class="bt-chip" data-act="insert" data-title="'+eh(f.title.trim())+'">'+eh(f.title.trim())+'</button>').join('') : '';
+  }
+  function drawTemplates(focus) {
+    const open = [...tplHost.querySelectorAll('details')].map(d=>d.open);
+    tplHost.innerHTML = tpls.map(templateHtml).join('');
+    [...tplHost.querySelectorAll('details')].forEach((d,i)=>{ if (open[i]!==undefined) d.open=open[i]; });
+    tplHost.querySelectorAll('.bt-tpl').forEach(card=>refreshCard(card,tpls[Number(card.dataset.ti)]));
+    bt('starters').hidden = tpls.length>0;
+    tplHost.querySelector('[data-ti="'+focus+'"] [data-t=name]')?.focus();
+  }
+  const cardOf = el => el.closest('[data-ti]');
+  const tplOf = el => tpls[Number(cardOf(el)?.dataset.ti)];
+  tplHost.addEventListener('input',event=>{
+    const el=event.target, t=tplOf(el), card=cardOf(el);
+    if (!t) return;
+    const val = el.type==='checkbox' ? el.checked : el.value;
+    if (el.dataset.t) t[el.dataset.t] = val;
+    else if (el.dataset.f) {
+      const f = t.fields[Number(el.closest('[data-fi]').dataset.fi)];
+      if (el.dataset.f==='title') {
+        // Renaming a question keeps its blank in the wording.
+        const was = f._tok ?? f.title;
+        f.title = val;
+        if (val.trim() && was.trim() && was!==val) {
+          t.pattern = t.pattern.split('{'+was+'}').join('{'+val+'}');
+          card.querySelector('[data-t=pattern]').value = t.pattern;
+        }
+        if (val.trim()) f._tok = val;
+      } else f[el.dataset.f] = val;
+    }
+    else if (el.dataset.b) {
+      t.billing[el.dataset.b] = el.dataset.b==='increment'||el.dataset.b==='minBillable' ? Number(val) : val;
+    }
+    else if (el.dataset.l) t.billing[el.dataset.l][Number(el.dataset.i)] = val;
+    refreshCard(card,t);
+  });
+  tplHost.addEventListener('change',event=>{
+    const el=event.target, t=tplOf(el);
+    if (!t) return;
+    if (el.dataset.f==='type') { t.fields[Number(el.closest('[data-fi]').dataset.fi)].type=el.value; drawTemplates(); }
+    if (el.dataset.b==='increment') { if (t.billing.minBillable % t.billing.increment) t.billing.minBillable=0; drawTemplates(); }
+    if (el.dataset.b==='enabled') { cardOf(el).querySelector('.bt-billing-body').hidden=!el.checked; }
+    validateSetup();
+  });
+  tplHost.addEventListener('click',event=>{
+    const btn=event.target.closest('button[data-act]');
+    if (!btn) return;
+    const t=tplOf(btn), ti=Number(cardOf(btn)?.dataset.ti), act=btn.dataset.act;
+    const move=(arr,i,by)=>{ const j=i+by; if (j>=0 && j<arr.length) [arr[i],arr[j]]=[arr[j],arr[i]]; };
+    const fi=Number(btn.closest('[data-fi]')?.dataset.fi), i=Number(btn.dataset.i), list=t?.billing[btn.dataset.kind];
+    if (act==='remove-template') tpls.splice(ti,1);
+    else if (act==='add-field') t.fields.push(F('','Text',false));
+    else if (act==='field-up') move(t.fields,fi,-1);
+    else if (act==='field-down') move(t.fields,fi,1);
+    else if (act==='field-del') t.fields.splice(fi,1);
+    else if (act==='list-add') list.push('');
+    else if (act==='list-up') move(list,i,-1);
+    else if (act==='list-down') move(list,i,1);
+    else if (act==='list-del') list.splice(i,1);
+    else if (act==='insert') {
+      const box=cardOf(btn).querySelector('[data-t=pattern]'), at=box.selectionEnd ?? box.value.length;
+      box.value = box.value.slice(0,at)+'{'+btn.dataset.title+'}'+box.value.slice(at);
+      t.pattern = box.value;
+      refreshCard(cardOf(btn),t);
+      box.focus(); box.selectionStart = box.selectionEnd = at+btn.dataset.title.length+2;
+      validateSetup();
+      return;
+    }
+    drawTemplates();
+    validateSetup();
+  });
+  bt('add-template').onclick = () => { tpls.push(blankTemplate()); drawTemplates(tpls.length-1); validateSetup(); };
+  bt('starters').onclick = () => { tpls.push(...starterTemplates()); drawTemplates(); validateSetup(); };
+  bt('tplrequired').onchange = event => { requireTpl = event.target.checked; validateSetup(); };
+
   bt('add-field').onclick = ()=>addRule('fields');
   bt('admin').oninput = validateSetup;
   function availableRates() {
@@ -4141,6 +4378,89 @@ const timePreview = (() => {
   let date = dateKey(new Date()), day, editing;
   const range = e => clock(e.start) + ' – ' + clock(e.end);
   const sorted = entries => entries.slice().sort((a,b) => a.start-b.start);
+  // ---- Work description templates in the time entry window ----------------------------------------
+  let activeTpl = null, tplAnswers = {}, billRules = null;
+  const activeTemplates = () => tpls.filter(t=>t.active);
+  function setupTemplate(entry) {
+    const list = activeTemplates(), sel = $('time-template');
+    $('time-tpl').hidden = !list.length;
+    sel.replaceChildren(new Option(requireTpl ? 'Choose a template…' : 'Write my own',''));
+    list.forEach(t=>sel.add(new Option(t.name,t.name)));
+    sel.required = requireTpl && list.length>0;
+    const pick = entry?.template && list.some(t=>t.name===entry.template) ? entry.template : '';
+    sel.value = pick;
+    tplAnswers = pick ? {...entry.answers} : {};
+    applyTemplate();
+  }
+  function applyTemplate() {
+    activeTpl = activeTemplates().find(t=>t.name===$('time-template').value) || null;
+    const box = $('time-tpl-fields'), area = $('time-description');
+    box.replaceChildren();
+    box.hidden = !activeTpl;
+    area.readOnly = !!activeTpl;
+    area.classList.toggle('from-template',!!activeTpl);
+    area.placeholder = activeTpl ? 'Answer the questions above and the description appears here.' : '';
+    for (const f of activeTpl?.fields || []) {
+      const label = document.createElement('label'), choice = f.type==='Choice';
+      label.textContent = f.title+(f.mandatory?' *':'');
+      const el = document.createElement(choice?'select':'input');
+      if (choice) {
+        el.add(new Option('Select…',''));
+        splitList(f.choices).forEach(x=>el.add(new Option(x,x)));
+      } else {
+        el.type = f.type==='Number' ? 'number' : 'text';
+        el.step = 'any';
+        el.maxLength = 200;
+      }
+      el.dataset.ans = f.title;
+      el.required = !!f.mandatory;
+      el.value = tplAnswers[f.title] ?? '';
+      label.append(el);
+      box.append(label);
+    }
+    if (activeTpl) refreshTemplateText();
+    applyBillingRules();
+  }
+  const refreshTemplateText = () => { $('time-description').value = renderTpl(activeTpl,tplAnswers,true).text; };
+  $('time-template').onchange = applyTemplate;
+  $('time-tpl-fields').oninput = event => {
+    const key = event.target.dataset.ans;
+    if (key === undefined) return;
+    tplAnswers[key] = event.target.value;
+    refreshTemplateText();
+  };
+  // A template can carry its own billing rules: allowed services and units, quantity limits and the billable block size.
+  function applyBillingRules() {
+    billRules = activeTpl?.billing?.enabled ? activeTpl.billing : null;
+    const services = billRules?.services.length ? billRules.services : splitList(value('services'));
+    const units = billRules?.units.length ? billRules.units : splitList(value('units'));
+    $('mt-services').replaceChildren(...services.map(x=>new Option(x,x)));
+    $('mt-units').replaceChildren(...units.map(x=>new Option(x,x)));
+    const qty = $('time-quantity');
+    qty.min = billRules?.quantityMin || '0';
+    qty.max = billRules?.quantityMax || '';
+    qty.step = billRules?.whole ? '1' : 'any';
+    $('time-custom').querySelectorAll('input').forEach(input=>input.disabled=!(config.units || billRules));
+    $('time-custom').hidden = !(config.units || billRules || $('time-service').value);
+    if (billRules?.quantityRequired) $('time-custom').open = true;
+    const hint = $('time-rule-hint');
+    hint.hidden = !billRules;
+    hint.textContent = billRules ? 'Billed in '+billRules.increment+'-minute blocks'+
+      (billRules.minBillable ? ', and under '+billRules.minBillable+' minutes is not billed' : '')+'.' : '';
+    delete billSelect.dataset.worked;
+    readRange();
+  }
+  function billingRuleError(service,quantity,unit) {
+    const b = billRules, listed = (v,list) => !v || !list.length || list.includes(v);
+    if (!listed(service,b.services) || !listed(unit,b.units)) return 'Choose a service and unit from the lists.';
+    if (b.quantityRequired && (!service || !unit || !quantity)) return 'This template needs a service, quantity and unit.';
+    if (quantity) {
+      const q = Number(quantity);
+      if ((b.quantityMin!=='' && q<Number(b.quantityMin)) || (b.quantityMax!=='' && q>Number(b.quantityMax)) || (b.whole && !Number.isInteger(q)))
+        return 'Check the quantity against this template’s limits.';
+    }
+    return '';
+  }
   function readRange() {
     const start = Number.parseInt(startSelect.value, 10);
     const end = Number.parseInt(endSelect.value, 10);
@@ -4157,10 +4477,13 @@ const timePreview = (() => {
       billSelect.dataset.worked = worked;
       billSelect.disabled = !worked;
       billSelect.replaceChildren();
+      // With template billing rules, only whole increments at or above the minimum can be billed.
+      const billable = m => !billRules || m===0 || (m%billRules.increment===0 && m>=billRules.minBillable);
       for (let m=worked; m>=0; m-=15) {
-        if (config.partial || m===0 || m===worked || m===editing.partial) billSelect.add(new Option(duration(m),m));
+        if ((config.partial || m===0 || m===worked || m===editing.partial) && billable(m)) billSelect.add(new Option(duration(m),m));
       }
       if (worked && editing.partial != null) billSelect.value = Math.min(worked, editing.partial);
+      if (billSelect.selectedIndex < 0) billSelect.selectedIndex = 0;
     }
     updateBalance();
     $('time-error').textContent = complete ? error : '';
@@ -4245,6 +4568,7 @@ const timePreview = (() => {
     if (!entry && startSelect.value !== '') endSelect.value = Number(startSelect.value) + 15;
     readRange();
     $('time-description').value = entry?.description || '';
+    setupTemplate(entry);
     $('time-service').value = entry?.service || '';
     $('time-quantity').value = entry?.quantity || '';
     $('time-unit').value = entry?.unit || '';
@@ -4273,12 +4597,24 @@ const timePreview = (() => {
       $('time-error').textContent = 'Check Admin → Time & billing settings. '+bt('error').textContent;
       return;
     }
-    if (enabled('description') && !$('time-description').value.trim()) {
+    let description = $('time-description').value.trim();
+    if (activeTpl) {
+      const made = renderTpl(activeTpl,tplAnswers);
+      if (made.error) { $('time-error').textContent = made.error; return; }
+      description = made.text;
+    } else if (requireTpl && activeTemplates().length) {
+      $('time-error').textContent = 'Choose a work description template.';
+      return;
+    }
+    const ruleError = billRules ? billingRuleError(service,quantity,unit) : '';
+    if (ruleError) { $('time-custom').open = true; $('time-error').textContent = ruleError; return; }
+    if (enabled('description') && !description) {
       $('time-error').textContent = 'Enter a work description.';
       return;
     }
+    const answers = activeTpl ? Object.fromEntries(activeTpl.fields.map(f=>[f.title,String(tplAnswers[f.title]??'').trim()]).filter(([,v])=>v)) : {};
     const entry = {...billingSnapshot(day.entries[index]),ticket,start,end,minutes,billable:Number(billSelect.value),service,quantity,unit,
-      description:$('time-description').value.trim()};
+      description,template:activeTpl?.name||'',answers};
     const entries=day.entries.slice();
     if (index < 0) entries.push(entry); else entries[index]=entry;
     if (native && !await persist('save',day,{entries},$('time-error'))) return;
@@ -4379,7 +4715,7 @@ const timePreview = (() => {
       return;
     }
     if (day.submitted || !day.entries.length) return;
-    day.reference = day.reference || value('prefix')+String([...days.values()].indexOf(day)+1).padStart(5,'0');
+    day.reference = day.reference || String([...days.values()].indexOf(day)+1).padStart(5,'0');
     day.invoice = enabled('invoice');
     day.pending = config.projectManager;
     day.accounting = config.accounting;
