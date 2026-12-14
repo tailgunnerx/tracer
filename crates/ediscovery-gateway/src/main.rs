@@ -1428,7 +1428,7 @@ async fn approve_production_qc(
     let label = req
         .approver_label
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| format!("@lawyer (recorded by {})", claims.email));
+        .unwrap_or_else(|| format!("Counsel (recorded by {})", claims.email));
     match state.engine.approve_production_counsel_qc(&prod_id, &label) {
         Ok(p) => Json(p).into_response(),
         Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),

@@ -94,6 +94,10 @@ const { chromium } = require('playwright-core');
     assert.equal(await page.inputValue('#filter-assignee'), '');
     await panel.locator('#wl-close').click();
     assert.equal(await panel.isHidden(), true);
+    // Avatar circles use the person's own initials; a bracketed tag after the name is never part of them.
+    const faces = await page.evaluate(() => ['Bruce Miller (@bruce)', 'Morgan Vance (@pm)', 'Sam Patel', 'Madonna'].map(initialsOfName));
+    assert.deepEqual(faces, ['BM', 'MV', 'SP', 'MA']);
+    assert.equal(await page.evaluate(() => plainName('Devon Park (@IT)')), 'Devon Park');
     assert.deepEqual(errors, []);
     console.log('PASS tags column, filter, right-click, new-jobs count and workload panel');
   } finally {
