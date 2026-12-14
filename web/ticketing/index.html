@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-notes-11" />
+  <link rel="stylesheet" href="/styles.css?v=desk-settings-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -1354,49 +1354,82 @@
     </div>
   </div>
 
-  <!-- CHANGE PASSWORD -->
+  <!-- SETTINGS -->
   <div id="settings-modal" class="modal-backdrop hidden" style="z-index:95;">
     <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <div class="settings-head">
+      <header class="set-head">
         <h2 id="settings-title">Settings</h2>
         <button type="button" id="settings-close" class="x-close" aria-label="Close settings">&times;</button>
-      </div>
-      <div class="settings-layout">
-        <nav class="settings-nav" aria-label="Settings menu">
-          <button type="button" class="settings-nav-item active" aria-current="page">Sounds</button>
+      </header>
+      <div class="set-body">
+        <nav class="set-nav" aria-label="Settings menu">
+          <button type="button" class="set-nav-item active" data-spage="general" aria-current="page">General</button>
+          <button type="button" class="set-nav-item" data-spage="sounds">Sounds</button>
         </nav>
-        <div class="settings-page" id="settings-sounds">
-          <section class="settings-section">
-            <h3>Notification sounds</h3>
-            <div class="settings-row">
-              <div>
-                <div class="settings-label" id="set-sound-label">Play a sound for new notifications</div>
-                <div class="settings-hint">Turn all notification sounds on or off. Saved in this browser.</div>
-                <button type="button" class="btn-secondary btn-sm" id="set-sound-test">Play test sound</button>
+        <div class="set-scroll">
+          <div class="set-page" id="settings-general">
+            <section class="set-card">
+              <h3>Your account</h3>
+              <div class="set-account">
+                <span class="set-avatar" id="set-avatar" aria-hidden="true"></span>
+                <div class="set-account-text">
+                  <div class="set-account-name" id="set-acc-name"></div>
+                  <div class="set-account-meta" id="set-acc-meta"></div>
+                </div>
+                <button type="button" class="btn-secondary btn-sm" id="set-change-password">Change password</button>
               </div>
-              <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label" data-sound-switch><span></span></button>
-            </div>
-            <div class="settings-row sound-volume">
-              <label class="settings-label" for="set-volume">Volume</label>
-              <input id="set-volume" type="range" min="0" max="100" step="1" value="50" aria-describedby="set-volume-value" />
-              <output id="set-volume-value" class="sound-volume-value">50%</output>
-            </div>
-          </section>
-          <section class="settings-section">
-            <h3>Default sound</h3>
-            <div class="settings-hint">Used for every kind of notification unless you pick a different one below. Press the arrow to listen, click a name to pick it.</div>
-            <div id="set-sound-list" class="sound-list" role="radiogroup" aria-label="Default notification sound"></div>
-          </section>
-          <section class="settings-section">
-            <h3>Sound for each kind</h3>
-            <div class="settings-hint">Give a kind of notification its own sound, or turn its sound off.</div>
-            <div id="set-kind-sounds" class="kind-sounds"></div>
-          </section>
+            </section>
+            <section class="set-card">
+              <h3>Layout</h3>
+              <div class="set-row">
+                <div><div class="set-label" id="set-compact-label">Compact tables</div><div class="set-hint">Tighter rows, so more fits on the screen.</div></div>
+                <button type="button" id="set-compact" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="set-compact-label"><span></span></button>
+              </div>
+              <div class="set-row">
+                <div><div class="set-label" id="set-skiphub-label">Go straight to Desk</div><div class="set-hint">Skip the app hub after you sign in.</div></div>
+                <button type="button" id="set-skiphub" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="set-skiphub-label"><span></span></button>
+              </div>
+            </section>
+          </div>
+          <div class="set-page hidden" id="settings-sounds">
+            <section class="set-card">
+              <h3>Notification sounds</h3>
+              <div class="set-row">
+                <div><div class="set-label" id="set-sound-label">Play a sound for new notifications</div><div class="set-hint">Turn every notification sound on or off.</div></div>
+                <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label"><span></span></button>
+              </div>
+              <div class="set-row set-volume">
+                <label class="set-label" for="set-volume">Volume</label>
+                <input id="set-volume" type="range" min="0" max="100" step="1" value="50" aria-describedby="set-volume-value" />
+                <output id="set-volume-value" class="set-volume-value">50%</output>
+              </div>
+            </section>
+            <section class="set-card">
+              <h3>Default sound</h3>
+              <div class="set-hint">The sound for every notification. Press the arrow to listen, click a name to pick it.</div>
+              <div class="set-seg" id="set-sound-groups" role="tablist" aria-label="Sound styles"></div>
+              <div id="set-sound-list" class="set-sound-grid" role="radiogroup" aria-label="Default notification sound"></div>
+            </section>
+            <section class="set-card">
+              <h3>Sound for each kind</h3>
+              <div class="set-row">
+                <div><div class="set-label" id="set-perkind-label">Use the default sound for everything</div><div class="set-hint">Turn this off to unlock a different sound for each kind of notification.</div></div>
+                <button type="button" id="set-perkind" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-perkind-label"><span></span></button>
+              </div>
+              <div id="set-kind-sounds" class="kind-sounds"></div>
+            </section>
+          </div>
         </div>
       </div>
+      <footer class="set-foot">
+        <span id="settings-status" class="set-status" role="status" aria-live="polite"></span>
+        <button type="button" id="settings-cancel" class="btn-secondary">Close</button>
+        <button type="button" id="settings-save" class="btn-primary" disabled>Save changes</button>
+      </footer>
     </div>
   </div>
 
+  <!-- CHANGE PASSWORD -->
   <div id="change-password-modal" class="modal-backdrop hidden" style="z-index:95;">
     <div class="modal-card" style="max-width:440px;">
       <h2 style="margin:0 0 4px;font-size:18px;">Change your password</h2>
@@ -1414,7 +1447,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-notes-11"></script>
-  <script src="/app.js?v=desk-notes-11"></script>
+  <script src="/sounds.js?v=desk-settings-1"></script>
+  <script src="/app.js?v=desk-settings-1"></script>
 </body>
 </html>
