@@ -1666,7 +1666,11 @@ async fn update_ticket(
         );
     }
     let mut assigned=None;
+    let mut previous_assignee=String::new();
     if let Some(ref asg) = req.assignee_email {
+        previous_assignee=conn
+            .query_row("SELECT assignee_email FROM tickets WHERE ticket_id=?1",[&ticket_id],|r|r.get(0))
+            .unwrap_or_default();
         match conn.execute(
             "UPDATE tickets SET assignee_email = ?1, updated_at = ?2 WHERE ticket_id = ?3 AND assignee_email<>?1",
             params![asg, now, ticket_id],
@@ -1744,7 +1748,7 @@ async fn update_ticket(
     }
     let Ok(changed)=record_details(&conn,&ticket_id,&claims,&now,previous) else {return save_error();};
     if changed {
-        notifications::changed(&conn,&ticket_id,&claims.email,&now,assigned);
+        notifications::reassigned(&conn,&ticket_id,&claims.email,&now,assigned,&previous_assignee);
     }
     if conn.commit().is_err() {return save_error();}
     if changed {

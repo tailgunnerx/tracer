@@ -4724,6 +4724,17 @@ const deskFiles = (() => {
 })();
 
 
+// Each kind of notification gets its own icon and colour in the bell's list.
+const noteSvg=d=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const NOTE_KINDS={
+  assignment:{label:'Assigned to you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M19 15v6M16 18h6"/>')},
+  reassigned:{label:'Reassigned to you',icon:noteSvg('<path d="M4 8h13l-3-3M20 16H7l3 3"/>')},
+  unassigned:{label:'Unassigned from you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M16 18h6"/>')},
+  update:{label:'Job updated',icon:noteSvg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')},
+  comment:{label:'commented',icon:noteSvg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>')},
+  reply:{label:'replied',icon:noteSvg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/>')},
+};
+
 // Long polling keeps the notification list and open discussion in sync without rebuilding forms.
 const deskAlerts=(()=>{
   const bell=$('desk-bell'), inbox=$('desk-inbox'), badge=bell.querySelector('span');
@@ -4774,7 +4785,7 @@ const deskAlerts=(()=>{
     inbox.style.top=top+'px';
     // Line up with the bell's right edge, but keep the whole panel on screen on narrow layouts.
     inbox.style.right=Math.max(8,Math.round(Math.min(innerWidth-r.right,innerWidth-inbox.offsetWidth-12)))+'px';
-    inbox.style.maxHeight=Math.max(160,Math.min(460,innerHeight-top-12))+'px';
+    inbox.style.maxHeight=Math.max(160,innerHeight-top-12)+'px';
   }
   function toggle(open){
     inbox.hidden=!open;
@@ -4817,8 +4828,10 @@ const deskAlerts=(()=>{
       const b=document.createElement('button');
       b.type='button';
       b.classList.toggle('unread',!row.seen);
-      const label=row.kind==='assignment'?'Assigned to you':row.kind==='update'?'Job updated':(row.author||'Someone')+(row.kind==='reply'?' replied':' commented');
-      b.innerHTML=`<strong>${escapeHtml(label)}</strong> · ${escapeHtml(row.title)}<small>${escapeHtml(row.body||'')}</small><small>${escapeHtml(formatUtc(row.created))}</small>`;
+      const look=NOTE_KINDS[row.kind]||NOTE_KINDS.update;
+      const label=row.kind==='comment'||row.kind==='reply'?(row.author||'Someone')+' '+look.label:look.label;
+      b.className='note-item note-'+(NOTE_KINDS[row.kind]?row.kind:'update')+(row.seen?'':' unread');
+      b.innerHTML=`<i class="note-icon" aria-hidden="true">${look.icon}</i><span class="note-text"><strong>${escapeHtml(label)}</strong> · ${escapeHtml(row.title)}${row.body?`<small>${escapeHtml(row.body)}</small>`:''}<small>${escapeHtml(formatUtc(row.created))}</small></span>`;
       b.onclick=()=>visit(row);
       return b;
     }));

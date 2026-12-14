@@ -1895,3 +1895,17 @@ input:focus, select:focus, textarea:focus {
 #queue-new-jobs:hover { background:#1e3a8a; }
 #queue-new-jobs:active { transform:scale(.97); }
 @keyframes new-jobs-in { from { opacity:0; transform:translateY(-6px); } }
+
+/* Notifications: about five items tall, each with an icon for its kind */
+#desk-inbox:not([hidden]) { max-height:none; }
+#desk-inbox > div { max-height:330px; }
+#desk-inbox div button.note-item { display:flex; align-items:flex-start; gap:10px; padding:10px 8px; }
+#desk-inbox .note-icon { flex:none; display:grid; place-items:center; width:30px; height:30px; border-radius:50%; margin-top:1px; }
+#desk-inbox .note-text { min-width:0; flex:1; line-height:1.35; }
+#desk-inbox .note-text small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.note-assignment .note-icon { background:#e0e7ff; color:#1e40af; }
+.note-reassigned .note-icon { background:#ede9fe; color:#6d28d9; }
+.note-unassigned .note-icon { background:#f1f5f9; color:#64748b; }
+.note-update .note-icon { background:#fef3c7; color:#a16207; }
+.note-comment .note-icon { background:#dcfce7; color:#047857; }
+.note-reply .note-icon { background:#cffafe; color:#0e7490; }
