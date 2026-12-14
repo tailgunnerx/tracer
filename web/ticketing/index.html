@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-settings-2" />
+  <link rel="stylesheet" href="/styles.css?v=desk-toast-4" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -460,13 +460,13 @@
             </form>
           </dialog>
           <dialog id="time-finance">
-            <div class="mt-row"><h2>Invoices</h2><button class="btn-secondary" data-dismiss>Close</button></div>
+            <div class="mt-row"><h2>Invoices</h2><button type="button" class="x-close" data-dismiss aria-label="Close invoices">&times;</button></div>
             <label>Month <input type="month" id="finance-month"></label>
             <p class="mt-notice">Unbilled hours by work month · Issued invoices by issue month (UTC). Review client details before issuing. No email is sent.</p>
             <div id="finance-message" role="status"></div><div id="finance-list"></div>
           </dialog>
           <dialog id="time-recap" aria-labelledby="time-recap-title">
-            <div class="mt-row"><h2 id="time-recap-title"></h2><button class="btn-secondary" data-dismiss>Close</button></div>
+            <div class="mt-row"><h2 id="time-recap-title"></h2><button type="button" class="x-close" data-dismiss aria-label="Close review">&times;</button></div>
             <p class="mt-notice">Preview only · This session’s entries</p>
             <div id="time-rows"></div>
             <div class="mt-row"><button class="btn-primary" id="time-confirm">Simulate submission</button></div>
@@ -1409,6 +1409,13 @@
               </div>
             </section>
             <section class="set-card">
+              <h3>Notifications</h3>
+              <div class="set-row">
+                <div><div class="set-label" id="set-toasts-label">Show a pop-up for new notifications</div><div class="set-hint">A small card shows who did what, so you can see it without opening the bell.</div></div>
+                <button type="button" id="set-toasts" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-toasts-label"><span></span></button>
+              </div>
+            </section>
+            <section class="set-card">
               <h3>Layout</h3>
               <div class="set-row">
                 <div><div class="set-label" id="set-compact-label">Compact tables</div><div class="set-hint">Tighter rows, so more fits on the screen.</div></div>
@@ -1476,7 +1483,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-settings-2"></script>
-  <script src="/app.js?v=desk-settings-2"></script>
+  <script src="/sounds.js?v=desk-toast-4"></script>
+  <script src="/app.js?v=desk-toast-4"></script>
 </body>
 </html>
