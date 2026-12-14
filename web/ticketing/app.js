@@ -62,6 +62,41 @@ function formatBytes(bytes) {
   return `${(b / (1024 * 1024 * 1024)).toFixed(3)} GB`;
 }
 
+// Admin page tabs. A tab only shows when its section is allowed for this person, and the
+// open tab is remembered for the rest of the visit.
+const adminTabs = (() => {
+  const bar = document.getElementById('admin-tabs');
+  const tabs = bar ? [...bar.querySelectorAll('[data-admin-tab]')] : [];
+  const pane = (tab) => document.querySelector('[data-admin-pane="' + tab.dataset.adminTab + '"]');
+  function refresh() {
+    if (!tabs.length) return;
+    tabs.forEach((t) => { const p = pane(t); t.hidden = !p || p.classList.contains('hidden'); });
+    const want = sessionStorage.getItem('desk.adminTab') || 'people';
+    const active = tabs.find((t) => t.dataset.adminTab === want && !t.hidden) || tabs.find((t) => !t.hidden);
+    tabs.forEach((t) => {
+      const on = t === active, p = pane(t);
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      if (p) p.classList.toggle('admin-pane-off', !on);
+    });
+  }
+  tabs.forEach((t) => {
+    t.onclick = () => { sessionStorage.setItem('desk.adminTab', t.dataset.adminTab); refresh(); };
+    t.onkeydown = (e) => {
+      const shown = tabs.filter((x) => !x.hidden), at = shown.indexOf(t);
+      const next = e.key === 'ArrowRight' ? shown[(at + 1) % shown.length] : e.key === 'ArrowLeft' ? shown[(at - 1 + shown.length) % shown.length] : null;
+      if (next) { e.preventDefault(); next.click(); next.focus(); }
+    };
+  });
+  // The page code shows and hides sections by permission, so follow those changes.
+  const watcher = new MutationObserver(refresh);
+  tabs.forEach((t) => { const p = pane(t); if (p) watcher.observe(p, { attributes: true, attributeFilter: ['class'] }); });
+  // These sections are always open, so their headings must not fold them away.
+  document.querySelectorAll('.admin-pane > summary').forEach((s) => { s.tabIndex = -1; s.addEventListener('click', (e) => e.preventDefault()); });
+  refresh();
+  return { refresh };
+})();
+
 function formatUtc(iso) {
   if (!iso) return '—';
   return iso.replace('T', ' ').replace(/\.\d+(\+00:00|Z)$/, ' UTC').replace(/Z$/, ' UTC');
@@ -214,7 +249,7 @@ function closeFlyouts() {
 
 const tabRail = {
   files: 'workspace', time: 'workspace', requests: 'workspace', templates: 'workspace', clients: 'workspace',
-  sows: 'accounting', billing: 'accounting',
+  sows: 'accounting', billing: 'accounting', 'client-new': 'workspace',
 };
 
 let queueScrollTop = 0;
@@ -247,6 +282,7 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
     if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
     deskFiles.settings();
+    adminTabs.refresh();
   }
   if (tabName === 'files') deskFiles.open();
   else deskFiles.clear();
@@ -3169,9 +3205,71 @@ $('new-client-form')?.addEventListener('submit', async (e) => {
     submit.disabled = false;
   }
   form.reset();
-  $('new-client-modal').classList.add('hidden');
+  closeClientOnboarding(true);
   await refreshData();
 });
+
+// Onboarding is its own page. The steps on the left track where you are and what is filled in.
+const onboarding = (() => {
+  const page = $('tab-client-new'), form = $('new-client-form');
+  if (!page || !form) return { open() {}, close() {}, update() {} };
+  const steps = [...page.querySelectorAll('.onb-step')];
+  const need = {
+    'onb-org': ['cli-name', 'cli-domain'],
+    'onb-contacts': ['cli-contact', 'cli-email'],
+    'onb-billing': [], 'onb-security': [],
+  };
+  let current = 'onb-org', dirty = false;
+  function update() {
+    steps.forEach((step) => {
+      const id = step.dataset.target, ready = need[id].every((f) => $(f).checkValidity() && $(f).value.trim());
+      step.classList.toggle('current', id === current);
+      step.classList.toggle('done', need[id].length > 0 && ready);
+      if (id === current) step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
+    });
+  }
+  // The page may scroll itself or sit inside a scrolling area, so find whichever one scrolls.
+  function scroller() {
+    for (let el = page; el && el !== document.body; el = el.parentElement) {
+      const y = getComputedStyle(el).overflowY;
+      if ((y === 'auto' || y === 'scroll') && el.scrollHeight > el.clientHeight) return el;
+    }
+    return document.scrollingElement;
+  }
+  function spy() {
+    if (page.classList.contains('hidden')) return;
+    const area = scroller();
+    let pick = 'onb-org';
+    Object.keys(need).forEach((id) => { if ($(id).getBoundingClientRect().top <= 170) pick = id; });
+    if (area.scrollTop + area.clientHeight >= area.scrollHeight - 4) pick = 'onb-security';
+    if (pick !== current) { current = pick; update(); }
+  }
+  steps.forEach((step) => { step.onclick = () => { $(step.dataset.target).scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
+  document.addEventListener('scroll', spy, true);
+  form.addEventListener('input', () => { dirty = true; update(); });
+  return {
+    open() {
+      form.reset(); dirty = false; current = 'onb-org';
+      $('client-save-error').textContent = '';
+      switchTab('client-new');
+      document.querySelector('.wtab[data-wtab="clients"]')?.classList.add('active');
+      scroller().scrollTop = 0;
+      update();
+      $('cli-name').focus();
+    },
+    // Leaving with something typed asks first, unless the client was just saved.
+    close(force) {
+      if (!force && dirty && !confirm('Discard this new client? What you typed will be lost.')) return;
+      form.reset(); dirty = false;
+      switchTab('clients');
+    },
+    update,
+  };
+})();
+function closeClientOnboarding(force) { onboarding.close(force); }
+$('toggle-new-client-btn')?.addEventListener('click', () => onboarding.open());
+$('onb-back')?.addEventListener('click', () => closeClientOnboarding(false));
+$('onb-cancel')?.addEventListener('click', () => closeClientOnboarding(false));
 function showItDialog(dialog) {
   dialog.classList.remove('hidden');
   dialog.showModal();
@@ -3570,6 +3668,8 @@ function mountEnterpriseUserMenus() {
       e.stopPropagation();
       const open = pop.classList.toggle('hidden');
       trig.setAttribute('aria-expanded', String(!open));
+      // Only one of the bell panel and the user menu is open at a time.
+      if (!open) deskAlerts.close();
     });
     wrap.querySelector('[data-upop="settings"]').addEventListener('click', () => {
       pop.classList.add('hidden');
@@ -4986,7 +5086,12 @@ const deskAlerts=(()=>{
   }
   addEventListener('resize',place);
   addEventListener('scroll',place,true);
-  bell.onclick=()=>toggle(inbox.hidden);
+  // Opening the bell panel closes the user menu, so the two never sit open together.
+  function closeUserMenus(){
+    document.querySelectorAll('.user-popover').forEach(p=>p.classList.add('hidden'));
+    document.querySelectorAll('.user-trigger-btn').forEach(b=>b.setAttribute('aria-expanded','false'));
+  }
+  bell.onclick=()=>{ if(inbox.hidden) closeUserMenus(); toggle(inbox.hidden); };
   document.addEventListener('click',e=>{if(!bell.contains(e.target)&&!inbox.contains(e.target))toggle(false);});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!inbox.hidden){toggle(false);bell.focus();}});
   const mark=body=>api('/api/notifications',{method:'PATCH',body:JSON.stringify(body)});
@@ -5084,7 +5189,7 @@ const deskAlerts=(()=>{
     localStorage.setItem(mapKey(),JSON.stringify(d.kinds||{}));
     document.querySelectorAll('[data-sound-switch]').forEach(bind);
   }
-  return {start,bind,preview,snapshot,apply,choose,volume,setVolume,kindSetting,setKind,soundIdFor,chosenId:()=>chosen().id,chosenName:()=>chosen().name,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
+  return {start,close:()=>toggle(false),bind,preview,snapshot,apply,choose,volume,setVolume,kindSetting,setKind,soundIdFor,chosenId:()=>chosen().id,chosenName:()=>chosen().name,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
 })();
 
 

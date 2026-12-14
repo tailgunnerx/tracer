@@ -56,7 +56,7 @@ const net = require('node:net');
       body:JSON.stringify({matter_code:'101',name:'Sample matter',client:'Sample client',operator_email:'alex@example.test'})});
     assert.ok(synced.ok);
     await owner.click('[data-rail="directory"]');
-    await owner.click('#billing-settings > summary');
+    await owner.click('[data-admin-tab="billing"]');
     await owner.check('#bt-invoice');
     await owner.click('#bt-admin details:nth-child(3) summary');
     await owner.click('#bt-add-rate');
