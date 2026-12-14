@@ -1732,8 +1732,10 @@ input:focus, select:focus, textarea:focus {
 #drop-picker summary { cursor:pointer; font-weight:600; color:#224faf; }
 #drop-search { width:70%; margin:10px 6px 6px 0; }
 #drop-results { max-height:170px; overflow:auto; }
-#desk-bell { position:relative; display:grid; place-items:center; padding:6px; background:transparent; border:0; color:inherit; cursor:pointer; }
-#desk-bell span { position:absolute; top:-4px; right:-5px; background:#bc2842; color:white; border-radius:12px; padding:2px 5px; font-size:10px; }
+#desk-bell { position:relative; display:grid; place-items:center; width:40px; height:40px; padding:0; background:var(--indigo-soft); border:1px solid var(--indigo-border); border-radius:10px; color:var(--indigo); cursor:pointer; flex:none; transition:background .15s,border-color .15s; }
+#desk-bell:hover,#desk-bell[aria-expanded=true] { background:#e0e7ff; border-color:#a5b4fc; }
+#desk-bell:focus-visible { outline:2px solid var(--indigo); outline-offset:2px; }
+#desk-bell span { position:absolute; top:-6px; right:-6px; min-width:18px; height:18px; padding:0 5px; box-sizing:border-box; border-radius:9px; background:#dc2626; color:#fff; font:700 10px/18px system-ui,sans-serif; text-align:center; box-shadow:0 0 0 2px #fff; }
 #desk-inbox { position:fixed; top:54px; right:12px; width:min(380px,94vw); max-height:70vh; overflow:auto; background:white; color:#172943; box-shadow:0 8px 32px #21345229; border:1px solid #dbe3ef; border-radius:12px; padding:12px; z-index:999; }
 #desk-inbox header { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
 #desk-inbox div button,#drop-results button { display:block; text-align:left; width:100%; padding:10px; border:none; border-top:1px solid #e2e8f0; background:white; color:#203450; cursor:pointer; overflow-wrap:anywhere; }
