@@ -4737,7 +4737,7 @@ const deskAlerts=(()=>{
     inbox.style.top=top+'px';
     // Line up with the bell's right edge, but keep the whole panel on screen on narrow layouts.
     inbox.style.right=Math.max(8,Math.round(Math.min(innerWidth-r.right,innerWidth-inbox.offsetWidth-12)))+'px';
-    inbox.style.maxHeight=Math.max(160,innerHeight-top-12)+'px';
+    inbox.style.maxHeight=Math.max(160,Math.min(460,innerHeight-top-12))+'px';
   }
   function toggle(open){
     inbox.hidden=!open;

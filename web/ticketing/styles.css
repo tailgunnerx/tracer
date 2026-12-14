@@ -1882,3 +1882,8 @@ input:focus, select:focus, textarea:focus {
 #job-menu .status-dot.badge-progress { background:var(--indigo); border-color:var(--indigo); }
 #job-menu .status-dot.badge-hold { background:#f59e0b; border-color:#d97706; }
 #job-menu .status-dot.badge-closed { background:#10b981; border-color:#059669; }
+
+/* Notifications panel: the header stays put and only the list scrolls, about six items tall. */
+#desk-inbox:not([hidden]) { display:flex; flex-direction:column; max-height:min(460px,70vh); overflow:hidden; }
+#desk-inbox header { flex:none; }
+#desk-inbox > div { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; margin:0 -4px; padding:0 4px; scrollbar-width:thin; }
