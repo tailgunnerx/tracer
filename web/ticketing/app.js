@@ -785,6 +785,7 @@ function getFilteredTickets() {
 }
 
 function renderQueue() {
+  workloadRefresh?.();
   const filtered = getFilteredTickets();
   const sortHead = $('queue-sort-matter');
   if (sortHead) sortHead.setAttribute('aria-sort', state.queueSort === 'asc' ? 'ascending' : state.queueSort === 'desc' ? 'descending' : 'none');
@@ -805,8 +806,8 @@ function renderQueue() {
             <div class="queue-matter">${matterNameOf(t.matter_code) ? `<strong>${escapeHtml(matterNameOf(t.matter_code))}</strong> · ` : ''}#${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
           </td>
           <td>${t.category}</td>
-          <td>${priorityBadge(t.priority)}</td>
           <td>${labelBadge(t.tag)}</td>
+          <td>${priorityBadge(t.priority)}</td>
           <td>${assignment(t)}</td>
           <td>
             <div class="queue-phase">${escapeHtml(st.stageLabel)}</div>
@@ -895,11 +896,13 @@ function renderOpenTicketTabs(activeTicketId = null) {
   host.innerHTML = openTicketTabs
     .map((tid) => {
       const t = (state.tickets || []).find((x) => x.ticket_id === tid);
-      const label = escapeHtml('#' + formatJobId(tid) + (t?.title ? ' · ' + t.title : ''));
+      // The tab itself is just the job number so many open jobs stay compact; hovering shows the details.
+      const short = escapeHtml('#' + formatJobId(tid));
+      const details = escapeHtml(['#' + formatJobId(tid), t?.title, t && matterNameOf(t.matter_code), t && displayStatus(t.status)].filter(Boolean).join(' · '));
       const isAct = activeTicketId === tid;
       return `
-        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${escapeHtml(tid)}" title="${label}">
-          <button type="button" class="chrome-tab-label" aria-controls="issue-shell" ${isAct ? 'aria-current="page"' : ''}>${label}</button>
+        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${escapeHtml(tid)}" title="${details}">
+          <button type="button" class="chrome-tab-label" aria-label="${details}" aria-controls="issue-shell" ${isAct ? 'aria-current="page"' : ''}>${short}</button>
           <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close job #${escapeHtml(formatJobId(tid))}">&times;</button>
         </div>`;
     })
@@ -3735,6 +3738,89 @@ $('queue-refresh').onclick = async () => {
   catch (err) { button.title = err.message || 'Refresh failed'; }
   finally { setTimeout(() => button.classList.remove('is-busy'), 400); }
 };
+
+// Team workload: who has how many open jobs, so a manager can see who is overloaded and who is
+// free, then right-click a job in the list to reassign it. It stays open beside the list and
+// follows live changes.
+var workloadRefresh = null;
+const workloadPanel = (() => {
+  const panel = document.createElement('aside');
+  panel.id = 'workload-panel';
+  panel.hidden = true;
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Team workload');
+  document.body.append(panel);
+  const button = $('queue-workload');
+  const sameDay = (a, b) => a.toDateString() === b.toDateString();
+  function stats() {
+    const now = new Date();
+    const open = state.tickets.filter(t => t.status !== 'Closed');
+    const overdue = t => dueCountdown(t.due_date)?.tone === 'overdue';
+    const people = pickerPeople('desk').map(u => {
+      const mine = open.filter(t => t.assignee_email === u.email);
+      return { u, open: mine.length, overdue: mine.filter(overdue).length, hold: mine.filter(t => t.status === 'On Hold').length };
+    }).sort((a, b) => b.open - a.open || (a.u.display_name || a.u.email).localeCompare(b.u.display_name || b.u.email));
+    return {
+      people, open: open.length, overdue: open.filter(overdue).length,
+      unassigned: open.filter(t => !t.assignee_email).length,
+      dueToday: open.filter(t => { const d = dueMoment(t.due_date)?.at; return d && sameDay(d, now); }).length,
+      newToday: state.tickets.filter(t => t.created_at && sameDay(new Date(t.created_at), now)).length,
+      doneToday: state.tickets.filter(t => t.status === 'Closed' && t.updated_at && sameDay(new Date(t.updated_at), now)).length,
+    };
+  }
+  function render() {
+    const s = stats();
+    const assigned = s.people.reduce((n, p) => n + p.open, 0);
+    const avg = s.people.length ? assigned / s.people.length : 0;
+    const heavyAt = Math.max(4, Math.ceil(avg * 1.5));
+    const max = Math.max(1, s.unassigned, ...s.people.map(p => p.open));
+    const active = ($('filter-assignee')?.value || '').trim().toLowerCase();
+    const tile = (n, label, tone = '') => `<div class="wl-tile ${tone}"><strong>${n}</strong><span>${label}</span></div>`;
+    const rows = s.people.map(p => {
+      const name = p.u.display_name || p.u.email;
+      const level = p.open === 0 ? 'free' : p.open >= heavyAt ? 'heavy' : 'ok';
+      const note = level === 'heavy' ? 'Heavy' : level === 'free' ? 'Free' : '';
+      return `<button type="button" class="wl-row is-${level}" data-wl-person="${escapeHtml(name)}" aria-pressed="${active && name.toLowerCase() === active ? 'true' : 'false'}">
+        <span class="avatar-dot">${initialsOfName(name)}</span>
+        <span class="wl-who"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(p.u.role || '')}${p.overdue ? `${p.u.role ? ' · ' : ''}${p.overdue} overdue` : ''}${p.hold ? `${p.u.role || p.overdue ? ' · ' : ''}${p.hold} on hold` : ''}</small></span>
+        <span class="wl-bar" aria-hidden="true"><i style="width:${Math.round(p.open / max * 100)}%"></i></span>
+        <span class="wl-count">${p.open}${note ? `<em>${note}</em>` : ''}</span>
+      </button>`;
+    }).join('');
+    panel.innerHTML = `<header><h2>Team workload</h2><button type="button" class="x-close" id="wl-close" aria-label="Close workload" title="Close">&times;</button></header>
+      <div class="wl-tiles">
+        ${tile(s.open, 'Open jobs')}${tile(s.unassigned, 'Unassigned', s.unassigned ? 'is-warn' : '')}${tile(s.overdue, 'Overdue', s.overdue ? 'is-bad' : '')}
+        ${tile(s.dueToday, 'Due today')}${tile(s.newToday, 'New today')}${tile(s.doneToday, 'Completed today')}
+      </div>
+      <p class="wl-hint">Open jobs per person. Choose a name to show their jobs, then right-click a job and use Assign to move it. "Heavy" means ${heavyAt} or more, well above the team average of ${avg.toFixed(1)}.</p>
+      <button type="button" class="wl-row wl-unassigned ${s.unassigned ? 'is-heavy' : 'is-free'}" data-wl-unassigned>
+        <span class="avatar-dot">?</span><span class="wl-who"><strong>Unassigned</strong><small>Waiting for someone to take them</small></span>
+        <span class="wl-bar" aria-hidden="true"><i style="width:${Math.round(s.unassigned / max * 100)}%"></i></span><span class="wl-count">${s.unassigned}</span>
+      </button>
+      <div class="wl-list">${rows || '<p class="wl-hint">No staff with Desk access yet.</p>'}</div>
+      ${active ? '<button type="button" class="btn-secondary btn-sm wl-clear" data-wl-clear>Show everyone\'s jobs</button>' : ''}`;
+  }
+  function open() { panel.hidden = false; button.setAttribute('aria-expanded', 'true'); render(); panel.querySelector('#wl-close')?.focus(); }
+  function close() { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); button.focus(); }
+  function show(filterFn) {
+    document.querySelector('[data-qview="active"]')?.click();
+    filterFn();
+    renderQueue();
+  }
+  panel.addEventListener('click', e => {
+    if (e.target.closest('#wl-close')) return close();
+    const person = e.target.closest('[data-wl-person]');
+    const set = value => { const f = $('filter-assignee'); f.value = value; f.dispatchEvent(new Event('input', { bubbles: true })); };
+    if (person) { const same = $('filter-assignee').value.trim().toLowerCase() === person.dataset.wlPerson.toLowerCase(); show(() => set(same ? '' : person.dataset.wlPerson)); render(); }
+    else if (e.target.closest('[data-wl-unassigned]')) { set(''); document.querySelector('[data-qview="unassigned"]')?.click(); render(); }
+    else if (e.target.closest('[data-wl-clear]')) { set(''); document.querySelector('[data-qview="all"]')?.click(); render(); }
+  });
+  panel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  button.onclick = () => (panel.hidden ? open() : close());
+  $('filter-assignee')?.addEventListener('input', () => { if (!panel.hidden) render(); });
+  workloadRefresh = () => { if (!panel.hidden) render(); };
+  return { open, close, panel };
+})();
 
 // Searchable people picker for every assignee box ([data-person-picker]): type part of a
 // name, email or role and pick from the list. Works with long staff lists and the keyboard.

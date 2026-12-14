@@ -324,9 +324,16 @@ const { chromium } = require('playwright-core');
         const host = document.querySelector('#open-ticket-tabs');
         const box = host.getBoundingClientRect();
         const active = host.querySelector('.active').getBoundingClientRect();
-        return host.scrollWidth > host.clientWidth && active.left >= box.left - 1 && active.right <= box.right + 1;
+        return active.left >= box.left - 1 && active.right <= box.right + 1;
       });
-      if (!mobile) {
+      // Open jobs show only their number, so a dozen of them fit on a desktop screen without scrolling;
+      // details appear on hover. Phones still scroll.
+      const overflows = await strip.evaluate(el => el.scrollWidth > el.clientWidth);
+      const labels = await strip.locator('.chrome-ticket-tab .chrome-tab-label').allTextContents();
+      assert.ok(labels.every(text => !text.includes(' · ')), 'tabs show the job number only');
+      assert.ok(await strip.locator('.chrome-ticket-tab[title]').count() === await strip.locator('.chrome-ticket-tab').count(), 'every tab carries its details for hover');
+      if (!mobile) assert.equal(overflows, false, 'a dozen open jobs fit without a scroll bar');
+      if (!mobile && overflows) {
         await strip.hover();
         const offset = await strip.evaluate(el => el.scrollLeft);
         await page.mouse.wheel(0, 140);

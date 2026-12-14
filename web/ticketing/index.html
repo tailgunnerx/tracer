@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-menu-3" />
+  <link rel="stylesheet" href="/styles.css?v=desk-load-5" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -507,6 +507,7 @@
               <p class="muted">Open a request to review Intake, Ingest and QC.</p>
             </div>
             <div class="queue-actions">
+              <button type="button" id="queue-workload" class="btn-secondary queue-workload" aria-expanded="false" aria-controls="workload-panel" title="See who has how many open jobs"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Workload</span></button>
               <button type="button" id="queue-refresh" class="btn-secondary queue-refresh" title="Refresh the job list" aria-label="Refresh the job list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span>Refresh</span></button>
               <button id="open-new-ticket" class="btn-primary">+ New Job</button>
             </div>
@@ -567,8 +568,8 @@
                   <th>Job ID</th>
                   <th id="queue-sort-matter" class="sortable" tabindex="0" title="Click to sort by matter name" aria-sort="none">Summary &amp; Matter</th>
                   <th>Category</th>
-                  <th>Priority</th>
                   <th>Tag</th>
+                  <th>Priority</th>
                   <th>Assignee</th>
                   <th>Workflow Progress</th>
                   <th>Due Date</th>
@@ -1782,7 +1783,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-menu-3"></script>
-  <script src="/app.js?v=desk-menu-3"></script>
+  <script src="/sounds.js?v=desk-load-5"></script>
+  <script src="/app.js?v=desk-load-5"></script>
 </body>
 </html>

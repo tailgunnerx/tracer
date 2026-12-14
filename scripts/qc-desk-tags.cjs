@@ -31,8 +31,8 @@ const { chromium } = require('playwright-core');
     });
     // The Tag column sits beside Priority and shows each job's tag or a dash.
     const heads = await page.locator('.queue-table thead th').allTextContents();
-    assert.equal(heads.indexOf('Tag'), heads.indexOf('Priority') + 1);
-    const cells = await page.locator('#queue-tbody tr').evaluateAll(rows => rows.map(r => r.children[4].textContent.trim()));
+    assert.equal(heads.indexOf('Tag'), heads.indexOf('Priority') - 1, 'Tag sits just left of Priority');
+    const cells = await page.locator('#queue-tbody tr').evaluateAll(rows => rows.map(r => r.children[3].textContent.trim()));
     assert.deepEqual(cells.sort(), ['-', 'Partner review', 'Waiting on client']);
     // The filter keeps one tag, or only untagged jobs.
     const shown = async value => {
@@ -71,8 +71,31 @@ const { chromium } = require('playwright-core');
     assert.match(await page.locator('[data-wtab="requests"]').getAttribute('aria-label'), /2 new/);
     await page.evaluate(() => switchTab('requests'));
     assert.deepEqual(await badge(), []);
+    // Workload panel: who has how many open jobs, flagged heavy or free, and choosing a name filters the list.
+    await page.evaluate(() => {
+      const extra = Array.from({ length: 5 }, (_, i) => ({ ticket_id: 'TKT-20' + i, matter_code: '101', title: 'Extra ' + i, status: 'In Progress', priority: 'Standard', tag: '', assignee_email: 'staff1@example.test', category: 'Ingestion', due_date: '' }));
+      state.tickets = [...state.tickets, ...extra];
+      switchTab('requests');
+      renderQueue();
+    });
+    await page.locator('#queue-workload').click();
+    const panel = page.locator('#workload-panel');
+    await panel.waitFor();
+    assert.equal(await page.locator('#queue-workload').getAttribute('aria-expanded'), 'true');
+    assert.match(await panel.locator('.wl-tile').first().textContent(), /8[\s\S]*Open jobs/);
+    assert.equal(await panel.locator('.wl-list .wl-row').count(), 10);
+    assert.match(await panel.locator('.wl-row.is-heavy [data-x], .wl-list .wl-row.is-heavy').first().textContent(), /Staff 1[\s\S]*5\s*Heavy/);
+    assert.equal(await panel.locator('.wl-list .wl-row.is-free').count(), 9);
+    assert.match(await panel.locator('[data-wl-unassigned]').textContent(), /Unassigned[\s\S]*3/);
+    await panel.locator('[data-wl-person="Staff 1"]').click();
+    assert.equal(await page.inputValue('#filter-assignee'), 'Staff 1');
+    assert.equal(await page.locator('#queue-tbody tr[data-open-tkt]').count(), 5);
+    await panel.locator('[data-wl-clear]').click();
+    assert.equal(await page.inputValue('#filter-assignee'), '');
+    await panel.locator('#wl-close').click();
+    assert.equal(await panel.isHidden(), true);
     assert.deepEqual(errors, []);
-    console.log('PASS tags column, filter, right-click and new-jobs count');
+    console.log('PASS tags column, filter, right-click, new-jobs count and workload panel');
   } finally {
     await browser.close();
   }
