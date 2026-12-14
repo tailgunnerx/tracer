@@ -1980,9 +1980,10 @@ function getOpsFilteredContext() {
 
   const inWindow = (ts) => {
     if (!startMs && endMs === Infinity) return true;
-    if (!ts) return true;
+    // With a time window chosen, a record with no usable date cannot be placed in it.
+    if (!ts) return false;
     const ms = Date.parse(ts);
-    return Number.isNaN(ms) ? true : (ms >= startMs && ms <= endMs);
+    return Number.isNaN(ms) ? false : (ms >= startMs && ms <= endMs);
   };
 
   const tickets = (state.tickets || []).filter((t) => {
@@ -2417,7 +2418,7 @@ function renderOperationsReport() {
             <td><code>${formatUtc(a.created_at)}</code></td>
             <td><strong>${escapeHtml(a.actor_name)}</strong></td>
             <td><span class="badge badge-open">${escapeHtml(a.action_type)}</span></td>
-            <td>${escapeHtml(a.ticket_id || (a.matter_code ? '#' + a.matter_code : '—'))}</td>
+            <td>${escapeHtml(a.ticket_id || (a.matter_code ? '#' + a.matter_code : '-'))}</td>
             <td>${escapeHtml(a.summary)}</td>
           </tr>`
         )
@@ -2478,7 +2479,7 @@ function wireOpsDrillHandlers(ctx) {
             [Number(m.pages_scanned || 0).toLocaleString(), 'Pages Scanned'],
           ],
           headers: ['Job ID', 'Category', 'Priority', 'Status', 'Assignee', 'Title'],
-          rowsHtml: mTickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.assignee_email || 'Unassigned')}</td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+          rowsHtml: mTickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>${escapeHtml(t.category || '-')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.assignee_email || 'Unassigned')}</td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
           filterBtn: { label: `Filter report to #${m.matter_code}`, onClick: () => { opsBuilderState.matter = String(m.matter_code); } },
         });
       } else if (kind === 'emp') {
@@ -2496,7 +2497,7 @@ function wireOpsDrillHandlers(ctx) {
             [String(e.tickets_closed || 0), 'Jobs Closed'],
           ],
           headers: ['Job ID', 'Matter', 'Category', 'Priority', 'Status', 'Title'],
-          rowsHtml: eTickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+          rowsHtml: eTickets.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '-')}</td><td>${escapeHtml(t.category || '-')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
           filterBtn: { label: `Filter report to ${e.actor_name}`, onClick: () => { opsBuilderState.employee = e.actor_email; } },
         });
       } else if (kind === 'pulse') {
@@ -2510,7 +2511,7 @@ function wireOpsDrillHandlers(ctx) {
           title: `${label} (${subset.length})`,
           subtitle: `Drill-down from Operational Activity Pulse · ${$('ops-filter-summary')?.textContent || ''}`,
           headers: ['Job ID', 'Matter', 'Category', 'Priority', 'Status', 'Assignee', 'Title'],
-          rowsHtml: subset.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '—')}</td><td>${escapeHtml(t.category || '—')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.assignee_email || 'Unassigned')}</td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
+          rowsHtml: subset.map((t) => `<tr><td><strong>${formatJobId(t.ticket_id)}</strong></td><td>#${escapeHtml(t.matter_code || '-')}</td><td>${escapeHtml(t.category || '-')}</td><td>${escapeHtml(t.priority || 'Standard')}</td><td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td><td>${escapeHtml(t.assignee_email || 'Unassigned')}</td><td>${escapeHtml(t.title)}</td></tr>`).join(''),
         });
       } else if (kind === 'audit') {
         const a = ctx.activity[Number(key)];
@@ -2519,10 +2520,10 @@ function wireOpsDrillHandlers(ctx) {
           title: `${a.action_type} · ${a.ticket_id || (a.matter_code ? '#' + a.matter_code : 'System Event')}`,
           subtitle: `Recorded ${formatUtc(a.created_at)} by ${a.actor_name}`,
           stats: [
-            [a.actor_name || '—', 'Actor'],
-            [a.action_type || '—', 'Event Type'],
-            [a.ticket_id || '—', 'Ticket Ref'],
-            [a.matter_code ? '#' + a.matter_code : '—', 'Matter Ref'],
+            [a.actor_name || '-', 'Actor'],
+            [a.action_type || '-', 'Event Type'],
+            [a.ticket_id || '-', 'Ticket Ref'],
+            [a.matter_code ? '#' + a.matter_code : '-', 'Matter Ref'],
           ],
           headers: ['Event Summary'],
           rowsHtml: `<tr><td>${escapeHtml(a.summary || 'No additional detail recorded.')}</td></tr>`,
@@ -3900,7 +3901,7 @@ function buildOpsPdfMarkup() {
   const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
   const rev = Number(ctx.kpis.totalRev || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-  const reportTitle = opsBuilderState.title.trim() || 'Tracer Legal Operations — Project Manager Brief';
+  const reportTitle = opsBuilderState.title.trim() || 'Tracer Legal Operations - Project Manager Brief';
   const audienceLine = opsBuilderState.audience.trim() ? ` · Prepared for ${escapeHtml(opsBuilderState.audience.trim())}` : '';
   const scopeText = $('ops-filter-summary')?.textContent || 'All Matters';
   const incProfit = $('ops-pdf-inc-profit') ? $('ops-pdf-inc-profit').checked : !!opsBuilderState.sections.profit;
@@ -3935,7 +3936,7 @@ function buildOpsPdfMarkup() {
     </tbody></table>` : ''}
     ${incJobs ? `<h2 style="font-size:13.5px;margin:16px 0 6px;color:#0f172a;">Filtered Job Queue (${tickets.length})</h2>
     <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Job ID</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Matter</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Priority</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Status</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Category</th><th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">Title</th></tr></thead><tbody>
-      ${tickets.map((t) => `<tr><td style="border:1px solid #cbd5e1;padding:6px 8px;"><strong>${formatJobId(t.ticket_id)}</strong></td><td style="border:1px solid #cbd5e1;padding:6px 8px;">#${escapeHtml(t.matter_code || '—')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.priority || 'Standard')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.status)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.category || '—')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.title)}</td></tr>`).join('')}
+      ${tickets.map((t) => `<tr><td style="border:1px solid #cbd5e1;padding:6px 8px;"><strong>${formatJobId(t.ticket_id)}</strong></td><td style="border:1px solid #cbd5e1;padding:6px 8px;">#${escapeHtml(t.matter_code || '-')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.priority || 'Standard')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.status)}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.category || '-')}</td><td style="border:1px solid #cbd5e1;padding:6px 8px;">${escapeHtml(t.title)}</td></tr>`).join('')}
     </tbody></table>` : ''}
   `;
   return { reportTitle, today, bodyHtml };
@@ -3984,7 +3985,7 @@ $('ops-pdf-print-btn')?.addEventListener('click', () => {
   const orient = opsBuilderState.pdfOrient === 'landscape' ? 'landscape' : 'portrait';
   const win = window.open('', 'tracer_pm_pdf_report', orient === 'landscape' ? 'width=1120,height=780' : 'width=900,height=920');
   if (!win) return;
-  win.document.write(`<!doctype html><html><head><title>${escapeHtml(reportTitle)} — ${today}</title><style>@page{size:letter ${orient};margin:0.5in;}body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:24px;background:#fff;}@media print{body{margin:0;}}</style></head><body>${bodyHtml}<script>setTimeout(()=>window.print(),250);</script></body></html>`);
+  win.document.write(`<!doctype html><html><head><title>${escapeHtml(reportTitle)} - ${today}</title><style>@page{size:letter ${orient};margin:0.5in;}body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:24px;background:#fff;}@media print{body{margin:0;}}</style></head><body>${bodyHtml}<script>setTimeout(()=>window.print(),250);</script></body></html>`);
   win.document.close();
 });
 
@@ -4757,9 +4758,17 @@ function weeklyRecordCounts() {
 function renderOpsWeeklyChanges(ctx) {
   const el = $('ops-weekly-changes');
   if (!el) return;
-  const tickets = ctx?.tickets || state.tickets || [];
-  const matters = ctx?.matters || state.matters || [];
-  const closedMatters = (state.matters || []).filter((m) => String(m.status || '').toLowerCase() === 'closed' || m.archived).length;
+  // Opened from the sidebar without a report context, so use the chosen time window the same way the report does.
+  const tickets = ctx?.tickets || getOpsFilteredContext().tickets || [];
+  // Matters are counted by when they were created, inside the chosen time window.
+  const { startMs, endMs } = getOpsDateBounds();
+  const inWin = (r) => {
+    if (!startMs && endMs === Infinity) return true;
+    const ms = Date.parse(r.created_at);
+    return !Number.isNaN(ms) && ms >= startMs && ms <= endMs;
+  };
+  const matters = ctx?.matters || (state.matters || []).filter(inWin);
+  const closedMatters = (state.matters || []).filter((m) => inWin(m) && (String(m.status || '').toLowerCase() === 'closed' || m.archived)).length;
   const openCnt = tickets.filter((t) => t.status !== 'Closed').length;
   const closedCnt = tickets.filter((t) => t.status === 'Closed').length;
   const ingestCnt = tickets.filter((t) => /ingest/i.test(t.category || '')).length;
