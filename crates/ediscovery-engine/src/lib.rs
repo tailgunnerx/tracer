@@ -3779,7 +3779,7 @@ impl VaultEngine {
             .ok_or_else(|| anyhow!("production set not found after insert"))?)
     }
 
-    /// @disco1: Converts documents in a production set into 300 DPI TIFF/PDF images and slipsheets un-imageable files per @lawyer rules.
+    /// Converts documents in a production set into 300 DPI TIFF/PDF images and slipsheets un-imageable files per counsel's rules.
     pub fn image_and_slipsheet_production(
         &self,
         prod_id: &str,
@@ -3838,7 +3838,7 @@ impl VaultEngine {
             .ok_or_else(|| anyhow!("production set not found"))
     }
 
-    /// @john / @lawyer: Records Pre-Production Counsel QC approval before @john runs production.
+    /// Records Pre-Production Counsel QC approval before production runs.
     pub fn approve_production_counsel_qc(
         &self,
         prod_id: &str,
@@ -3862,7 +3862,7 @@ impl VaultEngine {
             .ok_or_else(|| anyhow!("production set not found"))
     }
 
-    /// @john: Executes final production run (requires Imaging/Slipsheeting + Counsel Pre-QC approval) & returns Zero-PII receipt.
+    /// Executes the final production run (requires Imaging/Slipsheeting + Counsel Pre-QC approval) & returns Zero-PII receipt.
     pub fn execute_production_run(
         &self,
         prod_id: &str,
@@ -3878,12 +3878,12 @@ impl VaultEngine {
             )?;
         if status == "TAGGED_FOR_PRODUCTION" {
             return Err(anyhow!(
-                "Run Imaging & Slipsheeting (@disco1) before executing final production."
+                "Run Imaging & Slipsheeting before executing final production."
             ));
         }
         if counsel_qc != "Approved by Counsel" {
             return Err(anyhow!(
-                "Pre-Production Counsel QC (@lawyer) must be approved before @john can run production."
+                "Pre-Production Counsel QC must be approved before production can run."
             ));
         }
         let now = Utc::now();
