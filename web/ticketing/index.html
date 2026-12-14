@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-notes-1" />
+  <link rel="stylesheet" href="/styles.css?v=desk-notes-11" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -214,7 +214,7 @@
       </label>
       <button id="desk-bell" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="desk-inbox">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4V2.5h3V4"/><path d="M9 4.5h6l2.5 2.8v6.2l2.5 2.7v1.3H4v-1.3l2.5-2.7V7.3L9 4.5Z"/><path d="M9.5 17.5l1 2.5h3l1-2.5"/><path d="M10.5 8.5h3"/></svg><span hidden></span></button>
-      <aside id="desk-inbox" hidden><header><strong>Notifications</strong><button type="button" class="btn-secondary btn-sm">Mark all read</button></header><div></div></aside>
+      <aside id="desk-inbox" hidden><header><strong>Notifications</strong><button type="button" class="note-markall"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 13 4 4L15 7"/><path d="m11 16 1 1L22 7"/></svg>Mark all read</button></header><div></div></aside>
       <div class="home-user-bar">
         <div style="text-align:right;line-height:1.25;">
           <div id="user-name" class="user-name"></div>
@@ -1361,17 +1361,39 @@
         <h2 id="settings-title">Settings</h2>
         <button type="button" id="settings-close" class="x-close" aria-label="Close settings">&times;</button>
       </div>
-      <section class="settings-section">
-        <h3>Notifications</h3>
-        <div class="settings-row">
-          <div>
-            <div class="settings-label" id="set-sound-label">Notification sounds</div>
-            <div class="settings-hint">Play a soft chime when a new notification arrives. Saved in this browser.</div>
-            <button type="button" class="btn-secondary btn-sm" id="set-sound-test">Play test sound</button>
-          </div>
-          <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label" data-sound-switch><span></span></button>
+      <div class="settings-layout">
+        <nav class="settings-nav" aria-label="Settings menu">
+          <button type="button" class="settings-nav-item active" aria-current="page">Sounds</button>
+        </nav>
+        <div class="settings-page" id="settings-sounds">
+          <section class="settings-section">
+            <h3>Notification sounds</h3>
+            <div class="settings-row">
+              <div>
+                <div class="settings-label" id="set-sound-label">Play a sound for new notifications</div>
+                <div class="settings-hint">Turn all notification sounds on or off. Saved in this browser.</div>
+                <button type="button" class="btn-secondary btn-sm" id="set-sound-test">Play test sound</button>
+              </div>
+              <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label" data-sound-switch><span></span></button>
+            </div>
+            <div class="settings-row sound-volume">
+              <label class="settings-label" for="set-volume">Volume</label>
+              <input id="set-volume" type="range" min="0" max="100" step="1" value="50" aria-describedby="set-volume-value" />
+              <output id="set-volume-value" class="sound-volume-value">50%</output>
+            </div>
+          </section>
+          <section class="settings-section">
+            <h3>Default sound</h3>
+            <div class="settings-hint">Used for every kind of notification unless you pick a different one below. Press the arrow to listen, click a name to pick it.</div>
+            <div id="set-sound-list" class="sound-list" role="radiogroup" aria-label="Default notification sound"></div>
+          </section>
+          <section class="settings-section">
+            <h3>Sound for each kind</h3>
+            <div class="settings-hint">Give a kind of notification its own sound, or turn its sound off.</div>
+            <div id="set-kind-sounds" class="kind-sounds"></div>
+          </section>
         </div>
-      </section>
+      </div>
     </div>
   </div>
 
@@ -1392,6 +1414,7 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-notes-1"></script>
+  <script src="/sounds.js?v=desk-notes-11"></script>
+  <script src="/app.js?v=desk-notes-11"></script>
 </body>
 </html>

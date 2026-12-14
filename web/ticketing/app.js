@@ -2316,8 +2316,73 @@ function renderTagEditor(status = '') {
   };
 }
 
+// The list of sounds in Settings: the play button previews one, clicking a name picks it.
+function renderSoundPicker() {
+  const box = $('set-sound-list'), picked = deskAlerts.chosenId();
+  box.innerHTML = DeskSounds.groups.map((g) => `
+    <div class="sound-group">
+      <div class="sound-group-name">${escapeHtml(g.name)}</div>
+      <div class="sound-grid">${g.sounds.map((snd) => `
+        <div class="sound-item${snd.id === picked ? ' picked' : ''}" data-sound="${snd.id}">
+          <button type="button" class="sound-play" aria-label="Preview ${escapeHtml(snd.name)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+          <button type="button" class="sound-pick" role="radio" aria-checked="${snd.id === picked}">${escapeHtml(snd.name)}</button>
+        </div>`).join('')}
+      </div>
+    </div>`).join('');
+  box.querySelectorAll('.sound-item').forEach((row) => {
+    row.querySelector('.sound-play').onclick = () => deskAlerts.preview(row.dataset.sound);
+    row.querySelector('.sound-pick').onclick = () => {
+      deskAlerts.choose(row.dataset.sound);
+      deskAlerts.preview(row.dataset.sound);
+      renderSoundPicker();
+      renderKindSounds();
+    };
+  });
+}
+
+// One row for each kind of notification: its own sound, the default, or none.
+const SOUND_KINDS = [
+  ['assignment', 'Assigned to you'], ['reassigned', 'Reassigned to you'], ['unassigned', 'Unassigned from you'],
+  ['update', 'Job updated'], ['comment', 'New comment'], ['reply', 'New reply'],
+];
+function renderKindSounds() {
+  const box = $('set-kind-sounds');
+  const options = (current) => `
+    <option value="default"${current === 'default' ? ' selected' : ''}>Default (${escapeHtml(deskAlerts.chosenName())})</option>
+    <option value="off"${current === 'off' ? ' selected' : ''}>No sound</option>
+    ${DeskSounds.groups.map((g) => `<optgroup label="${escapeHtml(g.name)}">${g.sounds.map((snd) =>
+      `<option value="${snd.id}"${current === snd.id ? ' selected' : ''}>${escapeHtml(snd.name)}</option>`).join('')}</optgroup>`).join('')}`;
+  box.innerHTML = SOUND_KINDS.map(([kind, label]) => `
+    <div class="kind-row" data-kind="${kind}">
+      <i class="kind-ico note-${kind}">${NOTE_KINDS[kind].icon}</i>
+      <label class="kind-name" for="kind-${kind}">${escapeHtml(label)}</label>
+      <select id="kind-${kind}" class="kind-select">${options(deskAlerts.kindSetting(kind))}</select>
+      <button type="button" class="sound-play" aria-label="Preview the sound for ${escapeHtml(label)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+    </div>`).join('');
+  box.querySelectorAll('.kind-row').forEach((row) => {
+    const kind = row.dataset.kind, select = row.querySelector('select'), play = row.querySelector('.sound-play');
+    const sync = () => { play.disabled = select.value === 'off'; };
+    sync();
+    select.onchange = () => {
+      deskAlerts.setKind(kind, select.value);
+      sync();
+      const id = deskAlerts.soundIdFor(kind);
+      if (id) deskAlerts.preview(id);
+    };
+    play.onclick = () => { const id = deskAlerts.soundIdFor(kind); if (id) deskAlerts.preview(id); };
+  });
+}
+
 function openSettings() {
   deskAlerts.bind($('set-sound'));
+  renderSoundPicker();
+  renderKindSounds();
+  const vol = $('set-volume'), shown = $('set-volume-value');
+  vol.value = deskAlerts.volume();
+  shown.textContent = vol.value + '%';
+  vol.oninput = () => { shown.textContent = vol.value + '%'; deskAlerts.setVolume(vol.value); };
+  // Let go of the slider and the chosen sound plays once at the new level.
+  vol.onchange = () => deskAlerts.preview(deskAlerts.chosenId());
   $('set-sound-test').onclick = () => deskAlerts.test();
   $('settings-modal').classList.remove('hidden');
   $('settings-close').focus();
@@ -4727,14 +4792,25 @@ const deskFiles = (() => {
 // Each kind of notification gets its own icon and colour in the bell's list.
 const noteSvg=d=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const NOTE_KINDS={
-  assignment:{label:'Assigned to you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M19 15v6M16 18h6"/>')},
-  reassigned:{label:'Reassigned to you',icon:noteSvg('<path d="M4 8h13l-3-3M20 16H7l3 3"/>')},
-  unassigned:{label:'Unassigned from you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M16 18h6"/>')},
-  update:{label:'Job updated',icon:noteSvg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')},
-  comment:{label:'commented',icon:noteSvg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>')},
-  reply:{label:'replied',icon:noteSvg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/>')},
+  assignment:{verb:'assigned you',label:'Assigned to you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M19 15v6M16 18h6"/>')},
+  reassigned:{verb:'reassigned you',label:'Reassigned to you',icon:noteSvg('<path d="M4 8h13l-3-3M20 16H7l3 3"/>')},
+  unassigned:{verb:'unassigned you',label:'Unassigned from you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M16 18h6"/>')},
+  update:{verb:'updated',label:'Job updated',icon:noteSvg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')},
+  comment:{verb:'commented',label:'commented',icon:noteSvg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>')},
+  reply:{verb:'replied',label:'replied',icon:noteSvg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/>')},
 };
 
+const noteInitials=name=>name.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
+// "now", "2m", "3h", "4d", then a short date, like a chat app.
+function noteAgo(iso){
+  const t=Date.parse(iso); if(Number.isNaN(t)) return '';
+  const m=Math.max(0,Math.round((Date.now()-t)/60000));
+  if(m<1) return 'now';
+  if(m<60) return m+'m';
+  if(m<1440) return Math.floor(m/60)+'h';
+  if(m<10080) return Math.floor(m/1440)+'d';
+  return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+}
 // Long polling keeps the notification list and open discussion in sync without rebuilding forms.
 const deskAlerts=(()=>{
   const bell=$('desk-bell'), inbox=$('desk-inbox'), badge=bell.querySelector('span');
@@ -4752,21 +4828,38 @@ const deskAlerts=(()=>{
   }
   document.addEventListener('pointerdown',unlock);
   document.addEventListener('keydown',unlock);
-  // A soft two-note chime (E6 then A6), loud enough to notice over other sounds.
-  function chime(){
+  // Which sound this person picked in Settings (saved in this browser).
+  const soundKey=()=> 'desk.sound.'+state.user?.email;
+  const chosen=()=>DeskSounds.find(localStorage.getItem(soundKey()))||DeskSounds.find(DeskSounds.DEFAULT);
+  // Volume is a 0 to 100 slider in Settings, saved in this browser. 50 is how each sound was designed.
+  const volKey=()=> 'desk.volume.'+state.user?.email;
+  const volume=()=>{const v=parseFloat(localStorage.getItem(volKey()));return Number.isFinite(v)?Math.min(100,Math.max(0,v)):50;};
+  const setVolume=v=>localStorage.setItem(volKey(),String(Math.round(Math.min(100,Math.max(0,v)))));
+  // Each kind of notification can use the default sound, its own sound, or none ('off').
+  const mapKey=()=> 'desk.soundmap.'+state.user?.email;
+  const kindMap=()=>{try{return JSON.parse(localStorage.getItem(mapKey())||'{}')||{};}catch{return {};}};
+  const kindSetting=kind=>{const v=kindMap()[kind];return v==='off'||DeskSounds.find(v)?v:'default';};
+  const setKind=(kind,v)=>{const m=kindMap();if(v==='default')delete m[kind];else m[kind]=v;localStorage.setItem(mapKey(),JSON.stringify(m));};
+  // The sound id for a kind, or null when its sound is off.
+  const soundIdFor=kind=>{const v=kindSetting(kind);return v==='off'?null:v==='default'?chosen().id:v;};
+  // Plays one sound for a batch of new notifications: the first kind that isn't switched off.
+  function chime(kinds){
     if(muted() || audio?.state!=='running') return;
-    const start=audio.currentTime;
-    [[1318.5,0],[1760,.13]].forEach(([freq,delay])=>{
-      const tone=audio.createOscillator(), gain=audio.createGain(), t=start+delay;
-      tone.type='sine';
-      tone.frequency.value=freq;
-      gain.gain.setValueAtTime(0,t);
-      gain.gain.linearRampToValueAtTime(.16,t+.015);
-      gain.gain.exponentialRampToValueAtTime(.0001,t+.55);
-      tone.connect(gain).connect(audio.destination);
-      tone.start(t);
-      tone.stop(t+.6);
-    });
+    for(const kind of (kinds&&kinds.length?kinds:[undefined])){
+      const id=soundIdFor(kind);
+      if(id){DeskSounds.play(DeskSounds.find(id),audio,volume()/50);return;}
+    }
+  }
+  // Plays one sound from the picker, even when notification sounds are switched off.
+  function preview(id){
+    unlock();
+    const sound=DeskSounds.find(id);
+    if(!audio||!sound) return;
+    const go=()=>DeskSounds.play(sound,audio,volume()/50);
+    if(audio.state==='running') go(); else audio.resume().then(go).catch(()=>{});
+  }
+  function choose(id){
+    if(DeskSounds.find(id)) localStorage.setItem(soundKey(),id);
   }
   // Binds an on/off switch (role="switch") to this user's per-browser sound preference.
   function bind(btn){
@@ -4783,9 +4876,16 @@ const deskAlerts=(()=>{
     inbox.style.maxWidth=(innerWidth-16)+'px';
     const r=bell.getBoundingClientRect(), top=Math.round(r.bottom+8);
     inbox.style.top=top+'px';
-    // Line up with the bell's right edge, but keep the whole panel on screen on narrow layouts.
-    inbox.style.right=Math.max(8,Math.round(Math.min(innerWidth-r.right,innerWidth-inbox.offsetWidth-12)))+'px';
+    // Line the panel's right edge up with the user badge, and let the arrow point at the bell.
+    // On narrow screens the badge is hidden or tiny, so fall back to the page edge.
+    const badgeBox=document.querySelector('.desk-topbar .user-trigger-btn')?.getBoundingClientRect();
+    // A few pixels further in, so the list's scroll bar doesn't stack on the page's scroll bar.
+    const edge=badgeBox&&badgeBox.width?innerWidth-badgeBox.right+6:12;
+    inbox.style.right=Math.max(4,Math.min(edge,innerWidth-inbox.offsetWidth-4))+'px';
     inbox.style.maxHeight=Math.max(160,innerHeight-top-12)+'px';
+    // Point the little arrow at the middle of the bell.
+    const rightPx=parseFloat(inbox.style.right)||0;
+    inbox.style.setProperty('--arrow',Math.min(inbox.offsetWidth-30,Math.max(14,Math.round(innerWidth-(r.left+r.width/2)-rightPx-6)))+'px');
   }
   function toggle(open){
     inbox.hidden=!open;
@@ -4828,10 +4928,17 @@ const deskAlerts=(()=>{
       const b=document.createElement('button');
       b.type='button';
       b.classList.toggle('unread',!row.seen);
-      const look=NOTE_KINDS[row.kind]||NOTE_KINDS.update;
-      const label=row.kind==='comment'||row.kind==='reply'?(row.author||'Someone')+' '+look.label:look.label;
-      b.className='note-item note-'+(NOTE_KINDS[row.kind]?row.kind:'update')+(row.seen?'':' unread');
-      b.innerHTML=`<i class="note-icon" aria-hidden="true">${look.icon}</i><span class="note-text"><strong>${escapeHtml(label)}</strong> · ${escapeHtml(row.title)}${row.body?`<small>${escapeHtml(row.body)}</small>`:''}<small>${escapeHtml(formatUtc(row.created))}</small></span>`;
+      const kind=NOTE_KINDS[row.kind]?row.kind:'update', look=NOTE_KINDS[kind];
+      // Staff names carry a role tag like "Morgan Vance (@pm)"; show just the person's name.
+      const who=(row.author||row.actor||'').replace(/\s*\(.*?\)\s*$/,'').trim();
+      b.className='note-item note-'+kind+(row.seen?'':' unread');
+      // With a name: "Alex Rivera assigned you". Older notifications have no name, so keep the plain wording.
+      const line=who?`<strong>${escapeHtml(who)}</strong> ${escapeHtml(look.verb)}`:`<strong>${escapeHtml(look.label)}</strong>`;
+      const hue=[...who].reduce((n,ch)=>n+ch.charCodeAt(0),0)%6;
+      const face=who?`<span class="note-avatar av${hue}">${escapeHtml(noteInitials(who))}<i class="note-badge">${look.icon}</i></span>`
+                    :`<span class="note-avatar avx">${look.icon}</span>`;
+      const preview=row.body||[row.matter,row.category].filter(Boolean).join(' · ');
+      b.innerHTML=`${face}<span class="note-text"><span class="note-line"><span>${line}</span><span class="note-time">${row.seen?'':'<i class="note-dot"></i>'}${escapeHtml(noteAgo(row.created))}</span></span><span class="note-job">#${escapeHtml(formatJobId(row.ticket))} · ${escapeHtml(row.title)}</span>${preview?`<span class="note-preview">${escapeHtml(preview)}</span>`:''}</span>`;
       b.onclick=()=>visit(row);
       return b;
     }));
@@ -4859,7 +4966,8 @@ const deskAlerts=(()=>{
       try{
         const data=await api('/api/notifications'+(version===undefined?'':'?since='+version));
         if(token!==state.token || !Array.isArray(data.items)) break;
-        if(latest!==undefined && data.items.some(r=>!r.seen&&r.id>latest)) chime();
+        const fresh=latest===undefined?[]:data.items.filter(r=>!r.seen&&r.id>latest);
+        if(fresh.length) chime(fresh.map(r=>r.kind));
         latest=Math.max(latest||0,...data.items.map(r=>r.id));
         paint(data);
         bell.title='Notifications';
@@ -4874,7 +4982,7 @@ const deskAlerts=(()=>{
     }
     if(polling===token) polling=null;
   }
-  return {start,bind,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
+  return {start,bind,preview,choose,volume,setVolume,kindSetting,setKind,soundIdFor,chosenId:()=>chosen().id,chosenName:()=>chosen().name,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
 })();
 
 
