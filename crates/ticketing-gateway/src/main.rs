@@ -553,6 +553,23 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         CREATE TABLE IF NOT EXISTS desk_file_rules (
             space TEXT NOT NULL, email TEXT NOT NULL, permissions TEXT NOT NULL, PRIMARY KEY(space,email)
         );
+        CREATE TABLE IF NOT EXISTS desk_access_groups (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, description TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS desk_access_members (
+            group_id INTEGER NOT NULL REFERENCES desk_access_groups(id) ON DELETE CASCADE, email TEXT NOT NULL,
+            PRIMARY KEY(group_id,email)
+        );
+        CREATE TABLE IF NOT EXISTS desk_access_grants (
+            space TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('everyone','group','user')), subject TEXT NOT NULL,
+            rights TEXT NOT NULL, PRIMARY KEY(space,kind,subject)
+        );
+        CREATE TABLE IF NOT EXISTS desk_access_log (
+            id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, summary TEXT NOT NULL
+        );
+        INSERT OR IGNORE INTO desk_access_grants(space,kind,subject,rights)
+            SELECT space, CASE email WHEN '' THEN 'everyone' ELSE 'user' END, email, permissions FROM desk_file_rules;
+        DELETE FROM desk_file_rules;
         CREATE TABLE IF NOT EXISTS desk_days (
             id INTEGER PRIMARY KEY, email TEXT NOT NULL, work_date TEXT NOT NULL,
             revision INTEGER NOT NULL, submitted INTEGER NOT NULL, snapshot TEXT NOT NULL,
@@ -869,6 +886,9 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/it-tickets/:it_ticket_id", patch(update_it_ticket))
         .route("/api/files", get(files::list).post(files::edit))
         .route("/api/files/access", get(files::rules).put(files::configure))
+        .route("/api/files/access/check", get(files::check))
+        .route("/api/files/groups", post(files::group_create))
+        .route("/api/files/groups/:id", axum::routing::put(files::group_update).delete(files::group_delete))
         .route("/api/files/upload", post(files::upload).layer(axum::extract::DefaultBodyLimit::max(files::LIMIT)))
         .route("/api/files/:id", get(files::read))
         .route("/api/time", get(billing::time::list).post(billing::time::change))

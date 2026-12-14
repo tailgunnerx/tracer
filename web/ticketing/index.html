@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-tpl-2" />
+  <link rel="stylesheet" href="/styles.css?v=desk-access-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -1107,15 +1107,36 @@
         </details>
         <details id="df-settings" class="admin-pane hidden" data-admin-pane="files" open>
           <summary>Files &amp; folder access</summary>
-          <p>Choose defaults or override a location for everyone or one employee. Location rules take priority over general rules. Admins always have full access.</p>
-          <div class="bt-grid"><label>Location<select id="df-space"></select></label><label>Applies to<select id="df-user"></select></label></div>
-          <div class="bt-grid">
-            <label><input type="checkbox" id="df-view-rule"> View &amp; download</label>
-            <label><input type="checkbox" id="df-upload-rule"> Upload &amp; create folders</label>
-            <label><input type="checkbox" id="df-reorganize-rule"> Move files &amp; folders</label>
-            <label><input type="checkbox" id="df-delete-rule"> Delete</label>
+          <p>Decide who can view, upload, move and delete files, for everyone, for a group or for one person. The closest rule to a folder wins, and admins always have full access.</p>
+          <div class="ac-tabs" role="tablist">
+            <button type="button" role="tab" class="ac-tab active" aria-selected="true" data-ac-tab="locations">Locations</button>
+            <button type="button" role="tab" class="ac-tab" aria-selected="false" data-ac-tab="groups">Groups</button>
+            <button type="button" role="tab" class="ac-tab" aria-selected="false" data-ac-tab="check">Check a person</button>
+            <button type="button" role="tab" class="ac-tab" aria-selected="false" data-ac-tab="log">Recent changes</button>
           </div>
-          <div class="bt-actions"><button class="btn-primary" id="df-save">Save access</button><button class="btn-secondary" id="df-reset">Reset to inherited</button><span role="status" id="df-feedback"></span></div>
+          <div class="ac-pane" data-ac-pane="locations">
+            <div class="ac-split">
+              <div class="ac-side"><input type="search" id="df-loc-search" placeholder="Search by matter number or name" aria-label="Search locations"><div id="df-loc-list" class="ac-list"></div></div>
+              <div class="ac-main" id="df-loc-main"></div>
+            </div>
+          </div>
+          <div class="ac-pane" data-ac-pane="groups" hidden>
+            <div class="ac-split">
+              <div class="ac-side">
+                <input type="search" id="df-group-search" placeholder="Search groups" aria-label="Search groups">
+                <div id="df-group-list" class="ac-list"></div>
+                <div class="ac-newgroup"><input id="df-group-new-name" maxlength="60" placeholder="New group name" aria-label="New group name"><button type="button" class="btn-primary btn-sm" id="df-group-new">Create</button></div>
+              </div>
+              <div class="ac-main" id="df-group-main"></div>
+            </div>
+          </div>
+          <div class="ac-pane" data-ac-pane="check" hidden>
+            <div class="ac-add"><input type="search" id="df-check-person" autocomplete="off" placeholder="Find a person by name or email" aria-label="Find a person"><div id="df-check-results" class="ac-results" hidden></div></div>
+            <input type="search" id="df-check-filter" placeholder="Filter locations" aria-label="Filter locations">
+            <div id="df-check-main"></div>
+          </div>
+          <div class="ac-pane" data-ac-pane="log" hidden><div id="df-log-main"></div></div>
+          <p role="status" id="df-feedback"></p>
         </details>
         <details id="billing-settings" class="admin-pane hidden" data-admin-pane="billing" open>
           <summary>Time &amp; billing settings</summary>
@@ -1512,7 +1533,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-tpl-2"></script>
-  <script src="/app.js?v=desk-tpl-2"></script>
+  <script src="/sounds.js?v=desk-access-1"></script>
+  <script src="/app.js?v=desk-access-1"></script>
 </body>
 </html>
