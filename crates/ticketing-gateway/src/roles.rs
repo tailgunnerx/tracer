@@ -1,20 +1,56 @@
-//! Staff roles and the org chart.
+//! Staff roles, what each role can do, and the org chart.
 //!
-//! A role is a job title (Operations Manager, QA Specialist) with a place in the company: who it
-//! reports to. Roles are not permissions. Access is granted separately, in Admin, Files and access.
-//! A few titles are recognised by name elsewhere in Desk (ticket stages, time review, invoicing),
-//! so those can be moved on the chart but never renamed or removed.
+//! A role is a job title (Operations Manager, QA Specialist) with a place in the company (who it
+//! reports to) and a list of abilities: the work Desk lets that title do. Titles are free labels, so
+//! every organisation can set up its own. Administrators can do everything, whatever their title.
+//! Who may see which files is separate again, in Admin, Files and access.
 use super::*;
 use serde_json::json;
 
 const MAX_ROLES: usize = 60;
 
-/// Titles that other parts of Desk match by name. They stay on the chart.
-const SYSTEM: &[&str] = &[
-    "administrator", "project manager", "accounting", "cpu ticket maker", "cpu supervisor",
-    "ediscovery specialist", "ediscovery specialist #1", "ediscovery specialist #2 (qa)",
-    "discovery production lead", "qa specialist", "project coordinator", "operations manager", "lead counsel",
+/// What a role can be allowed to do: (key, label, what it means). The keys of the first five are the
+/// ticket stages and approvals that `WorkflowAccess` checks, so they must not change.
+pub(super) const ABILITIES: &[(&str, &str, &str)] = &[
+    ("cpuboss", "Verify processing tickets", "Sign off the Intake stage of a job"),
+    ("execution", "Run ingest and production", "Do the Ingest stage and prepare productions"),
+    ("qa", "Do QA checks", "Sign off the QC stage of a job"),
+    ("approve", "Approve productions", "Give the final approval on a production"),
+    ("coord", "Coordinate jobs", "Close jobs, assign work and manage job tags"),
+    ("time_review", "Review time", "Approve or return submitted hours before they are billed"),
+    ("invoices", "Issue invoices", "Turn approved time into invoices"),
 ];
+
+/// What a title carried before abilities existed, matched by name. Used to start existing roles
+/// with the access their people already have, so turning this on changes nothing for them.
+fn legacy(name: &str) -> &'static [&'static str] {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "cpu ticket maker" | "cpu supervisor" => &["cpuboss"],
+        "ediscovery specialist" | "ediscovery specialist #1" | "discovery production lead" => &["execution"],
+        "qa specialist" | "ediscovery specialist #2 (qa)" => &["qa", "approve"],
+        "lead counsel" => &["approve"],
+        "project coordinator" | "operations manager" => &["coord"],
+        "project manager" => &["time_review"],
+        "accounting" => &["invoices"],
+        _ => &[],
+    }
+}
+
+fn csv(list: &[&str]) -> String {
+    list.join(",")
+}
+fn parse(csv: &str) -> Vec<String> {
+    ABILITIES.iter().filter(|(k, _, _)| csv.split(',').any(|c| c.trim() == *k)).map(|(k, _, _)| (*k).to_string()).collect()
+}
+
+/// What this title may do right now: from the role's saved abilities, or what the title carried
+/// before for a title that has not been added to the chart yet.
+pub(super) fn abilities_for(db: &Connection, role: &str) -> Vec<String> {
+    match db.query_row("SELECT abilities FROM staff_roles WHERE name=?1 COLLATE NOCASE", [role.trim()], |r| r.get::<_, Option<String>>(0)) {
+        Ok(Some(saved)) => parse(&saved),
+        _ => legacy(role).iter().map(|s| (*s).to_string()).collect(),
+    }
+}
 
 /// The starting chart: (title, reports to, what the role does).
 const BUILT_IN: &[(&str, &str, &str)] = &[
@@ -31,27 +67,37 @@ const BUILT_IN: &[(&str, &str, &str)] = &[
     ("QA Specialist", "Discovery Production Lead", "Quality checks and approvals"),
 ];
 
-pub(super) fn is_system(name: &str) -> bool {
-    SYSTEM.iter().any(|s| s.eq_ignore_ascii_case(name.trim()))
-}
-
 pub(super) fn init(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS staff_roles (
             name TEXT PRIMARY KEY COLLATE NOCASE,
             reports_to TEXT NOT NULL DEFAULT '',
             description TEXT NOT NULL DEFAULT '',
-            position INTEGER NOT NULL
+            position INTEGER NOT NULL,
+            abilities TEXT
         );",
     )?;
+    // Databases from before abilities existed get the column, then every role without a saved list
+    // starts with what its title carried, so nobody's access changes.
+    let has: i64 = db.query_row("SELECT COUNT(*) FROM pragma_table_info('staff_roles') WHERE name='abilities'", [], |r| r.get(0))?;
+    if has == 0 {
+        db.execute("ALTER TABLE staff_roles ADD COLUMN abilities TEXT", [])?;
+    }
     let n: i64 = db.query_row("SELECT COUNT(*) FROM staff_roles", [], |r| r.get(0))?;
     if n == 0 {
         for (i, (name, parent, about)) in BUILT_IN.iter().enumerate() {
             db.execute(
-                "INSERT INTO staff_roles(name,reports_to,description,position) VALUES(?1,?2,?3,?4)",
-                params![name, parent, about, i as i64],
+                "INSERT INTO staff_roles(name,reports_to,description,position,abilities) VALUES(?1,?2,?3,?4,?5)",
+                params![name, parent, about, i as i64, csv(legacy(name))],
             )?;
         }
+    }
+    let unset: Vec<String> = db
+        .prepare("SELECT name FROM staff_roles WHERE abilities IS NULL")?
+        .query_map([], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    for name in unset {
+        db.execute("UPDATE staff_roles SET abilities=?1 WHERE name=?2", params![csv(legacy(&name)), name])?;
     }
     Ok(())
 }
@@ -69,7 +115,7 @@ fn adopt(db: &Connection) -> rusqlite::Result<()> {
         .collect::<std::result::Result<_, _>>()?;
     for name in missing {
         let next: i64 = db.query_row("SELECT COALESCE(MAX(position)+1,0) FROM staff_roles", [], |r| r.get(0))?;
-        db.execute("INSERT OR IGNORE INTO staff_roles(name,reports_to,description,position) VALUES(?1,'','',?2)", params![name, next])?;
+        db.execute("INSERT OR IGNORE INTO staff_roles(name,reports_to,description,position,abilities) VALUES(?1,'','',?2,?3)", params![name, next, csv(legacy(&name))])?;
     }
     Ok(())
 }
@@ -81,31 +127,34 @@ fn fail(e: rusqlite::Error) -> Response {
 }
 
 fn load(db: &Connection) -> rusqlite::Result<Vec<serde_json::Value>> {
-    let rows: Vec<(String, String, String)> = db
-        .prepare("SELECT name,reports_to,description FROM staff_roles ORDER BY position")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let rows: Vec<(String, String, String, String)> = db
+        .prepare("SELECT name,reports_to,description,COALESCE(abilities,'') FROM staff_roles ORDER BY position")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<std::result::Result<_, _>>()?;
     let mut people = db.prepare("SELECT email,display_name FROM staff_users WHERE role=?1 COLLATE NOCASE ORDER BY display_name COLLATE NOCASE")?;
     rows.into_iter()
-        .map(|(name, parent, about)| {
+        .map(|(name, parent, about, can)| {
             let folks: Vec<serde_json::Value> = people
                 .query_map([&name], |r| Ok(json!({"email": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?})))?
                 .collect::<std::result::Result<_, _>>()?;
-            Ok(json!({"name": name, "reports_to": parent, "description": about, "system": is_system(&name), "people": folks}))
+            Ok(json!({"name": name, "reports_to": parent, "description": about, "abilities": parse(&can), "people": folks}))
         })
         .collect()
 }
 
-fn payload(db: &Connection, can_edit: bool) -> Res<Response> {
+/// `mine` is what the signed-in person can do right now (everything, for an administrator), so the
+/// page can show or hide the matching buttons.
+fn payload(db: &Connection, access: &WorkflowAccess) -> Res<Response> {
     adopt(db).map_err(fail)?;
-    Ok(Json(json!({"roles": load(db).map_err(fail)?, "can_edit": can_edit})).into_response())
+    let catalog: Vec<serde_json::Value> = ABILITIES.iter().map(|(k, l, h)| json!({"key": k, "label": l, "hint": h})).collect();
+    let mine: Vec<String> = if access.admin { ABILITIES.iter().map(|(k, _, _)| (*k).to_string()).collect() } else { access.abilities.clone() };
+    Ok(Json(json!({"roles": load(db).map_err(fail)?, "can_edit": access.admin, "catalog": catalog, "mine": mine})).into_response())
 }
 
 pub(super) async fn list(State(state): State<DeskState>, headers: HeaderMap) -> Res<Response> {
     let c = extract_desk_claims(&headers, &state)?;
     let db = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let can_edit = WorkflowAccess::load(&db, &c).admin;
-    payload(&db, can_edit)
+    payload(&db, &WorkflowAccess::load(&db, &c))
 }
 
 #[derive(Deserialize)]
@@ -115,6 +164,9 @@ pub(super) struct RoleInput {
     reports_to: String,
     #[serde(default)]
     description: String,
+    /// `None` keeps what the role can already do (an older page that does not send the list).
+    #[serde(default)]
+    abilities: Option<Vec<String>>,
 }
 #[derive(Deserialize)]
 pub(super) struct SaveRoles {
@@ -126,6 +178,7 @@ struct Role {
     name: String,
     reports_to: String,
     description: String,
+    abilities: Option<Vec<String>>,
 }
 
 fn clean(s: &str) -> String {
@@ -150,7 +203,16 @@ fn validate(input: Vec<RoleInput>) -> std::result::Result<Vec<Role>, String> {
         if description.chars().count() > 120 || description.chars().any(char::is_control) {
             return Err(format!("Keep the description for \"{name}\" under 120 characters."));
         }
-        out.push(Role { name, reports_to: clean(&r.reports_to), description });
+        let abilities = match r.abilities {
+            None => None,
+            Some(list) => {
+                if let Some(bad) = list.iter().find(|k| !ABILITIES.iter().any(|(a, _, _)| a == k)) {
+                    return Err(format!("\"{bad}\" is not something a role can be allowed to do."));
+                }
+                Some(parse(&list.join(",")))
+            }
+        };
+        out.push(Role { name, reports_to: clean(&r.reports_to), description, abilities });
     }
     let names: Vec<String> = out.iter().map(|r| r.name.clone()).collect();
     for r in &mut out {
@@ -178,14 +240,12 @@ fn validate(input: Vec<RoleInput>) -> std::result::Result<Vec<Role>, String> {
     Ok(out)
 }
 
-/// `existing` is (title, people in it). Built-in titles stay, and a role with people in it cannot be removed.
+/// `existing` is (title, people in it). A role with people in it cannot be removed (or renamed, which
+/// removes the old title): their sign-in is tied to the title, so move them first.
 fn check_removals(existing: &[(String, i64)], new: &[Role]) -> std::result::Result<(), String> {
     for (name, people) in existing {
         if new.iter().any(|r| r.name.eq_ignore_ascii_case(name)) {
             continue;
-        }
-        if is_system(name) {
-            return Err(format!("\"{name}\" is used by Desk to decide who can do what, so it has to stay. You can move it on the chart."));
         }
         if *people > 0 {
             return Err(format!("{people} {} in \"{name}\". Move them to another role first.", if *people == 1 { "person is" } else { "people are" }));
@@ -201,7 +261,12 @@ pub(super) async fn save(State(state): State<DeskState>, headers: HeaderMap, Jso
         return Err(json_error(StatusCode::FORBIDDEN, "Only administrators can change roles."));
     }
     adopt(&db).map_err(fail)?;
-    let roles = validate(req.roles).map_err(|m| json_error(StatusCode::BAD_REQUEST, m))?;
+    let mut roles = validate(req.roles).map_err(|m| json_error(StatusCode::BAD_REQUEST, m))?;
+    for role in &mut roles {
+        if role.abilities.is_none() {
+            role.abilities = Some(abilities_for(&db, &role.name));
+        }
+    }
     let existing: Vec<(String, i64)> = db
         .prepare("SELECT name,(SELECT COUNT(*) FROM staff_users u WHERE u.role=staff_roles.name COLLATE NOCASE) FROM staff_roles")
         .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
@@ -211,13 +276,13 @@ pub(super) async fn save(State(state): State<DeskState>, headers: HeaderMap, Jso
     tx.execute("DELETE FROM staff_roles", []).map_err(fail)?;
     for (i, r) in roles.iter().enumerate() {
         tx.execute(
-            "INSERT INTO staff_roles(name,reports_to,description,position) VALUES(?1,?2,?3,?4)",
-            params![r.name, r.reports_to, r.description, i as i64],
+            "INSERT INTO staff_roles(name,reports_to,description,position,abilities) VALUES(?1,?2,?3,?4,?5)",
+            params![r.name, r.reports_to, r.description, i as i64, r.abilities.as_deref().unwrap_or(&[]).join(",")],
         )
         .map_err(fail)?;
     }
     tx.commit().map_err(fail)?;
-    payload(&db, true)
+    payload(&db, &WorkflowAccess::load(&db, &c))
 }
 
 #[cfg(test)]
@@ -225,15 +290,14 @@ mod tests {
     use super::*;
 
     fn input(name: &str, parent: &str) -> RoleInput {
-        RoleInput { name: name.into(), reports_to: parent.into(), description: String::new() }
+        RoleInput { name: name.into(), reports_to: parent.into(), description: String::new(), abilities: None }
     }
 
     #[test]
     fn the_starting_chart_is_a_valid_tree_with_one_top() {
-        let list = BUILT_IN.iter().map(|(n, p, d)| RoleInput { name: (*n).into(), reports_to: (*p).into(), description: (*d).into() }).collect();
+        let list = BUILT_IN.iter().map(|(n, p, d)| RoleInput { name: (*n).into(), reports_to: (*p).into(), description: (*d).into(), abilities: None }).collect();
         let roles = validate(list).expect("built-in chart is valid");
         assert_eq!(roles.iter().filter(|r| r.reports_to.is_empty()).count(), 1);
-        assert!(BUILT_IN.iter().all(|(n, _, _)| is_system(n)), "every starting title is protected");
     }
 
     #[test]
@@ -249,12 +313,84 @@ mod tests {
     }
 
     #[test]
-    fn built_in_titles_stay_and_occupied_roles_cannot_be_removed() {
+    fn occupied_roles_cannot_be_removed_but_any_empty_role_can() {
         let keep = validate(vec![input("Operations Manager", "")]).unwrap();
         let existing = vec![("Operations Manager".to_string(), 1), ("Intern".to_string(), 0), ("Paralegal".to_string(), 2), ("QA Specialist".to_string(), 0)];
         assert!(check_removals(&existing[..2], &keep).is_ok(), "an empty custom role can go");
         assert!(check_removals(&existing[2..3], &keep).unwrap_err().contains("2 people are"));
-        assert!(check_removals(&existing[3..], &keep).unwrap_err().contains("has to stay"));
+        assert!(check_removals(&existing[3..], &keep).is_ok(), "a built-in title is free once nobody holds it");
+    }
+
+    fn desk_db() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE staff_users (email TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL);").unwrap();
+        init(&db).unwrap();
+        db
+    }
+
+    /// What each title could do before abilities existed (the old `WorkflowAccess::allows` and time checks).
+    fn old_rules(title: &str, key: &str) -> bool {
+        let t = title.trim().to_ascii_lowercase();
+        match key {
+            "cpuboss" => matches!(t.as_str(), "cpu ticket maker" | "cpu supervisor"),
+            "execution" => matches!(t.as_str(), "ediscovery specialist" | "ediscovery specialist #1" | "discovery production lead"),
+            "qa" => matches!(t.as_str(), "qa specialist" | "ediscovery specialist #2 (qa)"),
+            "coord" => matches!(t.as_str(), "project coordinator" | "operations manager"),
+            "approve" => matches!(t.as_str(), "qa specialist" | "ediscovery specialist #2 (qa)" | "lead counsel"),
+            "time_review" => t == "project manager",
+            "invoices" => t == "accounting",
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn existing_titles_keep_exactly_the_access_they_had() {
+        let db = desk_db();
+        let titles = ["Administrator", "Operations Manager", "Lead Counsel", "Project Coordinator", "Project Manager", "Accounting", "CPU Supervisor",
+            "CPU Ticket Maker", "Discovery Production Lead", "eDiscovery Specialist", "QA Specialist", "eDiscovery Specialist #1",
+            "eDiscovery Specialist #2 (QA)", "  qa SPECIALIST ", "Paralegal", ""];
+        for title in titles {
+            let got = abilities_for(&db, title);
+            for (key, _, _) in ABILITIES {
+                assert_eq!(got.iter().any(|a| a == key), old_rules(title, key), "{title:?} / {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_database_from_before_abilities_is_filled_in_on_start() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE staff_roles (name TEXT PRIMARY KEY COLLATE NOCASE, reports_to TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL);
+             INSERT INTO staff_roles VALUES('Project Manager','','',0),('Paralegal','','',1);",
+        ).unwrap();
+        init(&db).unwrap();
+        assert_eq!(abilities_for(&db, "Project Manager"), vec!["time_review"]);
+        assert!(abilities_for(&db, "Paralegal").is_empty());
+        init(&db).unwrap();
+        assert_eq!(abilities_for(&db, "Project Manager"), vec!["time_review"], "starting twice changes nothing");
+    }
+
+    #[test]
+    fn a_custom_title_can_be_given_any_abilities_and_unknown_ones_are_refused() {
+        let db = desk_db();
+        let mut input_role = input("Quality Reviewer", "");
+        input_role.abilities = Some(vec!["approve".into(), "qa".into(), "qa".into(), "time_review".into()]);
+        let roles = validate(vec![input_role]).unwrap();
+        assert_eq!(roles[0].abilities, Some(vec!["qa".to_string(), "approve".to_string(), "time_review".to_string()]), "in catalog order, no duplicates");
+        db.execute("INSERT INTO staff_roles(name,position,abilities) VALUES('Quality Reviewer',99,?1)", ["qa,approve"]).unwrap();
+        assert_eq!(abilities_for(&db, "quality reviewer"), vec!["qa", "approve"]);
+        let mut bad = input("X", "");
+        bad.abilities = Some(vec!["delete_everything".into()]);
+        assert!(validate(vec![bad]).unwrap_err().contains("not something a role can be allowed to do"));
+    }
+
+    #[test]
+    fn removing_an_ability_from_a_built_in_title_takes_effect() {
+        let db = desk_db();
+        assert_eq!(abilities_for(&db, "Accounting"), vec!["invoices"]);
+        db.execute("UPDATE staff_roles SET abilities='' WHERE name='Accounting'", []).unwrap();
+        assert!(abilities_for(&db, "Accounting").is_empty(), "the saved list wins over what the title used to carry");
     }
 
     #[test]

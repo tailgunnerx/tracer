@@ -48,10 +48,11 @@ fn access(db: &Connection, c: &Claims) -> Res<Access> {
         )
         .map_err(db_err)?;
     let current = role == c.role;
+    let can = if current { roles::abilities_for(db, &role) } else { Vec::new() };
     Ok(Access {
         admin,
-        review: admin || current && role.trim().eq_ignore_ascii_case("Project Manager"),
-        finance: admin || current && role.trim().eq_ignore_ascii_case("Accounting"),
+        review: admin || current && can.iter().any(|a| a == "time_review"),
+        finance: admin || current && can.iter().any(|a| a == "invoices"),
     })
 }
 fn redact(day: &mut Value, admin: bool) {
