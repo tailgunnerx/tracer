@@ -302,14 +302,40 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
   if (tabName === 'requests') requests.scrollTop = ticketId ? 0 : queueScrollTop;
 }
 
+// Client IDs are numbers only. Older records saved as "CLI-001" show just their number.
+const clientNumber = (id) => String(id ?? '').replace(/\D/g, '') || String(id ?? '');
+const matterLabel = (m) => `${m.name} (#${m.matter_code})`;
+const matterNameOf = (code) => state.matters.find((m) => String(m.matter_code) === String(code))?.name || '';
+// The box next to the matter list: type a name or a number and the list follows.
+function syncMatterFind() {
+  const code = $('filter-matter').value, m = state.matters.find((x) => String(x.matter_code) === String(code));
+  $('filter-matter-find').value = m ? matterLabel(m) : '';
+}
+function findMatterFromText() {
+  const text = $('filter-matter-find').value.trim().toLowerCase().replace(/^#/, '');
+  const select = $('filter-matter');
+  let code = '';
+  if (text) {
+    const exact = state.matters.find((m) => matterLabel(m).toLowerCase() === text || String(m.matter_code).toLowerCase() === text || (m.name || '').toLowerCase() === text);
+    const partial = state.matters.filter((m) => (m.name || '').toLowerCase().includes(text) || String(m.matter_code).toLowerCase().includes(text));
+    const hit = exact || (partial.length === 1 ? partial[0] : null);
+    if (!hit) return;
+    code = String(hit.matter_code);
+  }
+  if (select.value !== code) { select.value = code; select.dispatchEvent(new Event('change', { bubbles: true })); }
+}
 function renderMatters() {
   const filter = $('filter-matter');
   const previous = filter.value;
-  const options = state.matters
-    .map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)}</option>`)
+  // Matters are listed by name, with the number after it, because people remember names.
+  const byName = state.matters.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base', numeric: true }));
+  const options = byName
+    .map((m) => `<option value="${escapeHtml(m.matter_code)}">${escapeHtml(matterLabel(m))}</option>`)
     .join('');
   filter.innerHTML = `<option value="">All Matters (${state.matters.length})</option>` + options;
   if (state.matters.some((m) => m.matter_code === previous)) filter.value = previous;
+  $('matter-find-list').innerHTML = byName.map((m) => `<option value="${escapeHtml(matterLabel(m))}"></option>`).join('');
+  syncMatterFind();
   const draftMatter = $('nt-matter').value;
   $('nt-matter').innerHTML = options;
   if (ticketDraft && draftMatter) $('nt-matter').value = draftMatter;
@@ -497,9 +523,9 @@ function renderDashboard() {
         .map((t) => {
           const st = ticketStageInfo(t);
           return `<tr data-open-tkt="${t.ticket_id}" style="cursor:pointer;">
-            <td><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</td>
+            <td><span class="job-id-row"><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</span></td>
             <td>${escapeHtml(t.title)}</td>
-            <td>#${escapeHtml(t.matter_code)}</td>
+            <td>${matterNameOf(t.matter_code) ? `<strong>${escapeHtml(matterNameOf(t.matter_code))}</strong><div class="queue-matter">#${escapeHtml(t.matter_code)}</div>` : `#${escapeHtml(t.matter_code)}`}</td>
             <td>${priorityBadge(t.priority)}</td>
             <td>${assignment(t)}</td>
             <td>${escapeHtml(st.stageLabel)} (${st.done}/${st.total})</td>
@@ -538,7 +564,7 @@ function getFilteredTickets() {
   const cat = $('filter-category')?.value || '';
   const pri = $('filter-priority')?.value || '';
   const asg = $('filter-assignee')?.value || '';
-  return state.tickets.filter((t) => {
+  const rows = state.tickets.filter((t) => {
     if (matter && t.matter_code !== matter) return false;
     if (state.activeQuickView === 'active' && t.status === 'Closed') return false;
     if (state.activeQuickView === 'closed' && t.status !== 'Closed') return false;
@@ -555,15 +581,24 @@ function getFilteredTickets() {
       if (!who.includes(asg.toLowerCase())) return false;
     }
     if (q) {
-      const hay = `${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
+      const hay = `${matterNameOf(t.matter_code)} ${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+  // Clicking the "Summary & Matter" heading sorts by matter name (and again for the reverse).
+  const dir = state.queueSort;
+  if (dir) {
+    const sign = dir === 'asc' ? 1 : -1;
+    rows.sort((a, b) => sign * matterNameOf(a.matter_code).localeCompare(matterNameOf(b.matter_code), undefined, { sensitivity: 'base', numeric: true }) || String(a.ticket_id).localeCompare(String(b.ticket_id), undefined, { numeric: true }));
+  }
+  return rows;
 }
 
 function renderQueue() {
   const filtered = getFilteredTickets();
+  const sortHead = $('queue-sort-matter');
+  if (sortHead) sortHead.setAttribute('aria-sort', state.queueSort === 'asc' ? 'ascending' : state.queueSort === 'desc' ? 'descending' : 'none');
   $('badge-requests').textContent = state.tickets.length;
 
   // Table View
@@ -575,10 +610,10 @@ function renderQueue() {
       .map((t) => {
         const st = ticketStageInfo(t);
         return `<tr data-open-tkt="${t.ticket_id}">
-          <td><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</td>
+          <td><span class="job-id-row"><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</span></td>
           <td>
             <div style="font-weight:600;color:var(--text);">${escapeHtml(t.title)}</div>
-            <div class="muted" style="font-size:11.5px;">Matter #${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
+            <div class="queue-matter">${matterNameOf(t.matter_code) ? `<strong>${escapeHtml(matterNameOf(t.matter_code))}</strong> · ` : ''}#${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
           </td>
           <td>${t.category}</td>
           <td>${priorityBadge(t.priority)}</td>
@@ -1627,12 +1662,12 @@ function getClientExtras(key) {
 function openClientDetailModal(c) {
   const ex = { ...getClientExtras(c.firm_domain || c.name), ...c.onboarding };
   const linkedMatters = (state.matters || []).filter((m) => (m.client || '').toLowerCase() === (c.name || '').toLowerCase());
-  $('client-detail-title').textContent = `${c.name} (${c.client_id})`;
+  $('client-detail-title').textContent = `${c.name} (${clientNumber(c.client_id)})`;
   $('client-detail-sub').textContent = `${ex.org_type || 'Law Firm / Client Organization'} · SFTP Domain: /${c.firm_domain}/`;
   $('client-detail-body').innerHTML = `
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${escapeHtml(c.client_id)}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${escapeHtml(clientNumber(c.client_id))}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Organization Type</div><strong>${escapeHtml(ex.org_type || 'Law Firm (AmLaw / Litigation)')}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">FTP / Email Domain</div><code>/${escapeHtml(c.firm_domain)}/</code></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Tax ID / EIN</div><strong>${escapeHtml(ex.ein || '—')}</strong></div>
@@ -1681,7 +1716,7 @@ function renderClients() {
     .map(
       (c, idx) => `
       <tr data-client-idx="${idx}" style="cursor:pointer;" title="Click to inspect full client profile">
-        <td><strong>${escapeHtml(c.client_id)}</strong></td>
+        <td><strong>${escapeHtml(clientNumber(c.client_id))}</strong></td>
         <td><strong>${escapeHtml(c.name)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(c.billing_address || '')}</div></td>
         <td><code>/${escapeHtml(c.firm_domain)}/</code></td>
         <td>${escapeHtml(c.primary_contact)}</td>
@@ -2571,6 +2606,15 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
     }
   });
 });
+$('filter-matter-find').addEventListener('input', findMatterFromText);
+$('filter-matter-find').addEventListener('change', findMatterFromText);
+$('filter-matter').addEventListener('change', syncMatterFind);
+{
+  const head = $('queue-sort-matter');
+  const toggle = () => { state.queueSort = state.queueSort === 'asc' ? 'desc' : state.queueSort === 'desc' ? null : 'asc'; renderQueue(); };
+  head.addEventListener('click', toggle);
+  head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+}
 ['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
   $(id)?.addEventListener(id === 'filter-search' || id === 'filter-assignee' ? 'input' : 'change', renderQueue);
 });
