@@ -235,6 +235,17 @@ function pendingQcOrClosure(ticket) {
   return ['qa', 'closure'].includes(ticketStageInfo(ticket).stageKey);
 }
 
+// People are shown by name, never by email. Names in the directory carry a role tag such as "(@IT)", which is dropped here.
+function personName(email) {
+  if (!email) return '';
+  const person = (state.directory || []).find((u) => u.email === email);
+  const name = (person?.display_name || '').replace(/\s*\(@[^)]*\)\s*$/, '').trim();
+  return name || email;
+}
+function initialsOfName(name) {
+  const parts = String(name || '?').replace(/@.*$/, '').trim().split(/[\s._-]+/).filter(Boolean);
+  return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : (parts[0] || '?')[1] || '')).toUpperCase();
+}
 function initials(email) {
   const name = (email || '?').split('@')[0];
   return name.slice(0, 2).toUpperCase();
@@ -501,7 +512,7 @@ function renderDashboard() {
   renderSvgDonut(
     'dash-workload-donut',
     Object.entries(byAssignee).map(([email, val], idx) => ({
-      label: email.split('@')[0] || 'Unassigned',
+      label: (email && email !== 'undefined' && email !== '' ? personName(email) : 'Unassigned'),
       val,
       color: palette[idx % palette.length],
     }))
@@ -541,7 +552,7 @@ function renderDashboard() {
 }
 
 function assignment(t) {
-  if(t.assignee_email) return `<span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span>`;
+  if(t.assignee_email) { const who=personName(t.assignee_email); return `<span class="avatar-chip" title="${escapeHtml(t.assignee_email)}"><span class="avatar-dot">${initialsOfName(who)}</span>${escapeHtml(who)}</span>`; }
   const claim=t.status!=='Closed' && state.user?.scopes?.some(s=>['admin:all','tickets:write'].includes(s));
   return '<span class="muted">Unassigned</span>'+(claim?` <button type="button" class="btn-secondary btn-sm" data-claim="${escapeHtml(t.ticket_id)}">Assign to me</button>`:'');
 }
@@ -791,6 +802,10 @@ const phaseIcons = {
   qa: 'M8 5H5v16h14V5h-3 M8 3h8v4H8z M8 14l2.5 2.5L16 11',
 };
 
+// Email addresses written into a note (such as "Assignee changed from a@x to b@y") are shown as names.
+function noteText(text) {
+  return String(text || '').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (email) => personName(email));
+}
 function renderNotes(notes, writable=false) {
   const authors = new Map(), roots = new Map(), threads = new Map();
   for(const n of notes) {
@@ -812,11 +827,11 @@ function renderNotes(notes, writable=false) {
       <span class="comment-avatar" aria-hidden="true">${escapeHtml(monogram)}</span>
       <div>
         <div class="comment-head">
-          <span><strong>${escapeHtml(author)}</strong>${note.author_name && note.author_email ? ` <span class="muted">(${escapeHtml(note.author_email)})</span>` : ''}</span>
+          <span title="${escapeHtml(note.author_email || '')}"><strong>${escapeHtml(note.author_email ? personName(note.author_email) : author)}</strong></span>
           <time class="comment-ts">${escapeHtml(formatUtc(note.created_at))}</time>
         </div>
         ${parent?`<blockquote>${escapeHtml(parent.author_name||parent.author_email)} · ${escapeHtml(parent.body.slice(0,96))}</blockquote>`:''}
-        <div class="comment-body">${escapeHtml(note.body)}</div>
+        <div class="comment-body">${escapeHtml(noteText(note.body))}</div>
         ${writable && note.comment_id?'<button type="button" class="reply-link">Reply</button>':''}
       </div>
     </article>`;
@@ -1067,7 +1082,7 @@ async function renderTicketDetail() {
       </dl>
     </div>`;
   const assigneeUser = state.directory.find((u) => u.email === t.assignee_email);
-  const assigneeDisplay = assigneeUser ? assigneeUser.display_name : (t.assignee_email || 'Unassigned');
+  const assigneeDisplay = t.assignee_email ? personName(t.assignee_email) : 'Unassigned';
 
   panel.innerHTML = `
     <div class="issue-topbar">
@@ -1202,7 +1217,7 @@ async function renderTicketDetail() {
       <header><strong id="history-title">History · Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
       <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
       <div class="history-list">${renderNotes(earlier.reverse())}</div>
-      <p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>
+      <p class="muted">Created by ${escapeHtml(personName(t.requester_email))} · ${escapeHtml(formatUtc(t.created_at))}</p>
     </dialog>
 
   `;
@@ -3733,7 +3748,7 @@ function renderItDetail(it) {
   $('it-detail-sub').textContent = `${it.category} · ${it.priority} · ${it.status}`;
   const intake = it.intake;
   const fields = [
-    ['Requester', it.requester_email], ['Assigned to', it.assignee_email || 'Unassigned'],
+    ['Requester', it.requester_email], ['Assigned to', it.assignee_email ? personName(it.assignee_email) : 'Unassigned'],
     ['Created', formatUtc(it.created_at)], ['Updated', formatUtc(it.updated_at)],
     ...(intake ? [['Location', intake.location], ['Device or asset tag', intake.asset || '—']] : []),
     ...(intake?.answers || []).map(answer => [answer.label, answer.value || '—']),
@@ -5164,7 +5179,7 @@ async function showJobHistory(id){
     const notes=await api(`/api/tickets/${encodeURIComponent(id)}/comments`);
     const history=notes.filter(n=>!n.phase).reverse();
     list.innerHTML=history.length?renderNotes(history):'<p class="muted">No history yet.</p>';
-    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
+    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(personName(t.requester_email))} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
   }catch(err){list.textContent=err.message||'Unable to load history.';}
 }
 
