@@ -53,6 +53,9 @@ const net = require('node:net');
 
       await p.addInitScript(()=>{
         window.chimes=0;
+        // New-notification pop-ups would cover buttons these checks click, so keep them off here.
+        const get=Storage.prototype.getItem;
+        Storage.prototype.getItem=function(k){return String(k).startsWith('desk.toasts.')?'0':get.call(this,k);};
         const create=AudioContext.prototype.createOscillator;
         AudioContext.prototype.createOscillator=function(){window.chimes++;return create.call(this);};
       });

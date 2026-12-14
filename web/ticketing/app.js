@@ -235,6 +235,17 @@ function pendingQcOrClosure(ticket) {
   return ['qa', 'closure'].includes(ticketStageInfo(ticket).stageKey);
 }
 
+// People are shown by name, never by email. Names in the directory carry a role tag such as "(@IT)", which is dropped here.
+function personName(email) {
+  if (!email) return '';
+  const person = (state.directory || []).find((u) => u.email === email);
+  const name = (person?.display_name || '').replace(/\s*\(@[^)]*\)\s*$/, '').trim();
+  return name || email;
+}
+function initialsOfName(name) {
+  const parts = String(name || '?').replace(/@.*$/, '').trim().split(/[\s._-]+/).filter(Boolean);
+  return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : (parts[0] || '?')[1] || '')).toUpperCase();
+}
 function initials(email) {
   const name = (email || '?').split('@')[0];
   return name.slice(0, 2).toUpperCase();
@@ -254,6 +265,7 @@ const tabRail = {
 
 let queueScrollTop = 0;
 function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null) {
+  if (tabName !== 'dashboard') dashboardLayout.leave();
   closeFlyouts();
   const requests = $('tab-requests');
   if (!requests.classList.contains('hidden') && !state.selectedTicketId) {
@@ -302,14 +314,40 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
   if (tabName === 'requests') requests.scrollTop = ticketId ? 0 : queueScrollTop;
 }
 
+// Client IDs are numbers only. Older records saved as "CLI-001" show just their number.
+const clientNumber = (id) => String(id ?? '').replace(/\D/g, '') || String(id ?? '');
+const matterLabel = (m) => `${m.name} (#${m.matter_code})`;
+const matterNameOf = (code) => state.matters.find((m) => String(m.matter_code) === String(code))?.name || '';
+// The box next to the matter list: type a name or a number and the list follows.
+function syncMatterFind() {
+  const code = $('filter-matter').value, m = state.matters.find((x) => String(x.matter_code) === String(code));
+  $('filter-matter-find').value = m ? matterLabel(m) : '';
+}
+function findMatterFromText() {
+  const text = $('filter-matter-find').value.trim().toLowerCase().replace(/^#/, '');
+  const select = $('filter-matter');
+  let code = '';
+  if (text) {
+    const exact = state.matters.find((m) => matterLabel(m).toLowerCase() === text || String(m.matter_code).toLowerCase() === text || (m.name || '').toLowerCase() === text);
+    const partial = state.matters.filter((m) => (m.name || '').toLowerCase().includes(text) || String(m.matter_code).toLowerCase().includes(text));
+    const hit = exact || (partial.length === 1 ? partial[0] : null);
+    if (!hit) return;
+    code = String(hit.matter_code);
+  }
+  if (select.value !== code) { select.value = code; select.dispatchEvent(new Event('change', { bubbles: true })); }
+}
 function renderMatters() {
   const filter = $('filter-matter');
   const previous = filter.value;
-  const options = state.matters
-    .map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)}</option>`)
+  // Matters are listed by name, with the number after it, because people remember names.
+  const byName = state.matters.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base', numeric: true }));
+  const options = byName
+    .map((m) => `<option value="${escapeHtml(m.matter_code)}">${escapeHtml(matterLabel(m))}</option>`)
     .join('');
   filter.innerHTML = `<option value="">All Matters (${state.matters.length})</option>` + options;
   if (state.matters.some((m) => m.matter_code === previous)) filter.value = previous;
+  $('matter-find-list').innerHTML = byName.map((m) => `<option value="${escapeHtml(matterLabel(m))}"></option>`).join('');
+  syncMatterFind();
   const draftMatter = $('nt-matter').value;
   $('nt-matter').innerHTML = options;
   if (ticketDraft && draftMatter) $('nt-matter').value = draftMatter;
@@ -379,14 +417,14 @@ function renderSvgDonut(containerId, items) {
     .filter((x) => x.val > 0)
     .map((x) => {
       const len = (x.val / total) * c;
-      const svg = `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${x.color}" stroke-width="20" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 70 70)" />`;
+      const svg = `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${x.color}" stroke-width="15" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 70 70)" />`;
       offset += len;
       return svg;
     })
     .join('');
   el.innerHTML = `
     <svg width="140" height="140" viewBox="0 0 140 140" aria-hidden="true">
-      <circle cx="70" cy="70" r="${r}" fill="none" stroke="#eef2f6" stroke-width="20" />
+      <circle cx="70" cy="70" r="${r}" fill="none" stroke="#eef2f6" stroke-width="15" />
       ${arcs}
       <text x="70" y="68" text-anchor="middle" font-size="18" font-weight="800" fill="#111827">${total}</text>
       <text x="70" y="84" text-anchor="middle" font-size="10.5" fill="#6b7280">Total</text>
@@ -404,44 +442,165 @@ function renderSvgDonut(containerId, items) {
   `;
 }
 
-function renderPhaseCurve(containerId, points) {
-  const el = $(containerId);
-  if (!el) return;
-  const w = 760;
-  const h = 150;
-  const padX = 56;
-  const padY = 24;
-  const maxVal = Math.max(...points.map((p) => p.val), 1);
-  const stepX = (w - padX * 2) / Math.max(points.length - 1, 1);
-  const coords = points.map((p, i) => ({
-    x: padX + i * stepX,
-    y: h - padY - (p.val / maxVal) * (h - padY * 2 - 14),
-    label: p.label,
-    val: p.val,
-  }));
-  let d = `M ${coords[0].x} ${coords[0].y}`;
-  for (let i = 1; i < coords.length; i++) {
-    const prev = coords[i - 1];
-    const curr = coords[i];
-    const cx = (prev.x + curr.x) / 2;
-    d += ` C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`;
+// Panels stay mounted on a hidden shelf so data refreshes work even while editing.
+const dashboardLayout = (() => {
+  const board = $('dash-board');
+  const shelf = $('dash-shelf');
+  const panels = new Map([...document.querySelectorAll('#tab-dashboard [data-panel]')]
+    .map(panel => [panel.dataset.panel, panel]));
+  const defaults = [...board.children].map(panel => panel.dataset.panel);
+  let key, saved = defaults, draft = null, dragging = null;
+  const title = id => panels.get(id).getAttribute('aria-label');
+
+  function controls(id, index) {
+    const tools = document.createElement('div');
+    tools.className = 'dash-move';
+    tools.innerHTML = `
+      <span draggable="true" data-drag title="Drag ${title(id)}">
+        <svg width="16" height="18" viewBox="0 0 16 18" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 4h0M11 4h0M5 9h0M11 9h0M5 14h0M11 14h0"/></svg>
+        ${title(id)}
+      </span>
+      <button type="button" data-move="up" aria-label="Move ${title(id)} earlier" ${index === 0 ? 'disabled' : ''}>↑</button>
+      <button type="button" data-move="down" aria-label="Move ${title(id)} later" ${index === draft.length - 1 ? 'disabled' : ''}>↓</button>
+      <button type="button" data-hide aria-label="Hide ${title(id)}" ${draft.length === 1 ? 'disabled' : ''}>Hide</button>`;
+    return tools;
   }
-  const area = `${d} L ${coords[coords.length - 1].x} ${h - padY} L ${coords[0].x} ${h - padY} Z`;
-  el.innerHTML = `
-    <svg viewBox="0 0 ${w} ${h + 22}" style="width:100%;height:auto;display:block;">
-      <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="#e5e7eb" stroke-width="1" />
-      <path d="${area}" fill="rgba(30, 64, 175, 0.08)" />
-      <path d="${d}" fill="none" stroke="#1e40af" stroke-width="2.5" />
-      ${coords
-        .map(
-          (pt) => `
-          <circle cx="${pt.x}" cy="${pt.y}" r="4.5" fill="#1e40af" />
-          <text x="${pt.x}" y="${pt.y - 10}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#111827">${pt.val}</text>
-          <text x="${pt.x}" y="${h + 4}" text-anchor="middle" font-size="11" fill="#64748b">${pt.label}</text>`
-        )
-        .join('')}
-    </svg>
-  `;
+  function display() {
+    const layout = draft || saved;
+    $('dash-edit').hidden = !!draft;
+    $('dash-actions').hidden = $('dash-tools').hidden = !draft;
+    $('dash-error').textContent = '';
+    $('dash-add').replaceChildren();
+    board.classList.toggle('editing', !!draft);
+    for (const [id, panel] of panels) {
+      panel.querySelector('.dash-move')?.remove();
+      if (layout.includes(id)) continue;
+      shelf.append(panel);
+      if (draft) {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.dataset.add = id;
+        add.className = 'btn-secondary btn-sm';
+        add.textContent = '+ ' + title(id);
+        $('dash-add').append(add);
+      }
+    }
+    layout.forEach((id, index) => {
+      const panel = panels.get(id);
+      if (draft) panel.prepend(controls(id, index));
+      board.append(panel);
+    });
+  }
+  function sync() {
+    const userKey = 'desk.dashboard.v1.' + state.user?.email;
+    if (key === userKey) return;
+    key = userKey;
+    draft = null;
+    saved = defaults;
+    try {
+      const ids = JSON.parse(localStorage.getItem(key));
+      if (Array.isArray(ids)) {
+        const valid = [...new Set(ids.filter(id => panels.has(id)))];
+        if (valid.length) saved = valid;
+      }
+    } catch { /* Use the default layout when local preferences are unavailable. */ }
+    display();
+  }
+  function stopDrag() {
+    dragging = null;
+    board.querySelectorAll('.dash-target').forEach(el => el.classList.remove('dash-target'));
+  }
+  function leave() {
+    if (!draft) return;
+    stopDrag();
+    draft = null;
+    display();
+  }
+  $('dash-edit').onclick = () => {
+    sync();
+    draft = saved.slice();
+    display();
+    $('dash-save').focus();
+  };
+  $('dash-cancel').onclick = () => { leave(); $('dash-edit').focus(); };
+  $('dash-reset').onclick = () => {
+    if (!draft) return;
+    draft = defaults.slice();
+    display();
+  };
+  $('dash-save').onclick = () => {
+    if (!draft) return;
+    try { localStorage.setItem(key, JSON.stringify(draft)); }
+    catch {
+      $('dash-error').textContent = 'Could not save this layout. Enable site storage or cancel your edits.';
+      return;
+    }
+    saved = draft;
+    leave();
+    $('dash-edit').focus();
+  };
+  $('dash-add').onclick = event => {
+    const id = event.target.dataset.add;
+    if (!draft || !panels.has(id) || draft.includes(id)) return;
+    draft.push(id);
+    display();
+    panels.get(id).querySelector('[data-move="up"]').focus();
+  };
+  function move(id, index) {
+    if (!draft || !draft.includes(id) || index < 0 || index >= draft.length) return;
+    draft.splice(draft.indexOf(id), 1);
+    draft.splice(index, 0, id);
+    display();
+  }
+  board.addEventListener('click', event => {
+    const button = event.target.closest('.dash-move button');
+    if (!draft || !button) return;
+    const panel = button.closest('[data-panel]');
+    const id = panel.dataset.panel;
+    const index = draft.indexOf(id);
+    if (button.hasAttribute('data-hide')) {
+      if (draft.length === 1) return;
+      draft.splice(index, 1);
+      display();
+      $('dash-add').querySelector(`[data-add="${id}"]`).focus({preventScroll:true});
+    } else {
+      const direction = button.dataset.move;
+      move(id, index + (direction === 'up' ? -1 : 1));
+      const next = panel.querySelector(`[data-move="${direction}"]`);
+      (next.disabled ? panel.querySelector('[data-move]:enabled') : next)?.focus();
+    }
+  });
+  board.addEventListener('dragstart', event => {
+    if (!draft || !event.target.closest('[data-drag]')) return;
+    dragging = event.target.closest('[data-panel]').dataset.panel;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', dragging);
+  });
+  board.addEventListener('dragover', event => {
+    if (!draft || !dragging) return;
+    event.preventDefault();
+    const target = event.target.closest('[data-panel]');
+    board.querySelectorAll('.dash-target').forEach(el => el.classList.remove('dash-target'));
+    if (target && target.dataset.panel !== dragging) target.classList.add('dash-target');
+  });
+  board.addEventListener('drop', event => {
+    if (!draft || !dragging) return;
+    event.preventDefault();
+    const target = event.target.closest('[data-panel]');
+    if (target) move(dragging, draft.indexOf(target.dataset.panel));
+    stopDrag();
+  });
+  board.addEventListener('dragend', stopDrag);
+  return {sync, leave};
+})();
+
+function dashboardBars(id, entries) {
+  const max = Math.max(1, ...entries.map(row => row.val));
+  $(id).innerHTML = entries.map(row => `<div>
+    <span title="${escapeHtml(row.label)}">${escapeHtml(row.label)}</span>
+    <span class="dash-track"><span style="width:${100 * row.val / max}%;background:${row.color}"></span></span>
+    <strong>${row.val}</strong>
+  </div>`).join('') || '<p class="muted">No active jobs.</p>';
 }
 
 function renderDashboard() {
@@ -451,44 +610,64 @@ function renderDashboard() {
   const closedCount = tickets.filter((t) => t.status === 'Closed').length;
   const openCount = openOnly + inProg;
   const qaPending = tickets.filter(pendingQcOrClosure).length;
-  const estRev = state.opsReport?.company_kpis?.total_estimated_revenue || 0;
-
-  $('dash-kpis').innerHTML = `
-    <div class="dash-kpi"><div class="dash-kpi-val">${state.sows.length}</div><div class="dash-kpi-lbl">Active Client SOWs</div><div class="dash-kpi-sub">Rate cards live</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${state.matters.length}</div><div class="dash-kpi-lbl">Active Matters</div><div class="dash-kpi-sub">Synced with Discovery</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${openCount}</div><div class="dash-kpi-lbl">Active Jobs</div><div class="dash-kpi-sub">${closedCount} completed</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">${qaPending}</div><div class="dash-kpi-lbl">QC or closure</div><div class="dash-kpi-sub">Awaiting review or closure</div></div>
-    <div class="dash-kpi"><div class="dash-kpi-val">$${Number(estRev).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div><div class="dash-kpi-lbl">SOW-Backed Revenue</div><div class="dash-kpi-sub">PM margin tracking</div></div>
-  `;
+  dashboardLayout.sync();
+  const kpis = state.opsReport?.company_kpis;
+  const revenue = kpis?.total_estimated_revenue;
+  const stats = [
+    ['Active jobs', openCount, `${closedCount} closed`, 'M4 7h16v13H4zM9 7V4h6v3M4 12h16M12 11v3'],
+    ['QC or closure', qaPending, 'Awaiting review', 'M5 4h14v16H5zM8 12l3 3 5-6'],
+    ['Matters', state.matters.length, 'Synced with Discovery', 'M3 5h7l2 3h9v12H3zM3 11h18'],
+    ['Active SOWs', kpis?.active_sows ?? state.sows.filter(s => s.status === 'Active').length, 'Client agreements', 'M5 3h10l4 4v14H5zM9 11h6M9 15h6M14 3v5h5'],
+    ['Est. revenue', revenue == null ? '—' : Number(revenue).toLocaleString('en-US', {style:'currency', currency:'USD'}), 'Based on SOW rates', 'M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6'],
+  ];
+  $('dash-kpis').innerHTML = stats.map(([label, value, note, path]) => `
+    <div class="dash-kpi">
+      <div class="dash-stat-label">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>
+        ${label}
+      </div>
+      <strong>${escapeHtml(value)}</strong>
+      <small>${note}</small>
+    </div>`).join('');
 
   renderSvgDonut('dash-status-donut', [
-    { label: 'Open', val: openOnly, color: '#2563eb' },
-    { label: 'In Progress', val: inProg, color: '#f59e0b' },
-    { label: 'Closed / Verified', val: closedCount, color: '#10b981' },
+    { label: 'Open', val: openOnly, color: '#285cdb' },
+    { label: 'In progress', val: inProg, color: '#eea135' },
+    { label: 'Closed', val: closedCount, color: '#11988c' },
   ]);
-
-  const byAssignee = {};
-  tickets.filter((t) => t.status !== 'Closed').forEach((t) => {
-    byAssignee[t.assignee_email] = (byAssignee[t.assignee_email] || 0) + 1;
-  });
-  const palette = ['#1e40af', '#047857', '#0369a1', '#d97706', '#7c3aed', '#db2777'];
-  renderSvgDonut(
-    'dash-workload-donut',
-    Object.entries(byAssignee).map(([email, val], idx) => ({
-      label: email.split('@')[0] || 'Unassigned',
-      val,
-      color: palette[idx % palette.length],
-    }))
-  );
-
-  const stageCounts = {};
-  tickets.forEach(t => {
-    const key = ticketStageInfo(t).stageKey;
-    stageCounts[key] = (stageCounts[key] || 0) + 1;
-  });
-  renderPhaseCurve('dash-phase-curve', ticketGroups.map(group => ({
-    label: group.label, val: stageCounts[group.key] || 0,
+  const active = tickets.filter(t => t.status !== 'Closed');
+  const byAssignee = new Map(), stages = new Map(), priorities = new Map();
+  const count = (group, key) => group.set(key, (group.get(key) || 0) + 1);
+  for (const t of active) {
+    count(byAssignee, t.assignee_email || '');
+    count(priorities, t.priority || 'Standard');
+  }
+  tickets.forEach(t => count(stages, ticketStageInfo(t).stageKey));
+  dashboardBars('dash-workload', [...byAssignee].sort((a,b) => b[1] - a[1]).map(([email,val]) => ({
+    label: email ? personName(email) : 'Unassigned', val, color: email ? '#285cdb' : '#e19a2c',
   })));
+  dashboardBars('dash-stages', ticketGroups.map(group => ({
+    label: group.label, val: stages.get(group.key) || 0, color: '#0d9689',
+  })));
+  dashboardBars('dash-priority', Array.from(priorities, ([label,val]) => ({
+    label, val, color: label === 'Standard' ? '#285cdb' : '#dd8522',
+  })));
+
+  const due = active.filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t.due_date) && Number.isFinite(Date.parse(t.due_date)))
+    .sort((a,b) => a.due_date.localeCompare(b.due_date));
+  const today = new Date().setHours(0,0,0,0);
+  $('dash-deadlines').innerHTML = due.map(t => {
+    const day = new Date(t.due_date + 'T00:00:00');
+    const label = day.toLocaleDateString('en-US', {month:'short',day:'numeric',year:day.getFullYear() === new Date(today).getFullYear() ? undefined : 'numeric'});
+    return `<button type="button" data-due-job="${escapeHtml(t.ticket_id)}">
+      <span>#${escapeHtml(formatJobId(t.ticket_id))}</span><strong>${escapeHtml(t.title)}</strong>
+      <time datetime="${t.due_date}" class="${day < today ? 'late' : ''}">${day < today ? 'Overdue · ' : ''}${+day === today ? 'Today' : label}</time>
+    </button>`;
+  }).join('') || '<p class="muted">No active jobs with due dates.</p>';
+  $('dash-deadlines').onclick = event => {
+    const button = event.target.closest('[data-due-job]');
+    if (button) openTicketIssue(button.dataset.dueJob);
+  };
 
   const tbody = $('dash-recent-tbody');
   tbody.innerHTML = tickets.slice(0, 8).length
@@ -497,9 +676,9 @@ function renderDashboard() {
         .map((t) => {
           const st = ticketStageInfo(t);
           return `<tr data-open-tkt="${t.ticket_id}" style="cursor:pointer;">
-            <td><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</td>
+            <td><span class="job-id-row"><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</span></td>
             <td>${escapeHtml(t.title)}</td>
-            <td>#${escapeHtml(t.matter_code)}</td>
+            <td>${matterNameOf(t.matter_code) ? `<strong>${escapeHtml(matterNameOf(t.matter_code))}</strong><div class="queue-matter">#${escapeHtml(t.matter_code)}</div>` : `#${escapeHtml(t.matter_code)}`}</td>
             <td>${priorityBadge(t.priority)}</td>
             <td>${assignment(t)}</td>
             <td>${escapeHtml(st.stageLabel)} (${st.done}/${st.total})</td>
@@ -507,7 +686,7 @@ function renderDashboard() {
           </tr>`;
         })
         .join('')
-    : `<tr><td colspan="7" class="muted">No jobs yet. Click "+ New Job" to launch a workflow.</td></tr>`;
+    : `<tr><td colspan="7" class="muted">No jobs yet.</td></tr>`;
 
   tbody.querySelectorAll('tr[data-open-tkt]').forEach((row) => {
     row.addEventListener('click', () => openTicketIssue(row.dataset.openTkt));
@@ -515,7 +694,7 @@ function renderDashboard() {
 }
 
 function assignment(t) {
-  if(t.assignee_email) return `<span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span>`;
+  if(t.assignee_email) { const who=personName(t.assignee_email); return `<span class="avatar-chip" title="${escapeHtml(t.assignee_email)}"><span class="avatar-dot">${initialsOfName(who)}</span>${escapeHtml(who)}</span>`; }
   const claim=t.status!=='Closed' && state.user?.scopes?.some(s=>['admin:all','tickets:write'].includes(s));
   return '<span class="muted">Unassigned</span>'+(claim?` <button type="button" class="btn-secondary btn-sm" data-claim="${escapeHtml(t.ticket_id)}">Assign to me</button>`:'');
 }
@@ -538,7 +717,7 @@ function getFilteredTickets() {
   const cat = $('filter-category')?.value || '';
   const pri = $('filter-priority')?.value || '';
   const asg = $('filter-assignee')?.value || '';
-  return state.tickets.filter((t) => {
+  const rows = state.tickets.filter((t) => {
     if (matter && t.matter_code !== matter) return false;
     if (state.activeQuickView === 'active' && t.status === 'Closed') return false;
     if (state.activeQuickView === 'closed' && t.status !== 'Closed') return false;
@@ -555,15 +734,24 @@ function getFilteredTickets() {
       if (!who.includes(asg.toLowerCase())) return false;
     }
     if (q) {
-      const hay = `${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
+      const hay = `${matterNameOf(t.matter_code)} ${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+  // Clicking the "Summary & Matter" heading sorts by matter name (and again for the reverse).
+  const dir = state.queueSort;
+  if (dir) {
+    const sign = dir === 'asc' ? 1 : -1;
+    rows.sort((a, b) => sign * matterNameOf(a.matter_code).localeCompare(matterNameOf(b.matter_code), undefined, { sensitivity: 'base', numeric: true }) || String(a.ticket_id).localeCompare(String(b.ticket_id), undefined, { numeric: true }));
+  }
+  return rows;
 }
 
 function renderQueue() {
   const filtered = getFilteredTickets();
+  const sortHead = $('queue-sort-matter');
+  if (sortHead) sortHead.setAttribute('aria-sort', state.queueSort === 'asc' ? 'ascending' : state.queueSort === 'desc' ? 'descending' : 'none');
   $('badge-requests').textContent = state.tickets.length;
 
   // Table View
@@ -575,10 +763,10 @@ function renderQueue() {
       .map((t) => {
         const st = ticketStageInfo(t);
         return `<tr data-open-tkt="${t.ticket_id}">
-          <td><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</td>
+          <td><span class="job-id-row"><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</span></td>
           <td>
             <div style="font-weight:600;color:var(--text);">${escapeHtml(t.title)}</div>
-            <div class="muted" style="font-size:11.5px;">Matter #${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
+            <div class="queue-matter">${matterNameOf(t.matter_code) ? `<strong>${escapeHtml(matterNameOf(t.matter_code))}</strong> · ` : ''}#${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
           </td>
           <td>${t.category}</td>
           <td>${priorityBadge(t.priority)}</td>
@@ -639,6 +827,31 @@ function persistOpenTicketTabs() {
   try { sessionStorage.setItem('tracer_desk_open_tabs', JSON.stringify(openTicketTabs)); } catch {}
 }
 
+// New-client forms open as tabs beside the job tabs, so several can be filled in at once.
+const clientTabs = [];
+let activeClientTab = null;
+function clientTabLabel(tab) {
+  const name = (tab.values['cli-name'] || '').trim();
+  return name ? `New client · ${name}` : 'New client';
+}
+function clientTabsHtml() {
+  const onPage = !$('tab-client-new').classList.contains('hidden');
+  return clientTabs.map((tab) => {
+    const label = escapeHtml(clientTabLabel(tab)), isAct = onPage && tab.id === activeClientTab;
+    return `
+        <div class="chrome-ticket-tab chrome-client-tab ${isAct ? 'active' : ''}" data-tab-client="${tab.id}" title="${label}">
+          <button type="button" class="chrome-tab-label" aria-controls="tab-client-new" ${isAct ? 'aria-current="page"' : ''}>${label}</button>
+          <button type="button" class="chrome-tab-x" data-close-client="${tab.id}" aria-label="Close ${label}">&times;</button>
+        </div>`;
+  }).join('');
+}
+function wireClientTabs(host) {
+  host.querySelectorAll('[data-tab-client]').forEach((tab) => {
+    const id = tab.dataset.tabClient;
+    tab.addEventListener('click', (e) => { if (!e.target.closest('.chrome-tab-x')) onboarding.activate(id); });
+    tab.querySelector('.chrome-tab-x').addEventListener('click', (e) => { e.stopPropagation(); onboarding.closeTab(id); });
+  });
+}
 function renderOpenTicketTabs(activeTicketId = null) {
   const host = $('open-ticket-tabs');
   const hadFocus = host.contains(document.activeElement);
@@ -653,13 +866,14 @@ function renderOpenTicketTabs(activeTicketId = null) {
           <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close job #${escapeHtml(formatJobId(tid))}">&times;</button>
         </div>`;
     })
-    .join('');
+    .join('') + clientTabsHtml();
 
   const active = host.querySelector('.chrome-ticket-tab.active');
   active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (hadFocus) (active?.querySelector('.chrome-tab-label') || host.querySelector('.chrome-tab-label') ||
     document.querySelector('.wtab.active, .rail-btn.active'))?.focus({ preventScroll: true });
-  host.querySelectorAll('.chrome-ticket-tab').forEach((tab) => {
+  wireClientTabs(host);
+  host.querySelectorAll('.chrome-ticket-tab[data-tab-tid]').forEach((tab) => {
     const tid = tab.dataset.tabTid;
     tab.addEventListener('click', (e) => {
       if (e.target.closest('.chrome-tab-x')) return;
@@ -756,6 +970,10 @@ const phaseIcons = {
   qa: 'M8 5H5v16h14V5h-3 M8 3h8v4H8z M8 14l2.5 2.5L16 11',
 };
 
+// Email addresses written into a note (such as "Assignee changed from a@x to b@y") are shown as names.
+function noteText(text) {
+  return String(text || '').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (email) => personName(email));
+}
 function renderNotes(notes, writable=false) {
   const authors = new Map(), roots = new Map(), threads = new Map();
   for(const n of notes) {
@@ -777,11 +995,11 @@ function renderNotes(notes, writable=false) {
       <span class="comment-avatar" aria-hidden="true">${escapeHtml(monogram)}</span>
       <div>
         <div class="comment-head">
-          <span><strong>${escapeHtml(author)}</strong>${note.author_name && note.author_email ? ` <span class="muted">(${escapeHtml(note.author_email)})</span>` : ''}</span>
+          <span title="${escapeHtml(note.author_email || '')}"><strong>${escapeHtml(note.author_email ? personName(note.author_email) : author)}</strong></span>
           <time class="comment-ts">${escapeHtml(formatUtc(note.created_at))}</time>
         </div>
         ${parent?`<blockquote>${escapeHtml(parent.author_name||parent.author_email)} · ${escapeHtml(parent.body.slice(0,96))}</blockquote>`:''}
-        <div class="comment-body">${escapeHtml(note.body)}</div>
+        <div class="comment-body">${escapeHtml(noteText(note.body))}</div>
         ${writable && note.comment_id?'<button type="button" class="reply-link">Reply</button>':''}
       </div>
     </article>`;
@@ -1032,7 +1250,7 @@ async function renderTicketDetail() {
       </dl>
     </div>`;
   const assigneeUser = state.directory.find((u) => u.email === t.assignee_email);
-  const assigneeDisplay = assigneeUser ? assigneeUser.display_name : (t.assignee_email || 'Unassigned');
+  const assigneeDisplay = t.assignee_email ? personName(t.assignee_email) : 'Unassigned';
 
   panel.innerHTML = `
     <div class="issue-topbar">
@@ -1058,7 +1276,7 @@ async function renderTicketDetail() {
       <div id="ticket-props-menu" class="hidden" style="position:absolute;top:calc(100% + 8px);right:0;width:320px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,0.16);padding:16px;z-index:80;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
           <strong style="font-size:12.5px;text-transform:uppercase;letter-spacing:0.04em;color:#0f172a;">Job properties</strong>
-          <button type="button" id="ticket-props-close-btn" style="background:none;border:none;font-size:18px;line-height:1;color:#64748b;cursor:pointer;padding:2px 6px;" title="Close">&times;</button>
+          <button type="button" id="ticket-props-close-btn" class="x-close" title="Close" aria-label="Close job menu">&times;</button>
         </div>
         <div class="inspector-row">
           <button type="button" class="btn-secondary btn-sm" id="job-history">History</button>
@@ -1167,7 +1385,7 @@ async function renderTicketDetail() {
       <header><strong id="history-title">History · Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
       <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
       <div class="history-list">${renderNotes(earlier.reverse())}</div>
-      <p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>
+      <p class="muted">Created by ${escapeHtml(personName(t.requester_email))} · ${escapeHtml(formatUtc(t.created_at))}</p>
     </dialog>
 
   `;
@@ -2322,12 +2540,12 @@ function getClientExtras(key) {
 function openClientDetailModal(c) {
   const ex = { ...getClientExtras(c.firm_domain || c.name), ...c.onboarding };
   const linkedMatters = (state.matters || []).filter((m) => (m.client || '').toLowerCase() === (c.name || '').toLowerCase());
-  $('client-detail-title').textContent = `${c.name} (${c.client_id})`;
+  $('client-detail-title').textContent = `${c.name} (${clientNumber(c.client_id)})`;
   $('client-detail-sub').textContent = `${ex.org_type || 'Law Firm / Client Organization'} · SFTP Domain: /${c.firm_domain}/`;
   $('client-detail-body').innerHTML = `
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${escapeHtml(c.client_id)}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${escapeHtml(clientNumber(c.client_id))}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Organization Type</div><strong>${escapeHtml(ex.org_type || 'Law Firm (AmLaw / Litigation)')}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">FTP / Email Domain</div><code>/${escapeHtml(c.firm_domain)}/</code></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Tax ID / EIN</div><strong>${escapeHtml(ex.ein || '—')}</strong></div>
@@ -2376,12 +2594,12 @@ function renderClients() {
     .map(
       (c, idx) => `
       <tr data-client-idx="${idx}" style="cursor:pointer;" title="Click to inspect full client profile">
-        <td><strong>${escapeHtml(c.client_id)}</strong></td>
+        <td><strong>${escapeHtml(clientNumber(c.client_id))}</strong></td>
         <td><strong>${escapeHtml(c.name)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(c.billing_address || '')}</div></td>
-        <td><code>/${escapeHtml(c.firm_domain)}/</code></td>
+        <td class="nowrap"><code>/${escapeHtml(c.firm_domain)}/</code></td>
         <td>${escapeHtml(c.primary_contact)}</td>
-        <td>${escapeHtml(c.contact_email)}</td>
-        <td>${escapeHtml(c.contact_phone || '—')}</td>
+        <td class="nowrap">${escapeHtml(c.contact_email)}</td>
+        <td class="nowrap">${escapeHtml(c.contact_phone || '—')}</td>
       </tr>`
     )
     .join('');
@@ -2718,6 +2936,7 @@ function userHasDiscoveryScope(user) {
 }
 
 function showHome() {
+  dashboardLayout.leave();
   $('login-view').classList.add('hidden');
   $('app-view').classList.add('hidden');
   $('home-view').classList.remove('hidden');
@@ -3058,6 +3277,7 @@ const layoutPrefs = {
   key: (name) => `desk.${name}.${state.user?.email}`,
   compact: () => localStorage.getItem(layoutPrefs.key('compact')) === '1',
   skipHub: () => localStorage.getItem(layoutPrefs.key('skiphub')) === '1',
+  toasts: () => localStorage.getItem(layoutPrefs.key('toasts')) !== '0',
   apply() { document.body.classList.toggle('compact-rows', layoutPrefs.compact()); },
 };
 const settingsUi = (() => {
@@ -3137,6 +3357,7 @@ const settingsUi = (() => {
     setSwitch($('set-perkind'), !draft.unlocked);
     setSwitch($('set-compact'), draft.compact);
     setSwitch($('set-skiphub'), draft.skipHub);
+    setSwitch($('set-toasts'), draft.toasts);
     $('set-volume').value = draft.volume;
     $('set-volume-value').textContent = draft.volume + '%';
     renderGroups(); renderList(); renderKinds(); status();
@@ -3152,7 +3373,7 @@ const settingsUi = (() => {
     document.querySelector('.set-scroll').scrollTop = 0;
   }
   function open() {
-    saved = { ...deskAlerts.snapshot(), compact: layoutPrefs.compact(), skipHub: layoutPrefs.skipHub() };
+    saved = { ...deskAlerts.snapshot(), compact: layoutPrefs.compact(), skipHub: layoutPrefs.skipHub(), toasts: layoutPrefs.toasts() };
     draft = copy(saved);
     group = (DeskSounds.groups.find((g) => g.sounds.some((snd) => snd.id === draft.sound)) || DeskSounds.groups[0]).name;
     const u = state.user || {};
@@ -3175,6 +3396,7 @@ const settingsUi = (() => {
     deskAlerts.apply(draft);
     localStorage.setItem(layoutPrefs.key('compact'), draft.compact ? '1' : '0');
     localStorage.setItem(layoutPrefs.key('skiphub'), draft.skipHub ? '1' : '0');
+    localStorage.setItem(layoutPrefs.key('toasts'), draft.toasts ? '1' : '0');
     layoutPrefs.apply();
     saved = copy(draft);
     const el = $('settings-status');
@@ -3196,6 +3418,7 @@ const settingsUi = (() => {
     toggle('set-sound', 'on');
     toggle('set-compact', 'compact');
     toggle('set-skiphub', 'skipHub');
+    toggle('set-toasts', 'toasts');
     toggle('set-perkind', 'unlocked', renderKinds);
     const vol = $('set-volume');
     vol.addEventListener('input', () => { draft.volume = Number(vol.value); $('set-volume-value').textContent = vol.value + '%'; changed(); });
@@ -3295,6 +3518,7 @@ document.querySelectorAll('.wtab[data-wtab]').forEach((btn) => {
 $('desk-workspace').addEventListener('change', (e) => {
   closeFlyouts();
   const isIT = e.target.value === 'it';
+  if (isIT) dashboardLayout.leave();
   $('app-view').classList.toggle('it-workspace', isIT);
   $('tab-it').classList.toggle('hidden', !isIT);
 });
@@ -3317,8 +3541,6 @@ $('it-new-ticket').addEventListener('click', () => openNewItTicket());
 $('open-new-ticket').addEventListener('click', openNewTicket);
 
 // Dashboard shortcuts
-$('dash-new-ticket')?.addEventListener('click', openNewTicket);
-$('dash-open-builder')?.addEventListener('click', () => switchTab('templates'));
 $('dash-goto-queue')?.addEventListener('click', () => switchTab('requests'));
 $('dash-goto-reports')?.addEventListener('click', () => switchTab('reports'));
 $('dash-goto-kanban')?.addEventListener('click', () => switchTab('requests'));
@@ -3354,6 +3576,15 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
     }
   });
 });
+$('filter-matter-find').addEventListener('input', findMatterFromText);
+$('filter-matter-find').addEventListener('change', findMatterFromText);
+$('filter-matter').addEventListener('change', syncMatterFind);
+{
+  const head = $('queue-sort-matter');
+  const toggle = () => { state.queueSort = state.queueSort === 'asc' ? 'desc' : state.queueSort === 'desc' ? null : 'asc'; renderQueue(); };
+  head.addEventListener('click', toggle);
+  head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+}
 ['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
   $(id)?.addEventListener(id === 'filter-search' || id === 'filter-assignee' ? 'input' : 'change', renderQueue);
 });
@@ -3962,14 +4193,15 @@ $('new-client-form')?.addEventListener('submit', async (e) => {
 // Onboarding is its own page. The steps on the left track where you are and what is filled in.
 const onboarding = (() => {
   const page = $('tab-client-new'), form = $('new-client-form');
-  if (!page || !form) return { open() {}, close() {}, update() {} };
+  if (!page || !form) return { open() {}, activate() {}, closeTab() {}, update() {} };
   const steps = [...page.querySelectorAll('.onb-step')];
   const need = {
     'onb-org': ['cli-name', 'cli-domain'],
     'onb-contacts': ['cli-contact', 'cli-email'],
     'onb-billing': [], 'onb-security': [],
   };
-  let current = 'onb-org', dirty = false;
+  let current = 'onb-org', seq = 0;
+  const tabById = (id) => clientTabs.find((t) => t.id === id);
   function update() {
     steps.forEach((step) => {
       const id = step.dataset.target, ready = need[id].every((f) => $(f).checkValidity() && $(f).value.trim());
@@ -3994,32 +4226,69 @@ const onboarding = (() => {
     if (area.scrollTop + area.clientHeight >= area.scrollHeight - 4) pick = 'onb-security';
     if (pick !== current) { current = pick; update(); }
   }
+  // Each tab keeps its own typed values; showing a tab puts them back into the form.
+  function fill(tab) {
+    form.reset();
+    for (const [id, value] of Object.entries(tab.values)) { const el = $(id); if (el) el.value = value; }
+    $('client-save-error').textContent = tab.error || '';
+  }
+  function show(id) {
+    const tab = tabById(id);
+    if (!tab) return;
+    activeClientTab = id;
+    fill(tab);
+    current = 'onb-org';
+    switchTab('client-new');
+    document.querySelector('.wtab[data-wtab="clients"]')?.classList.add('active');
+    renderOpenTicketTabs(null);
+    scroller().scrollTop = 0;
+    update();
+  }
   steps.forEach((step) => { step.onclick = () => { $(step.dataset.target).scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
   document.addEventListener('scroll', spy, true);
-  form.addEventListener('input', () => { dirty = true; update(); });
+  form.addEventListener('input', (e) => {
+    const tab = tabById(activeClientTab);
+    if (!tab || !e.target.id) return;
+    tab.values[e.target.id] = e.target.value;
+    tab.dirty = true;
+    update();
+    if (e.target.id === 'cli-name') {
+      const label = document.querySelector(`[data-tab-client="${tab.id}"] .chrome-tab-label`);
+      if (label) { label.textContent = clientTabLabel(tab); label.parentElement.title = label.textContent; }
+    }
+  });
   return {
+    // Every click opens a fresh tab, so more than one client can be added at a time.
     open() {
-      form.reset(); dirty = false; current = 'onb-org';
-      $('client-save-error').textContent = '';
-      switchTab('client-new');
-      document.querySelector('.wtab[data-wtab="clients"]')?.classList.add('active');
-      scroller().scrollTop = 0;
-      update();
+      const tab = { id: 'client-' + (++seq), values: {}, dirty: false };
+      clientTabs.push(tab);
+      show(tab.id);
       $('cli-name').focus();
     },
-    // Leaving with something typed asks first, unless the client was just saved.
-    close(force) {
-      if (!force && dirty && !confirm('Discard this new client? What you typed will be lost.')) return;
-      form.reset(); dirty = false;
+    activate: show,
+    // Closing a tab with something typed asks first, unless the client was just saved.
+    closeTab(id = activeClientTab, force = false) {
+      const tab = tabById(id);
+      if (!tab) return;
+      if (!force && tab.dirty && !confirm('Discard this new client? What you typed will be lost.')) return;
+      const index = clientTabs.indexOf(tab), wasActive = id === activeClientTab;
+      clientTabs.splice(index, 1);
+      if (!wasActive) return renderOpenTicketTabs(state.selectedTicketId);
+      activeClientTab = null;
+      const next = clientTabs[Math.min(index, clientTabs.length - 1)];
+      if (next) return show(next.id);
+      form.reset();
       switchTab('clients');
+      renderOpenTicketTabs(null);
     },
+    setError(message) { const tab = tabById(activeClientTab); if (tab) tab.error = message; },
     update,
   };
 })();
-function closeClientOnboarding(force) { onboarding.close(force); }
+function closeClientOnboarding(force) { onboarding.closeTab(undefined, force); }
 $('toggle-new-client-btn')?.addEventListener('click', () => onboarding.open());
-$('onb-back')?.addEventListener('click', () => closeClientOnboarding(false));
-$('onb-cancel')?.addEventListener('click', () => closeClientOnboarding(false));
+$('onb-back')?.addEventListener('click', () => { switchTab('clients'); renderOpenTicketTabs(null); });
+$('onb-cancel')?.addEventListener('click', () => onboarding.closeTab());
 function showItDialog(dialog) {
   dialog.classList.remove('hidden');
   dialog.showModal();
@@ -4537,7 +4806,7 @@ function renderItDetail(it) {
   $('it-detail-sub').textContent = `${it.category} · ${it.priority} · ${it.status}`;
   const intake = it.intake;
   const fields = [
-    ['Requester', it.requester_email], ['Assigned to', it.assignee_email || 'Unassigned'],
+    ['Requester', it.requester_email], ['Assigned to', it.assignee_email ? personName(it.assignee_email) : 'Unassigned'],
     ['Created', formatUtc(it.created_at)], ['Updated', formatUtc(it.updated_at)],
     ...(intake ? [['Location', intake.location], ['Device or asset tag', intake.asset || '—']] : []),
     ...(intake?.answers || []).map(answer => [answer.label, answer.value || '—']),
@@ -4644,6 +4913,109 @@ const timePreview = (() => {
   const enabled = key => bt(key).checked;
   const value = key => bt(key).value.trim();
   const splitList = str => str.split(',').map(x=>x.trim()).filter(Boolean);
+  // ---- Work description templates -------------------------------------------------------------
+  // Management writes a sentence with {Field} blanks. Staff fill in the blanks, so every description
+  // the client reads is worded the same way. These helpers match the server's, which writes the
+  // final text on save.
+  const tidy = text => {
+    const join = s => s.split(/\s+/).filter(Boolean).join(' ');
+    let s = join(text);
+    for (;;) {
+      const before = s;
+      for (const empty of ['( )','()','[ ]','[]']) s = s.split(empty).join('');
+      for (const p of [',','.',';',':',')']) s = s.split(' '+p).join(p);
+      s = join(s);
+      if (s === before) break;
+    }
+    return s.split(',.').join('.').replace(/[,;:\s]+$/,'').trimStart();
+  };
+  // Returns {text, error}. With lenient set, blank required answers are skipped so a preview can show progress.
+  function renderTpl(t, answers, lenient=false) {
+    let out = '', cur = null;
+    for (const ch of t.pattern) {
+      if (ch === '{') { cur = ''; continue; }
+      if (ch !== '}') { if (cur === null) out += ch; else cur += ch; continue; }
+      const name = (cur ?? '').trim().toLowerCase();
+      cur = null;
+      const f = t.fields.find(x => x.title.trim().toLowerCase() === name);
+      if (!f) return {text:'',error:'This description template is invalid.'};
+      const v = String(answers[f.title] ?? '').split(/\s+/).filter(Boolean).join(' ');
+      if (!v) {
+        if (f.mandatory && !lenient) return {text:'',error:'Complete all required description fields.'};
+      } else if (v.length > 200 || /[{}]/.test(v)) {
+        return {text:'',error:'Check the description answers.'};
+      } else if (f.type === 'Choice' && !splitList(f.choices).includes(v)) {
+        return {text:'',error:'Choose an available description option.'};
+      } else if (f.type === 'Number' && !Number.isFinite(Number(v))) {
+        return {text:'',error:'Enter a number where a number is asked for.'};
+      }
+      out += v;
+    }
+    const text = tidy(out);
+    return text.length > 500 ? {text,error:'The work description is too long.'} : {text,error:''};
+  }
+  const blankBilling = () => ({enabled:false,services:[],units:[],quantityRequired:false,quantityMin:'',quantityMax:'',
+    whole:false,minBillable:0,increment:15});
+  const F = (title, type='Text', mandatory=false, choices='') => ({title,type,choices,mandatory});
+  const starterTemplates = () => [
+    ['Document review','Reviewed {Number of documents} {Document type} for {Purpose}. {Notes}',
+      [F('Number of documents','Number',true),F('Document type','Choice',true,'Emails, Contracts, Financial records, Memoranda, Spreadsheets, Other documents'),
+       F('Purpose','Choice',true,'responsiveness, privilege, issue coding, quality control'),F('Notes')]],
+    ['Processing and loading','Processed and loaded {Data source} ({Volume}) into the review platform. {Notes}',
+      [F('Data source','Text',true),F('Volume'),F('Notes')]],
+    ['Quality control','Performed quality control on {Scope}, resolving {Issues resolved} issues. {Notes}',
+      [F('Scope','Choice',true,'coding, privilege log, production set, redactions'),F('Issues resolved','Number',true),F('Notes')]],
+    ['Production','Prepared production {Production name} ({Number of documents} documents) for {Recipient}. {Notes}',
+      [F('Production name','Text',true),F('Number of documents','Number',true),F('Recipient','Text',true),F('Notes')]],
+    ['Client communication','{Method} with {Contact} regarding {Topic}. {Notes}',
+      [F('Method','Choice',true,'Call, Email, Meeting'),F('Contact','Text',true),F('Topic','Text',true),F('Notes')]]
+  ].map(([name,pattern,fields]) => ({name,pattern,active:true,fields,billing:blankBilling()}));
+  let tpls = starterTemplates(), requireTpl = false;
+  const tplClean = t => {
+    const list = a => a.map(x=>x.trim()).filter(Boolean);
+    const b = t.billing;
+    return {name:t.name.trim(),pattern:t.pattern.trim(),active:!!t.active,
+      fields:t.fields.map(f=>({title:f.title.trim(),type:f.type,choices:f.type==='Choice'?f.choices.trim():'',mandatory:!!f.mandatory})),
+      billing:{enabled:!!b.enabled,services:list(b.services),units:list(b.units),quantityRequired:!!b.quantityRequired,
+        quantityMin:String(b.quantityMin??'').trim(),quantityMax:String(b.quantityMax??'').trim(),whole:!!b.whole,
+        minBillable:Number(b.minBillable)||0,increment:Number(b.increment)||15}};
+  };
+  const tplTokens = p => {
+    const out = []; let cur = null;
+    for (const ch of p) {
+      if (ch === '{') { if (cur !== null) return null; cur = ''; }
+      else if (ch === '}') { if (cur === null) return null; out.push(cur); cur = null; }
+      else if (cur !== null) cur += ch;
+    }
+    return cur === null ? out : null;
+  };
+  // The first problem with a template, in plain words, or an empty string.
+  function tplError(t) {
+    const name = t.name.trim(), lc = x => x.trim().toLowerCase(), q = '“'+name+'”: ';
+    if (!name) return 'Give every template a name.';
+    if (tpls.filter(x=>lc(x.name)===lc(name)).length > 1) return 'Give each template a different name.';
+    if (!t.pattern.trim()) return q+'write the wording the client will read.';
+    const used = tplTokens(t.pattern);
+    if (!used) return q+'check the { } braces in the wording.';
+    const titles = t.fields.map(f=>lc(f.title));
+    if (titles.some(x=>!x)) return q+'name every field.';
+    if (new Set(titles).size !== titles.length) return q+'give each field a different name.';
+    if (t.fields.some(f=>/[{}]/.test(f.title))) return q+'field names cannot contain { }.';
+    if (t.fields.some(f=>f.type==='Choice' && !splitList(f.choices).length)) return q+'enter choices for each choice field.';
+    const unknown = used.find(u=>!titles.includes(lc(u)));
+    if (unknown !== undefined) return q+'{'+unknown+'} is not one of its fields.';
+    const unused = t.fields.find(f=>!used.some(u=>lc(u)===lc(f.title)));
+    if (unused) return q+'put {'+unused.title.trim()+'} in the wording or remove the field.';
+    const b = t.billing, dup = a => new Set(a.map(lc)).size !== a.length;
+    if (b.enabled) {
+      if (dup(b.services.filter(x=>x.trim())) || dup(b.units.filter(x=>x.trim()))) return q+'services and units must be different from each other.';
+      const mn = Number(b.quantityMin), mx = Number(b.quantityMax);
+      if (b.quantityMin !== '' && b.quantityMax !== '' && mn > mx) return q+'the minimum quantity is above the maximum.';
+    }
+    return '';
+  }
+  const templateIssue = () => tpls.map(tplError).find(Boolean) ||
+    (requireTpl && !tpls.some(t=>t.active) ? 'Add an active template, or turn off required templates.' : '');
   for (const key of ['services','units']) {
     bt(key).value = Array.from($('mt-'+key).options,o=>o.value).join(', ');
   }
@@ -4682,12 +5054,12 @@ const timePreview = (() => {
     $('time-confirm').textContent=live?'Submit day':'Simulate submission';
     $('time-invoices').hidden=!(live && (canProvisionStaff() || state.user.role?.trim().toLowerCase()==='accounting'));
   }
-  const controls = [...bt('admin').querySelectorAll('input[id]')];
+  const controls = [...bt('admin').querySelectorAll('input[id]')].filter(el=>el.id!=='bt-tplrequired');
   const message = text => bt('message').textContent = text;
   function snapshot() {
     return {switches:{...config},defaults:Object.fromEntries(controls.map(el=>[
       el.id.slice(3),el.type==='checkbox'?el.checked:el.value.trim()])),
-      rates:rules('rates',true),fields:rules('fields',true)};
+      rates:rules('rates',true),fields:rules('fields',true),templates:tpls.map(tplClean),requireTemplate:requireTpl};
   }
   const initial = snapshot();
   function applySettings(data) {
@@ -4701,6 +5073,10 @@ const timePreview = (() => {
       bt(kind).replaceChildren();
       data[kind].forEach(row=>addRule(kind,row));
     }
+    tpls = (data.templates||[]).map(t=>({...t,fields:t.fields.map(f=>({...f})),billing:{...blankBilling(),...t.billing}}));
+    requireTpl = !!data.requireTemplate;
+    bt('tplrequired').checked = requireTpl;
+    drawTemplates();
     validateSetup();
     document.querySelector('[data-wtab="time"]').classList.toggle('hidden', !config.enabled);
     settings();
@@ -4713,7 +5089,8 @@ const timePreview = (() => {
       const result=await api('/api/billing/settings',{cache:'no-store'});
       if (!Number.isInteger(result.revision)) throw new Error('Invalid settings response');
       mode(!result.demo);
-      applySettings(result.settings || initial);
+      // Templates are only offered once an admin has saved them; demo accounts get the starter set.
+      applySettings(result.settings || (result.demo ? initial : {...initial,templates:[]}));
       revision=result.revision;
       bt('import').disabled=!!result.demo;
       bt('save').disabled=!canProvisionStaff() || !!result.demo;
@@ -4769,10 +5146,139 @@ const timePreview = (() => {
       'Use unique activity and email pairs, and unique custom field labels.' :
       fields.some(r=>r.type==='Choice' && !splitList(r.choices).length) ? 'Enter choices for each choice field.' :
       enabled('activity') && !availableRates().size ? 'Add an activity available to this employee.' : '';
-    bt('error').textContent = error;
-    return error;
+    const issue = error || templateIssue();
+    bt('error').textContent = issue;
+    return issue;
   }
   bt('add-rate').onclick = ()=>addRule('rates');
+  // ---- Template builder (Admin > Time & billing) ------------------------------------------------
+  const tplHost = bt('templates');
+  const eh = escapeHtml;
+  const blankTemplate = () => ({name:'',pattern:'Reviewed {Item}.',active:true,fields:[F('Item','Text',true)],billing:blankBilling()});
+  const minOptions = increment => [0,15,30,45,60,90,120].filter(m=>m===0 || m%increment===0);
+  const listBlock = (kind,title,hint,items) => '<div class="bt-list"><h5>'+title+'</h5><small>'+hint+'</small>'+
+    items.map((v,i)=>'<div class="bt-listrow"><input data-l="'+kind+'" data-i="'+i+'" maxlength="60" value="'+eh(v)+'" aria-label="'+title+' '+(i+1)+'">'+
+      '<button type="button" class="x-close" data-act="list-up" data-kind="'+kind+'" data-i="'+i+'" aria-label="Move up"'+(i?'':' disabled')+'>↑</button>'+
+      '<button type="button" class="x-close" data-act="list-down" data-kind="'+kind+'" data-i="'+i+'" aria-label="Move down"'+(i<items.length-1?'':' disabled')+'>↓</button>'+
+      '<button type="button" class="x-close" data-act="list-del" data-kind="'+kind+'" data-i="'+i+'" aria-label="Remove">&times;</button></div>').join('')+
+    '<button type="button" class="btn-secondary btn-sm" data-act="list-add" data-kind="'+kind+'">+ Add</button></div>';
+  const fieldRow = (f,fi,last) => '<div class="bt-tplfield" data-fi="'+fi+'">'+
+    '<label>Question<input data-f="title" maxlength="40" value="'+eh(f.title)+'"></label>'+
+    '<label>Answer type<select data-f="type">'+['Text','Number','Choice'].map(x=>'<option'+(f.type===x?' selected':'')+'>'+x+'</option>').join('')+'</select></label>'+
+    '<label>Choices<input data-f="choices" maxlength="400" placeholder="Separate with commas" value="'+eh(f.choices)+'"'+(f.type==='Choice'?'':' disabled')+'></label>'+
+    '<label class="bt-check"><input type="checkbox" data-f="mandatory"'+(f.mandatory?' checked':'')+'> Required</label>'+
+    '<span class="bt-rowbtns"><button type="button" class="x-close" data-act="field-up" aria-label="Move up"'+(fi?'':' disabled')+'>↑</button>'+
+    '<button type="button" class="x-close" data-act="field-down" aria-label="Move down"'+(last?' disabled':'')+'>↓</button>'+
+    '<button type="button" class="x-close" data-act="field-del" aria-label="Remove field">&times;</button></span></div>';
+  function templateHtml(t,ti) {
+    const b = t.billing;
+    return '<details class="bt-tpl" data-ti="'+ti+'" open><summary></summary><div class="bt-tpl-body">'+
+      '<div class="bt-grid"><label>Template name<input data-t="name" maxlength="60" value="'+eh(t.name)+'"></label>'+
+      '<label class="bt-check"><input type="checkbox" data-t="active"'+(t.active?' checked':'')+'> Available to staff</label>'+
+      '<button type="button" class="btn-secondary" data-act="remove-template">Remove template</button></div>'+
+      '<label class="bt-wide">Wording the client reads<textarea data-t="pattern" rows="2" maxlength="400">'+eh(t.pattern)+'</textarea></label>'+
+      '<div class="bt-chips" data-chips></div>'+
+      '<h4>Questions staff answer</h4>'+t.fields.map((f,fi)=>fieldRow(f,fi,fi===t.fields.length-1)).join('')+
+      '<button type="button" class="btn-secondary btn-sm" data-act="add-field"'+(t.fields.length>=10?' disabled':'')+'>+ Add question</button>'+
+      '<details class="bt-billing"'+(b.enabled?' open':'')+'><summary>Additional billing details</summary>'+
+      '<label class="bt-check"><input type="checkbox" data-b="enabled"'+(b.enabled?' checked':'')+'> Use these billing rules when staff pick this template</label>'+
+      '<div class="bt-billing-body"'+(b.enabled?'':' hidden')+'>'+
+      '<div class="bt-two">'+listBlock('services','Services','The choices for the Service box. Leave empty to allow any.',b.services)+
+      listBlock('units','Units','The choices for the Unit box, such as GB or documents.',b.units)+'</div>'+
+      '<div class="bt-grid"><label class="bt-check"><input type="checkbox" data-b="quantityRequired"'+(b.quantityRequired?' checked':'')+'> Require a service, quantity and unit</label>'+
+      '<label>Minimum quantity<input type="number" min="0" step="any" data-b="quantityMin" value="'+eh(b.quantityMin)+'"></label>'+
+      '<label>Maximum quantity<input type="number" min="0" step="any" data-b="quantityMax" value="'+eh(b.quantityMax)+'"></label>'+
+      '<label class="bt-check"><input type="checkbox" data-b="whole"'+(b.whole?' checked':'')+'> Whole numbers only</label>'+
+      '<label>Billing increment<select data-b="increment">'+[[15,'15 minutes'],[30,'30 minutes'],[60,'1 hour']].map(([v,l])=>'<option value="'+v+'"'+(b.increment===v?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
+      '<label>Smallest billable time<select data-b="minBillable">'+minOptions(b.increment).map(m=>'<option value="'+m+'"'+(b.minBillable===m?' selected':'')+'>'+(m?m+' minutes':'No minimum')+'</option>').join('')+'</select></label></div>'+
+      '<small>Time is billed in whole increments, and anything under the smallest billable time is not billed.</small></div></details>'+
+      '<div class="bt-preview"><strong>What the client reads</strong><p data-preview></p><p class="bt-warn" data-warn role="alert"></p></div></div></details>';
+  }
+  // Refreshes the parts of a card that depend on what was typed, without rebuilding its inputs.
+  function refreshCard(card,t) {
+    const issue = tplError(t);
+    card.querySelector('summary').innerHTML = '<span class="bt-tplname">'+eh(t.name.trim()||'Untitled template')+'</span><small>'+t.fields.length+
+      ' question'+(t.fields.length===1?'':'s')+'</small>'+(t.active?'':'<em>Not available</em>')+(issue?'<em class="bt-bad">Needs attention</em>':'');
+    const sample = Object.fromEntries(t.fields.map(f=>[f.title,f.type==='Number'?'25':f.type==='Choice'?(splitList(f.choices)[0]||''):'['+f.title.trim()+']']));
+    const used = tplTokens(t.pattern) ? renderTpl(tplClean(t),sample,true) : {text:'',error:''};
+    card.querySelector('[data-preview]').textContent = used.text || 'Write the wording above to see it here.';
+    card.querySelector('[data-warn]').textContent = issue;
+    card.querySelector('[data-chips]').innerHTML = t.fields.some(f=>f.title.trim()) ? '<span>Add a question’s answer to the wording:</span>'+
+      t.fields.filter(f=>f.title.trim()).map(f=>'<button type="button" class="bt-chip" data-act="insert" data-title="'+eh(f.title.trim())+'">'+eh(f.title.trim())+'</button>').join('') : '';
+  }
+  function drawTemplates(focus) {
+    const open = [...tplHost.querySelectorAll('details')].map(d=>d.open);
+    tplHost.innerHTML = tpls.map(templateHtml).join('');
+    [...tplHost.querySelectorAll('details')].forEach((d,i)=>{ if (open[i]!==undefined) d.open=open[i]; });
+    tplHost.querySelectorAll('.bt-tpl').forEach(card=>refreshCard(card,tpls[Number(card.dataset.ti)]));
+    bt('starters').hidden = tpls.length>0;
+    tplHost.querySelector('[data-ti="'+focus+'"] [data-t=name]')?.focus();
+  }
+  const cardOf = el => el.closest('[data-ti]');
+  const tplOf = el => tpls[Number(cardOf(el)?.dataset.ti)];
+  tplHost.addEventListener('input',event=>{
+    const el=event.target, t=tplOf(el), card=cardOf(el);
+    if (!t) return;
+    const val = el.type==='checkbox' ? el.checked : el.value;
+    if (el.dataset.t) t[el.dataset.t] = val;
+    else if (el.dataset.f) {
+      const f = t.fields[Number(el.closest('[data-fi]').dataset.fi)];
+      if (el.dataset.f==='title') {
+        // Renaming a question keeps its blank in the wording.
+        const was = f._tok ?? f.title;
+        f.title = val;
+        if (val.trim() && was.trim() && was!==val) {
+          t.pattern = t.pattern.split('{'+was+'}').join('{'+val+'}');
+          card.querySelector('[data-t=pattern]').value = t.pattern;
+        }
+        if (val.trim()) f._tok = val;
+      } else f[el.dataset.f] = val;
+    }
+    else if (el.dataset.b) {
+      t.billing[el.dataset.b] = el.dataset.b==='increment'||el.dataset.b==='minBillable' ? Number(val) : val;
+    }
+    else if (el.dataset.l) t.billing[el.dataset.l][Number(el.dataset.i)] = val;
+    refreshCard(card,t);
+  });
+  tplHost.addEventListener('change',event=>{
+    const el=event.target, t=tplOf(el);
+    if (!t) return;
+    if (el.dataset.f==='type') { t.fields[Number(el.closest('[data-fi]').dataset.fi)].type=el.value; drawTemplates(); }
+    if (el.dataset.b==='increment') { if (t.billing.minBillable % t.billing.increment) t.billing.minBillable=0; drawTemplates(); }
+    if (el.dataset.b==='enabled') { cardOf(el).querySelector('.bt-billing-body').hidden=!el.checked; }
+    validateSetup();
+  });
+  tplHost.addEventListener('click',event=>{
+    const btn=event.target.closest('button[data-act]');
+    if (!btn) return;
+    const t=tplOf(btn), ti=Number(cardOf(btn)?.dataset.ti), act=btn.dataset.act;
+    const move=(arr,i,by)=>{ const j=i+by; if (j>=0 && j<arr.length) [arr[i],arr[j]]=[arr[j],arr[i]]; };
+    const fi=Number(btn.closest('[data-fi]')?.dataset.fi), i=Number(btn.dataset.i), list=t?.billing[btn.dataset.kind];
+    if (act==='remove-template') tpls.splice(ti,1);
+    else if (act==='add-field') t.fields.push(F('','Text',false));
+    else if (act==='field-up') move(t.fields,fi,-1);
+    else if (act==='field-down') move(t.fields,fi,1);
+    else if (act==='field-del') t.fields.splice(fi,1);
+    else if (act==='list-add') list.push('');
+    else if (act==='list-up') move(list,i,-1);
+    else if (act==='list-down') move(list,i,1);
+    else if (act==='list-del') list.splice(i,1);
+    else if (act==='insert') {
+      const box=cardOf(btn).querySelector('[data-t=pattern]'), at=box.selectionEnd ?? box.value.length;
+      box.value = box.value.slice(0,at)+'{'+btn.dataset.title+'}'+box.value.slice(at);
+      t.pattern = box.value;
+      refreshCard(cardOf(btn),t);
+      box.focus(); box.selectionStart = box.selectionEnd = at+btn.dataset.title.length+2;
+      validateSetup();
+      return;
+    }
+    drawTemplates();
+    validateSetup();
+  });
+  bt('add-template').onclick = () => { tpls.push(blankTemplate()); drawTemplates(tpls.length-1); validateSetup(); };
+  bt('starters').onclick = () => { tpls.push(...starterTemplates()); drawTemplates(); validateSetup(); };
+  bt('tplrequired').onchange = event => { requireTpl = event.target.checked; validateSetup(); };
+
   bt('add-field').onclick = ()=>addRule('fields');
   bt('admin').oninput = validateSetup;
   function availableRates() {
@@ -4866,9 +5372,13 @@ const timePreview = (() => {
   const startSelect = $('time-start');
   const endSelect = $('time-end');
   for (let m = 0; m < 1440; m += 15) startSelect.add(new Option(clock(m), m));
+  // Until the person picks an end time themselves, the end follows the start by 15 minutes.
+  let endTouched = false;
+  const nudgeButtons = [...document.querySelectorAll('[data-nudge]')];
   function setEndOptions(previous) {
     endSelect.options.length = 1;
     endSelect.disabled = startSelect.value === '';
+    nudgeButtons.forEach(b => b.disabled = endSelect.disabled);
     if (endSelect.disabled) return;
     const start = Number(startSelect.value);
     for (let m = start + 15; m <= 1440; m += 15) endSelect.add(new Option(clock(m), m));
@@ -4895,6 +5405,89 @@ const timePreview = (() => {
   let date = dateKey(new Date()), day, editing;
   const range = e => clock(e.start) + ' – ' + clock(e.end);
   const sorted = entries => entries.slice().sort((a,b) => a.start-b.start);
+  // ---- Work description templates in the time entry window ----------------------------------------
+  let activeTpl = null, tplAnswers = {}, billRules = null;
+  const activeTemplates = () => tpls.filter(t=>t.active);
+  function setupTemplate(entry) {
+    const list = activeTemplates(), sel = $('time-template');
+    $('time-tpl').hidden = !list.length;
+    sel.replaceChildren(new Option(requireTpl ? 'Choose a template…' : 'Write my own',''));
+    list.forEach(t=>sel.add(new Option(t.name,t.name)));
+    sel.required = requireTpl && list.length>0;
+    const pick = entry?.template && list.some(t=>t.name===entry.template) ? entry.template : '';
+    sel.value = pick;
+    tplAnswers = pick ? {...entry.answers} : {};
+    applyTemplate();
+  }
+  function applyTemplate() {
+    activeTpl = activeTemplates().find(t=>t.name===$('time-template').value) || null;
+    const box = $('time-tpl-fields'), area = $('time-description');
+    box.replaceChildren();
+    box.hidden = !activeTpl;
+    area.readOnly = !!activeTpl;
+    area.classList.toggle('from-template',!!activeTpl);
+    area.placeholder = activeTpl ? 'Answer the questions above and the description appears here.' : '';
+    for (const f of activeTpl?.fields || []) {
+      const label = document.createElement('label'), choice = f.type==='Choice';
+      label.textContent = f.title+(f.mandatory?' *':'');
+      const el = document.createElement(choice?'select':'input');
+      if (choice) {
+        el.add(new Option('Select…',''));
+        splitList(f.choices).forEach(x=>el.add(new Option(x,x)));
+      } else {
+        el.type = f.type==='Number' ? 'number' : 'text';
+        el.step = 'any';
+        el.maxLength = 200;
+      }
+      el.dataset.ans = f.title;
+      el.required = !!f.mandatory;
+      el.value = tplAnswers[f.title] ?? '';
+      label.append(el);
+      box.append(label);
+    }
+    if (activeTpl) refreshTemplateText();
+    applyBillingRules();
+  }
+  const refreshTemplateText = () => { $('time-description').value = renderTpl(activeTpl,tplAnswers,true).text; };
+  $('time-template').onchange = applyTemplate;
+  $('time-tpl-fields').oninput = event => {
+    const key = event.target.dataset.ans;
+    if (key === undefined) return;
+    tplAnswers[key] = event.target.value;
+    refreshTemplateText();
+  };
+  // A template can carry its own billing rules: allowed services and units, quantity limits and the billable block size.
+  function applyBillingRules() {
+    billRules = activeTpl?.billing?.enabled ? activeTpl.billing : null;
+    const services = billRules?.services.length ? billRules.services : splitList(value('services'));
+    const units = billRules?.units.length ? billRules.units : splitList(value('units'));
+    $('mt-services').replaceChildren(...services.map(x=>new Option(x,x)));
+    $('mt-units').replaceChildren(...units.map(x=>new Option(x,x)));
+    const qty = $('time-quantity');
+    qty.min = billRules?.quantityMin || '0';
+    qty.max = billRules?.quantityMax || '';
+    qty.step = billRules?.whole ? '1' : 'any';
+    $('time-custom').querySelectorAll('input').forEach(input=>input.disabled=!(config.units || billRules));
+    $('time-custom').hidden = !(config.units || billRules || $('time-service').value);
+    if (billRules?.quantityRequired) $('time-custom').open = true;
+    const hint = $('time-rule-hint');
+    hint.hidden = !billRules;
+    hint.textContent = billRules ? 'Billed in '+billRules.increment+'-minute blocks'+
+      (billRules.minBillable ? ', and under '+billRules.minBillable+' minutes is not billed' : '')+'.' : '';
+    delete billSelect.dataset.worked;
+    readRange();
+  }
+  function billingRuleError(service,quantity,unit) {
+    const b = billRules, listed = (v,list) => !v || !list.length || list.includes(v);
+    if (!listed(service,b.services) || !listed(unit,b.units)) return 'Choose a service and unit from the lists.';
+    if (b.quantityRequired && (!service || !unit || !quantity)) return 'This template needs a service, quantity and unit.';
+    if (quantity) {
+      const q = Number(quantity);
+      if ((b.quantityMin!=='' && q<Number(b.quantityMin)) || (b.quantityMax!=='' && q>Number(b.quantityMax)) || (b.whole && !Number.isInteger(q)))
+        return 'Check the quantity against this template’s limits.';
+    }
+    return '';
+  }
   function readRange() {
     const start = Number.parseInt(startSelect.value, 10);
     const end = Number.parseInt(endSelect.value, 10);
@@ -4905,24 +5498,40 @@ const timePreview = (() => {
         ? 'This overlaps another entry. Adjust the start or end time.' : '';
     const worked = minutes > 0 ? minutes : 0;
     $('time-duration').textContent = worked ? duration(worked) : '—';
+    // A plain running total next to the buttons, in decimal hours: 90 minutes reads "1.5 hr".
+    $('time-entry-total').textContent = worked ? 'Total: ' + +(worked/60).toFixed(2) + ' hr' : '';
     if (billSelect.dataset.worked !== String(worked)) {
       billSelect.dataset.worked = worked;
       billSelect.disabled = !worked;
       billSelect.replaceChildren();
+      // With template billing rules, only whole increments at or above the minimum can be billed.
+      const billable = m => !billRules || m===0 || (m%billRules.increment===0 && m>=billRules.minBillable);
       for (let m=worked; m>=0; m-=15) {
-        if (config.partial || m===0 || m===worked || m===editing.partial) billSelect.add(new Option(duration(m),m));
+        if ((config.partial || m===0 || m===worked || m===editing.partial) && billable(m)) billSelect.add(new Option(duration(m),m));
       }
       if (worked && editing.partial != null) billSelect.value = Math.min(worked, editing.partial);
+      if (billSelect.selectedIndex < 0) billSelect.selectedIndex = 0;
     }
     updateBalance();
     $('time-error').textContent = complete ? error : '';
     return {start,end,minutes,error};
   }
   startSelect.onchange = () => {
-    setEndOptions(endSelect.value);
+    const start = Number(startSelect.value);
+    setEndOptions(endTouched ? endSelect.value : '');
+    if (startSelect.value !== '' && endSelect.value === '') endSelect.value = start + 15;
     readRange();
   };
-  endSelect.onchange = readRange;
+  endSelect.onchange = () => { endTouched = true; readRange(); };
+  // +15 / +30 / +1 hr / -15 move the end time without opening the list. The end never goes before start + 15 or past midnight.
+  nudgeButtons.forEach(button => button.onclick = () => {
+    if (startSelect.value === '') return;
+    const start = Number(startSelect.value);
+    const current = Number(endSelect.value) || start + 15;
+    endSelect.value = Math.min(1440, Math.max(start + 15, current + Number(button.dataset.nudge)));
+    endTouched = true;
+    readRange();
+  });
   function options() {
     const query = $('time-search').value.trim().toLowerCase();
     const email = day.email;
@@ -4962,13 +5571,26 @@ const timePreview = (() => {
     $('time-other').textContent = duration(sum(entries)-billed(entries));
     $('time-count').textContent = entries.length + (entries.length===1?' entry':' entries');
     options();
-    $('time-list').innerHTML = sorted(entries).map(e =>
-      '<button class="mt-entry" data-time-edit="'+entries.indexOf(e)+'" '+(day.submitted?'disabled':'')+'>'+
-      '<span class="mt-when">'+range(e)+'</span>'+
+    $('time-list').innerHTML = dayStrip(entries)+(sorted(entries).map(e => {
+      const full = e.billable === e.minutes, none = e.billable === 0;
+      const tone = none ? 'none' : full ? 'full' : 'part';
+      return '<button class="mt-entry is-'+tone+'" data-time-edit="'+entries.indexOf(e)+'" '+(day.submitted?'disabled':'')+'>'+
+      '<span class="mt-time"><span class="mt-when">'+range(e)+'</span><small>'+duration(e.minutes)+' · '+(e.minutes/60).toFixed(2).replace(/\.?0+$/,'')+' hr</small></span>'+
       '<span class="mt-work"><strong>'+h(label(e.ticket))+'</strong><small>'+h(context(e.ticket))+'</small>'+
-      (e.description ? '<small>'+h(e.description)+'</small>' : '')+serviceLine(e)+detailsLine(e)+'</span>'+
-      '<span class="mt-length">'+duration(e.minutes)+' worked<small>'+duration(e.billable)+' billable</small></span></button>'
-    ).join('') || '<p class="mt-empty">No entries for this day. Select a ticket to add your first time range.</p>';
+      (e.description ? '<span class="mt-desc">'+h(e.description)+'</span>' : '')+serviceLine(e)+detailsLine(e)+'</span>'+
+      '<span class="mt-length"><span class="mt-pill">'+(none ? 'Non-billable' : full ? 'Billable' : 'Part billable')+'</span><b>'+duration(e.billable)+'</b><small>billable</small></span></button>';
+    }).join('') || '<p class="mt-empty"><b>No entries yet</b>Select a ticket on the left to add your first time range.</p>');
+  }
+  // A thin strip of the working day with each entry laid out where it happened.
+  function dayStrip(entries) {
+    if (!entries.length) return '';
+    const from = Math.min(480, Math.floor(Math.min(...entries.map(e=>e.start))/60)*60);
+    const to = Math.max(1080, Math.ceil(Math.max(...entries.map(e=>e.end))/60)*60);
+    const span = to - from, pct = m => ((m-from)/span*100).toFixed(2);
+    const hours = []; for (let m=from; m<=to; m+=Math.max(60,Math.ceil(span/60/6)*60)) hours.push(m);
+    return '<div class="mt-strip" aria-hidden="true"><div class="mt-track">'+
+      sorted(entries).map(e=>'<i class="'+(e.billable===0?'none':e.billable===e.minutes?'full':'part')+'" style="left:'+pct(e.start)+'%;width:'+Math.max(.8,(e.end-e.start)/span*100).toFixed(2)+'%"></i>').join('')+
+      '</div><div class="mt-hours">'+hours.map(m=>'<span style="left:'+pct(m)+'%">'+clock(m).replace(':00','').replace(' ','').toLowerCase()+'</span>').join('')+'</div></div>';
   }
   function edit(ticket,index=-1) {
     if (day.submitted || !ticket) return;
@@ -4978,10 +5600,15 @@ const timePreview = (() => {
     delete billSelect.dataset.worked;
     $('time-heading').textContent = label(ticket);
     $('time-context').textContent = context(ticket);
-    startSelect.value = entry?.start ?? '';
+    // A new entry picks up where the day's last one ended, so the day stays continuous.
+    const resume = entry ? 0 : day.entries.reduce((n, e) => Math.max(n, e.end), 0);
+    startSelect.value = entry ? entry.start : (resume && resume < 1440 ? resume : '');
+    endTouched = Boolean(entry);
     setEndOptions(entry?.end);
+    if (!entry && startSelect.value !== '') endSelect.value = Number(startSelect.value) + 15;
     readRange();
     $('time-description').value = entry?.description || '';
+    setupTemplate(entry);
     $('time-service').value = entry?.service || '';
     $('time-quantity').value = entry?.quantity || '';
     $('time-unit').value = entry?.unit || '';
@@ -5010,12 +5637,24 @@ const timePreview = (() => {
       $('time-error').textContent = 'Check Admin → Time & billing settings. '+bt('error').textContent;
       return;
     }
-    if (enabled('description') && !$('time-description').value.trim()) {
+    let description = $('time-description').value.trim();
+    if (activeTpl) {
+      const made = renderTpl(activeTpl,tplAnswers);
+      if (made.error) { $('time-error').textContent = made.error; return; }
+      description = made.text;
+    } else if (requireTpl && activeTemplates().length) {
+      $('time-error').textContent = 'Choose a work description template.';
+      return;
+    }
+    const ruleError = billRules ? billingRuleError(service,quantity,unit) : '';
+    if (ruleError) { $('time-custom').open = true; $('time-error').textContent = ruleError; return; }
+    if (enabled('description') && !description) {
       $('time-error').textContent = 'Enter a work description.';
       return;
     }
+    const answers = activeTpl ? Object.fromEntries(activeTpl.fields.map(f=>[f.title,String(tplAnswers[f.title]??'').trim()]).filter(([,v])=>v)) : {};
     const entry = {...billingSnapshot(day.entries[index]),ticket,start,end,minutes,billable:Number(billSelect.value),service,quantity,unit,
-      description:$('time-description').value.trim()};
+      description,template:activeTpl?.name||'',answers};
     const entries=day.entries.slice();
     if (index < 0) entries.push(entry); else entries[index]=entry;
     if (native && !await persist('save',day,{entries},$('time-error'))) return;
@@ -5055,7 +5694,7 @@ const timePreview = (() => {
     $('time-confirm').hidden = team || day.submitted;
     $('time-recap').querySelector('.mt-notice').textContent = native ?
       (team?'Submitted days for '+date.slice(0,7)+' · Change the work date to review another month.':'Review hours and billing details before submission.') : team
-      ? 'Session preview only. Admins can simulate Project Manager approval. No data goes to ERPNext.'
+      ? 'Session preview only. Admins can simulate Project Manager approval.'
       : 'Preview only · Nothing will be sent to Accounting.';
     $('time-rows').innerHTML = rows.map(d =>
       '<section class="mt-day"><div class="mt-row"><h3>'+h(d.name || d.email)+' · '+h(d.date)+'</h3>'+
@@ -5116,7 +5755,7 @@ const timePreview = (() => {
       return;
     }
     if (day.submitted || !day.entries.length) return;
-    day.reference = day.reference || value('prefix')+String([...days.values()].indexOf(day)+1).padStart(5,'0');
+    day.reference = day.reference || String([...days.values()].indexOf(day)+1).padStart(5,'0');
     day.invoice = enabled('invoice');
     day.pending = config.projectManager;
     day.accounting = config.accounting;
@@ -5267,9 +5906,18 @@ const deskFiles = (() => {
   let canCreateShared=false, roots=[], location=null, current=null, dragging=null, url='', generation=0;
   const message=text=>el('status').textContent=text;
   const report=error=>message(error.message);
-  const title=r=>r.key.startsWith('m:') ? r.name+' · #'+r.key.slice(2) : r.name;
+  // A matter's folder starts with its number, then its name.
+  const title=r=>r.key.startsWith('m:') ? r.key.slice(2)+' · '+r.name : r.name;
+  const byNumber=(a,b)=>a.key.slice(2).localeCompare(b.key.slice(2),undefined,{numeric:true});
+  let search='', box=tree;
+  const matches=r=>{
+    const q=search.trim().toLowerCase().replace(/^#/,'');
+    return !q || title(r).toLowerCase().includes(q) || (r.client||'').toLowerCase().includes(q);
+  };
+  el('search').addEventListener('input',()=>{search=el('search').value;render();});
   const key=(r,id)=>JSON.stringify([r.key,id]);
   const children=(r,id)=>(cache.get(r.key)||[]).filter(n=>n.parent===id);
+  const countFiles=(r,id)=>children(r,id).reduce((n,c)=>n+(c.folder?countFiles(r,c.id):1),0);
   function clear() {
     closeMenu();
     generation++;
@@ -5293,14 +5941,21 @@ const deskFiles = (() => {
     closeMenu();
     tree.replaceChildren();
     for (const shared of [true,false]) {
+      // Shared folders and matters each sit in their own softly shaded box.
+      const group=document.createElement('section');
+      group.className='df-group';
+      tree.append(group);
+      box=group;
       const section=document.createElement('h3');
       section.textContent=shared?'Shared folders':'Matters';
-      tree.append(section);
-      const list=roots.filter(r=>r.key.startsWith('s:')===shared);
+      group.append(section);
+      const all=roots.filter(r=>r.key.startsWith('s:')===shared);
+      // Matters are listed by number, and the search box narrows them by number, name or client.
+      const list=shared?all:all.filter(matches).sort(byNumber);
       if(!list.length) {
         const hint=document.createElement('p');
-        hint.textContent=shared?'No shared folders yet.':'No matters available.';
-        tree.append(hint);
+        hint.textContent=shared?'No shared folders yet.':all.length?'No matter matches that search.':'No matters available.';
+        group.append(hint);
       }
       for(const r of list) branch(r,{id:0,folder:true,name:title(r)},0);
     }
@@ -5442,6 +6097,17 @@ const deskFiles = (() => {
     icon.textContent=item.folder?(open?'▾':'▸'):'';
     icon.setAttribute('aria-hidden','true');
     row.append(icon,itemIcon(item.folder,open),item.name);
+    // Folders show how many files they hold, in brackets after the name.
+    if(item.folder) {
+      const total=item.id===0 && !cache.has(r.key) ? r.files : countFiles(r,item.id);
+      if(Number.isFinite(total)) {
+        const count=document.createElement('span');
+        count.className='df-count'+(total?'':' empty');
+        count.textContent=' ('+total+')';
+        count.title=total===1?'1 file':total+' files';
+        row.append(count);
+      }
+    }
     row.title=item.name;
     row.onclick=()=>select(r,item,true).catch(report);
     row.draggable=!!item.id && r.rights.reorganize;
@@ -5462,7 +6128,7 @@ const deskFiles = (() => {
         if(dragging?.r===r) move(r,dragging.item,item.id).catch(report);
       };
     }
-    tree.append(actions(row,r,item));
+    box.append(actions(row,r,item));
     if(open) for(const n of children(r,item.id)) branch(r,n,level+1);
   }
   async function load(r) {
@@ -5684,53 +6350,205 @@ const deskFiles = (() => {
   view.ondragover=e=>e.preventDefault();
   view.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length) upload([...e.dataTransfer.files]).catch(report);};
 
-  const controls=['view','upload','reorganize','delete'];
-  const scope=el('space'), user=el('user'), feedback=el('feedback');
-  let rules=[];
-  function showRule() {
-    const find=(s,u)=>rules.find(rule=>rule.space===s && rule.email===u);
-    const exact=find(scope.value,user.value);
-    const spaces=[scope.value,...(scope.value.startsWith('s:')?['shared']:[]),'*'];
-    const rule=spaces.map(s=>find(s,user.value)||find(s,'')).find(Boolean);
-    for(const k of controls) el(k+'-rule').checked=rule?rule.rights[k]:k!=='delete';
-    feedback.textContent=exact?'Saved override':'Inherited permissions';
-    el('reset').disabled=!exact;
-    el('save').disabled=false;
-    toggle();
+  // ---- Access module (Admin > Files): who can do what, by person, group or for everyone ----------------
+  const esc=escapeHtml;
+  const PRESETS=[
+    ['none','No access',{view:false,upload:false,reorganize:false,delete:false}],
+    ['view','View only',{view:true,upload:false,reorganize:false,delete:false}],
+    ['contribute','View and upload',{view:true,upload:true,reorganize:false,delete:false}],
+    ['edit','View, upload and move',{view:true,upload:true,reorganize:true,delete:false}],
+    ['full','Full control',{view:true,upload:true,reorganize:true,delete:true}],
+  ];
+  const KEYS=[['view','View'],['upload','Upload'],['reorganize','Move'],['delete','Delete']];
+  const presetOf=r=>(PRESETS.find(p=>KEYS.every(([k])=>!!p[2][k]===!!r[k]))||['custom'])[0];
+  const personName=u=>(u.display_name||u.email).replace(/\s*\(.*?\)\s*$/,'').trim();
+  const ini=name=>name.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
+  let ac={roots:[],grants:[],groups:[],log:[]}, people=[], acSpace='*', acGroup=0, acTab='locations', acCheck='';
+  const feedback=el('feedback');
+  const say=text=>{feedback.textContent=text;};
+  const spaceLabel=key=>key==='*'?'All locations':key==='shared'?'Shared folders':(()=>{const r=ac.roots.find(x=>x.key===key);return r?title(r):key;})();
+  const person=email=>people.find(p=>p.email===email);
+  const group=id=>ac.groups.find(g=>String(g.id)===String(id));
+  const ruleCount=key=>ac.grants.filter(g=>g.space===key).length;
+  const subjectOf=g=>g.kind==='everyone'?{name:'Everyone',sub:'All Desk staff without a more specific rule',pill:'Everyone',ini:'∗'}
+    :g.kind==='group'?{name:(group(g.subject)||{name:g.label}).name,sub:((group(g.subject)||{members:[]}).members.length)+' people',pill:'Group',ini:'G'}
+    :{name:person(g.subject)?personName(person(g.subject)):g.subject,sub:g.subject,pill:'Person',ini:ini(person(g.subject)?personName(person(g.subject)):g.subject)};
+  function tab(name) {
+    acTab=name;
+    document.querySelectorAll('#df-settings [data-ac-tab]').forEach(b=>{const on=b.dataset.acTab===name;b.classList.toggle('active',on);b.setAttribute('aria-selected',on);});
+    document.querySelectorAll('#df-settings .ac-pane').forEach(p=>p.hidden=p.dataset.acPane!==name);
+    draw();
   }
-  function toggle(){
-    for(const k of controls.slice(1)) el(k+'-rule').disabled=!el('view-rule').checked;
+  document.querySelectorAll('#df-settings [data-ac-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.acTab));
+  async function loadAccess() {
+    const [data,directory]=await Promise.all([api('/api/files/access',{cache:'no-store'}),api('/api/directory')]);
+    ac=data;
+    people=directory.filter(u=>u.desk_access&&!u.is_admin);
+    if(acSpace!=='*'&&acSpace!=='shared'&&!ac.roots.some(r=>r.key===acSpace)) acSpace='*';
+    if(!group(acGroup)) acGroup=ac.groups[0]?.id||0;
   }
-  el('view-rule').onchange=toggle;
-  scope.onchange=user.onchange=showRule;
+  async function reload(text) {
+    try { await loadAccess(); draw(); if(text) say(text); } catch(err){ say(err.message); }
+  }
+  function draw() {
+    if(acTab==='locations') drawLocations();
+    else if(acTab==='groups') drawGroups();
+    else if(acTab==='check') drawCheck();
+    else drawLog();
+  }
+  // Locations: pick a place on the left, see and edit who has rules there on the right.
+  function drawLocations() {
+    const q=el('loc-search').value.trim().toLowerCase();
+    const all=[{key:'*',name:'All locations',client:''},{key:'shared',name:'Shared folders',client:''},...ac.roots];
+    const hits=all.filter(r=>!q||r.key==='*'&&!q||[title(r),r.client,r.key.slice(2)].some(v=>String(v).toLowerCase().includes(q)));
+    el('loc-list').innerHTML=hits.slice(0,200).map(r=>{
+      const n=ruleCount(r.key), label=r.key==='*'||r.key==='shared'?r.name:title(r);
+      return '<button type="button" class="ac-loc'+(r.key===acSpace?' on':'')+'" data-space="'+esc(r.key)+'"><span>'+esc(label)+(r.client?'<small>'+esc(r.client)+'</small>':'')+'</span>'+
+        (n?'<em>'+n+(n===1?' rule':' rules')+'</em>':'')+'</button>';
+    }).join('')+(hits.length>200?'<p class="muted">'+(hits.length-200)+' more. Search to narrow the list.</p>':'')+(hits.length?'':'<p class="muted">No location matches.</p>');
+    const here=ac.grants.filter(g=>g.space===acSpace);
+    const up=acSpace==='*'?[]:[...(acSpace.startsWith('s:')?['shared']:[]),'*'];
+    const inherited=up.flatMap(s=>ac.grants.filter(g=>g.space===s).map(g=>({...g,from:s})));
+    const row=g=>{
+      const s=subjectOf(g), p=presetOf(g.rights), off=!g.rights.view;
+      return '<div class="ac-rule" data-kind="'+g.kind+'" data-subject="'+esc(g.subject)+'"><span class="ac-avatar '+g.kind+'">'+esc(s.ini)+'</span>'+
+        '<span class="ac-who"><b>'+esc(s.name)+'</b><small><i class="ac-pill">'+s.pill+'</i> '+esc(s.sub)+'</small></span>'+
+        '<select class="ac-preset" aria-label="Access level for '+esc(s.name)+'">'+PRESETS.map(x=>'<option value="'+x[0]+'"'+(p===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+(p==='custom'?'<option value="custom" selected>Custom</option>':'')+'</select>'+
+        '<span class="ac-flags">'+KEYS.map(([k,l])=>'<label><input type="checkbox" data-k="'+k+'"'+(g.rights[k]?' checked':'')+((off&&k!=='view')?' disabled':'')+'> '+l+'</label>').join('')+'</span>'+
+        '<button type="button" class="x-close" data-act="remove" aria-label="Remove the rule for '+esc(s.name)+'">&times;</button></div>';
+    };
+    const level=r=>(PRESETS.find(p=>p[0]===presetOf(r))||[0,'Custom'])[1];
+    el('loc-main').innerHTML='<h4>'+esc(spaceLabel(acSpace))+'</h4>'+
+      '<p class="muted">'+(acSpace==='*'?'These rules apply everywhere that has no rule of its own.':acSpace==='shared'?'These rules apply to the shared folders that have no rule of their own.':'Rules here replace the broader rules for this location only.')+'</p>'+
+      '<div class="ac-add"><input type="search" id="df-add" autocomplete="off" placeholder="Add a person, group or Everyone" aria-label="Add a rule for a person or group"><div id="df-add-results" class="ac-results" hidden></div></div>'+
+      (here.length?'<div class="ac-rules">'+here.map(row).join('')+'</div>':'<div class="ac-none"><b>No rules here yet</b>Staff get the default: view, upload and move, but not delete.</div>')+
+      (inherited.length?'<h5>Also applies from broader rules</h5><div class="ac-inherit">'+inherited.map(g=>{const s=subjectOf(g);return '<div><span class="ac-avatar '+g.kind+'">'+esc(s.ini)+'</span><span><b>'+esc(s.name)+'</b> <small>'+esc(level(g.rights))+' · '+esc(spaceLabel(g.from))+'</small></span></div>';}).join('')+'</div>':'');
+  }
+  el('loc-search').oninput=drawLocations;
+  el('loc-list').onclick=e=>{const b=e.target.closest('[data-space]'); if(b){acSpace=b.dataset.space; say(''); drawLocations();}};
+  async function put(space,kind,subject,rights,text) {
+    try { await api('/api/files/access',{method:'PUT',body:JSON.stringify({space,kind,subject,rights})}); await reload(text); }
+    catch(err){ say(err.message); }
+  }
+  el('loc-main').onchange=e=>{
+    const row=e.target.closest('.ac-rule'); if(!row) return;
+    const g=ac.grants.find(x=>x.space===acSpace&&x.kind===row.dataset.kind&&x.subject===row.dataset.subject); if(!g) return;
+    let rights;
+    if(e.target.classList.contains('ac-preset')) rights={...(PRESETS.find(p=>p[0]===e.target.value)||[0,0,g.rights])[2]};
+    else {
+      rights=Object.fromEntries(KEYS.map(([k])=>[k,row.querySelector('[data-k='+k+']').checked]));
+      if(!rights.view) rights={view:false,upload:false,reorganize:false,delete:false};
+      if(rights.delete||rights.reorganize||rights.upload) rights.view=true;
+    }
+    put(acSpace,g.kind,g.subject,rights,'Saved.');
+  };
+  el('loc-main').onclick=e=>{
+    const rm=e.target.closest('[data-act=remove]');
+    if(rm){const row=rm.closest('.ac-rule'); put(acSpace,row.dataset.kind,row.dataset.subject,null,'Rule removed.'); return;}
+    const add=e.target.closest('[data-add-kind]');
+    if(add) put(acSpace,add.dataset.addKind,add.dataset.addSubject,{...PRESETS[1][2]},'Rule added. Choose what they can do.');
+  };
+  function candidates(query) {
+    const q=query.trim().toLowerCase(), has=(k,s)=>ac.grants.some(g=>g.space===acSpace&&g.kind===k&&g.subject===s);
+    const out=[];
+    if(!has('everyone','')&&(!q||'everyone all staff'.includes(q))) out.push({kind:'everyone',subject:'',name:'Everyone',sub:'All Desk staff',pill:'Everyone'});
+    for(const g of ac.groups) if(!has('group',String(g.id))&&(!q||g.name.toLowerCase().includes(q))) out.push({kind:'group',subject:String(g.id),name:g.name,sub:g.members.length+' people',pill:'Group'});
+    for(const u of people) if(!has('user',u.email)&&(!q||[u.email,personName(u)].some(v=>v.toLowerCase().includes(q)))) out.push({kind:'user',subject:u.email,name:personName(u),sub:u.email,pill:'Person'});
+    return out.slice(0,8);
+  }
+  el('loc-main').oninput=e=>{
+    if(e.target.id!=='df-add') return;
+    const box=el('add-results'), list=candidates(e.target.value);
+    box.hidden=!list.length;
+    box.innerHTML=list.map(c=>'<button type="button" data-add-kind="'+c.kind+'" data-add-subject="'+esc(c.subject)+'"><b>'+esc(c.name)+'</b><small><i class="ac-pill">'+c.pill+'</i> '+esc(c.sub)+'</small></button>').join('');
+  };
+  el('loc-main').addEventListener('focusin',e=>{ if(e.target.id==='df-add') e.target.dispatchEvent(new Event('input',{bubbles:true})); });
+  // Groups: named sets of people, so a rule can cover a whole team at once.
+  function drawGroups() {
+    const q=el('group-search').value.trim().toLowerCase();
+    const shown=ac.groups.filter(g=>!q||g.name.toLowerCase().includes(q));
+    el('group-list').innerHTML=shown.map(g=>'<button type="button" class="ac-loc'+(String(g.id)===String(acGroup)?' on':'')+'" data-group="'+g.id+'"><span>'+esc(g.name)+'<small>'+g.members.length+(g.members.length===1?' person':' people')+'</small></span></button>').join('')||'<p class="muted">'+(ac.groups.length?'No group matches.':'No groups yet.')+'</p>';
+    const g=group(acGroup);
+    if(!g){ el('group-main').innerHTML='<div class="ac-none"><b>Make your first group</b>Groups let you give a whole team access in one rule, like Review team or Outside contractors.</div>'; return; }
+    el('group-main').innerHTML='<div class="ac-grid"><label>Group name<input id="df-group-name" maxlength="60" value="'+esc(g.name)+'"></label>'+
+      '<label>Description<input id="df-group-desc" maxlength="200" value="'+esc(g.description)+'" placeholder="Optional"></label></div>'+
+      '<div class="bt-actions"><button type="button" class="btn-primary btn-sm" data-act="group-save">Save details</button><button type="button" class="btn-secondary btn-sm" data-act="group-delete">Delete group</button></div>'+
+      '<h5>People in this group</h5><div class="ac-chips">'+(g.members.map(m=>'<span class="ac-chip"><span class="ac-avatar user">'+esc(ini(person(m)?personName(person(m)):m))+'</span>'+esc(person(m)?personName(person(m)):m)+'<button type="button" class="x-close" data-act="member-remove" data-email="'+esc(m)+'" aria-label="Remove '+esc(m)+'">&times;</button></span>').join('')||'<span class="muted">No one yet.</span>')+'</div>'+
+      '<div class="ac-add"><input type="search" id="df-member-add" autocomplete="off" placeholder="Add people by name or email" aria-label="Add people to this group"><div id="df-member-results" class="ac-results" hidden></div></div>'+
+      '<p class="muted">Used in '+ac.grants.filter(x=>x.kind==='group'&&x.subject===String(g.id)).length+' location rule(s).</p>';
+  }
+  el('group-search').oninput=drawGroups;
+  el('group-list').onclick=e=>{const b=e.target.closest('[data-group]'); if(b){acGroup=b.dataset.group; say(''); drawGroups();}};
+  el('group-new').onclick=async()=>{
+    const input=el('group-new-name'), name=input.value.trim();
+    if(!name){ say('Type a name for the new group.'); input.focus(); return; }
+    try { const r=await api('/api/files/groups',{method:'POST',body:JSON.stringify({name})}); input.value=''; acGroup=r.id; await reload('Group created. Add people below.'); }
+    catch(err){ say(err.message); }
+  };
+  async function members(list,text) {
+    try { await api('/api/files/groups/'+acGroup,{method:'PUT',body:JSON.stringify({members:list})}); await reload(text); }
+    catch(err){ say(err.message); }
+  }
+  el('group-main').onclick=async e=>{
+    const g=group(acGroup); if(!g) return;
+    const act=e.target.closest('[data-act]')?.dataset.act;
+    if(act==='group-save') {
+      try { await api('/api/files/groups/'+g.id,{method:'PUT',body:JSON.stringify({name:el('group-name').value,description:el('group-desc').value})}); await reload('Group saved.'); }
+      catch(err){ say(err.message); }
+    } else if(act==='group-delete') {
+      if(!confirm('Delete the group "'+g.name+'"? Its location rules go with it.')) return;
+      try { await api('/api/files/groups/'+g.id,{method:'DELETE'}); acGroup=0; await reload('Group deleted.'); }
+      catch(err){ say(err.message); }
+    } else if(act==='member-remove') members(g.members.filter(m=>m!==e.target.closest('[data-email]').dataset.email),'Person removed.');
+    const add=e.target.closest('[data-member]');
+    if(add) members([...g.members,add.dataset.member],'Person added.');
+  };
+  el('group-main').oninput=e=>{
+    if(e.target.id!=='df-member-add') return;
+    const g=group(acGroup), q=e.target.value.trim().toLowerCase(), box=el('member-results');
+    const list=q?people.filter(u=>!g.members.includes(u.email)&&[u.email,personName(u)].some(v=>v.toLowerCase().includes(q))).slice(0,8):[];
+    box.hidden=!list.length;
+    box.innerHTML=list.map(u=>'<button type="button" data-member="'+esc(u.email)+'"><b>'+esc(personName(u))+'</b><small>'+esc(u.email)+'</small></button>').join('');
+  };
+  // Check a person: every location, what they can do there, and which rule decided it.
+  async function drawCheck() {
+    const box=el('check-main');
+    if(!acCheck){ box.innerHTML='<div class="ac-none"><b>Pick someone to check</b>See exactly what a person can do in each matter and shared folder, and which rule says so.</div>'; return; }
+    box.innerHTML='<p class="muted">Checking…</p>';
+    try {
+      const d=await api('/api/files/access/check?email='+encodeURIComponent(acCheck),{cache:'no-store'});
+      const q=el('check-filter').value.trim().toLowerCase();
+      const rows=d.rows.filter(r=>!q||[title(r),r.client].some(v=>String(v).toLowerCase().includes(q)));
+      const why=w=>w.kind==='user'?'Their own rule on '+spaceLabel(w.space):w.kind==='group'?'Group '+w.label+' on '+spaceLabel(w.space):w.kind==='everyone'?'The Everyone rule on '+spaceLabel(w.space):w.kind==='default'?'Default: nobody has set a rule':w.label;
+      const mark=v=>v?'<span class="ac-yes" aria-label="Yes">✓</span>':'<span class="ac-no" aria-label="No">–</span>';
+      box.innerHTML='<p><b>'+esc(person(d.email)?personName(person(d.email)):d.email)+'</b> '+(d.admin?'is an administrator, so has full access everywhere.':d.readOnly?'has read-only Desk access, so can view but not change files.':'')+'</p>'+
+        '<div class="ac-table"><table class="data-table"><thead><tr><th>Location</th>'+KEYS.map(([,l])=>'<th>'+l+'</th>').join('')+'<th>Because</th></tr></thead><tbody>'+
+        (rows.map(r=>'<tr><td>'+esc(title(r))+'</td>'+KEYS.map(([k])=>'<td>'+mark(r.rights[k])+'</td>').join('')+'<td><small>'+esc(why(r.why))+'</small></td></tr>').join('')||'<tr><td colspan="6" class="muted">No location matches.</td></tr>')+'</tbody></table></div>';
+    } catch(err){ box.innerHTML=''; say(err.message); }
+  }
+  el('check-filter').oninput=()=>{ if(acCheck) drawCheck(); };
+  el('check-person').oninput=e=>{
+    const q=e.target.value.trim().toLowerCase(), box=el('check-results');
+    const list=q?people.filter(u=>[u.email,personName(u)].some(v=>v.toLowerCase().includes(q))).slice(0,8):[];
+    box.hidden=!list.length;
+    box.innerHTML=list.map(u=>'<button type="button" data-check="'+esc(u.email)+'"><b>'+esc(personName(u))+'</b><small>'+esc(u.email)+'</small></button>').join('');
+  };
+  el('check-results').onclick=e=>{
+    const b=e.target.closest('[data-check]'); if(!b) return;
+    acCheck=b.dataset.check; el('check-person').value=personName(person(acCheck)||{display_name:acCheck}); el('check-results').hidden=true; drawCheck();
+  };
+  function drawLog() {
+    el('log-main').innerHTML=ac.log.length?'<ul class="ac-log">'+ac.log.map(l=>'<li><span>'+esc(l.summary)+'</span><small>'+esc((person(l.actor)?personName(person(l.actor)):l.actor))+' · '+esc(new Date(l.at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))+'</small></li>').join('')+'</ul>':'<div class="ac-none"><b>No changes yet</b>Every change to rules and groups shows up here.</div>';
+  }
+  // Click away from a search box closes its list.
+  document.addEventListener('click',e=>{ if(!e.target.closest('.ac-add,#df-check-person,#df-check-results')) document.querySelectorAll('#df-settings .ac-results').forEach(b=>b.hidden=true); });
   async function settings() {
     el('settings').classList.toggle('hidden',!canProvisionStaff());
     if(!canProvisionStaff()||!el('settings').open) return;
-    el('save').disabled=el('reset').disabled=true;
-    try {
-      const [data,directory]=await Promise.all([api('/api/files/access',{cache:'no-store'}),api('/api/directory')]);
-      rules=data.rules;
-      scope.replaceChildren(new Option('All locations','*'),new Option('Shared folders & creation','shared'),
-        ...data.roots.map(r=>new Option(title(r),r.key)));
-      user.replaceChildren(new Option('All Desk staff',''),...directory.filter(u=>u.desk_access&&!u.is_admin)
-        .map(u=>new Option(u.display_name+' · '+u.email,u.email)));
-      showRule();
-    } catch(err){feedback.textContent=err.message;}
+    say('');
+    try { await loadAccess(); tab(acTab); } catch(err){ say(err.message); }
   }
   el('settings').ontoggle=settings;
-  async function save(reset) {
-    const rights=reset?null:Object.fromEntries(controls.map(k=>[k,el(k+'-rule').checked&&!el(k+'-rule').disabled]));
-    const body={space:scope.value,email:user.value,rights};
-    try {
-      await api('/api/files/access',{method:'PUT',body:JSON.stringify(body)});
-      rules=rules.filter(r=>r.space!==body.space||r.email!==body.email);
-      if(rights) rules.push(body);
-      showRule();
-      feedback.textContent=reset?'Inherited permissions restored.':'Access saved.';
-    } catch(err){feedback.textContent=err.message;}
-  }
-  el('save').onclick=()=>save(false);
-  el('reset').onclick=()=>save(true);
   return {open,clear,settings};
 })();
 
@@ -5758,6 +6576,19 @@ function noteAgo(iso){
   return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 }
 // Long polling keeps the notification list and open discussion in sync without rebuilding forms.
+// What a notification says, shared by the list and the pop-up: who did it, the wording, the avatar and a preview.
+function noteParts(row) {
+  const kind = NOTE_KINDS[row.kind] ? row.kind : 'update', look = NOTE_KINDS[kind];
+  // Staff names carry a role tag like "Morgan Vance (@pm)"; show just the person's name.
+  const who = (row.author || row.actor || '').replace(/\s*\(.*?\)\s*$/, '').trim();
+  // With a name: "Alex Rivera assigned you". Older notifications have no name, so keep the plain wording.
+  const line = who ? `<strong>${escapeHtml(who)}</strong> ${escapeHtml(look.verb)}` : `<strong>${escapeHtml(look.label)}</strong>`;
+  const hue = [...who].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 6;
+  const face = who ? `<span class="note-avatar av${hue}">${escapeHtml(noteInitials(who))}<i class="note-badge">${look.icon}</i></span>`
+                   : `<span class="note-avatar avx">${look.icon}</span>`;
+  const preview = row.body || [row.matter, row.category].filter(Boolean).join(' · ');
+  return { kind, look, who, line, face, preview };
+}
 const deskAlerts=(()=>{
   const bell=$('desk-bell'), inbox=$('desk-inbox'), badge=bell.querySelector('span');
   let audio, polling, latest, through=0;
@@ -5883,21 +6714,44 @@ const deskAlerts=(()=>{
       const b=document.createElement('button');
       b.type='button';
       b.classList.toggle('unread',!row.seen);
-      const kind=NOTE_KINDS[row.kind]?row.kind:'update', look=NOTE_KINDS[kind];
-      // Staff names carry a role tag like "Morgan Vance (@pm)"; show just the person's name.
-      const who=(row.author||row.actor||'').replace(/\s*\(.*?\)\s*$/,'').trim();
+      const part=noteParts(row), kind=part.kind;
       b.className='note-item note-'+kind+(row.seen?'':' unread');
-      // With a name: "Alex Rivera assigned you". Older notifications have no name, so keep the plain wording.
-      const line=who?`<strong>${escapeHtml(who)}</strong> ${escapeHtml(look.verb)}`:`<strong>${escapeHtml(look.label)}</strong>`;
-      const hue=[...who].reduce((n,ch)=>n+ch.charCodeAt(0),0)%6;
-      const face=who?`<span class="note-avatar av${hue}">${escapeHtml(noteInitials(who))}<i class="note-badge">${look.icon}</i></span>`
-                    :`<span class="note-avatar avx">${look.icon}</span>`;
-      const preview=row.body||[row.matter,row.category].filter(Boolean).join(' · ');
-      b.innerHTML=`${face}<span class="note-text"><span class="note-line"><span>${line}</span><span class="note-time">${row.seen?'':'<i class="note-dot"></i>'}${escapeHtml(noteAgo(row.created))}</span></span><span class="note-job">#${escapeHtml(formatJobId(row.ticket))} · ${escapeHtml(row.title)}</span>${preview?`<span class="note-preview">${escapeHtml(preview)}</span>`:''}</span>`;
+      b.innerHTML=`${part.face}<span class="note-text"><span class="note-line"><span>${part.line}</span><span class="note-time">${row.seen?'':'<i class="note-dot"></i>'}${escapeHtml(noteAgo(row.created))}</span></span><span class="note-job">#${escapeHtml(formatJobId(row.ticket))} · ${escapeHtml(row.title)}</span>${part.preview?`<span class="note-preview">${escapeHtml(part.preview)}</span>`:''}</span>`;
       b.onclick=()=>visit(row);
       return b;
     }));
     if(!data.items.length) list.textContent='No notifications yet.';
+  }
+  // A small pop-up for each new notification, so you can see what it is without opening the bell.
+  const toastKey=()=> 'desk.toasts.'+state.user?.email;
+  const toastsOn=()=>localStorage.getItem(toastKey())!=='0';
+  let toastHost;
+  function toast(row){
+    toastHost ||= Object.assign(document.createElement('div'),{id:'desk-toasts',className:'desk-toasts'});
+    if(!toastHost.isConnected){toastHost.setAttribute('role','status');toastHost.setAttribute('aria-live','polite');document.body.append(toastHost);}
+    // Sit just under the bell, so the pop-ups never cover it or the banner above the header.
+    toastHost.style.top=Math.round(bell.getBoundingClientRect().bottom+10)+'px';
+    const part=noteParts(row), el=document.createElement('div');
+    el.className='note-toast note-'+part.kind;
+    el.innerHTML=`<button type="button" class="note-toast-open">${part.face}<span class="note-text"><span class="note-line"><span>${part.line}</span></span><span class="note-job">${row.__more?'':'#'+escapeHtml(formatJobId(row.ticket))+' · '}${escapeHtml(row.title)}</span>${part.preview?`<span class="note-preview">${escapeHtml(part.preview)}</span>`:''}</span></button><button type="button" class="x-close note-toast-x" aria-label="Dismiss">&times;</button>`;
+    let timer;
+    const close=()=>{clearTimeout(timer);el.classList.add('leaving');setTimeout(()=>el.remove(),180);};
+    const arm=()=>{clearTimeout(timer);timer=setTimeout(close,7000);};
+    el.addEventListener('mouseenter',()=>clearTimeout(timer));
+    el.addEventListener('mouseleave',arm);
+    el.addEventListener('focusin',()=>clearTimeout(timer));
+    el.addEventListener('focusout',arm);
+    el.querySelector('.note-toast-x').onclick=close;
+    el.querySelector('.note-toast-open').onclick=()=>{close();row.id?visit(row):toggle(true);};
+    toastHost.prepend(el);
+    while(toastHost.children.length>3) toastHost.lastElementChild.remove();
+    arm();
+  }
+  function toasts(fresh){
+    if(!toastsOn() || !inbox.hidden) return;
+    fresh.slice(0,3).reverse().forEach(toast);
+    const more=fresh.length-3;
+    if(more>0) toast({kind:'update',title:more+' more new notifications',ticket:'',body:'Open the bell to see them all.',__more:true});
   }
   async function syncNotes(){
     const ticket=state.selectedTicketId, render=ticketRenderId;
@@ -5922,7 +6776,7 @@ const deskAlerts=(()=>{
         const data=await api('/api/notifications'+(version===undefined?'':'?since='+version));
         if(token!==state.token || !Array.isArray(data.items)) break;
         const fresh=latest===undefined?[]:data.items.filter(r=>!r.seen&&r.id>latest);
-        if(fresh.length) chime(fresh.map(r=>r.kind));
+        if(fresh.length){ chime(fresh.map(r=>r.kind)); toasts(fresh); }
         latest=Math.max(latest||0,...data.items.map(r=>r.id));
         paint(data);
         bell.title='Notifications';
@@ -5947,7 +6801,7 @@ const deskAlerts=(()=>{
     localStorage.setItem(mapKey(),JSON.stringify(d.kinds||{}));
     document.querySelectorAll('[data-sound-switch]').forEach(bind);
   }
-  return {start,close:()=>toggle(false),bind,preview,snapshot,apply,choose,volume,setVolume,kindSetting,setKind,soundIdFor,chosenId:()=>chosen().id,chosenName:()=>chosen().name,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
+  return {start,close:()=>toggle(false),toastsOn,bind,preview,snapshot,apply,choose,volume,setVolume,kindSetting,setKind,soundIdFor,chosenId:()=>chosen().id,chosenName:()=>chosen().name,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
 })();
 
 
@@ -5987,7 +6841,7 @@ async function showJobHistory(id){
     const notes=await api(`/api/tickets/${encodeURIComponent(id)}/comments`);
     const history=notes.filter(n=>!n.phase).reverse();
     list.innerHTML=history.length?renderNotes(history):'<p class="muted">No history yet.</p>';
-    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
+    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(personName(t.requester_email))} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
   }catch(err){list.textContent=err.message||'Unable to load history.';}
 }
 
