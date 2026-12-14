@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-admin-2" />
+  <link rel="stylesheet" href="/styles.css?v=desk-onboard-3" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -813,24 +813,38 @@
             <h1>Client Organizations &amp; Law Firm Directory</h1>
             <p class="muted">Register client law firms, primary contacts, billing terms, compliance policies, and SFTP domains before provisioning matters and SOWs.</p>
           </div>
-          <button type="button" id="toggle-new-client-btn" class="btn-primary" onclick="document.getElementById('new-client-modal')?.classList.remove('hidden'); document.getElementById('cli-name')?.focus();">+ Onboard New Client</button>
+          <button type="button" id="toggle-new-client-btn" class="btn-primary">+ Onboard New Client</button>
         </div>
 
-        <!-- Premium Enterprise Client Onboarding Modal -->
-        <div id="new-client-modal" class="modal-backdrop hidden" style="z-index:90;">
-          <div class="modal-card" style="max-width:860px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;padding:0;">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding:18px 26px 14px;background:#ffffff;flex-shrink:0;">
-              <div>
-                <h2 style="margin:0;font-size:19px;color:#0f172a;">Onboard New Client Organization</h2>
-                <p class="muted" style="margin:3px 0 0;font-size:12.5px;">Capture complete legal entity, contact, commercial billing, security compliance, and eDiscovery delivery defaults.</p>
-              </div>
-              <button type="button" style="background:transparent;border:none;font-size:26px;line-height:1;color:#475569;cursor:pointer;padding:2px 8px;flex-shrink:0;" aria-label="Close" title="Close" onclick="document.getElementById('new-client-modal')?.classList.add('hidden');">&times;</button>
-            </div>
-            <form id="new-client-form" style="overflow-y:auto;flex:1;padding:18px 26px 22px;">
-              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
-              <div class="modal-grid-2" style="margin-bottom:16px;">
-                <label><span>Client / Law Firm Name *</span><input id="cli-name" type="text" placeholder="e.g., Skadden, Arps / Acme Legal" required /></label>
-                <label><span>Organization Type</span>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead><tr><th>Client ID</th><th>Organization</th><th>FTP Domain</th><th>Primary Contact</th><th>Email</th><th>Phone</th></tr></thead>
+            <tbody id="clients-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- PAGE: ONBOARD A NEW CLIENT (opens from the Clients page) -->
+      <section id="tab-client-new" class="tab-panel subpage-scroll hidden">
+        <div class="onb-top">
+          <button type="button" id="onb-back" class="onb-back">&larr; Client Organizations</button>
+          <h1>Onboard a new client</h1>
+          <p class="muted">Add a law firm or legal department in four short steps. Only the fields marked <span class="req">*</span> are required. You can change everything else later.</p>
+        </div>
+        <form id="new-client-form" class="onb-layout">
+          <nav class="onb-steps" aria-label="Onboarding steps">
+            <button type="button" class="onb-step" data-target="onb-org"><b>1</b><span>Organization<small>Who the client is</small></span></button>
+            <button type="button" class="onb-step" data-target="onb-contacts"><b>2</b><span>Contacts<small>Who we talk to</small></span></button>
+            <button type="button" class="onb-step" data-target="onb-billing"><b>3</b><span>Billing<small>Rates and terms</small></span></button>
+            <button type="button" class="onb-step" data-target="onb-security"><b>4</b><span>Security &amp; delivery<small>Defaults for every matter</small></span></button>
+          </nav>
+          <div class="onb-body">
+            <section id="onb-org" class="onb-card">
+              <h2>Organization</h2>
+              <p class="onb-help">The legal entity and where it is based.</p>
+              <div class="onb-grid">
+                <label class="onb-field"><span>Client or law firm name <b class="req">*</b></span><input id="cli-name" type="text" placeholder="e.g., Acme Legal LLP" required /></label>
+                <label class="onb-field"><span>Organization type</span>
                   <select id="cli-org-type">
                     <option>Law Firm (AmLaw / Litigation)</option>
                     <option>Corporate Legal Department</option>
@@ -838,30 +852,36 @@
                     <option>Boutique / Advisory Counsel</option>
                   </select>
                 </label>
-                <label><span>FTP / Email Domain *</span><input id="cli-domain" type="text" placeholder="e.g., lawfirm.example" required /></label>
-                <label><span>Tax ID / EIN (Optional)</span><input id="cli-ein" type="text" placeholder="e.g., 12-3456789" /></label>
-                <label style="grid-column:1/-1;"><span>Primary Office &amp; Billing Address</span><input id="cli-addr" type="text" placeholder="e.g., 100 Main St, Suite 2400, New York, NY 10001" /></label>
+                <label class="onb-field"><span>File transfer and email domain <b class="req">*</b></span><input id="cli-domain" type="text" placeholder="e.g., lawfirm.example" required /><small>Used for this client's secure file transfer and email.</small></label>
+                <label class="onb-field"><span>Tax ID (EIN)</span><input id="cli-ein" type="text" placeholder="e.g., 12-3456789" /><small>Optional.</small></label>
+                <label class="onb-field onb-wide"><span>Office and billing address</span><input id="cli-addr" type="text" placeholder="e.g., 100 Main St, Suite 2400, New York, NY 10001" /></label>
               </div>
+            </section>
 
-              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">2. Key Contacts &amp; Escalation</div>
-              <div class="modal-grid-2" style="margin-bottom:16px;">
-                <label><span>Primary Counsel Contact *</span><input id="cli-contact" type="text" placeholder="e.g., Lead Partner or Counsel Name" required /></label>
-                <label><span>Primary Contact Email *</span><input id="cli-email" type="email" placeholder="e.g., counsel@lawfirm.example" required /></label>
-                <label><span>Primary Phone</span><input id="cli-phone" type="text" placeholder="e.g., (212) 555-0100" /></label>
-                <label><span>Litigation Support / Technical Contact</span><input id="cli-litsupp" type="text" placeholder="e.g., LitSupport Lead &lt;litsupp@lawfirm.example&gt;" /></label>
-                <label style="grid-column:1/-1;"><span>Accounts Payable / Billing Email</span><input id="cli-ap-email" type="email" placeholder="e.g., ap@lawfirm.example" /></label>
+            <section id="onb-contacts" class="onb-card">
+              <h2>Contacts</h2>
+              <p class="onb-help">The people we send work and invoices to.</p>
+              <div class="onb-grid">
+                <label class="onb-field"><span>Primary counsel <b class="req">*</b></span><input id="cli-contact" type="text" placeholder="e.g., Jordan Lee, Partner" required /></label>
+                <label class="onb-field"><span>Their email <b class="req">*</b></span><input id="cli-email" type="email" placeholder="e.g., counsel@lawfirm.example" required /></label>
+                <label class="onb-field"><span>Phone</span><input id="cli-phone" type="text" placeholder="e.g., (212) 555-0100" /></label>
+                <label class="onb-field"><span>Litigation support contact</span><input id="cli-litsupp" type="text" placeholder="e.g., Sam Rivera &lt;litsupp@lawfirm.example&gt;" /></label>
+                <label class="onb-field onb-wide"><span>Accounts payable email</span><input id="cli-ap-email" type="email" placeholder="e.g., ap@lawfirm.example" /><small>Invoices go here.</small></label>
               </div>
+            </section>
 
-              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">3. Billing, SOW &amp; Commercial Terms</div>
-              <div class="modal-grid-2" style="margin-bottom:16px;">
-                <label><span>Billing Model</span>
+            <section id="onb-billing" class="onb-card">
+              <h2>Billing</h2>
+              <p class="onb-help">Defaults for new matters and statements of work. Set sensible starting values; change them per matter when needed.</p>
+              <div class="onb-grid">
+                <label class="onb-field"><span>Billing model</span>
                   <select id="cli-billing-model">
                     <option>Per-GB Hosting + Processing + PM Hourly</option>
                     <option>All-Inclusive Per-GB Subscription</option>
                     <option>Fixed-Fee Matter SOW</option>
                   </select>
                 </label>
-                <label><span>Payment Terms</span>
+                <label class="onb-field"><span>Payment terms</span>
                   <select id="cli-pay-terms">
                     <option>Net 30</option>
                     <option>Net 45</option>
@@ -869,13 +889,16 @@
                     <option>Due on Receipt</option>
                   </select>
                 </label>
-                <label><span>Default Hosting Rate ($ / GB / Mo)</span><input id="cli-host-rate" type="number" step="0.5" value="18.00" /></label>
-                <label><span>Default PO / Matter Code Prefix</span><input id="cli-po-prefix" type="text" placeholder="e.g., PO-2026-" /></label>
+                <label class="onb-field"><span>Hosting rate ($ per GB per month)</span><input id="cli-host-rate" type="number" step="0.5" value="18.00" /></label>
+                <label class="onb-field"><span>PO or matter code prefix</span><input id="cli-po-prefix" type="text" placeholder="e.g., PO-2026-" /><small>Goes in front of new matter codes.</small></label>
               </div>
+            </section>
 
-              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">4. Security, Compliance &amp; eDiscovery Defaults</div>
-              <div class="modal-grid-2" style="margin-bottom:16px;">
-                <label><span>Compliance Framework</span>
+            <section id="onb-security" class="onb-card">
+              <h2>Security &amp; delivery</h2>
+              <p class="onb-help">How this client's data is protected and delivered.</p>
+              <div class="onb-grid">
+                <label class="onb-field"><span>Compliance framework</span>
                   <select id="cli-compliance">
                     <option>SOC 2 Type II (Standard)</option>
                     <option>HIPAA / BAA Required</option>
@@ -883,44 +906,37 @@
                     <option>ITAR / Export Controlled</option>
                   </select>
                 </label>
-                <label><span>Data Residency Region</span>
+                <label class="onb-field"><span>Where data is stored</span>
                   <select id="cli-region">
                     <option>US-East (Ashburn)</option>
                     <option>US-West (Phoenix)</option>
-                    <option>EU-Central (Frankfurt — GDPR)</option>
+                    <option>EU-Central (Frankfurt - GDPR)</option>
                   </select>
                 </label>
-                <label><span>Default Production Format</span>
+                <label class="onb-field"><span>Production format</span>
                   <select id="cli-prod-fmt">
                     <option>300 DPI TIFF + Concordance (.DAT / .OPT)</option>
                     <option>Searchable PDF + Load File</option>
                     <option>Native Only + Metadata CSV</option>
                   </select>
                 </label>
-                <label><span>Default Time Zone</span>
+                <label class="onb-field"><span>Time zone</span>
                   <select id="cli-tz">
                     <option>UTC (Recommended)</option>
                     <option>America/New_York (EST/EDT)</option>
                     <option>America/Los_Angeles (PST/PDT)</option>
                   </select>
                 </label>
-                <label style="grid-column:1/-1;"><span>Onboarding &amp; Standing Legal Instructions</span><input id="cli-notes" type="text" placeholder="e.g., Mandatory two-person QC before production delivery; include native Excel files." /></label>
+                <label class="onb-field onb-wide"><span>Standing instructions</span><textarea id="cli-notes" rows="3" placeholder="e.g., Two-person QC before every production. Include native Excel files."></textarea><small>Anything the team should always do for this client.</small></label>
               </div>
-
-              <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e2e8f0;padding-top:14px;">
-                <button type="button" class="btn-secondary" onclick="document.getElementById('new-client-modal')?.classList.add('hidden');">Cancel</button>
-                <span id="client-save-error" role="alert"></span>
-                <button type="submit" class="btn-primary">Create Client Organization</button>
-              </div>
-            </form>
+            </section>
           </div>
-        </div>
-        <div class="card table-card">
-          <table class="data-table">
-            <thead><tr><th>Client ID</th><th>Organization</th><th>FTP Domain</th><th>Primary Contact</th><th>Email</th><th>Phone</th></tr></thead>
-            <tbody id="clients-tbody"></tbody>
-          </table>
-        </div>
+          <div class="onb-bar">
+            <span id="client-save-error" role="alert"></span>
+            <button type="button" id="onb-cancel" class="btn-secondary">Cancel</button>
+            <button type="submit" class="btn-primary">Create client organization</button>
+          </div>
+        </form>
       </section>
 
       <!-- TAB: INTERNAL IT HELPDESK (Non-Billable Staff Support Queue) -->
@@ -1427,7 +1443,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-admin-2"></script>
-  <script src="/app.js?v=desk-admin-2"></script>
+  <script src="/sounds.js?v=desk-onboard-3"></script>
+  <script src="/app.js?v=desk-onboard-3"></script>
 </body>
 </html>
