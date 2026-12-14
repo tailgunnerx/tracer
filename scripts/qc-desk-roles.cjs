@@ -84,6 +84,8 @@ const { chromium } = require('playwright-core');
       await page.locator('#roles-editor .tag-status.text-danger', { hasText: 'part of a loop' }).waitFor();
       assert.equal(await page.locator('.role-rows li:last-child .role-title').inputValue(), 'Loop');
       await page.locator('.role-rows li:last-child .role-remove').click();
+      await page.click('#role-save');
+      await page.locator('#roles-editor .tag-status', { hasText: 'Saved.' }).waitFor();
       // The org chart runs from the top down and shows who holds each role.
       await page.click('#rl-view-chart');
       assert.equal(await page.locator('#roles-editor').isHidden(), true);
@@ -92,26 +94,37 @@ const { chromium } = require('playwright-core');
       assert.match(await page.locator('.org-tree > li > ul > li > .org-node').first().innerText(), /Administrator[\s\S]*Ada Admin/);
       assert.match(await page.locator('.org-tree').innerText(), /Morgan Vance/);
       assert.equal(await page.locator('.org-tree .org-node.is-vacant').count() >= 1, true, 'an empty role reads as vacant');
-      assert.match(await page.locator('.org-loose').innerText(), /Not placed on the chart yet[\s\S]*Paralegal[\s\S]*Pat Lee/);
+      assert.match(await page.locator('.org-loose').innerText(), /Not placed yet[\s\S]*Paralegal[\s\S]*1 person/);
       assert.equal(await page.locator('.org-tree').getByText('Paralegal').count(), 0, 'unplaced roles do not widen the chart');
       const node = name => page.locator(`.org-node[data-role="${name}"]`);
+      // A real mouse drag: press on the role, move a little so the drag starts, then carry it onto the target.
+      const drag = async (name, target) => {
+        const from = await node(name).boundingBox();
+        await page.mouse.move(from.x + 20, from.y + 20);
+        await page.mouse.down();
+        await page.mouse.move(from.x + 40, from.y - 10, { steps: 4 });
+        await page.waitForTimeout(80);
+        const to = await target().boundingBox();
+        await page.mouse.move(to.x + 30, to.y + Math.min(24, to.height / 2), { steps: 6 });
+        await page.mouse.up();
+      };
       const dirty = () => page.locator('.org-dirty').isVisible();
       assert.equal(await dirty(), false, 'nothing to save yet');
       if (label === 'desktop') {
         // Drag a role onto its manager: it moves, the chart says there are unsaved changes, and Save keeps it.
-        await node('Paralegal').dragTo(node('Operations Manager'));
+        await drag('Paralegal', () => node('Operations Manager'));
         assert.equal(await page.locator('.org-tree').getByText('Paralegal').count() > 0, true, 'Paralegal is now on the chart');
         assert.equal(await dirty(), true);
         assert.equal(await page.locator('.org-loose').count(), 0, 'nothing is left unplaced');
         // A role cannot be dropped onto something below it.
-        await node('CEO').dragTo(node('QA Specialist'));
+        await drag('CEO', () => node('QA Specialist'));
         assert.match(await top.innerText(), /CEO/, 'CEO stays on top');
         await page.click('[data-org-save]');
         await page.locator('.org-note', { hasText: 'Saved.' }).waitFor();
         assert.equal((await page.evaluate(() => window.__saved)).find(r => r.name === 'Paralegal').reports_to, 'Operations Manager');
         assert.equal(await dirty(), false);
         // Dropping on the top strip makes a role report to no one.
-        await node('Paralegal').dragTo(page.locator('[data-top]'));
+        await drag('Paralegal', () => page.locator('[data-top]'));
         assert.equal(await dirty(), true);
         await page.click('[data-org-discard]');
         assert.equal(await dirty(), false);
@@ -145,14 +158,32 @@ const { chromium } = require('playwright-core');
         });
         let f = await fits();
         assert.equal(f.inside && f.onScreen, true, 'the whole chart is on one 27 inch screen');
-        assert.equal(f.pct, 100);
+        assert.equal(f.pct >= 100 && f.pct <= 125, true, 'a small chart grows a little on a big monitor');
         await page.evaluate(() => { for (let i = 0; i < 30; i++) roleDraft.push({ name: 'Team ' + i, reports_to: 'Operations Manager', description: '', system: false, people: [], saved: false }); renderRoles(); });
         f = await fits();
         assert.equal(f.inside && f.onScreen, true, 'a large chart still fits without scrolling');
         assert.equal(f.pct < 100, true, 'and is scaled down to do it');
+        const pct = () => page.evaluate(() => parseInt(document.getElementById('org-pct').textContent, 10));
         await page.click('[data-z="in"]');
-        assert.equal(await page.evaluate(() => parseInt(document.getElementById('org-pct').textContent, 10)) > f.pct, true, 'zoom in works');
+        assert.equal(await pct() > f.pct, true, 'zoom in works');
+        await page.click('[data-z="out"]');
+        assert.equal(await pct() <= f.pct + 1, true, 'zoom out works');
+        // Ctrl + scroll zooms at the pointer; a plain scroll is left alone for the page.
+        const wheel = (deltaY, ctrlKey) => page.evaluate(([deltaY, ctrlKey]) => {
+          const vp = document.querySelector('.org-viewport'), r = vp.getBoundingClientRect();
+          const ev = new WheelEvent('wheel', { deltaY, ctrlKey, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true });
+          vp.dispatchEvent(ev);
+          return ev.defaultPrevented;
+        }, [deltaY, ctrlKey]);
+        assert.equal(await wheel(-200, false), false, 'a plain scroll is not taken over');
+        const base = await pct();
+        assert.equal(await wheel(-200, true), true);
+        assert.equal(await pct() > base, true, 'Ctrl + scroll up zooms in');
+        assert.equal(await wheel(200, true), true);
+        assert.equal(await page.locator('.org-viewport.can-pan').count(), 1, 'a zoomed chart can be dragged around');
         await page.click('[data-z="fit"]');
+        assert.equal(await page.locator('.org-viewport.can-pan').count(), 0);
+        assert.equal(await page.locator('[data-z="fit"]').getAttribute('aria-pressed'), 'true');
         await page.click('[data-org-discard]');
         await page.setViewportSize({ width: 1440, height: 980 });
       } else {

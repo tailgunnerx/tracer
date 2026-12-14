@@ -3412,6 +3412,12 @@ function orgCard(r, below = [], folded = false, count = 0) {
     ${below.length ? `<button type="button" class="org-fold" data-fold="${escapeHtml(r.name)}" aria-expanded="${!folded}" title="${folded ? 'Show' : 'Hide'} ${count} role${count === 1 ? '' : 's'} under ${escapeHtml(r.name)}" aria-label="${folded ? 'Show' : 'Hide'} ${count} role${count === 1 ? '' : 's'} under ${escapeHtml(r.name)}">${folded ? '+' + count : '&minus;'}</button>` : ''}
   </div>`;
 }
+// A role that is not on the chart yet, as a small chip that can be dragged onto its manager.
+function orgChip(r) {
+  const n = r.people.length;
+  return `<div class="org-node org-chip${orgPicked === roleKey(r.name) ? ' is-picked' : ''}${r.saved ? '' : ' is-new'}" draggable="true" tabindex="0" role="button" data-role="${escapeHtml(r.name)}"
+    aria-label="${escapeHtml(r.name)}, ${n} ${n === 1 ? 'person' : 'people'}, not placed yet. Press Enter for details."><strong>${escapeHtml(r.name)}</strong><span>${n ? n + (n === 1 ? ' person' : ' people') : 'No one yet'}</span></div>`;
+}
 function orgPanel(list) {
   const r = list.find(o => roleKey(o.name) === orgPicked);
   if (!r) return '';
@@ -3435,15 +3441,34 @@ function orgFit() {
   if (!vp.clientWidth) return;
   tree.style.transform = 'none';
   const cw = tree.offsetWidth, ch = tree.offsetHeight, full = document.fullscreenElement === box;
-  const availW = Math.max(200, vp.clientWidth - 24), availH = Math.max(300, innerHeight - (full ? 150 : 340));
-  const fit = Math.min(1, availW / cw, availH / ch);
+  // Room left below where the chart starts (as if the page were scrolled to the top), minus its padding.
+  const top = vp.getBoundingClientRect().top + (full ? 0 : scrollY);
+  const availW = Math.max(200, vp.clientWidth - 24), availH = Math.max(300, innerHeight - top - 40);
+  // Never bigger than 125%: a small chart on a big monitor grows a little, but not past what reads well.
+  const fit = Math.min(1.25, availW / cw, availH / ch);
   orgScale = orgZoom === 'fit' ? fit : orgZoom;
   tree.style.transform = `scale(${orgScale})`;
   sizer.style.width = Math.ceil(cw * orgScale) + 'px';
   sizer.style.height = Math.ceil(ch * orgScale) + 'px';
-  vp.style.maxHeight = availH + 'px';
+  vp.style.maxHeight = (availH + 24) + 'px';
   vp.style.overflow = orgZoom === 'fit' ? 'hidden' : 'auto';
   if (pct) pct.textContent = Math.round(orgScale * 100) + '%';
+  box.querySelector('[data-z="fit"]')?.setAttribute('aria-pressed', String(orgZoom === 'fit'));
+  vp.classList.toggle('can-pan', orgZoom !== 'fit');
+}
+// Zoom to a size (or back to Fit) without redrawing, keeping the point under the pointer where it was.
+function orgSetZoom(next, at) {
+  const vp = document.querySelector('#org-chart .org-viewport');
+  if (!vp) return;
+  const rect = vp.getBoundingClientRect(), before = orgScale;
+  const ax = at ? at.x - rect.left + vp.scrollLeft : 0, ay = at ? at.y - rect.top + vp.scrollTop : 0;
+  orgZoom = next === 'fit' ? 'fit' : Math.min(1.6, Math.max(0.3, +next.toFixed(2)));
+  orgFit();
+  if (at && orgZoom !== 'fit' && before) {
+    const k = orgScale / before;
+    vp.scrollLeft = ax * k - (at.x - rect.left);
+    vp.scrollTop = ay * k - (at.y - rect.top);
+  }
 }
 function orgSyncDirty() { const bar = $('org-chart')?.querySelector('.org-dirty'); if (bar) bar.hidden = !roleDirty(); }
 function renderOrgChart() {
@@ -3463,7 +3488,7 @@ function renderOrgChart() {
   const isFull = document.fullscreenElement === box;
   box.innerHTML = `
     <div class="org-tools">
-      <p class="org-hint">Drag a role onto its manager to move it. Click a role for details.</p>
+      <p class="org-hint">Drag a role onto its manager to move it. Click a role for details. Ctrl + scroll to zoom; drag the background to move around when zoomed in.</p>
       <form class="org-quick" data-org-new><input type="text" maxlength="40" placeholder="New role title" aria-label="New role title" /><button type="submit" class="btn-secondary btn-sm">+ Add role</button></form>
       <div class="org-zoom" role="group" aria-label="Chart size">
         <button type="button" data-z="out" aria-label="Zoom out">&minus;</button>
@@ -3477,13 +3502,13 @@ function renderOrgChart() {
     <div class="org-dirty" role="status" ${roleDirty() ? '' : 'hidden'}><span>You have unsaved changes to the chart.</span>
       <button type="button" class="btn-primary btn-sm" data-org-save>Save roles</button><button type="button" class="btn-secondary btn-sm" data-org-discard>Discard</button></div>
     <p class="tag-status org-note" role="status">${escapeHtml(orgNote)}</p>
+    ${loose.length ? `<div class="org-loose"><span class="org-loose-label">Not placed yet. Drag one onto its manager:</span>${loose.map(orgChip).join('')}</div>` : ''}
     <div class="org-stage">
       <div class="org-viewport"><div class="org-top-drop" data-top>Drop here to make a role report to no one</div>
         <div class="org-sizer"><ul class="org-tree">${(trees.length ? trees : tops).map(node).join('')}</ul></div></div>
       ${orgPanel(list)}
     </div>
-    ${loose.length ? `<div class="org-loose"><h4>Not placed on the chart yet</h4><p class="settings-hint">These roles do not report to anyone and nobody reports to them. Drag one onto its manager to place it.</p>
-      <div class="org-loose-grid">${loose.map(r => orgCard(r)).join('')}</div></div>` : ''}`;
+  `;
   orgFit();
   if (focused) [...box.querySelectorAll('.org-node')].find(n => n.dataset.role === focused)?.focus();
 }
@@ -3529,11 +3554,10 @@ function addRoleToDraft(parent, input) {
     if (z) {
       const how = z.dataset.z;
       if (how === 'full') { document.fullscreenElement === box ? document.exitFullscreen() : box.requestFullscreen?.(); return; }
-      if (how === 'fit') orgZoom = 'fit';
-      else if (how === 'in') orgZoom = Math.min(1.6, +(orgScale * 1.2).toFixed(2));
-      else if (how === 'out') orgZoom = Math.max(0.3, +(orgScale / 1.2).toFixed(2));
-      else if (how === 'expand') orgCollapsed.clear();
-      renderRoles();
+      if (how === 'fit') orgSetZoom('fit');
+      else if (how === 'in') orgSetZoom(orgScale * 1.2);
+      else if (how === 'out') orgSetZoom(orgScale / 1.2);
+      else if (how === 'expand') { orgCollapsed.clear(); renderRoles(); }
       return;
     }
     const fold = t.closest('[data-fold]');
@@ -3567,6 +3591,25 @@ function addRoleToDraft(parent, input) {
     if (e.target.matches('[data-org-new]')) addRoleToDraft('', input);
     else if (e.target.matches('[data-org-add]')) { const r = orgByKey(orgPicked); if (r) addRoleToDraft(r.name, input); }
   });
+  // Ctrl + scroll (a trackpad pinch sends the same) zooms at the pointer. A plain scroll still scrolls the page.
+  box.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || !e.target.closest?.('.org-viewport')) return;
+    e.preventDefault();
+    orgSetZoom(orgScale * (e.deltaY < 0 ? 1.1 : 1 / 1.1), { x: e.clientX, y: e.clientY });
+  }, { passive: false });
+  // When zoomed in, drag the empty background to move around the chart.
+  let pan = null;
+  box.addEventListener('pointerdown', (e) => {
+    const vp = e.target.closest?.('.org-viewport');
+    if (!vp || orgZoom === 'fit' || e.button !== 0 || e.target.closest('.org-node, button, .org-top-drop')) return;
+    pan = { vp, x: e.clientX, y: e.clientY, left: vp.scrollLeft, top: vp.scrollTop };
+    vp.setPointerCapture?.(e.pointerId);
+    vp.classList.add('is-panning');
+  });
+  box.addEventListener('pointermove', (e) => { if (pan) { pan.vp.scrollLeft = pan.left - (e.clientX - pan.x); pan.vp.scrollTop = pan.top - (e.clientY - pan.y); } });
+  const endPan = () => { if (pan) { pan.vp.classList.remove('is-panning'); pan = null; } };
+  box.addEventListener('pointerup', endPan);
+  box.addEventListener('pointercancel', endPan);
   box.addEventListener('dragstart', (e) => {
     const n = e.target.closest?.('.org-node');
     if (!n) return;
