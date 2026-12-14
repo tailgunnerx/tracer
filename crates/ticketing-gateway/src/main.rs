@@ -1611,7 +1611,7 @@ async fn update_ticket(
     }
 
     if let Some(ref st) = req.status {
-        if !matches!(st.as_str(), "Open" | "In Progress" | "Closed") {
+        if !matches!(st.as_str(), "Open" | "In Progress" | "On Hold" | "Closed") {
             return json_error(StatusCode::BAD_REQUEST, "Invalid ticket status");
         }
         if st == "Closed" {

@@ -70,6 +70,7 @@ function formatUtc(iso) {
 function statusClass(s) {
   if (s === 'Closed') return 'badge-closed';
   if (s === 'In Progress') return 'badge-progress';
+  if (s === 'On Hold') return 'badge-hold';
   return 'badge-open';
 }
 
@@ -1032,6 +1033,7 @@ async function renderTicketDetail() {
             <select id="status-select">
               <option value="Open" ${t.status === 'Open' ? 'selected' : ''}>Open</option>
               <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+              <option value="On Hold" ${t.status === 'On Hold' ? 'selected' : ''}>On Hold</option>
               <option value="Closed" ${t.status === 'Closed' ? 'selected' : ''} ${t.can_close ? '' : 'disabled'}>Closed</option>
             </select>
           </label>
@@ -4865,6 +4867,28 @@ async function showJobHistory(id){
   }catch(err){list.textContent=err.message||'Unable to load history.';}
 }
 
+// Job status from the right-click menu. Closing follows the same rules as the job page.
+const JOB_STATUSES=[['Open','Open'],['In Progress','In Progress'],['On Hold','On Hold (pause)'],['Closed','Close job']];
+function jobStatusItems(id){
+  const t=state.tickets.find(x=>x.ticket_id===id);
+  if(!t) return '';
+  const canWrite=state.user?.scopes?.some(s=>s==='tickets:write'||s==='admin:all');
+  if(!canWrite) return '';
+  return `<hr><span class="job-menu-label">Set status</span>`+JOB_STATUSES.map(([value,label])=>{
+    const current=t.status===value;
+    const blocked=value==='Closed'&&!t.can_close;
+    return `<button type="button" data-set-status="${value}" ${current||blocked?'disabled':''}
+      title="${blocked?'Finish Intake, Ingest and QC first. Coordinators, managers and admins can close.':''}"><i class="status-dot ${statusClass(value)}"></i>${label}${current?' <small>(current)</small>':''}</button>`;
+  }).join('');
+}
+async function setJobStatus(id,status){
+  try{
+    await api('/api/tickets/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})});
+    await refreshData();
+    if(state.selectedTicketId===id) renderTicketDetail?.();
+  }catch(err){alert(err.message||'Unable to change the status.');}
+}
+
 const jobMenu=document.createElement('div');
 jobMenu.id='job-menu';
 jobMenu.hidden=true;
@@ -4875,9 +4899,11 @@ function showJobMenu(id,x,y,trigger){
   jobMenu.innerHTML=`<strong>Job #${escapeHtml(formatJobId(id))}</strong>
     <button type="button">Open job</button>
     <button type="button" data-follow-job="${escapeHtml(id)}">${followLabel(id)}</button>
-    <button type="button">History</button>`;
+    <button type="button">History</button>
+    ${jobStatusItems(id)}`;
   jobMenu.querySelector('button').onclick=()=>{jobMenu.hidden=true;openTicketIssue(id);};
-  jobMenu.lastElementChild.onclick=()=>{jobMenu.hidden=true;showJobHistory(id);};
+  [...jobMenu.querySelectorAll('button')].find(b=>b.textContent==='History').onclick=()=>{jobMenu.hidden=true;showJobHistory(id);};
+  jobMenu.querySelectorAll('[data-set-status]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobStatus(id,b.dataset.setStatus);});
   if(trigger?.closest('[data-tab-tid]')){
     const index=openTicketTabs.indexOf(id);
     const actions=[

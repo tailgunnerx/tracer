@@ -363,6 +363,7 @@ input:focus, select:focus, textarea:focus {
 
 .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; }
 .badge-open { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-border); }
+.badge-hold { background: #fffbeb; color: #a16207; border-color: #fde68a; }
 .badge-progress { background: var(--indigo-soft); color: var(--indigo); border-color: var(--indigo-border); }
 .badge-closed { background: var(--emerald-bg); color: var(--emerald-text); border-color: var(--emerald-border); }
 .badge-blocked { background: var(--danger-bg); color: var(--danger); border-color: #fecaca; }
@@ -1871,3 +1872,13 @@ input:focus, select:focus, textarea:focus {
 .queue-refresh.is-busy svg { animation: queue-spin .7s linear infinite; }
 @keyframes queue-spin { to { transform: rotate(360deg); } }
 #set-sound-test { margin-top:8px; }
+
+/* Status choices in the job right-click menu */
+#job-menu .job-menu-label { display:block; padding:4px 10px 2px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#94a3b8; }
+#job-menu [data-set-status] { display:flex; align-items:center; gap:8px; }
+#job-menu [data-set-status] small { color:#94a3b8; }
+#job-menu .status-dot { width:9px; height:9px; border-radius:50%; border:1px solid; flex:none; }
+#job-menu .status-dot.badge-open { background:#e2e8f0; border-color:#94a3b8; }
+#job-menu .status-dot.badge-progress { background:var(--indigo); border-color:var(--indigo); }
+#job-menu .status-dot.badge-hold { background:#f59e0b; border-color:#d97706; }
+#job-menu .status-dot.badge-closed { background:#10b981; border-color:#059669; }
