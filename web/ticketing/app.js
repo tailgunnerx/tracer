@@ -235,6 +235,17 @@ function pendingQcOrClosure(ticket) {
   return ['qa', 'closure'].includes(ticketStageInfo(ticket).stageKey);
 }
 
+// People are shown by name, never by email. Names in the directory carry a role tag such as "(@IT)", which is dropped here.
+function personName(email) {
+  if (!email) return '';
+  const person = (state.directory || []).find((u) => u.email === email);
+  const name = (person?.display_name || '').replace(/\s*\(@[^)]*\)\s*$/, '').trim();
+  return name || email;
+}
+function initialsOfName(name) {
+  const parts = String(name || '?').replace(/@.*$/, '').trim().split(/[\s._-]+/).filter(Boolean);
+  return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : (parts[0] || '?')[1] || '')).toUpperCase();
+}
 function initials(email) {
   const name = (email || '?').split('@')[0];
   return name.slice(0, 2).toUpperCase();
@@ -302,14 +313,40 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
   if (tabName === 'requests') requests.scrollTop = ticketId ? 0 : queueScrollTop;
 }
 
+// Client IDs are numbers only. Older records saved as "CLI-001" show just their number.
+const clientNumber = (id) => String(id ?? '').replace(/\D/g, '') || String(id ?? '');
+const matterLabel = (m) => `${m.name} (#${m.matter_code})`;
+const matterNameOf = (code) => state.matters.find((m) => String(m.matter_code) === String(code))?.name || '';
+// The box next to the matter list: type a name or a number and the list follows.
+function syncMatterFind() {
+  const code = $('filter-matter').value, m = state.matters.find((x) => String(x.matter_code) === String(code));
+  $('filter-matter-find').value = m ? matterLabel(m) : '';
+}
+function findMatterFromText() {
+  const text = $('filter-matter-find').value.trim().toLowerCase().replace(/^#/, '');
+  const select = $('filter-matter');
+  let code = '';
+  if (text) {
+    const exact = state.matters.find((m) => matterLabel(m).toLowerCase() === text || String(m.matter_code).toLowerCase() === text || (m.name || '').toLowerCase() === text);
+    const partial = state.matters.filter((m) => (m.name || '').toLowerCase().includes(text) || String(m.matter_code).toLowerCase().includes(text));
+    const hit = exact || (partial.length === 1 ? partial[0] : null);
+    if (!hit) return;
+    code = String(hit.matter_code);
+  }
+  if (select.value !== code) { select.value = code; select.dispatchEvent(new Event('change', { bubbles: true })); }
+}
 function renderMatters() {
   const filter = $('filter-matter');
   const previous = filter.value;
-  const options = state.matters
-    .map((m) => `<option value="${escapeHtml(m.matter_code)}">#${escapeHtml(m.matter_code)} — ${escapeHtml(m.name)}</option>`)
+  // Matters are listed by name, with the number after it, because people remember names.
+  const byName = state.matters.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base', numeric: true }));
+  const options = byName
+    .map((m) => `<option value="${escapeHtml(m.matter_code)}">${escapeHtml(matterLabel(m))}</option>`)
     .join('');
   filter.innerHTML = `<option value="">All Matters (${state.matters.length})</option>` + options;
   if (state.matters.some((m) => m.matter_code === previous)) filter.value = previous;
+  $('matter-find-list').innerHTML = byName.map((m) => `<option value="${escapeHtml(matterLabel(m))}"></option>`).join('');
+  syncMatterFind();
   const draftMatter = $('nt-matter').value;
   $('nt-matter').innerHTML = options;
   if (ticketDraft && draftMatter) $('nt-matter').value = draftMatter;
@@ -475,7 +512,7 @@ function renderDashboard() {
   renderSvgDonut(
     'dash-workload-donut',
     Object.entries(byAssignee).map(([email, val], idx) => ({
-      label: email.split('@')[0] || 'Unassigned',
+      label: (email && email !== 'undefined' && email !== '' ? personName(email) : 'Unassigned'),
       val,
       color: palette[idx % palette.length],
     }))
@@ -497,9 +534,9 @@ function renderDashboard() {
         .map((t) => {
           const st = ticketStageInfo(t);
           return `<tr data-open-tkt="${t.ticket_id}" style="cursor:pointer;">
-            <td><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</td>
+            <td><span class="job-id-row"><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</span></td>
             <td>${escapeHtml(t.title)}</td>
-            <td>#${escapeHtml(t.matter_code)}</td>
+            <td>${matterNameOf(t.matter_code) ? `<strong>${escapeHtml(matterNameOf(t.matter_code))}</strong><div class="queue-matter">#${escapeHtml(t.matter_code)}</div>` : `#${escapeHtml(t.matter_code)}`}</td>
             <td>${priorityBadge(t.priority)}</td>
             <td>${assignment(t)}</td>
             <td>${escapeHtml(st.stageLabel)} (${st.done}/${st.total})</td>
@@ -515,7 +552,7 @@ function renderDashboard() {
 }
 
 function assignment(t) {
-  if(t.assignee_email) return `<span class="avatar-chip"><span class="avatar-dot">${initials(t.assignee_email)}</span>${escapeHtml(t.assignee_email)}</span>`;
+  if(t.assignee_email) { const who=personName(t.assignee_email); return `<span class="avatar-chip" title="${escapeHtml(t.assignee_email)}"><span class="avatar-dot">${initialsOfName(who)}</span>${escapeHtml(who)}</span>`; }
   const claim=t.status!=='Closed' && state.user?.scopes?.some(s=>['admin:all','tickets:write'].includes(s));
   return '<span class="muted">Unassigned</span>'+(claim?` <button type="button" class="btn-secondary btn-sm" data-claim="${escapeHtml(t.ticket_id)}">Assign to me</button>`:'');
 }
@@ -538,7 +575,7 @@ function getFilteredTickets() {
   const cat = $('filter-category')?.value || '';
   const pri = $('filter-priority')?.value || '';
   const asg = $('filter-assignee')?.value || '';
-  return state.tickets.filter((t) => {
+  const rows = state.tickets.filter((t) => {
     if (matter && t.matter_code !== matter) return false;
     if (state.activeQuickView === 'active' && t.status === 'Closed') return false;
     if (state.activeQuickView === 'closed' && t.status !== 'Closed') return false;
@@ -555,15 +592,24 @@ function getFilteredTickets() {
       if (!who.includes(asg.toLowerCase())) return false;
     }
     if (q) {
-      const hay = `${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
+      const hay = `${matterNameOf(t.matter_code)} ${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+  // Clicking the "Summary & Matter" heading sorts by matter name (and again for the reverse).
+  const dir = state.queueSort;
+  if (dir) {
+    const sign = dir === 'asc' ? 1 : -1;
+    rows.sort((a, b) => sign * matterNameOf(a.matter_code).localeCompare(matterNameOf(b.matter_code), undefined, { sensitivity: 'base', numeric: true }) || String(a.ticket_id).localeCompare(String(b.ticket_id), undefined, { numeric: true }));
+  }
+  return rows;
 }
 
 function renderQueue() {
   const filtered = getFilteredTickets();
+  const sortHead = $('queue-sort-matter');
+  if (sortHead) sortHead.setAttribute('aria-sort', state.queueSort === 'asc' ? 'ascending' : state.queueSort === 'desc' ? 'descending' : 'none');
   $('badge-requests').textContent = state.tickets.length;
 
   // Table View
@@ -575,10 +621,10 @@ function renderQueue() {
       .map((t) => {
         const st = ticketStageInfo(t);
         return `<tr data-open-tkt="${t.ticket_id}">
-          <td><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</td>
+          <td><span class="job-id-row"><strong>${formatJobId(t.ticket_id)}</strong>${jobMenuButton(t.ticket_id)}</span></td>
           <td>
             <div style="font-weight:600;color:var(--text);">${escapeHtml(t.title)}</div>
-            <div class="muted" style="font-size:11.5px;">Matter #${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
+            <div class="queue-matter">${matterNameOf(t.matter_code) ? `<strong>${escapeHtml(matterNameOf(t.matter_code))}</strong> · ` : ''}#${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
           </td>
           <td>${t.category}</td>
           <td>${priorityBadge(t.priority)}</td>
@@ -639,6 +685,31 @@ function persistOpenTicketTabs() {
   try { sessionStorage.setItem('tracer_desk_open_tabs', JSON.stringify(openTicketTabs)); } catch {}
 }
 
+// New-client forms open as tabs beside the job tabs, so several can be filled in at once.
+const clientTabs = [];
+let activeClientTab = null;
+function clientTabLabel(tab) {
+  const name = (tab.values['cli-name'] || '').trim();
+  return name ? `New client · ${name}` : 'New client';
+}
+function clientTabsHtml() {
+  const onPage = !$('tab-client-new').classList.contains('hidden');
+  return clientTabs.map((tab) => {
+    const label = escapeHtml(clientTabLabel(tab)), isAct = onPage && tab.id === activeClientTab;
+    return `
+        <div class="chrome-ticket-tab chrome-client-tab ${isAct ? 'active' : ''}" data-tab-client="${tab.id}" title="${label}">
+          <button type="button" class="chrome-tab-label" aria-controls="tab-client-new" ${isAct ? 'aria-current="page"' : ''}>${label}</button>
+          <button type="button" class="chrome-tab-x" data-close-client="${tab.id}" aria-label="Close ${label}">&times;</button>
+        </div>`;
+  }).join('');
+}
+function wireClientTabs(host) {
+  host.querySelectorAll('[data-tab-client]').forEach((tab) => {
+    const id = tab.dataset.tabClient;
+    tab.addEventListener('click', (e) => { if (!e.target.closest('.chrome-tab-x')) onboarding.activate(id); });
+    tab.querySelector('.chrome-tab-x').addEventListener('click', (e) => { e.stopPropagation(); onboarding.closeTab(id); });
+  });
+}
 function renderOpenTicketTabs(activeTicketId = null) {
   const host = $('open-ticket-tabs');
   const hadFocus = host.contains(document.activeElement);
@@ -653,13 +724,14 @@ function renderOpenTicketTabs(activeTicketId = null) {
           <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close job #${escapeHtml(formatJobId(tid))}">&times;</button>
         </div>`;
     })
-    .join('');
+    .join('') + clientTabsHtml();
 
   const active = host.querySelector('.chrome-ticket-tab.active');
   active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (hadFocus) (active?.querySelector('.chrome-tab-label') || host.querySelector('.chrome-tab-label') ||
     document.querySelector('.wtab.active, .rail-btn.active'))?.focus({ preventScroll: true });
-  host.querySelectorAll('.chrome-ticket-tab').forEach((tab) => {
+  wireClientTabs(host);
+  host.querySelectorAll('.chrome-ticket-tab[data-tab-tid]').forEach((tab) => {
     const tid = tab.dataset.tabTid;
     tab.addEventListener('click', (e) => {
       if (e.target.closest('.chrome-tab-x')) return;
@@ -756,6 +828,10 @@ const phaseIcons = {
   qa: 'M8 5H5v16h14V5h-3 M8 3h8v4H8z M8 14l2.5 2.5L16 11',
 };
 
+// Email addresses written into a note (such as "Assignee changed from a@x to b@y") are shown as names.
+function noteText(text) {
+  return String(text || '').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (email) => personName(email));
+}
 function renderNotes(notes, writable=false) {
   const authors = new Map(), roots = new Map(), threads = new Map();
   for(const n of notes) {
@@ -777,11 +853,11 @@ function renderNotes(notes, writable=false) {
       <span class="comment-avatar" aria-hidden="true">${escapeHtml(monogram)}</span>
       <div>
         <div class="comment-head">
-          <span><strong>${escapeHtml(author)}</strong>${note.author_name && note.author_email ? ` <span class="muted">(${escapeHtml(note.author_email)})</span>` : ''}</span>
+          <span title="${escapeHtml(note.author_email || '')}"><strong>${escapeHtml(note.author_email ? personName(note.author_email) : author)}</strong></span>
           <time class="comment-ts">${escapeHtml(formatUtc(note.created_at))}</time>
         </div>
         ${parent?`<blockquote>${escapeHtml(parent.author_name||parent.author_email)} · ${escapeHtml(parent.body.slice(0,96))}</blockquote>`:''}
-        <div class="comment-body">${escapeHtml(note.body)}</div>
+        <div class="comment-body">${escapeHtml(noteText(note.body))}</div>
         ${writable && note.comment_id?'<button type="button" class="reply-link">Reply</button>':''}
       </div>
     </article>`;
@@ -1032,7 +1108,7 @@ async function renderTicketDetail() {
       </dl>
     </div>`;
   const assigneeUser = state.directory.find((u) => u.email === t.assignee_email);
-  const assigneeDisplay = assigneeUser ? assigneeUser.display_name : (t.assignee_email || 'Unassigned');
+  const assigneeDisplay = t.assignee_email ? personName(t.assignee_email) : 'Unassigned';
 
   panel.innerHTML = `
     <div class="issue-topbar">
@@ -1167,7 +1243,7 @@ async function renderTicketDetail() {
       <header><strong id="history-title">History · Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
       <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
       <div class="history-list">${renderNotes(earlier.reverse())}</div>
-      <p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>
+      <p class="muted">Created by ${escapeHtml(personName(t.requester_email))} · ${escapeHtml(formatUtc(t.created_at))}</p>
     </dialog>
 
   `;
@@ -1627,12 +1703,12 @@ function getClientExtras(key) {
 function openClientDetailModal(c) {
   const ex = { ...getClientExtras(c.firm_domain || c.name), ...c.onboarding };
   const linkedMatters = (state.matters || []).filter((m) => (m.client || '').toLowerCase() === (c.name || '').toLowerCase());
-  $('client-detail-title').textContent = `${c.name} (${c.client_id})`;
+  $('client-detail-title').textContent = `${c.name} (${clientNumber(c.client_id)})`;
   $('client-detail-sub').textContent = `${ex.org_type || 'Law Firm / Client Organization'} · SFTP Domain: /${c.firm_domain}/`;
   $('client-detail-body').innerHTML = `
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">1. Organization &amp; Legal Entity</div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${escapeHtml(c.client_id)}</strong></div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Client ID</div><strong>${escapeHtml(clientNumber(c.client_id))}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Organization Type</div><strong>${escapeHtml(ex.org_type || 'Law Firm (AmLaw / Litigation)')}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">FTP / Email Domain</div><code>/${escapeHtml(c.firm_domain)}/</code></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Tax ID / EIN</div><strong>${escapeHtml(ex.ein || '—')}</strong></div>
@@ -1681,12 +1757,12 @@ function renderClients() {
     .map(
       (c, idx) => `
       <tr data-client-idx="${idx}" style="cursor:pointer;" title="Click to inspect full client profile">
-        <td><strong>${escapeHtml(c.client_id)}</strong></td>
+        <td><strong>${escapeHtml(clientNumber(c.client_id))}</strong></td>
         <td><strong>${escapeHtml(c.name)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(c.billing_address || '')}</div></td>
-        <td><code>/${escapeHtml(c.firm_domain)}/</code></td>
+        <td class="nowrap"><code>/${escapeHtml(c.firm_domain)}/</code></td>
         <td>${escapeHtml(c.primary_contact)}</td>
-        <td>${escapeHtml(c.contact_email)}</td>
-        <td>${escapeHtml(c.contact_phone || '—')}</td>
+        <td class="nowrap">${escapeHtml(c.contact_email)}</td>
+        <td class="nowrap">${escapeHtml(c.contact_phone || '—')}</td>
       </tr>`
     )
     .join('');
@@ -2663,6 +2739,15 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
     }
   });
 });
+$('filter-matter-find').addEventListener('input', findMatterFromText);
+$('filter-matter-find').addEventListener('change', findMatterFromText);
+$('filter-matter').addEventListener('change', syncMatterFind);
+{
+  const head = $('queue-sort-matter');
+  const toggle = () => { state.queueSort = state.queueSort === 'asc' ? 'desc' : state.queueSort === 'desc' ? null : 'asc'; renderQueue(); };
+  head.addEventListener('click', toggle);
+  head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+}
 ['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
   $(id)?.addEventListener(id === 'filter-search' || id === 'filter-assignee' ? 'input' : 'change', renderQueue);
 });
@@ -3216,14 +3301,15 @@ $('new-client-form')?.addEventListener('submit', async (e) => {
 // Onboarding is its own page. The steps on the left track where you are and what is filled in.
 const onboarding = (() => {
   const page = $('tab-client-new'), form = $('new-client-form');
-  if (!page || !form) return { open() {}, close() {}, update() {} };
+  if (!page || !form) return { open() {}, activate() {}, closeTab() {}, update() {} };
   const steps = [...page.querySelectorAll('.onb-step')];
   const need = {
     'onb-org': ['cli-name', 'cli-domain'],
     'onb-contacts': ['cli-contact', 'cli-email'],
     'onb-billing': [], 'onb-security': [],
   };
-  let current = 'onb-org', dirty = false;
+  let current = 'onb-org', seq = 0;
+  const tabById = (id) => clientTabs.find((t) => t.id === id);
   function update() {
     steps.forEach((step) => {
       const id = step.dataset.target, ready = need[id].every((f) => $(f).checkValidity() && $(f).value.trim());
@@ -3248,32 +3334,69 @@ const onboarding = (() => {
     if (area.scrollTop + area.clientHeight >= area.scrollHeight - 4) pick = 'onb-security';
     if (pick !== current) { current = pick; update(); }
   }
+  // Each tab keeps its own typed values; showing a tab puts them back into the form.
+  function fill(tab) {
+    form.reset();
+    for (const [id, value] of Object.entries(tab.values)) { const el = $(id); if (el) el.value = value; }
+    $('client-save-error').textContent = tab.error || '';
+  }
+  function show(id) {
+    const tab = tabById(id);
+    if (!tab) return;
+    activeClientTab = id;
+    fill(tab);
+    current = 'onb-org';
+    switchTab('client-new');
+    document.querySelector('.wtab[data-wtab="clients"]')?.classList.add('active');
+    renderOpenTicketTabs(null);
+    scroller().scrollTop = 0;
+    update();
+  }
   steps.forEach((step) => { step.onclick = () => { $(step.dataset.target).scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
   document.addEventListener('scroll', spy, true);
-  form.addEventListener('input', () => { dirty = true; update(); });
+  form.addEventListener('input', (e) => {
+    const tab = tabById(activeClientTab);
+    if (!tab || !e.target.id) return;
+    tab.values[e.target.id] = e.target.value;
+    tab.dirty = true;
+    update();
+    if (e.target.id === 'cli-name') {
+      const label = document.querySelector(`[data-tab-client="${tab.id}"] .chrome-tab-label`);
+      if (label) { label.textContent = clientTabLabel(tab); label.parentElement.title = label.textContent; }
+    }
+  });
   return {
+    // Every click opens a fresh tab, so more than one client can be added at a time.
     open() {
-      form.reset(); dirty = false; current = 'onb-org';
-      $('client-save-error').textContent = '';
-      switchTab('client-new');
-      document.querySelector('.wtab[data-wtab="clients"]')?.classList.add('active');
-      scroller().scrollTop = 0;
-      update();
+      const tab = { id: 'client-' + (++seq), values: {}, dirty: false };
+      clientTabs.push(tab);
+      show(tab.id);
       $('cli-name').focus();
     },
-    // Leaving with something typed asks first, unless the client was just saved.
-    close(force) {
-      if (!force && dirty && !confirm('Discard this new client? What you typed will be lost.')) return;
-      form.reset(); dirty = false;
+    activate: show,
+    // Closing a tab with something typed asks first, unless the client was just saved.
+    closeTab(id = activeClientTab, force = false) {
+      const tab = tabById(id);
+      if (!tab) return;
+      if (!force && tab.dirty && !confirm('Discard this new client? What you typed will be lost.')) return;
+      const index = clientTabs.indexOf(tab), wasActive = id === activeClientTab;
+      clientTabs.splice(index, 1);
+      if (!wasActive) return renderOpenTicketTabs(state.selectedTicketId);
+      activeClientTab = null;
+      const next = clientTabs[Math.min(index, clientTabs.length - 1)];
+      if (next) return show(next.id);
+      form.reset();
       switchTab('clients');
+      renderOpenTicketTabs(null);
     },
+    setError(message) { const tab = tabById(activeClientTab); if (tab) tab.error = message; },
     update,
   };
 })();
-function closeClientOnboarding(force) { onboarding.close(force); }
+function closeClientOnboarding(force) { onboarding.closeTab(undefined, force); }
 $('toggle-new-client-btn')?.addEventListener('click', () => onboarding.open());
-$('onb-back')?.addEventListener('click', () => closeClientOnboarding(false));
-$('onb-cancel')?.addEventListener('click', () => closeClientOnboarding(false));
+$('onb-back')?.addEventListener('click', () => { switchTab('clients'); renderOpenTicketTabs(null); });
+$('onb-cancel')?.addEventListener('click', () => onboarding.closeTab());
 function showItDialog(dialog) {
   dialog.classList.remove('hidden');
   dialog.showModal();
@@ -3783,7 +3906,7 @@ function renderItDetail(it) {
   $('it-detail-sub').textContent = `${it.category} · ${it.priority} · ${it.status}`;
   const intake = it.intake;
   const fields = [
-    ['Requester', it.requester_email], ['Assigned to', it.assignee_email || 'Unassigned'],
+    ['Requester', it.requester_email], ['Assigned to', it.assignee_email ? personName(it.assignee_email) : 'Unassigned'],
     ['Created', formatUtc(it.created_at)], ['Updated', formatUtc(it.updated_at)],
     ...(intake ? [['Location', intake.location], ['Device or asset tag', intake.asset || '—']] : []),
     ...(intake?.answers || []).map(answer => [answer.label, answer.value || '—']),
@@ -4513,9 +4636,18 @@ const deskFiles = (() => {
   let canCreateShared=false, roots=[], location=null, current=null, dragging=null, url='', generation=0;
   const message=text=>el('status').textContent=text;
   const report=error=>message(error.message);
-  const title=r=>r.key.startsWith('m:') ? r.name+' · #'+r.key.slice(2) : r.name;
+  // A matter's folder starts with its number, then its name.
+  const title=r=>r.key.startsWith('m:') ? r.key.slice(2)+' · '+r.name : r.name;
+  const byNumber=(a,b)=>a.key.slice(2).localeCompare(b.key.slice(2),undefined,{numeric:true});
+  let search='', box=tree;
+  const matches=r=>{
+    const q=search.trim().toLowerCase().replace(/^#/,'');
+    return !q || title(r).toLowerCase().includes(q) || (r.client||'').toLowerCase().includes(q);
+  };
+  el('search').addEventListener('input',()=>{search=el('search').value;render();});
   const key=(r,id)=>JSON.stringify([r.key,id]);
   const children=(r,id)=>(cache.get(r.key)||[]).filter(n=>n.parent===id);
+  const countFiles=(r,id)=>children(r,id).reduce((n,c)=>n+(c.folder?countFiles(r,c.id):1),0);
   function clear() {
     closeMenu();
     generation++;
@@ -4539,14 +4671,21 @@ const deskFiles = (() => {
     closeMenu();
     tree.replaceChildren();
     for (const shared of [true,false]) {
+      // Shared folders and matters each sit in their own softly shaded box.
+      const group=document.createElement('section');
+      group.className='df-group';
+      tree.append(group);
+      box=group;
       const section=document.createElement('h3');
       section.textContent=shared?'Shared folders':'Matters';
-      tree.append(section);
-      const list=roots.filter(r=>r.key.startsWith('s:')===shared);
+      group.append(section);
+      const all=roots.filter(r=>r.key.startsWith('s:')===shared);
+      // Matters are listed by number, and the search box narrows them by number, name or client.
+      const list=shared?all:all.filter(matches).sort(byNumber);
       if(!list.length) {
         const hint=document.createElement('p');
-        hint.textContent=shared?'No shared folders yet.':'No matters available.';
-        tree.append(hint);
+        hint.textContent=shared?'No shared folders yet.':all.length?'No matter matches that search.':'No matters available.';
+        group.append(hint);
       }
       for(const r of list) branch(r,{id:0,folder:true,name:title(r)},0);
     }
@@ -4688,6 +4827,17 @@ const deskFiles = (() => {
     icon.textContent=item.folder?(open?'▾':'▸'):'';
     icon.setAttribute('aria-hidden','true');
     row.append(icon,itemIcon(item.folder,open),item.name);
+    // Folders show how many files they hold, in brackets after the name.
+    if(item.folder) {
+      const total=item.id===0 && !cache.has(r.key) ? r.files : countFiles(r,item.id);
+      if(Number.isFinite(total)) {
+        const count=document.createElement('span');
+        count.className='df-count'+(total?'':' empty');
+        count.textContent=' ('+total+')';
+        count.title=total===1?'1 file':total+' files';
+        row.append(count);
+      }
+    }
     row.title=item.name;
     row.onclick=()=>select(r,item,true).catch(report);
     row.draggable=!!item.id && r.rights.reorganize;
@@ -4708,7 +4858,7 @@ const deskFiles = (() => {
         if(dragging?.r===r) move(r,dragging.item,item.id).catch(report);
       };
     }
-    tree.append(actions(row,r,item));
+    box.append(actions(row,r,item));
     if(open) for(const n of children(r,item.id)) branch(r,n,level+1);
   }
   async function load(r) {
@@ -5269,7 +5419,7 @@ async function showJobHistory(id){
     const notes=await api(`/api/tickets/${encodeURIComponent(id)}/comments`);
     const history=notes.filter(n=>!n.phase).reverse();
     list.innerHTML=history.length?renderNotes(history):'<p class="muted">No history yet.</p>';
-    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
+    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(personName(t.requester_email))} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
   }catch(err){list.textContent=err.message||'Unable to load history.';}
 }
 

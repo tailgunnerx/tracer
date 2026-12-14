@@ -2564,8 +2564,15 @@ async fn create_client(
         return json_error(StatusCode::BAD_REQUEST, "Client name is required");
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let count: i64 = conn.query_row("SELECT COUNT(*) FROM clients", [], |r| r.get(0)).unwrap_or(0);
-    let client_id = format!("CLI-{:03}", count + 1);
+    // Client IDs are plain numbers that count up from 1001. Older "CLI-001" style IDs are read by their number.
+    let next: i64 = conn
+        .query_row(
+            "SELECT max(COALESCE(MAX(CAST(REPLACE(client_id,'CLI-','') AS INTEGER)),0),1000)+1 FROM clients",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(1001);
+    let client_id = next.to_string();
     let now = Utc::now().to_rfc3339();
     let phone = req.contact_phone.unwrap_or_default();
     let addr = req.billing_address.unwrap_or_default();
