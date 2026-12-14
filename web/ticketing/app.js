@@ -3394,27 +3394,209 @@ async function loadRoles() {
   } catch (err) { state.roles = []; roleDraft = []; }
   renderRoles();
 }
+// ---- The org chart: draw it, drag roles onto their manager, click a role for details, and fit it to the screen.
+let orgZoom = 'fit', orgScale = 1, orgPicked = '', orgDrag = '', orgNote = '';
+const orgCollapsed = new Set();
+const orgByKey = (key) => roleDraft.find(r => roleKey(r.name) === key);
+function roleDirty() {
+  const flat = (list) => JSON.stringify(list.filter(r => r.name.trim()).map(r => [r.name, r.reports_to || '', r.description || '']));
+  return flat(state.roles || []) !== flat(roleDraft);
+}
+function orgKids(list, name) { return list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(name)); }
+function orgCard(r, below = [], folded = false, count = 0) {
+  const shown = r.people.slice(0, 3), key = roleKey(r.name), n = r.people.length;
+  return `<div class="org-node${n ? '' : ' is-vacant'}${orgPicked === key ? ' is-picked' : ''}${r.saved ? '' : ' is-new'}" draggable="true" tabindex="0" role="button" data-role="${escapeHtml(r.name)}"
+      aria-label="${escapeHtml(r.name)}, ${n} ${n === 1 ? 'person' : 'people'}. Press Enter for details.">
+    <strong>${escapeHtml(r.name)}</strong>${r.description ? `<small>${escapeHtml(r.description)}</small>` : ''}
+    <div class="org-people">${shown.map(p => `<span class="org-person" title="${escapeHtml(p.email)}"><i>${escapeHtml(initialsOfName(p.name))}</i>${escapeHtml(plainName(p.name))}</span>`).join('') || '<span class="org-vacant">No one yet</span>'}${n > 3 ? `<span class="org-more">+${n - 3} more</span>` : ''}</div>
+    ${below.length ? `<button type="button" class="org-fold" data-fold="${escapeHtml(r.name)}" aria-expanded="${!folded}" title="${folded ? 'Show' : 'Hide'} ${count} role${count === 1 ? '' : 's'} under ${escapeHtml(r.name)}" aria-label="${folded ? 'Show' : 'Hide'} ${count} role${count === 1 ? '' : 's'} under ${escapeHtml(r.name)}">${folded ? '+' + count : '&minus;'}</button>` : ''}
+  </div>`;
+}
+function orgPanel(list) {
+  const r = list.find(o => roleKey(o.name) === orgPicked);
+  if (!r) return '';
+  const n = r.people.length;
+  const why = r.system ? 'Built in: Desk uses this title to decide who can do what.' : n ? `${n} ${n === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove this role';
+  return `<aside class="org-panel" aria-label="${escapeHtml(r.name)} details">
+    <div class="org-panel-head"><strong>${escapeHtml(r.name)}</strong>${r.system ? '<span class="role-lock" title="Built in: Desk uses this title to decide who can do what.">Built in</span>' : ''}<button type="button" class="x-close" data-org-close aria-label="Close details">&times;</button></div>
+    <label class="org-field"><span>Reports to</span><select data-org-parent>${roleParentOptions(r)}</select></label>
+    <label class="org-field"><span>What this role does</span><input type="text" maxlength="120" data-org-about value="${escapeHtml(r.description)}" placeholder="Optional" /></label>
+    <div class="org-field"><span>People (${n})</span>${n ? `<ul class="org-roster">${r.people.map(p => `<li><i>${escapeHtml(initialsOfName(p.name))}</i><div><b>${escapeHtml(plainName(p.name))}</b><small>${escapeHtml(p.email)}</small></div></li>`).join('')}</ul>` : '<p class="settings-hint">Nobody holds this role yet.</p>'}</div>
+    <form class="org-add" data-org-add><input type="text" maxlength="40" placeholder="New role under ${escapeHtml(r.name)}" aria-label="New role title" /><button type="submit" class="btn-secondary btn-sm">Add</button></form>
+    <button type="button" class="btn-secondary btn-sm org-remove" data-org-remove ${r.system || n ? 'disabled' : ''} title="${escapeHtml(why)}">Remove role</button>
+  </aside>`;
+}
+// Scale the chart so all of it shows at once, or to the size the person chose. A phone gets an indented list instead.
+function orgFit() {
+  const box = $('org-chart'), vp = box?.querySelector('.org-viewport'), sizer = vp?.querySelector('.org-sizer'), tree = sizer?.querySelector('.org-tree');
+  if (!vp || !tree) return;
+  const pct = $('org-pct');
+  if (matchMedia('(max-width:760px)').matches) { tree.style.transform = ''; sizer.style.width = sizer.style.height = ''; vp.style.maxHeight = ''; if (pct) pct.textContent = ''; return; }
+  if (!vp.clientWidth) return;
+  tree.style.transform = 'none';
+  const cw = tree.offsetWidth, ch = tree.offsetHeight, full = document.fullscreenElement === box;
+  const availW = Math.max(200, vp.clientWidth - 24), availH = Math.max(300, innerHeight - (full ? 150 : 340));
+  const fit = Math.min(1, availW / cw, availH / ch);
+  orgScale = orgZoom === 'fit' ? fit : orgZoom;
+  tree.style.transform = `scale(${orgScale})`;
+  sizer.style.width = Math.ceil(cw * orgScale) + 'px';
+  sizer.style.height = Math.ceil(ch * orgScale) + 'px';
+  vp.style.maxHeight = availH + 'px';
+  vp.style.overflow = orgZoom === 'fit' ? 'hidden' : 'auto';
+  if (pct) pct.textContent = Math.round(orgScale * 100) + '%';
+}
+function orgSyncDirty() { const bar = $('org-chart')?.querySelector('.org-dirty'); if (bar) bar.hidden = !roleDirty(); }
 function renderOrgChart() {
   const box = $('org-chart');
   if (!box) return;
-  const list = state.roles || [];
-  if (!list.length) { box.innerHTML = '<p class="settings-hint">No roles yet.</p>'; return; }
-  const kids = (name) => list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(name));
+  const list = roleDraft.filter(r => r.name.trim());
+  if (!list.length) { box.innerHTML = '<p class="settings-hint">No roles yet. Add the first one in the Roles view.</p>'; return; }
+  if (!orgByKey(orgPicked)) orgPicked = '';
   const node = (r) => {
-    const shown = r.people.slice(0, 4), below = kids(r.name);
-    return `<li><div class="org-node${r.people.length ? '' : ' is-vacant'}">
-        <strong>${escapeHtml(r.name)}</strong>${r.description ? `<small>${escapeHtml(r.description)}</small>` : ''}
-        <div class="org-people">${shown.map(p => `<span class="org-person" title="${escapeHtml(p.email)}"><i>${escapeHtml(initialsOfName(p.name))}</i>${escapeHtml(p.name)}</span>`).join('') || '<span class="org-vacant">No one yet</span>'}${r.people.length > 4 ? `<span class="org-more">+${r.people.length - 4} more</span>` : ''}</div>
-      </div>${below.length ? `<ul>${below.map(node).join('')}</ul>` : ''}</li>`;
+    const below = orgKids(list, r.name), folded = orgCollapsed.has(roleKey(r.name));
+    return `<li>${orgCard(r, below, folded, roleBelow(list, r.name).size)}${below.length && !folded ? `<ul>${below.map(node).join('')}</ul>` : ''}</li>`;
   };
   const tops = list.filter(r => !r.reports_to || !list.some(o => roleKey(o.name) === roleKey(r.reports_to)));
-  // A role with no manager and nobody under it is not really on the chart yet, so it waits below
-  // instead of widening the chart. A lone title with nothing else around it still shows as the top.
-  const trees = tops.filter(r => kids(r.name).length), loose = trees.length ? tops.filter(r => !kids(r.name).length) : [];
-  box.innerHTML = `<div class="org-wrap" tabindex="0" aria-label="Org chart, from the top of the company down"><ul class="org-tree">${(trees.length ? trees : tops).map(node).join('')}</ul></div>
-    ${loose.length ? `<div class="org-loose"><h4>Not placed on the chart yet</h4><p class="settings-hint">These roles do not report to anyone and nobody reports to them. Set "Reports to" on the Roles view to place them.</p>
-      <div class="org-loose-grid">${loose.map(r => `<div class="org-node${r.people.length ? '' : ' is-vacant'}"><strong>${escapeHtml(r.name)}</strong><div class="org-people">${r.people.slice(0, 4).map(p => `<span class="org-person" title="${escapeHtml(p.email)}"><i>${escapeHtml(initialsOfName(p.name))}</i>${escapeHtml(p.name)}</span>`).join('') || '<span class="org-vacant">No one yet</span>'}</div></div>`).join('')}</div></div>` : ''}`;
+  // A role with no manager and nobody under it is not on the chart yet, so it waits below instead of widening the chart.
+  const trees = tops.filter(r => orgKids(list, r.name).length), loose = trees.length ? tops.filter(r => !orgKids(list, r.name).length) : [];
+  const focused = document.activeElement?.dataset?.role;
+  const isFull = document.fullscreenElement === box;
+  box.innerHTML = `
+    <div class="org-tools">
+      <p class="org-hint">Drag a role onto its manager to move it. Click a role for details.</p>
+      <form class="org-quick" data-org-new><input type="text" maxlength="40" placeholder="New role title" aria-label="New role title" /><button type="submit" class="btn-secondary btn-sm">+ Add role</button></form>
+      <div class="org-zoom" role="group" aria-label="Chart size">
+        <button type="button" data-z="out" aria-label="Zoom out">&minus;</button>
+        <button type="button" data-z="fit" aria-pressed="${orgZoom === 'fit'}">Fit</button>
+        <span class="org-pct" id="org-pct"></span>
+        <button type="button" data-z="in" aria-label="Zoom in">+</button>
+        <button type="button" data-z="expand">Expand all</button>
+        <button type="button" data-z="full">${isFull ? 'Exit full screen' : 'Full screen'}</button>
+      </div>
+    </div>
+    <div class="org-dirty" role="status" ${roleDirty() ? '' : 'hidden'}><span>You have unsaved changes to the chart.</span>
+      <button type="button" class="btn-primary btn-sm" data-org-save>Save roles</button><button type="button" class="btn-secondary btn-sm" data-org-discard>Discard</button></div>
+    <p class="tag-status org-note" role="status">${escapeHtml(orgNote)}</p>
+    <div class="org-stage">
+      <div class="org-viewport"><div class="org-top-drop" data-top>Drop here to make a role report to no one</div>
+        <div class="org-sizer"><ul class="org-tree">${(trees.length ? trees : tops).map(node).join('')}</ul></div></div>
+      ${orgPanel(list)}
+    </div>
+    ${loose.length ? `<div class="org-loose"><h4>Not placed on the chart yet</h4><p class="settings-hint">These roles do not report to anyone and nobody reports to them. Drag one onto its manager to place it.</p>
+      <div class="org-loose-grid">${loose.map(r => orgCard(r)).join('')}</div></div>` : ''}`;
+  orgFit();
+  if (focused) [...box.querySelectorAll('.org-node')].find(n => n.dataset.role === focused)?.focus();
 }
+async function saveRoles() {
+  try {
+    const saved = await api('/api/roles', { method: 'PUT', body: JSON.stringify({ roles: roleDraft.filter(r => r.name.trim()).map(({ name, reports_to, description }) => ({ name, reports_to, description })) }) });
+    state.roles = saved.roles;
+    roleDraft = saved.roles.map(r => ({ ...r, saved: true }));
+    fillRoleChoices(saved.roles);
+    orgNote = 'Saved.';
+    renderRoles('Saved.');
+  } catch (err) {
+    orgNote = err.message;
+    renderRoles(err.message);
+    document.querySelectorAll('#roles-editor .tag-status, #org-chart .tag-status').forEach(el => el.classList.add('text-danger'));
+  }
+}
+function addRoleToDraft(parent, input) {
+  const title = input.value.split(/\s+/).filter(Boolean).join(' ');
+  if (!title) { input.focus(); return; }
+  if (roleDraft.some(r => roleKey(r.name) === roleKey(title))) { orgNote = `"${title}" is already on the chart.`; renderRoles(); return; }
+  roleDraft.push({ name: title, reports_to: parent, description: '', system: false, people: [], saved: false });
+  orgPicked = roleKey(title); orgNote = '';
+  if (parent) orgCollapsed.delete(roleKey(parent));
+  renderRoles();
+}
+(() => {
+  const box = $('org-chart');
+  if (!box) return;
+  const reset = () => { orgDrag = ''; box.querySelectorAll('.is-dragged,.is-drop-ok,.is-drop-bad').forEach(x => x.classList.remove('is-dragged', 'is-drop-ok', 'is-drop-bad')); box.querySelector('.org-stage')?.classList.remove('is-dragging'); };
+  const canDrop = (targetKey) => {
+    const d = orgByKey(orgDrag);
+    if (!d) return false;
+    if (targetKey === '') return !!d.reports_to;
+    const t = orgByKey(targetKey);
+    return !!t && t !== d && !roleBelow(roleDraft, d.name).has(t.name) && roleKey(d.reports_to) !== targetKey;
+  };
+  const targetOf = (e) => e.target.closest?.('.org-node, [data-top]');
+  const pick = (name) => { orgPicked = roleKey(name); orgNote = ''; renderRoles(); [...box.querySelectorAll('.org-node')].find(n => n.dataset.role === name)?.focus(); };
+  box.addEventListener('click', (e) => {
+    const t = e.target;
+    const z = t.closest('[data-z]');
+    if (z) {
+      const how = z.dataset.z;
+      if (how === 'full') { document.fullscreenElement === box ? document.exitFullscreen() : box.requestFullscreen?.(); return; }
+      if (how === 'fit') orgZoom = 'fit';
+      else if (how === 'in') orgZoom = Math.min(1.6, +(orgScale * 1.2).toFixed(2));
+      else if (how === 'out') orgZoom = Math.max(0.3, +(orgScale / 1.2).toFixed(2));
+      else if (how === 'expand') orgCollapsed.clear();
+      renderRoles();
+      return;
+    }
+    const fold = t.closest('[data-fold]');
+    if (fold) { const k = roleKey(fold.dataset.fold); orgCollapsed.has(k) ? orgCollapsed.delete(k) : orgCollapsed.add(k); renderRoles(); return; }
+    if (t.closest('[data-org-save]')) { saveRoles(); return; }
+    if (t.closest('[data-org-discard]')) { roleDraft = (state.roles || []).map(r => ({ ...r, saved: true })); orgNote = ''; renderRoles(); return; }
+    if (t.closest('[data-org-close]')) { orgPicked = ''; renderRoles(); return; }
+    if (t.closest('[data-org-remove]')) {
+      const r = orgByKey(orgPicked);
+      if (r && !r.system && !r.people.length) {
+        roleDraft.forEach(o => { if (o.reports_to && roleKey(o.reports_to) === orgPicked) o.reports_to = r.reports_to; });
+        roleDraft.splice(roleDraft.indexOf(r), 1); orgPicked = ''; renderRoles();
+      }
+      return;
+    }
+    const card = t.closest('.org-node');
+    if (card && !t.closest('button,input,select')) pick(card.dataset.role);
+  });
+  box.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.org-node')) { e.preventDefault(); pick(e.target.dataset.role); }
+    else if (e.key === 'Escape' && orgPicked && !document.fullscreenElement) { orgPicked = ''; renderRoles(); }
+  });
+  box.addEventListener('change', (e) => {
+    if (e.target.matches('[data-org-parent]')) { const r = orgByKey(orgPicked); if (r) { r.reports_to = e.target.value; if (e.target.value) orgCollapsed.delete(roleKey(e.target.value)); orgNote = ''; renderRoles(); } }
+  });
+  // The description is saved into the draft as you type; only the "unsaved" bar needs refreshing, so nothing is redrawn under the pointer.
+  box.addEventListener('input', (e) => { if (e.target.matches('[data-org-about]')) { const r = orgByKey(orgPicked); if (r) { r.description = e.target.value; orgSyncDirty(); } } });
+  box.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = e.target.querySelector('input');
+    if (e.target.matches('[data-org-new]')) addRoleToDraft('', input);
+    else if (e.target.matches('[data-org-add]')) { const r = orgByKey(orgPicked); if (r) addRoleToDraft(r.name, input); }
+  });
+  box.addEventListener('dragstart', (e) => {
+    const n = e.target.closest?.('.org-node');
+    if (!n) return;
+    orgDrag = roleKey(n.dataset.role);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', n.dataset.role);
+    setTimeout(() => { n.classList.add('is-dragged'); box.querySelector('.org-stage')?.classList.add('is-dragging'); }, 0);
+  });
+  box.addEventListener('dragover', (e) => {
+    box.querySelectorAll('.is-drop-ok,.is-drop-bad').forEach(x => x.classList.remove('is-drop-ok', 'is-drop-bad'));
+    const t = targetOf(e);
+    if (!t || !orgDrag) return;
+    const ok = canDrop(t.matches('[data-top]') ? '' : roleKey(t.dataset.role));
+    t.classList.add(ok ? 'is-drop-ok' : 'is-drop-bad');
+    if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+  });
+  box.addEventListener('drop', (e) => {
+    const t = targetOf(e);
+    if (!t || !orgDrag) return;
+    e.preventDefault();
+    const key = t.matches('[data-top]') ? '' : roleKey(t.dataset.role), d = orgByKey(orgDrag);
+    if (d && canDrop(key)) { d.reports_to = key ? orgByKey(key).name : ''; if (key) orgCollapsed.delete(key); orgNote = ''; reset(); renderRoles(); }
+    else reset();
+  });
+  box.addEventListener('dragend', reset);
+  document.addEventListener('fullscreenchange', () => { if (!box.classList.contains('hidden')) renderRoles(); });
+  // Refit when the chart's width changes (window resized, or its tab opened).
+  let lastWidth = 0;
+  new ResizeObserver(() => { const w = box.clientWidth; if (w !== lastWidth) { lastWidth = w; orgFit(); } }).observe(box);
+})();
 // The choices for one role's "Reports to": everyone except itself and the roles below it.
 function roleParentOptions(role) {
   const below = roleBelow(roleDraft, role.name);
@@ -3474,20 +3656,7 @@ function renderRoles(status = '') {
     renderRoles();
     box.querySelector('.role-rows li:last-child .role-title').focus();
   };
-  $('role-save').onclick = async () => {
-    const button = $('role-save');
-    button.disabled = true;
-    try {
-      const saved = await api('/api/roles', { method: 'PUT', body: JSON.stringify({ roles: roleDraft.map(({ name, reports_to, description }) => ({ name, reports_to, description })) }) });
-      state.roles = saved.roles;
-      roleDraft = saved.roles.map(r => ({ ...r, saved: true }));
-      fillRoleChoices(saved.roles);
-      renderRoles('Saved.');
-    } catch (err) {
-      renderRoles(err.message);
-      box.querySelector('.tag-status').classList.add('text-danger');
-    }
-  };
+  $('role-save').onclick = () => { $('role-save').disabled = true; saveRoles(); };
 }
 $('rl-view-list')?.addEventListener('click', () => { roleView = 'list'; renderRoles(); });
 $('rl-view-chart')?.addEventListener('click', () => { roleView = 'chart'; renderRoles(); });

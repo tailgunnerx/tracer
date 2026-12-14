@@ -94,12 +94,72 @@ const { chromium } = require('playwright-core');
       assert.equal(await page.locator('.org-tree .org-node.is-vacant').count() >= 1, true, 'an empty role reads as vacant');
       assert.match(await page.locator('.org-loose').innerText(), /Not placed on the chart yet[\s\S]*Paralegal[\s\S]*Pat Lee/);
       assert.equal(await page.locator('.org-tree').getByText('Paralegal').count(), 0, 'unplaced roles do not widen the chart');
+      const node = name => page.locator(`.org-node[data-role="${name}"]`);
+      const dirty = () => page.locator('.org-dirty').isVisible();
+      assert.equal(await dirty(), false, 'nothing to save yet');
       if (label === 'desktop') {
-        const wrap = await page.locator('.org-wrap').evaluate(el => ({ left: el.scrollLeft, canScroll: el.scrollWidth >= el.clientWidth }));
-        assert.equal(wrap.left, 0, 'a wide chart starts at its left edge');
+        // Drag a role onto its manager: it moves, the chart says there are unsaved changes, and Save keeps it.
+        await node('Paralegal').dragTo(node('Operations Manager'));
+        assert.equal(await page.locator('.org-tree').getByText('Paralegal').count() > 0, true, 'Paralegal is now on the chart');
+        assert.equal(await dirty(), true);
+        assert.equal(await page.locator('.org-loose').count(), 0, 'nothing is left unplaced');
+        // A role cannot be dropped onto something below it.
+        await node('CEO').dragTo(node('QA Specialist'));
+        assert.match(await top.innerText(), /CEO/, 'CEO stays on top');
+        await page.click('[data-org-save]');
+        await page.locator('.org-note', { hasText: 'Saved.' }).waitFor();
+        assert.equal((await page.evaluate(() => window.__saved)).find(r => r.name === 'Paralegal').reports_to, 'Operations Manager');
+        assert.equal(await dirty(), false);
+        // Dropping on the top strip makes a role report to no one.
+        await node('Paralegal').dragTo(page.locator('[data-top]'));
+        assert.equal(await dirty(), true);
+        await page.click('[data-org-discard]');
+        assert.equal(await dirty(), false);
+        // Click a role for its details; change who it reports to, add a role under it, and remove an empty one.
+        await node('QA Specialist').click();
+        const panel = page.locator('.org-panel');
+        assert.match(await panel.innerText(), /QA Specialist[\s\S]*Built in[\s\S]*People \(0\)/);
+        assert.equal(await panel.locator('[data-org-remove]').isDisabled(), true, 'a built in role cannot be removed');
+        await panel.locator('[data-org-parent]').selectOption('Administrator');
+        assert.equal(await dirty(), true);
+        await panel.locator('[data-org-add] input').fill('Reviewer');
+        await panel.locator('[data-org-add] input').press('Enter');
+        assert.match(await page.locator('.org-panel').innerText(), /Reviewer/);
+        assert.equal(await page.locator('.org-node.is-new').count(), 1, 'a new role is drawn dashed until it is saved');
+        await page.locator('.org-panel [data-org-remove]').click();
+        assert.equal(await page.locator('.org-node[data-role="Reviewer"]').count(), 0);
+        await page.click('[data-org-discard]');
+        // Branches fold away to make room, and Expand all brings them back.
+        const before = await page.locator('.org-tree .org-node').count();
+        await page.locator('[data-fold="Operations Manager"]').click();
+        assert.equal(await page.locator('.org-tree .org-node').count() < before, true);
+        await page.click('[data-z="expand"]');
+        assert.equal(await page.locator('.org-tree .org-node').count(), before);
+        // Fit: a big monitor shows the whole chart at full size; a large chart shrinks to fit without scrolling.
+        await page.setViewportSize({ width: 2560, height: 1300 });
+        await page.click('[data-z="fit"]');
+        const fits = () => page.evaluate(() => {
+          const vp = document.querySelector('.org-viewport').getBoundingClientRect(), tree = document.querySelector('.org-tree').getBoundingClientRect();
+          return { inside: tree.left >= vp.left - 1 && tree.right <= vp.right + 1 && tree.top >= vp.top - 1 && tree.bottom <= vp.bottom + 1,
+            pct: parseInt(document.getElementById('org-pct').textContent, 10), onScreen: vp.bottom <= innerHeight + 1 };
+        });
+        let f = await fits();
+        assert.equal(f.inside && f.onScreen, true, 'the whole chart is on one 27 inch screen');
+        assert.equal(f.pct, 100);
+        await page.evaluate(() => { for (let i = 0; i < 30; i++) roleDraft.push({ name: 'Team ' + i, reports_to: 'Operations Manager', description: '', system: false, people: [], saved: false }); renderRoles(); });
+        f = await fits();
+        assert.equal(f.inside && f.onScreen, true, 'a large chart still fits without scrolling');
+        assert.equal(f.pct < 100, true, 'and is scaled down to do it');
+        await page.click('[data-z="in"]');
+        assert.equal(await page.evaluate(() => parseInt(document.getElementById('org-pct').textContent, 10)) > f.pct, true, 'zoom in works');
+        await page.click('[data-z="fit"]');
+        await page.click('[data-org-discard]');
+        await page.setViewportSize({ width: 1440, height: 980 });
       } else {
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
         assert.equal(overflow, false, 'the chart does not push the phone page sideways');
+        await node('QA Specialist').click();
+        assert.equal(await page.locator('.org-panel [data-org-parent]').isVisible(), true, 'a phone uses the details panel to move a role');
       }
       assert.deepEqual(errors, []);
       console.log(`PASS roles tab, editor and org chart (${label})`);
