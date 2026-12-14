@@ -62,6 +62,41 @@ function formatBytes(bytes) {
   return `${(b / (1024 * 1024 * 1024)).toFixed(3)} GB`;
 }
 
+// Admin page tabs. A tab only shows when its section is allowed for this person, and the
+// open tab is remembered for the rest of the visit.
+const adminTabs = (() => {
+  const bar = document.getElementById('admin-tabs');
+  const tabs = bar ? [...bar.querySelectorAll('[data-admin-tab]')] : [];
+  const pane = (tab) => document.querySelector('[data-admin-pane="' + tab.dataset.adminTab + '"]');
+  function refresh() {
+    if (!tabs.length) return;
+    tabs.forEach((t) => { const p = pane(t); t.hidden = !p || p.classList.contains('hidden'); });
+    const want = sessionStorage.getItem('desk.adminTab') || 'people';
+    const active = tabs.find((t) => t.dataset.adminTab === want && !t.hidden) || tabs.find((t) => !t.hidden);
+    tabs.forEach((t) => {
+      const on = t === active, p = pane(t);
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      if (p) p.classList.toggle('admin-pane-off', !on);
+    });
+  }
+  tabs.forEach((t) => {
+    t.onclick = () => { sessionStorage.setItem('desk.adminTab', t.dataset.adminTab); refresh(); };
+    t.onkeydown = (e) => {
+      const shown = tabs.filter((x) => !x.hidden), at = shown.indexOf(t);
+      const next = e.key === 'ArrowRight' ? shown[(at + 1) % shown.length] : e.key === 'ArrowLeft' ? shown[(at - 1 + shown.length) % shown.length] : null;
+      if (next) { e.preventDefault(); next.click(); next.focus(); }
+    };
+  });
+  // The page code shows and hides sections by permission, so follow those changes.
+  const watcher = new MutationObserver(refresh);
+  tabs.forEach((t) => { const p = pane(t); if (p) watcher.observe(p, { attributes: true, attributeFilter: ['class'] }); });
+  // These sections are always open, so their headings must not fold them away.
+  document.querySelectorAll('.admin-pane > summary').forEach((s) => { s.tabIndex = -1; s.addEventListener('click', (e) => e.preventDefault()); });
+  refresh();
+  return { refresh };
+})();
+
 function formatUtc(iso) {
   if (!iso) return '—';
   return iso.replace('T', ' ').replace(/\.\d+(\+00:00|Z)$/, ' UTC').replace(/Z$/, ' UTC');
@@ -247,6 +282,7 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
     if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
     deskFiles.settings();
+    adminTabs.refresh();
   }
   if (tabName === 'files') deskFiles.open();
   else deskFiles.clear();
