@@ -91,6 +91,8 @@ const net = require('node:net');
     assert.equal(await owner.inputValue('#nt-title'),'Review submitted documents');
     assert.match(await owner.inputValue('#nt-desc'),/Compare file count/);
     await owner.fill('#nt-assignee','alex');
+    await owner.click('#person-picker .pp-item:nth-child(2)');
+    assert.equal(await owner.inputValue('#nt-assignee'),'alex@example.test');
     await owner.click('#new-ticket-form [type=submit]');
     await owner.waitForSelector('#ticket-props-toggle-btn');
     await owner.click('#ticket-props-toggle-btn');

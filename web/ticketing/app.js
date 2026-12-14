@@ -297,14 +297,6 @@ $('nt-assignee').oninput=e=>e.target.setCustomValidity('');
 function populateAssigneeDropdowns() {
   const eligible = state.directory.filter((u) => u.desk_access || u.discovery_access);
   $('desk-assignees').replaceChildren(...eligible.filter(u=>u.desk_access).map(u=>new Option(u.display_name+' · '+u.role,u.email)));
-  const fAssignee = $('filter-assignee');
-  if (fAssignee) {
-    const prev = fAssignee.value;
-    fAssignee.innerHTML =
-      `<option value="">All Assignees</option>` +
-      eligible.map((u) => `<option value="${escapeHtml(u.email)}">${escapeHtml(u.display_name)}</option>`).join('');
-    fAssignee.value = prev;
-  }
   const ntTpl = $('nt-template');
   if (ntTpl) {
     const previous = ntTpl.value;
@@ -520,7 +512,11 @@ function getFilteredTickets() {
     if (st && t.status !== st) return false;
     if (cat && t.category !== cat) return false;
     if (pri && t.priority !== pri) return false;
-    if (asg && t.assignee_email !== asg) return false;
+    if (asg) {
+      const person = state.directory.find(u => u.email === t.assignee_email);
+      const who = `${t.assignee_email || ''} ${person?.display_name || ''}`.toLowerCase();
+      if (!who.includes(asg.toLowerCase())) return false;
+    }
     if (q) {
       const hay = `${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -1047,7 +1043,7 @@ async function renderTicketDetail() {
         </div>
         <div class="inspector-row">
           <label><span>Assignee</span>
-            <input id="assignee-select" list="desk-assignees" autocomplete="off" placeholder="Unassigned" value="${assigneeOpts}">
+            <input id="assignee-select" data-person-picker="desk" autocomplete="off" placeholder="Type a name or leave unassigned" value="${assigneeOpts}">
           </label>
         </div>
         <div class="inspector-row">
@@ -2284,8 +2280,8 @@ function renderTagEditor(status = '') {
     </li>`).join('')}</ul>
     <div class="tag-actions">
       <button type="button" class="btn-secondary btn-sm" id="tag-add" ${tagDraft.length >= 20 ? 'disabled' : ''}>+ Add tag</button>
-      <span class="tag-status" role="status">${escapeHtml(status)}</span>
       <button type="button" class="btn-primary btn-sm" id="tag-save">Save tags</button>
+      <span class="tag-status" role="status">${escapeHtml(status)}</span>
     </div>`;
   box.querySelectorAll('.tag-rows li').forEach(row => {
     const tag = tagDraft[+row.dataset.i];
@@ -2472,8 +2468,84 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
   });
 });
 ['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
-  $(id)?.addEventListener(id === 'filter-search' ? 'input' : 'change', renderQueue);
+  $(id)?.addEventListener(id === 'filter-search' || id === 'filter-assignee' ? 'input' : 'change', renderQueue);
 });
+
+// Searchable people picker for every assignee box ([data-person-picker]): type part of a
+// name, email or role and pick from the list. Works with long staff lists and the keyboard.
+const personList = document.createElement('div');
+personList.id = 'person-picker';
+personList.setAttribute('role', 'listbox');
+personList.hidden = true;
+document.body.append(personList);
+let pickerInput = null, pickerIndex = 0, pickerItems = [];
+function pickerPeople(kind) {
+  const people = (state.directory || []).filter(u => kind === 'all' ? (u.desk_access || u.discovery_access) : u.desk_access);
+  return people.slice().sort((a, b) => (a.display_name || a.email).localeCompare(b.display_name || b.email));
+}
+function paintPicker() {
+  const input = pickerInput;
+  const query = input.value.trim().toLowerCase();
+  const kind = input.dataset.personPicker;
+  const exact = pickerPeople(kind).some(u => u.email.toLowerCase() === query);
+  const people = pickerPeople(kind).filter(u => exact || !query || [u.display_name, u.email, u.role].some(v => v?.toLowerCase().includes(query)));
+  const blank = kind === 'all' ? { email: '', display_name: 'All assignees' } : { email: '', display_name: 'Unassigned' };
+  pickerItems = [blank, ...people.slice(0, 100)];
+  pickerIndex = Math.min(pickerIndex, pickerItems.length - 1);
+  personList.innerHTML = pickerItems.map((u, i) => `<div role="option" class="pp-item${i === pickerIndex ? ' is-active' : ''}${u.email && u.email === input.value ? ' is-current' : ''}" data-i="${i}" aria-selected="${i === pickerIndex}">
+      <strong>${escapeHtml(u.display_name || u.email)}</strong>${u.email ? `<span>${escapeHtml(u.role || '')} · ${escapeHtml(u.email)}</span>` : ''}</div>`).join('')
+    + (people.length ? '' : '<p class="pp-none">No one matches. Try part of a name or email.</p>')
+    + (people.length > 100 ? `<p class="pp-none">Showing 100 of ${people.length}. Keep typing to narrow it down.</p>` : '');
+  const r = input.getBoundingClientRect();
+  personList.style.left = Math.max(8, Math.min(r.left, innerWidth - 328)) + 'px';
+  personList.style.width = Math.max(r.width, 320) + 'px';
+  const below = innerHeight - r.bottom;
+  personList.style.maxHeight = Math.max(160, Math.min(320, below > 200 ? below - 12 : r.top - 12)) + 'px';
+  personList.hidden = false;
+  if (below > 200) { personList.style.top = r.bottom + 4 + 'px'; personList.style.bottom = ''; }
+  else { personList.style.top = ''; personList.style.bottom = innerHeight - r.top + 4 + 'px'; }
+  personList.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+}
+function choosePerson(i) {
+  const input = pickerInput, person = pickerItems[i];
+  if (!input || !person) return;
+  input.value = person.email;
+  personList.hidden = true;
+  pickerInput = null;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener('focusin', e => {
+  const input = e.target.closest?.('[data-person-picker]');
+  if (!input) return;
+  pickerInput = input; pickerIndex = 0;
+  input.select?.();
+  paintPicker();
+});
+document.addEventListener('input', e => {
+  if (e.target === pickerInput && !personList.hidden) { pickerIndex = 0; paintPicker(); }
+  else if (e.target.matches?.('[data-person-picker]') && document.activeElement === e.target) { pickerInput = e.target; pickerIndex = 0; paintPicker(); }
+});
+document.addEventListener('keydown', e => {
+  if (!pickerInput || e.target !== pickerInput || personList.hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    pickerIndex = (pickerIndex + (e.key === 'ArrowDown' ? 1 : -1) + pickerItems.length) % pickerItems.length;
+    paintPicker();
+  } else if (e.key === 'Enter') { e.preventDefault(); choosePerson(pickerIndex); }
+  else if (e.key === 'Escape') { personList.hidden = true; }
+});
+personList.addEventListener('mousedown', e => {
+  const item = e.target.closest('.pp-item');
+  e.preventDefault();
+  if (item) choosePerson(+item.dataset.i);
+});
+document.addEventListener('focusout', e => {
+  if (e.target === pickerInput) setTimeout(() => { if (document.activeElement !== pickerInput) { personList.hidden = true; pickerInput = null; } }, 0);
+});
+addEventListener('resize', () => { personList.hidden = true; });
+// Picking someone must not count as a click outside the job menu that holds the box.
+personList.addEventListener('click', e => e.stopPropagation());
 
 // Workflow Template Builder Drag-and-Drop Dropzone
 const dzEl = $('workflow-dropzone');

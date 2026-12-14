@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-storage-2" />
+  <link rel="stylesheet" href="/styles.css?v=desk-people-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -521,9 +521,7 @@
               <option value="Rush / Same-Day">Rush / Same-Day</option>
               <option value="Standard">Standard</option>
             </select>
-            <select id="filter-assignee">
-              <option value="">All Assignees</option>
-            </select>
+            <input id="filter-assignee" type="search" placeholder="All assignees" autocomplete="off" data-person-picker="all" aria-label="Filter by assignee">
           </div>
 
           <!-- Dense Enterprise Table View -->
@@ -1259,7 +1257,7 @@
           </label>
           <label>
             <span>Assignee</span>
-            <input id="nt-assignee" list="desk-assignees" placeholder="Unassigned" autocomplete="off">
+            <input id="nt-assignee" placeholder="Type a name or leave unassigned" autocomplete="off" data-person-picker="desk">
           </label>
         </div>
 
@@ -1390,6 +1388,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-storage-2"></script>
+  <script src="/app.js?v=desk-people-1"></script>
 </body>
 </html>
