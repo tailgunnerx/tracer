@@ -733,20 +733,47 @@
 
             <div class="ops-filter-row">
               <label class="ops-filter-field">
-                <span>Window</span>
+                <span>Date Window</span>
                 <select id="ops-filter-window">
-                  <option value="7">Last 7 days</option>
+                  <option value="1">Today (24h)</option>
+                  <option value="7" selected>Last 7 days</option>
+                  <option value="14">Last 14 days</option>
                   <option value="30">Last 30 days</option>
                   <option value="90">Last 90 days</option>
+                  <option value="qtd">Quarter to date (QTD)</option>
+                  <option value="ytd">Year to date (YTD)</option>
+                  <option value="custom">Custom date range…</option>
                   <option value="all">All recorded time</option>
                 </select>
               </label>
-              <label class="ops-filter-field">
+              <div class="ops-filter-field">
                 <span>Matter</span>
-                <select id="ops-filter-matter">
-                  <option value="">All active matters</option>
-                </select>
-              </label>
+                <div class="ops-combo" id="ops-matter-combo">
+                  <button type="button" id="ops-matter-trigger" class="ops-combo-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="ops-matter-label" class="ops-combo-label">All active matters</span>
+                    <svg class="ops-combo-caret" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div id="ops-matter-menu" class="ops-combo-menu hidden" role="listbox" aria-multiselectable="true">
+                    <div class="ops-combo-search-wrap">
+                      <input id="ops-matter-search" type="text" placeholder="Search #code, matter, or law firm…" autocomplete="off" />
+                      <select id="ops-matter-firm-filter" aria-label="Filter matters by law firm" style="margin-top:6px;">
+                        <option value="">All law firms / clients</option>
+                      </select>
+                    </div>
+                    <div id="ops-matter-list" class="ops-combo-list"></div>
+                    <div class="ops-combo-foot ops-combo-foot-bar">
+                      <span id="ops-matter-foot"></span>
+                      <div style="display:flex;gap:6px;">
+                        <button type="button" id="ops-matter-select-all" class="ops-link-btn">Select matching</button>
+                        <button type="button" id="ops-matter-clear" class="ops-link-btn">Clear</button>
+                      </div>
+                    </div>
+                  </div>
+                  <select id="ops-filter-matter" class="hidden" aria-hidden="true" tabindex="-1">
+                    <option value="">All active matters</option>
+                  </select>
+                </div>
+              </div>
               <label class="ops-filter-field">
                 <span>Job category</span>
                 <select id="ops-filter-category">
@@ -757,11 +784,44 @@
                   <option value="Production Export">Production Export</option>
                 </select>
               </label>
-              <label class="ops-filter-field">
+              <div class="ops-filter-field">
                 <span>Team member</span>
-                <select id="ops-filter-employee">
-                  <option value="">All team members</option>
-                </select>
+                <div class="ops-combo" id="ops-emp-combo">
+                  <button type="button" id="ops-emp-trigger" class="ops-combo-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="ops-emp-label" class="ops-combo-label">All team members</span>
+                    <svg class="ops-combo-caret" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div id="ops-emp-menu" class="ops-combo-menu hidden" role="listbox" aria-multiselectable="true">
+                    <div class="ops-combo-search-wrap">
+                      <input id="ops-emp-search" type="text" placeholder="Search name, email, or role…" autocomplete="off" />
+                      <select id="ops-emp-role-filter" aria-label="Filter team members by role" style="margin-top:6px;">
+                        <option value="">All roles</option>
+                      </select>
+                    </div>
+                    <div id="ops-emp-list" class="ops-combo-list"></div>
+                    <div class="ops-combo-foot ops-combo-foot-bar">
+                      <span id="ops-emp-foot"></span>
+                      <div style="display:flex;gap:6px;">
+                        <button type="button" id="ops-emp-select-all" class="ops-link-btn">Select matching</button>
+                        <button type="button" id="ops-emp-clear" class="ops-link-btn">Clear</button>
+                      </div>
+                    </div>
+                  </div>
+                  <select id="ops-filter-employee" class="hidden" aria-hidden="true" tabindex="-1">
+                    <option value="">All team members</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div id="ops-custom-dates" class="ops-custom-dates hidden">
+              <label class="ops-filter-field">
+                <span>From date</span>
+                <input id="ops-date-from" type="date" />
+              </label>
+              <label class="ops-filter-field">
+                <span>To date</span>
+                <input id="ops-date-to" type="date" />
               </label>
             </div>
 
@@ -919,18 +979,22 @@
               <div class="ops-pdf-bar">
                 <div>
                   <h3 id="ops-pdf-modal-title" style="margin:0;font-size:15px;color:#0f172a;">PDF Export Preview</h3>
-                  <span class="muted" style="font-size:12px;">US Letter (8.5&quot; &times; 11&quot;) &middot; Live print layout</span>
+                  <span id="ops-pdf-page-meta" class="muted" style="font-size:12px;">US Letter (8.5&quot; &times; 11&quot;) &middot; Portrait</span>
                 </div>
                 <div class="ops-pdf-bar-actions">
+                  <div class="ops-orient-seg" role="radiogroup" aria-label="Page orientation">
+                    <button type="button" class="ops-orient-btn" data-ops-orient="portrait" aria-checked="true">Portrait</button>
+                    <button type="button" class="ops-orient-btn" data-ops-orient="landscape" aria-checked="false">Landscape</button>
+                  </div>
                   <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-profit" checked /><span>Matter Revenue</span></label>
                   <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-emp" /><span>Scorecard</span></label>
                   <label class="ops-chip"><input type="checkbox" id="ops-pdf-inc-jobs" checked /><span>Job Queue</span></label>
                   <button type="button" id="ops-pdf-print-btn" class="btn-primary btn-sm">Print / Save PDF</button>
-                  <button type="button" id="ops-pdf-close-btn" class="btn-secondary btn-sm">Close</button>
+                  <button type="button" id="ops-pdf-close-btn" class="ops-icon-btn" title="Close preview" aria-label="Close preview"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
                 </div>
               </div>
               <div class="ops-pdf-stage">
-                <div id="ops-pdf-sheet" class="ops-pdf-sheet"></div>
+                <div id="ops-pdf-sheet" class="ops-pdf-sheet is-portrait"></div>
               </div>
             </div>
           </div>

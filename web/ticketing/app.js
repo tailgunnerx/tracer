@@ -1547,13 +1547,138 @@ const OPS_VIEWS_KEY = 'tracer_desk_ops_views_v1';
 const opsBuilderState = {
   preset: 'executive',
   windowDays: '7',
-  matter: '',
+  dateFrom: '',
+  dateTo: '',
+  matters: [],
+  firm: '',
   category: '',
-  employee: '',
+  employees: [],
+  role: '',
+  pdfOrient: 'portrait',
   title: '',
   audience: '',
   sections: { ...OPS_PRESETS.executive },
 };
+
+function getOpsDateBounds() {
+  const w = opsBuilderState.windowDays;
+  const now = new Date();
+  let startMs = 0;
+  let endMs = Infinity;
+  let label = 'All Time';
+  if (w === '1') { startMs = Date.now() - 86400000; label = 'Today (24h)'; }
+  else if (w === '7' || w === '14' || w === '30' || w === '90') { startMs = Date.now() - Number(w) * 86400000; label = `${w}-Day Window`; }
+  else if (w === 'qtd') { const qMonth = Math.floor(now.getUTCMonth() / 3) * 3; startMs = Date.UTC(now.getUTCFullYear(), qMonth, 1); label = 'QTD'; }
+  else if (w === 'ytd') { startMs = Date.UTC(now.getUTCFullYear(), 0, 1); label = 'YTD'; }
+  else if (w === 'custom') {
+    startMs = opsBuilderState.dateFrom ? Date.parse(opsBuilderState.dateFrom + 'T00:00:00Z') : 0;
+    endMs = opsBuilderState.dateTo ? Date.parse(opsBuilderState.dateTo + 'T23:59:59Z') : Infinity;
+    label = (opsBuilderState.dateFrom || 'Start') + ' → ' + (opsBuilderState.dateTo || 'Now');
+  }
+  return { startMs, endMs, label };
+}
+
+function getOpsMatterComboMatches(query = '') {
+  const all = state.opsReport?.matter_profitability || [];
+  const q = String(query || '').trim().toLowerCase();
+  const firm = (opsBuilderState.firm || '').toLowerCase();
+  return all.filter((m) => {
+    if (firm && String(m.client || '').toLowerCase() !== firm) return false;
+    if (!q) return true;
+    return `${m.matter_code} ${m.matter_name} ${m.client} ${m.sow_id || ''}`.toLowerCase().includes(q);
+  });
+}
+
+function renderOpsMatterComboList(query = '') {
+  const listEl = $('ops-matter-list');
+  const footEl = $('ops-matter-foot');
+  if (!listEl) return;
+  const all = state.opsReport?.matter_profitability || [];
+  const matches = getOpsMatterComboMatches(query);
+  const selected = new Set((opsBuilderState.matters || []).map(String));
+  const capped = matches.slice(0, 50);
+  listEl.innerHTML = capped.length
+    ? capped.map((m) => {
+        const code = String(m.matter_code);
+        const checked = selected.has(code);
+        return `<label class="ops-combo-opt${checked ? ' is-checked' : ''}">
+          <input type="checkbox" data-combo-matter="${escapeHtml(code)}"${checked ? ' checked' : ''} />
+          <span class="ops-combo-opt-body">
+            <span class="ops-combo-opt-title">#${escapeHtml(code)} · ${escapeHtml(m.matter_name)}</span>
+            <small>${escapeHtml(m.client || 'No client')}${m.sow_id ? ' · ' + escapeHtml(m.sow_id) : ''}</small>
+          </span>
+        </label>`;
+      }).join('')
+    : '<div class="muted" style="padding:10px 8px;font-size:12px;">No matching matters.</div>';
+
+  listEl.querySelectorAll('input[data-combo-matter]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const code = cb.dataset.comboMatter;
+      const set = new Set((opsBuilderState.matters || []).map(String));
+      if (cb.checked) set.add(code);
+      else set.delete(code);
+      opsBuilderState.matters = Array.from(set);
+      cb.closest('.ops-combo-opt')?.classList.toggle('is-checked', cb.checked);
+      renderOperationsReport();
+    });
+  });
+  if (footEl) {
+    footEl.textContent = matches.length > 50
+      ? `Showing 50 of ${matches.length} matches (${all.length} total)`
+      : `${matches.length} of ${all.length} matter${all.length === 1 ? '' : 's'}`;
+  }
+}
+
+function getOpsEmpComboMatches(query = '') {
+  const all = state.opsReport?.employee_daily_stats || [];
+  const q = String(query || '').trim().toLowerCase();
+  const role = (opsBuilderState.role || '').toLowerCase();
+  return all.filter((e) => {
+    if (role && String(e.actor_role || '').toLowerCase() !== role) return false;
+    if (!q) return true;
+    return `${e.actor_name} ${e.actor_email} ${e.actor_role}`.toLowerCase().includes(q);
+  });
+}
+
+function renderOpsEmpComboList(query = '') {
+  const listEl = $('ops-emp-list');
+  const footEl = $('ops-emp-foot');
+  if (!listEl) return;
+  const all = state.opsReport?.employee_daily_stats || [];
+  const matches = getOpsEmpComboMatches(query);
+  const selected = new Set((opsBuilderState.employees || []).map((x) => x.toLowerCase()));
+  const capped = matches.slice(0, 50);
+  listEl.innerHTML = capped.length
+    ? capped.map((e) => {
+        const email = String(e.actor_email || '');
+        const checked = selected.has(email.toLowerCase());
+        return `<label class="ops-combo-opt${checked ? ' is-checked' : ''}">
+          <input type="checkbox" data-combo-emp="${escapeHtml(email)}"${checked ? ' checked' : ''} />
+          <span class="ops-combo-opt-body">
+            <span class="ops-combo-opt-title">${escapeHtml(e.actor_name)}</span>
+            <small>${escapeHtml(e.actor_role)} · ${escapeHtml(email)}</small>
+          </span>
+        </label>`;
+      }).join('')
+    : '<div class="muted" style="padding:10px 8px;font-size:12px;">No matching team members.</div>';
+
+  listEl.querySelectorAll('input[data-combo-emp]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const em = cb.dataset.comboEmp;
+      const set = new Set((opsBuilderState.employees || []).map((x) => x.toLowerCase()));
+      if (cb.checked) set.add(em.toLowerCase());
+      else set.delete(em.toLowerCase());
+      opsBuilderState.employees = Array.from(set);
+      cb.closest('.ops-combo-opt')?.classList.toggle('is-checked', cb.checked);
+      renderOperationsReport();
+    });
+  });
+  if (footEl) {
+    footEl.textContent = matches.length > 50
+      ? `Showing 50 of ${matches.length} (${all.length} total)`
+      : `${matches.length} of ${all.length} staff`;
+  }
+}
 
 function loadSavedOpsViews() {
   try {
@@ -1606,58 +1731,82 @@ function syncOpsBuilderControls() {
 
 function getOpsFilteredContext() {
   const rep = state.opsReport || {};
-  const days = opsBuilderState.windowDays === 'all' ? null : Number(opsBuilderState.windowDays || 7);
-  const cutoffMs = days ? Date.now() - days * 86400000 : 0;
-  const matterCode = opsBuilderState.matter;
+  const { startMs, endMs, label: windowLabel } = getOpsDateBounds();
+  const selectedMatters = new Set((opsBuilderState.matters || []).map(String));
+  const firmFilter = (opsBuilderState.firm || '').toLowerCase();
   const category = opsBuilderState.category;
-  const employee = opsBuilderState.employee;
+  const selectedEmps = new Set((opsBuilderState.employees || []).map((x) => x.toLowerCase()));
+  const roleFilter = (opsBuilderState.role || '').toLowerCase();
+  const hasMatterScope = selectedMatters.size > 0 || !!firmFilter;
+  const hasEmpScope = selectedEmps.size > 0 || !!roleFilter;
+
+  const firmMatterCodes = firmFilter
+    ? new Set((rep.matter_profitability || []).filter((m) => String(m.client || '').toLowerCase() === firmFilter).map((m) => String(m.matter_code)))
+    : null;
+  const roleEmpEmails = roleFilter
+    ? new Set((rep.employee_daily_stats || []).filter((e) => String(e.actor_role || '').toLowerCase() === roleFilter).map((e) => String(e.actor_email || '').toLowerCase()))
+    : null;
+
+  const matchesMatterScope = (code) => {
+    const c = String(code || '');
+    if (selectedMatters.size > 0 && !selectedMatters.has(c)) return false;
+    if (firmMatterCodes && !firmMatterCodes.has(c)) return false;
+    return true;
+  };
+  const matchesEmpScope = (email) => {
+    const em = String(email || '').toLowerCase();
+    if (selectedEmps.size > 0 && !selectedEmps.has(em)) return false;
+    if (roleEmpEmails && !roleEmpEmails.has(em)) return false;
+    return true;
+  };
 
   const inWindow = (ts) => {
-    if (!cutoffMs || !ts) return true;
+    if (!startMs && endMs === Infinity) return true;
+    if (!ts) return true;
     const ms = Date.parse(ts);
-    return Number.isNaN(ms) ? true : ms >= cutoffMs;
+    return Number.isNaN(ms) ? true : (ms >= startMs && ms <= endMs);
   };
 
   const tickets = (state.tickets || []).filter((t) => {
-    if (matterCode && String(t.matter_code || '') !== matterCode) return false;
+    if (hasMatterScope && !matchesMatterScope(t.matter_code)) return false;
     if (category && String(t.category || '') !== category) return false;
-    if (employee && String(t.assignee_email || '').toLowerCase() !== employee.toLowerCase()) return false;
-    if (cutoffMs && !inWindow(t.created_at || t.updated_at)) return false;
+    if (hasEmpScope && !matchesEmpScope(t.assignee_email)) return false;
+    if (!inWindow(t.created_at || t.updated_at)) return false;
     return true;
   });
 
   const matters = (rep.matter_profitability || []).filter((m) => {
-    if (matterCode && String(m.matter_code || '') !== matterCode) return false;
+    if (hasMatterScope && !matchesMatterScope(m.matter_code)) return false;
     return true;
   });
 
   const employees = (rep.employee_daily_stats || []).filter((e) => {
-    if (employee && String(e.actor_email || '').toLowerCase() !== employee.toLowerCase()) return false;
+    if (hasEmpScope && !matchesEmpScope(e.actor_email)) return false;
     return true;
   });
 
   const activity = (rep.recent_activity || []).filter((a) => {
     if (a.action_type?.startsWith('IT_')) return false;
-    if (matterCode && String(a.matter_code || '') !== matterCode) return false;
-    if (employee && String(a.actor_email || '').toLowerCase() !== employee.toLowerCase() && String(a.actor_name || '').toLowerCase() !== employee.toLowerCase()) return false;
-    if (cutoffMs && !inWindow(a.created_at)) return false;
+    if (hasMatterScope && !matchesMatterScope(a.matter_code)) return false;
+    if (hasEmpScope && !matchesEmpScope(a.actor_email)) return false;
+    if (!inWindow(a.created_at)) return false;
     return true;
   });
 
-  const isFiltered = !!(matterCode || category || employee || opsBuilderState.windowDays !== 'all');
+  const isFiltered = !!(hasMatterScope || category || hasEmpScope || opsBuilderState.windowDays !== 'all');
   const k = rep.company_kpis || {};
-  const estIngest = matterCode ? matters.reduce((s, m) => s + Number(m.ingestion_revenue || 0), 0) : Number(k.estimated_ingestion_revenue || 0);
-  const estHost = matterCode ? matters.reduce((s, m) => s + Number(m.hosting_revenue || 0), 0) : Number(k.estimated_hosting_revenue || 0);
-  const estConv = matterCode ? matters.reduce((s, m) => s + Number(m.conversion_revenue || 0), 0) : Number(k.estimated_conversion_revenue || 0);
-  const estProd = matterCode ? matters.reduce((s, m) => s + Number(m.production_revenue || 0), 0) : Number(k.estimated_production_revenue || 0);
-  const totalRev = matterCode ? matters.reduce((s, m) => s + Number(m.total_revenue || 0), 0) : Number(k.total_estimated_revenue || 0);
-  const totalPages = matterCode ? matters.reduce((s, m) => s + Number(m.pages_scanned || 0), 0) : Number(k.total_pages_scanned || 0);
+  const estIngest = hasMatterScope ? matters.reduce((s, m) => s + Number(m.ingestion_revenue || 0), 0) : Number(k.estimated_ingestion_revenue || 0);
+  const estHost = hasMatterScope ? matters.reduce((s, m) => s + Number(m.hosting_revenue || 0), 0) : Number(k.estimated_hosting_revenue || 0);
+  const estConv = hasMatterScope ? matters.reduce((s, m) => s + Number(m.conversion_revenue || 0), 0) : Number(k.estimated_conversion_revenue || 0);
+  const estProd = hasMatterScope ? matters.reduce((s, m) => s + Number(m.production_revenue || 0), 0) : Number(k.estimated_production_revenue || 0);
+  const totalRev = hasMatterScope ? matters.reduce((s, m) => s + Number(m.total_revenue || 0), 0) : Number(k.total_estimated_revenue || 0);
+  const totalPages = hasMatterScope ? matters.reduce((s, m) => s + Number(m.pages_scanned || 0), 0) : Number(k.total_pages_scanned || 0);
   const totalTickets = isFiltered ? tickets.length : Number(k.total_tickets ?? tickets.length);
   const closedTickets = isFiltered ? tickets.filter((t) => t.status === 'Closed').length : Number(k.closed_tickets ?? 0);
 
   return {
     rep,
-    days,
+    windowLabel,
     tickets,
     matters,
     employees,
@@ -1673,7 +1822,7 @@ function getOpsFilteredContext() {
       closedTickets,
       qaSigned: Number(k.qa_signed_tickets || 0),
       coordSigned: Number(k.coord_signed_tickets || 0),
-      activeSows: matterCode ? matters.filter((m) => m.sow_id).length : Number(k.active_sows || 0),
+      activeSows: hasMatterScope ? matters.filter((m) => m.sow_id).length : Number(k.active_sows || 0),
     },
   };
 }
@@ -1703,10 +1852,105 @@ function wireOpsBuilder() {
     $('ops-customize-toggle').setAttribute('aria-expanded', String(willOpen));
   });
 
-  $('ops-filter-window')?.addEventListener('change', (e) => { opsBuilderState.windowDays = e.target.value; renderOperationsReport(); });
-  $('ops-filter-matter')?.addEventListener('change', (e) => { opsBuilderState.matter = e.target.value; renderOperationsReport(); });
+  $('ops-filter-window')?.addEventListener('change', (e) => {
+    opsBuilderState.windowDays = e.target.value;
+    $('ops-custom-dates')?.classList.toggle('hidden', e.target.value !== 'custom');
+    renderOperationsReport();
+  });
+  $('ops-date-from')?.addEventListener('change', (e) => { opsBuilderState.dateFrom = e.target.value; renderOperationsReport(); });
+  $('ops-date-to')?.addEventListener('change', (e) => { opsBuilderState.dateTo = e.target.value; renderOperationsReport(); });
   $('ops-filter-category')?.addEventListener('change', (e) => { opsBuilderState.category = e.target.value; renderOperationsReport(); });
   $('ops-filter-employee')?.addEventListener('change', (e) => { opsBuilderState.employee = e.target.value; renderOperationsReport(); });
+
+  // Searchable Multi-Select Matter & Law Firm Combobox Dropdown (scales to 1,000+ matters)
+  const closeMatterCombo = () => {
+    $('ops-matter-menu')?.classList.add('hidden');
+    $('ops-matter-trigger')?.setAttribute('aria-expanded', 'false');
+  };
+  $('ops-matter-trigger')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const menu = $('ops-matter-menu');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !willOpen);
+    $('ops-matter-trigger').setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) {
+      if ($('ops-matter-search')) $('ops-matter-search').value = '';
+      renderOpsMatterComboList('');
+      $('ops-matter-search')?.focus();
+    }
+  });
+  $('ops-matter-search')?.addEventListener('input', (e) => renderOpsMatterComboList(e.target.value));
+  $('ops-matter-search')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMatterCombo();
+  });
+  $('ops-matter-firm-filter')?.addEventListener('change', (e) => {
+    opsBuilderState.firm = e.target.value;
+    renderOpsMatterComboList($('ops-matter-search')?.value || '');
+    renderOperationsReport();
+  });
+  $('ops-matter-select-all')?.addEventListener('click', () => {
+    const matches = getOpsMatterComboMatches($('ops-matter-search')?.value || '');
+    const set = new Set(opsBuilderState.matters.map(String));
+    matches.forEach((m) => set.add(String(m.matter_code)));
+    opsBuilderState.matters = Array.from(set);
+    renderOpsMatterComboList($('ops-matter-search')?.value || '');
+    renderOperationsReport();
+  });
+  $('ops-matter-clear')?.addEventListener('click', () => {
+    opsBuilderState.matters = [];
+    opsBuilderState.firm = '';
+    if ($('ops-matter-firm-filter')) $('ops-matter-firm-filter').value = '';
+    if ($('ops-matter-search')) $('ops-matter-search').value = '';
+    renderOpsMatterComboList('');
+    renderOperationsReport();
+  });
+  document.addEventListener('click', (ev) => {
+    if (!ev.target.closest?.('#ops-matter-combo')) closeMatterCombo();
+    if (!ev.target.closest?.('#ops-emp-combo')) closeEmpCombo();
+  });
+
+  // Searchable Multi-Select Team Member & Role Combobox Dropdown
+  const closeEmpCombo = () => {
+    $('ops-emp-menu')?.classList.add('hidden');
+    $('ops-emp-trigger')?.setAttribute('aria-expanded', 'false');
+  };
+  $('ops-emp-trigger')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const menu = $('ops-emp-menu');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !willOpen);
+    $('ops-emp-trigger').setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) {
+      if ($('ops-emp-search')) $('ops-emp-search').value = '';
+      renderOpsEmpComboList('');
+      $('ops-emp-search')?.focus();
+    }
+  });
+  $('ops-emp-search')?.addEventListener('input', (e) => renderOpsEmpComboList(e.target.value));
+  $('ops-emp-search')?.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeEmpCombo(); });
+  $('ops-emp-role-filter')?.addEventListener('change', (e) => {
+    opsBuilderState.role = e.target.value;
+    renderOpsEmpComboList($('ops-emp-search')?.value || '');
+    renderOperationsReport();
+  });
+  $('ops-emp-select-all')?.addEventListener('click', () => {
+    const matches = getOpsEmpComboMatches($('ops-emp-search')?.value || '');
+    const set = new Set((opsBuilderState.employees || []).map((x) => x.toLowerCase()));
+    matches.forEach((e) => set.add(String(e.actor_email || '').toLowerCase()));
+    opsBuilderState.employees = Array.from(set);
+    renderOpsEmpComboList($('ops-emp-search')?.value || '');
+    renderOperationsReport();
+  });
+  $('ops-emp-clear')?.addEventListener('click', () => {
+    opsBuilderState.employees = [];
+    opsBuilderState.role = '';
+    if ($('ops-emp-role-filter')) $('ops-emp-role-filter').value = '';
+    if ($('ops-emp-search')) $('ops-emp-search').value = '';
+    renderOpsEmpComboList('');
+    renderOperationsReport();
+  });
   $('ops-custom-title')?.addEventListener('input', (e) => { opsBuilderState.title = e.target.value; syncOpsBuilderControls(); });
   $('ops-custom-audience')?.addEventListener('input', (e) => { opsBuilderState.audience = e.target.value; syncOpsBuilderControls(); });
 
@@ -1791,22 +2035,50 @@ function renderOperationsReport() {
   const rep = state.opsReport;
   if (!rep || !$('ops-kpis')) return;
 
-  // Populate dynamic Matter & Employee filter dropdowns while preserving selection
-  const matterSel = $('ops-filter-matter');
-  if (matterSel) {
-    const curM = opsBuilderState.matter;
-    const opts = (rep.matter_profitability || []).map(
-      (m) => `<option value="${escapeHtml(m.matter_code)}"${String(m.matter_code) === curM ? ' selected' : ''}>#${escapeHtml(m.matter_code)} · ${escapeHtml(m.matter_name)}</option>`
-    );
-    matterSel.innerHTML = `<option value="">All active matters</option>${opts.join('')}`;
+  // Populate dynamic Matter (searchable multi-select combobox + law firm filter) & Employee dropdowns
+  const allMatters = rep.matter_profitability || [];
+  const firmSel = $('ops-matter-firm-filter');
+  if (firmSel) {
+    const firms = Array.from(new Set(allMatters.map((m) => m.client).filter(Boolean))).sort();
+    const curF = opsBuilderState.firm;
+    firmSel.innerHTML = `<option value="">All law firms / clients (${firms.length})</option>${firms
+      .map((f) => `<option value="${escapeHtml(f)}"${f === curF ? ' selected' : ''}>${escapeHtml(f)}</option>`)
+      .join('')}`;
   }
-  const empSel = $('ops-filter-employee');
-  if (empSel) {
-    const curE = opsBuilderState.employee;
-    const opts = (rep.employee_daily_stats || []).map(
-      (e) => `<option value="${escapeHtml(e.actor_email)}"${String(e.actor_email).toLowerCase() === curE.toLowerCase() ? ' selected' : ''}>${escapeHtml(e.actor_name)} (${escapeHtml(e.actor_role)})</option>`
-    );
-    empSel.innerHTML = `<option value="">All team members</option>${opts.join('')}`;
+  const selCount = (opsBuilderState.matters || []).length;
+  if ($('ops-matter-label')) {
+    if (selCount === 1) {
+      const m = allMatters.find((x) => String(x.matter_code) === String(opsBuilderState.matters[0]));
+      $('ops-matter-label').textContent = m ? `#${m.matter_code} · ${m.matter_name}` : `Matter #${opsBuilderState.matters[0]}`;
+    } else if (selCount > 1) {
+      $('ops-matter-label').textContent = `${selCount} matters selected`;
+    } else if (opsBuilderState.firm) {
+      $('ops-matter-label').textContent = `${opsBuilderState.firm}`;
+    } else {
+      $('ops-matter-label').textContent = `All active matters (${allMatters.length})`;
+    }
+  }
+  const allEmps = rep.employee_daily_stats || [];
+  const roleSel = $('ops-emp-role-filter');
+  if (roleSel) {
+    const roles = Array.from(new Set(allEmps.map((e) => e.actor_role).filter(Boolean))).sort();
+    const curR = opsBuilderState.role;
+    roleSel.innerHTML = `<option value="">All roles (${roles.length})</option>${roles
+      .map((r) => `<option value="${escapeHtml(r)}"${r === curR ? ' selected' : ''}>${escapeHtml(r)}</option>`)
+      .join('')}`;
+  }
+  const empCount = (opsBuilderState.employees || []).length;
+  if ($('ops-emp-label')) {
+    if (empCount === 1) {
+      const found = allEmps.find((e) => String(e.actor_email).toLowerCase() === opsBuilderState.employees[0].toLowerCase());
+      $('ops-emp-label').textContent = found ? `${found.actor_name} (${found.actor_role})` : opsBuilderState.employees[0];
+    } else if (empCount > 1) {
+      $('ops-emp-label').textContent = `${empCount} team members selected`;
+    } else if (opsBuilderState.role) {
+      $('ops-emp-label').textContent = `Role: ${opsBuilderState.role}`;
+    } else {
+      $('ops-emp-label').textContent = `All team members (${allEmps.length})`;
+    }
   }
 
   syncOpsBuilderControls();
@@ -1815,12 +2087,18 @@ function renderOperationsReport() {
   const compPct = k.totalTickets ? Math.round((k.closedTickets / k.totalTickets) * 100) : 0;
 
   if ($('ops-filter-summary')) {
-    const parts = [
-      opsBuilderState.matter ? `Matter #${opsBuilderState.matter}` : 'All Matters',
-      opsBuilderState.windowDays === 'all' ? 'All Time' : `${opsBuilderState.windowDays}-Day Window`,
-    ];
+    const matterPart = selCount === 1
+      ? `Matter #${opsBuilderState.matters[0]}`
+      : selCount > 1
+      ? `${selCount} Matters Selected`
+      : opsBuilderState.firm
+      ? opsBuilderState.firm
+      : 'All Matters';
+    const parts = [matterPart, ctx.windowLabel];
     if (opsBuilderState.category) parts.push(opsBuilderState.category);
-    if (opsBuilderState.employee) parts.push(opsBuilderState.employee);
+    if (empCount === 1) parts.push(opsBuilderState.employees[0]);
+    else if (empCount > 1) parts.push(`${empCount} Staff`);
+    else if (opsBuilderState.role) parts.push(`Role: ${opsBuilderState.role}`);
     $('ops-filter-summary').textContent = parts.join(' · ');
   }
 
@@ -1943,7 +2221,7 @@ function showOpsInspector({ title, subtitle, stats = [], rowsHtml = '', headers 
       </div>
       <div class="ops-insp-actions">
         ${filterBtn ? `<button type="button" id="ops-insp-apply-filter" class="btn-secondary btn-sm">${escapeHtml(filterBtn.label)}</button>` : ''}
-        <button type="button" id="ops-insp-close" class="btn-secondary btn-sm">Close</button>
+        <button type="button" id="ops-insp-close" class="ops-icon-btn" title="Close inspector" aria-label="Close inspector"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
     </div>
     ${stats.length ? `<div class="ops-insp-stats">${stats.map(([v, l]) => `<div class="ops-insp-stat"><b>${escapeHtml(v)}</b><span>${escapeHtml(l)}</span></div>`).join('')}</div>` : ''}
@@ -3435,8 +3713,24 @@ function buildOpsPdfMarkup() {
 function renderOpsPdfPreview() {
   const sheet = $('ops-pdf-sheet');
   if (!sheet) return;
+  const isLand = opsBuilderState.pdfOrient === 'landscape';
+  sheet.classList.toggle('is-landscape', isLand);
+  sheet.classList.toggle('is-portrait', !isLand);
+  if ($('ops-pdf-page-meta')) {
+    $('ops-pdf-page-meta').textContent = isLand ? 'US Letter (11" × 8.5") · Landscape' : 'US Letter (8.5" × 11") · Portrait';
+  }
+  document.querySelectorAll('.ops-orient-btn').forEach((b) => {
+    b.setAttribute('aria-checked', String(b.dataset.opsOrient === opsBuilderState.pdfOrient));
+  });
   sheet.innerHTML = buildOpsPdfMarkup().bodyHtml;
 }
+
+document.querySelectorAll('.ops-orient-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    opsBuilderState.pdfOrient = b.dataset.opsOrient === 'landscape' ? 'landscape' : 'portrait';
+    renderOpsPdfPreview();
+  });
+});
 
 $('export-pm-pdf')?.addEventListener('click', () => {
   const modal = $('ops-pdf-modal');
@@ -3456,9 +3750,10 @@ $('ops-pdf-modal')?.addEventListener('click', (e) => {
 });
 $('ops-pdf-print-btn')?.addEventListener('click', () => {
   const { reportTitle, today, bodyHtml } = buildOpsPdfMarkup();
-  const win = window.open('', 'tracer_pm_pdf_report', 'width=980,height=780');
+  const orient = opsBuilderState.pdfOrient === 'landscape' ? 'landscape' : 'portrait';
+  const win = window.open('', 'tracer_pm_pdf_report', orient === 'landscape' ? 'width=1120,height=780' : 'width=900,height=920');
   if (!win) return;
-  win.document.write(`<!doctype html><html><head><title>${escapeHtml(reportTitle)} — ${today}</title><style>body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:28px;background:#fff;}@media print{body{margin:14px;}}</style></head><body>${bodyHtml}<script>setTimeout(()=>window.print(),250);</script></body></html>`);
+  win.document.write(`<!doctype html><html><head><title>${escapeHtml(reportTitle)} — ${today}</title><style>@page{size:letter ${orient};margin:0.5in;}body{font-family:'Segoe UI',system-ui,sans-serif;color:#0f172a;margin:24px;background:#fff;}@media print{body{margin:0;}}</style></head><body>${bodyHtml}<script>setTimeout(()=>window.print(),250);</script></body></html>`);
   win.document.close();
 });
 
