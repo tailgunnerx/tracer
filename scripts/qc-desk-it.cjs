@@ -97,7 +97,9 @@ const net = require('node:net');
     assert.equal(await peer.locator('[data-it-status], [data-it-save]').count(),0);
     await peer.click('[data-it-open]');
     const body = await peer.innerText('#it-detail-body');
-    for (const value of ['Operations','Dock reserved.','support@example.test','North office','docking station']) assert.ok(body.includes(value),value);
+    // People are shown by name, so the assignee appears as their name (or the address when they are not in the directory).
+    const assigneeShown = await peer.evaluate(() => personName('support@example.test'));
+    for (const value of ['Operations','Dock reserved.',assigneeShown,'North office','docking station']) assert.ok(body.includes(value),value);
     assert.ok(await peer.isChecked('[data-it-step="0"]'));
     assert.ok(await peer.isDisabled('[data-it-step="0"]'));
     assert.match(await peer.innerText('#it-workflow'),/Prepare workstation/);
