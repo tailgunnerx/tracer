@@ -191,6 +191,11 @@ for db in /data/ediscovery/evidence.db /data/ticketing/tickets.db /data/transfer
     gzip -f "${OUT_DIR}/${base}"
   fi
 done
+# Job stage attachments are immutable files named by their SHA-256. Hard links
+# snapshot them without using extra disk space for files kept from day to day.
+if [ -d /data/ticketing/attachments ]; then
+  cp -al /data/ticketing/attachments "${OUT_DIR}/ticketing-attachments"
+fi
 find /data/backups -maxdepth 1 -mindepth 1 -type d -mtime +14 -exec rm -rf {} +
 EOF
 chmod +x ${INSTALL_DIR}/scripts/backup_tracer.sh
