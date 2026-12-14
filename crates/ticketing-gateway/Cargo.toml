@@ -24,6 +24,7 @@ tracing-subscriber = { workspace = true }
 zip = { workspace = true }
 uuid = { workspace = true }
 sha2 = { workspace = true }
+fs4 = "0.8"
 
 [dev-dependencies]
 tower = { workspace = true }

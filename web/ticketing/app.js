@@ -70,6 +70,7 @@ function formatUtc(iso) {
 function statusClass(s) {
   if (s === 'Closed') return 'badge-closed';
   if (s === 'In Progress') return 'badge-progress';
+  if (s === 'On Hold') return 'badge-hold';
   return 'badge-open';
 }
 
@@ -240,6 +241,8 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
   });
   document.querySelectorAll('.tab-panel:not(#tab-it)').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + tabName));
   if (tabName === 'directory') {
+    $('st-settings').classList.toggle('hidden', !isDeskAdmin());
+    if (isDeskAdmin()) renderStorage();
     $('jt-settings').classList.toggle('hidden', !isDeskAdmin());
     if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
@@ -295,14 +298,6 @@ $('nt-assignee').oninput=e=>e.target.setCustomValidity('');
 function populateAssigneeDropdowns() {
   const eligible = state.directory.filter((u) => u.desk_access || u.discovery_access);
   $('desk-assignees').replaceChildren(...eligible.filter(u=>u.desk_access).map(u=>new Option(u.display_name+' · '+u.role,u.email)));
-  const fAssignee = $('filter-assignee');
-  if (fAssignee) {
-    const prev = fAssignee.value;
-    fAssignee.innerHTML =
-      `<option value="">All Assignees</option>` +
-      eligible.map((u) => `<option value="${escapeHtml(u.email)}">${escapeHtml(u.display_name)}</option>`).join('');
-    fAssignee.value = prev;
-  }
   const ntTpl = $('nt-template');
   if (ntTpl) {
     const previous = ntTpl.value;
@@ -518,7 +513,11 @@ function getFilteredTickets() {
     if (st && t.status !== st) return false;
     if (cat && t.category !== cat) return false;
     if (pri && t.priority !== pri) return false;
-    if (asg && t.assignee_email !== asg) return false;
+    if (asg) {
+      const person = state.directory.find(u => u.email === t.assignee_email);
+      const who = `${t.assignee_email || ''} ${person?.display_name || ''}`.toLowerCase();
+      if (!who.includes(asg.toLowerCase())) return false;
+    }
     if (q) {
       const hay = `${ticketStages.map(stage=>'#'+taskId(t.ticket_id,stage.key)).join(' ')} ${t.ticket_id} ${t.title} ${t.matter_code} ${t.carrier_tracking} ${t.evidence_seal_no} ${t.billing_code} ${t.box_id}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -1034,6 +1033,7 @@ async function renderTicketDetail() {
             <select id="status-select">
               <option value="Open" ${t.status === 'Open' ? 'selected' : ''}>Open</option>
               <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+              <option value="On Hold" ${t.status === 'On Hold' ? 'selected' : ''}>On Hold</option>
               <option value="Closed" ${t.status === 'Closed' ? 'selected' : ''} ${t.can_close ? '' : 'disabled'}>Closed</option>
             </select>
           </label>
@@ -1045,7 +1045,7 @@ async function renderTicketDetail() {
         </div>
         <div class="inspector-row">
           <label><span>Assignee</span>
-            <input id="assignee-select" list="desk-assignees" autocomplete="off" placeholder="Unassigned" value="${assigneeOpts}">
+            <input id="assignee-select" data-person-picker="desk" autocomplete="off" placeholder="Type a name or leave unassigned" value="${assigneeOpts}">
           </label>
         </div>
         <div class="inspector-row">
@@ -2224,6 +2224,42 @@ $('setup-form')?.addEventListener('submit', async (e) => {
 });
 
 // Settings stays open while options are changed; only the X button or Escape closes it.
+// Server storage on the Admin page: which server this is and how full its disk is.
+function formatSize(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let n = Number(bytes) || 0, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
+}
+async function renderStorage() {
+  const box = $('storage-panel');
+  try {
+    const r = await api('/api/admin/storage');
+    const d = r.disk;
+    const pct = d.total_bytes ? Math.round(d.used_bytes / d.total_bytes * 100) : 0;
+    const tracerPct = d.total_bytes ? Math.max(d.tracer_bytes / d.total_bytes * 100, d.tracer_bytes ? 0.6 : 0) : 0;
+    const level = pct >= 90 ? 'is-full' : pct >= 75 ? 'is-high' : '';
+    const advice = pct >= 90 ? 'Almost full. Increase the disk or move data soon.'
+      : pct >= 75 ? 'Getting full. Plan to increase the disk.' : 'Plenty of room.';
+    const server = r.cloud?.name
+      ? `<strong>${escapeHtml(r.cloud.name)}</strong> <span>${escapeHtml([r.cloud.provider, r.cloud.shape, r.cloud.region].filter(Boolean).join(' · '))}</span>`
+      : `<strong>${escapeHtml(r.host)}</strong>`;
+    box.innerHTML = `
+      <div class="st-server">${STORAGE_ICON}<div>${server}</div></div>
+      <div class="st-numbers"><strong>${formatSize(d.used_bytes)}</strong> used of ${formatSize(d.total_bytes)} · <strong>${formatSize(d.available_bytes)}</strong> free</div>
+      <div class="st-bar ${level}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Disk used: ${pct}%">
+        <span class="st-used" style="width:${pct}%"></span><span class="st-tracer" style="width:${Math.min(tracerPct, pct)}%"></span>
+      </div>
+      <div class="st-legend"><span><i class="st-dot st-dot-tracer"></i>Tracer data ${formatSize(d.tracer_bytes)}</span><span><i class="st-dot st-dot-used"></i>System and other files</span><span class="st-pct ${level}">${pct}% full. ${advice}</span></div>
+      <table class="st-parts"><tbody>${d.parts.map(p => `<tr><td>${escapeHtml(p.name)}</td><td>${formatSize(p.bytes)}</td></tr>`).join('')}</tbody></table>
+      <p class="st-foot">Data folder ${escapeHtml(d.path)} · checked ${escapeHtml(new Date(r.checked_at).toLocaleString())} <button type="button" class="btn-secondary btn-sm" id="storage-refresh">Refresh</button></p>`;
+    $('storage-refresh').onclick = () => { box.querySelector('.st-foot').style.opacity = .5; renderStorage(); };
+  } catch (err) {
+    box.innerHTML = `<p class="text-danger">${escapeHtml(err.message || 'Unable to read server storage.')}</p>`;
+  }
+}
+const STORAGE_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></svg>';
+
 // Job tags editor on the Admin page (admins only); the tags apply to every job.
 var tagDraft = [];
 function renderTagEditor(status = '') {
@@ -2246,8 +2282,8 @@ function renderTagEditor(status = '') {
     </li>`).join('')}</ul>
     <div class="tag-actions">
       <button type="button" class="btn-secondary btn-sm" id="tag-add" ${tagDraft.length >= 20 ? 'disabled' : ''}>+ Add tag</button>
-      <span class="tag-status" role="status">${escapeHtml(status)}</span>
       <button type="button" class="btn-primary btn-sm" id="tag-save">Save tags</button>
+      <span class="tag-status" role="status">${escapeHtml(status)}</span>
     </div>`;
   box.querySelectorAll('.tag-rows li').forEach(row => {
     const tag = tagDraft[+row.dataset.i];
@@ -2282,6 +2318,7 @@ function renderTagEditor(status = '') {
 
 function openSettings() {
   deskAlerts.bind($('set-sound'));
+  $('set-sound-test').onclick = () => deskAlerts.test();
   $('settings-modal').classList.remove('hidden');
   $('settings-close').focus();
 }
@@ -2434,8 +2471,131 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
   });
 });
 ['filter-search', 'filter-matter', 'filter-status', 'filter-category', 'filter-priority', 'filter-assignee'].forEach((id) => {
-  $(id)?.addEventListener(id === 'filter-search' ? 'input' : 'change', renderQueue);
+  $(id)?.addEventListener(id === 'filter-search' || id === 'filter-assignee' ? 'input' : 'change', renderQueue);
 });
+
+// Live job list. Changes to jobs already on screen update in place (never while someone is
+// pointing at the list, has a menu open or is typing a filter). New jobs never jump in: a
+// "3 new jobs" button appears above the list and they're added when someone clicks it.
+const jobsLive = (() => {
+  const bar = $('queue-new-jobs');
+  let busy = false, retry = null;
+  const interacting = () => !jobMenu.hidden || !personList.hidden
+    || document.querySelector('#queue-table-wrap:hover')
+    || document.activeElement?.closest?.('#tab-requests input, #tab-requests select');
+  function paint(count) {
+    bar.hidden = !count;
+    bar.innerHTML = count ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      ${count} new job${count === 1 ? '' : 's'} <span>· Click to show</span>` : '';
+  }
+  async function check() {
+    if (!state.user || busy) return;
+    busy = true;
+    try {
+      const fresh = await api('/api/tickets');
+      const known = new Set(state.tickets.map(t => t.ticket_id));
+      paint(fresh.filter(t => !known.has(t.ticket_id)).length);
+      const byId = new Map(fresh.map(t => [t.ticket_id, t]));
+      const changed = state.tickets.some(t => byId.has(t.ticket_id) && JSON.stringify(byId.get(t.ticket_id)) !== JSON.stringify(t));
+      if (changed) {
+        if (interacting()) { clearTimeout(retry); retry = setTimeout(check, 1500); }
+        else { state.tickets = state.tickets.map(t => byId.get(t.ticket_id) || t); renderQueue(); }
+      }
+    } catch {} finally { busy = false; }
+  }
+  async function showAll() {
+    await refreshData();
+    paint(0);
+  }
+  bar.onclick = showAll;
+  return { check, showAll };
+})();
+
+// Manual refresh for the job list, without reloading the page.
+$('queue-refresh').onclick = async () => {
+  const button = $('queue-refresh');
+  if (button.classList.contains('is-busy')) return;
+  button.classList.add('is-busy');
+  try { await jobsLive.showAll(); }
+  catch (err) { button.title = err.message || 'Refresh failed'; }
+  finally { setTimeout(() => button.classList.remove('is-busy'), 400); }
+};
+
+// Searchable people picker for every assignee box ([data-person-picker]): type part of a
+// name, email or role and pick from the list. Works with long staff lists and the keyboard.
+const personList = document.createElement('div');
+personList.id = 'person-picker';
+personList.setAttribute('role', 'listbox');
+personList.hidden = true;
+document.body.append(personList);
+let pickerInput = null, pickerIndex = 0, pickerItems = [];
+function pickerPeople(kind) {
+  const people = (state.directory || []).filter(u => kind === 'all' ? (u.desk_access || u.discovery_access) : u.desk_access);
+  return people.slice().sort((a, b) => (a.display_name || a.email).localeCompare(b.display_name || b.email));
+}
+function paintPicker() {
+  const input = pickerInput;
+  const query = input.value.trim().toLowerCase();
+  const kind = input.dataset.personPicker;
+  const exact = pickerPeople(kind).some(u => u.email.toLowerCase() === query);
+  const people = pickerPeople(kind).filter(u => exact || !query || [u.display_name, u.email, u.role].some(v => v?.toLowerCase().includes(query)));
+  const blank = kind === 'all' ? { email: '', display_name: 'All assignees' } : { email: '', display_name: 'Unassigned' };
+  pickerItems = [blank, ...people.slice(0, 100)];
+  pickerIndex = Math.min(pickerIndex, pickerItems.length - 1);
+  personList.innerHTML = pickerItems.map((u, i) => `<div role="option" class="pp-item${i === pickerIndex ? ' is-active' : ''}${u.email && u.email === input.value ? ' is-current' : ''}" data-i="${i}" aria-selected="${i === pickerIndex}">
+      <strong>${escapeHtml(u.display_name || u.email)}</strong>${u.email ? `<span>${escapeHtml(u.role || '')} · ${escapeHtml(u.email)}</span>` : ''}</div>`).join('')
+    + (people.length ? '' : '<p class="pp-none">No one matches. Try part of a name or email.</p>')
+    + (people.length > 100 ? `<p class="pp-none">Showing 100 of ${people.length}. Keep typing to narrow it down.</p>` : '');
+  const r = input.getBoundingClientRect();
+  personList.style.left = Math.max(8, Math.min(r.left, innerWidth - 328)) + 'px';
+  personList.style.width = Math.max(r.width, 320) + 'px';
+  const below = innerHeight - r.bottom;
+  personList.style.maxHeight = Math.max(160, Math.min(320, below > 200 ? below - 12 : r.top - 12)) + 'px';
+  personList.hidden = false;
+  if (below > 200) { personList.style.top = r.bottom + 4 + 'px'; personList.style.bottom = ''; }
+  else { personList.style.top = ''; personList.style.bottom = innerHeight - r.top + 4 + 'px'; }
+  personList.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+}
+function choosePerson(i) {
+  const input = pickerInput, person = pickerItems[i];
+  if (!input || !person) return;
+  input.value = person.email;
+  personList.hidden = true;
+  pickerInput = null;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener('focusin', e => {
+  const input = e.target.closest?.('[data-person-picker]');
+  if (!input) return;
+  pickerInput = input; pickerIndex = 0;
+  input.select?.();
+  paintPicker();
+});
+document.addEventListener('input', e => {
+  if (e.target === pickerInput && !personList.hidden) { pickerIndex = 0; paintPicker(); }
+  else if (e.target.matches?.('[data-person-picker]') && document.activeElement === e.target) { pickerInput = e.target; pickerIndex = 0; paintPicker(); }
+});
+document.addEventListener('keydown', e => {
+  if (!pickerInput || e.target !== pickerInput || personList.hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    pickerIndex = (pickerIndex + (e.key === 'ArrowDown' ? 1 : -1) + pickerItems.length) % pickerItems.length;
+    paintPicker();
+  } else if (e.key === 'Enter') { e.preventDefault(); choosePerson(pickerIndex); }
+  else if (e.key === 'Escape') { personList.hidden = true; }
+});
+personList.addEventListener('mousedown', e => {
+  const item = e.target.closest('.pp-item');
+  e.preventDefault();
+  if (item) choosePerson(+item.dataset.i);
+});
+document.addEventListener('focusout', e => {
+  if (e.target === pickerInput) setTimeout(() => { if (document.activeElement !== pickerInput) { personList.hidden = true; pickerInput = null; } }, 0);
+});
+addEventListener('resize', () => { personList.hidden = true; });
+// Picking someone must not count as a click outside the job menu that holds the box.
+personList.addEventListener('click', e => e.stopPropagation());
 
 // Workflow Template Builder Drag-and-Drop Dropzone
 const dzEl = $('workflow-dropzone');
@@ -4570,8 +4730,10 @@ const deskAlerts=(()=>{
   let audio, polling, latest, through=0;
   const key=()=> 'desk.muted.'+state.user?.email;
   const muted=()=>localStorage.getItem(key())==='1';
+  // Browsers only allow sound after someone clicks or types on the page, so the audio
+  // is switched on by the first click or key press, including the one that signs in.
   function unlock(){
-    if(!state.user || muted() || !window.AudioContext) return;
+    if(!window.AudioContext) return;
     try {
       audio ||= new AudioContext();
       if(audio.state==='suspended') audio.resume().catch(()=>{});
@@ -4579,16 +4741,21 @@ const deskAlerts=(()=>{
   }
   document.addEventListener('pointerdown',unlock);
   document.addEventListener('keydown',unlock);
+  // A soft two-note chime (E6 then A6), loud enough to notice over other sounds.
   function chime(){
     if(muted() || audio?.state!=='running') return;
-    const tone=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime;
-    tone.frequency.value=620;
-    gain.gain.setValueAtTime(0,t);
-    gain.gain.linearRampToValueAtTime(.025,t+.012);
-    gain.gain.exponentialRampToValueAtTime(.0001,t+.19);
-    tone.connect(gain).connect(audio.destination);
-    tone.start(t);
-    tone.stop(t+.2);
+    const start=audio.currentTime;
+    [[1318.5,0],[1760,.13]].forEach(([freq,delay])=>{
+      const tone=audio.createOscillator(), gain=audio.createGain(), t=start+delay;
+      tone.type='sine';
+      tone.frequency.value=freq;
+      gain.gain.setValueAtTime(0,t);
+      gain.gain.linearRampToValueAtTime(.16,t+.015);
+      gain.gain.exponentialRampToValueAtTime(.0001,t+.55);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(t);
+      tone.stop(t+.6);
+    });
   }
   // Binds an on/off switch (role="switch") to this user's per-browser sound preference.
   function bind(btn){
@@ -4607,7 +4774,7 @@ const deskAlerts=(()=>{
     inbox.style.top=top+'px';
     // Line up with the bell's right edge, but keep the whole panel on screen on narrow layouts.
     inbox.style.right=Math.max(8,Math.round(Math.min(innerWidth-r.right,innerWidth-inbox.offsetWidth-12)))+'px';
-    inbox.style.maxHeight=Math.max(160,innerHeight-top-12)+'px';
+    inbox.style.maxHeight=Math.max(160,Math.min(460,innerHeight-top-12))+'px';
   }
   function toggle(open){
     inbox.hidden=!open;
@@ -4683,6 +4850,7 @@ const deskAlerts=(()=>{
         latest=Math.max(latest||0,...data.items.map(r=>r.id));
         paint(data);
         bell.title='Notifications';
+        if(version!==undefined && version!==data.version) jobsLive.check();
         if(version!==data.version || state.selectedTicketId) await syncNotes();
         version=data.version;
       }catch(e){
@@ -4693,7 +4861,7 @@ const deskAlerts=(()=>{
     }
     if(polling===token) polling=null;
   }
-  return {start,bind};
+  return {start,bind,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
 })();
 
 
@@ -4714,6 +4882,51 @@ function paintFollowing(ids){
     b.setAttribute('aria-label','Job '+formatJobId(id)+' actions'+(followedJobs.has(id)?' (following)':''));
   });
 }
+// Job history in a pop-out, opened from a job's menu without leaving the list.
+const historyPop=document.createElement('dialog');
+historyPop.id='job-history-pop';
+historyPop.setAttribute('aria-labelledby','job-history-pop-title');
+document.body.append(historyPop);
+async function showJobHistory(id){
+  const t=state.tickets.find(x=>x.ticket_id===id);
+  historyPop.innerHTML=`<header><strong id="job-history-pop-title">History · Job #${escapeHtml(formatJobId(id))}</strong>
+    <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
+    ${t?`<p class="history-job">${escapeHtml(t.title||'')}</p>`:''}
+    <div class="history-list"><p class="muted">Loading...</p></div>
+    <footer><button type="button" class="btn-secondary btn-sm" data-history-open>Open job</button></footer>`;
+  historyPop.querySelector('[data-history-open]').onclick=()=>{historyPop.close();openTicketIssue(id);};
+  if(!historyPop.open) historyPop.showModal();
+  const list=historyPop.querySelector('.history-list');
+  try{
+    const notes=await api(`/api/tickets/${encodeURIComponent(id)}/comments`);
+    const history=notes.filter(n=>!n.phase).reverse();
+    list.innerHTML=history.length?renderNotes(history):'<p class="muted">No history yet.</p>';
+    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
+  }catch(err){list.textContent=err.message||'Unable to load history.';}
+}
+
+// Job status from the right-click menu. Closing follows the same rules as the job page.
+const JOB_STATUSES=[['Open','Open'],['In Progress','In Progress'],['On Hold','On Hold (pause)'],['Closed','Close job']];
+function jobStatusItems(id){
+  const t=state.tickets.find(x=>x.ticket_id===id);
+  if(!t) return '';
+  const canWrite=state.user?.scopes?.some(s=>s==='tickets:write'||s==='admin:all');
+  if(!canWrite) return '';
+  return `<hr><span class="job-menu-label">Set status</span>`+JOB_STATUSES.map(([value,label])=>{
+    const current=t.status===value;
+    const blocked=value==='Closed'&&!t.can_close;
+    return `<button type="button" data-set-status="${value}" ${current||blocked?'disabled':''}
+      title="${blocked?'Finish Intake, Ingest and QC first. Coordinators, managers and admins can close.':''}"><i class="status-dot ${statusClass(value)}"></i>${label}${current?' <small>(current)</small>':''}</button>`;
+  }).join('');
+}
+async function setJobStatus(id,status){
+  try{
+    await api('/api/tickets/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})});
+    await refreshData();
+    if(state.selectedTicketId===id) renderTicketDetail?.();
+  }catch(err){alert(err.message||'Unable to change the status.');}
+}
+
 const jobMenu=document.createElement('div');
 jobMenu.id='job-menu';
 jobMenu.hidden=true;
@@ -4724,13 +4937,11 @@ function showJobMenu(id,x,y,trigger){
   jobMenu.innerHTML=`<strong>Job #${escapeHtml(formatJobId(id))}</strong>
     <button type="button">Open job</button>
     <button type="button" data-follow-job="${escapeHtml(id)}">${followLabel(id)}</button>
-    <button type="button">History</button>`;
+    <button type="button">History</button>
+    ${jobStatusItems(id)}`;
   jobMenu.querySelector('button').onclick=()=>{jobMenu.hidden=true;openTicketIssue(id);};
-  jobMenu.lastElementChild.onclick=async()=>{
-    jobMenu.hidden=true;
-    await openTicketIssue(id);
-    $('job-history')?.click();
-  };
+  [...jobMenu.querySelectorAll('button')].find(b=>b.textContent==='History').onclick=()=>{jobMenu.hidden=true;showJobHistory(id);};
+  jobMenu.querySelectorAll('[data-set-status]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobStatus(id,b.dataset.setStatus);});
   if(trigger?.closest('[data-tab-tid]')){
     const index=openTicketTabs.indexOf(id);
     const actions=[

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-tags-2" />
+  <link rel="stylesheet" href="/styles.css?v=desk-live-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -483,6 +483,7 @@
               <p class="muted">Open a request to review Intake, Ingest and QC.</p>
             </div>
             <div class="queue-actions">
+              <button type="button" id="queue-refresh" class="btn-secondary queue-refresh" title="Refresh the job list" aria-label="Refresh the job list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span>Refresh</span></button>
               <button id="open-new-ticket" class="btn-primary">+ New Job</button>
             </div>
           </div>
@@ -507,6 +508,7 @@
               <option value="">All Statuses</option>
               <option value="Open">Open</option>
               <option value="In Progress">In Progress</option>
+              <option value="On Hold">On Hold</option>
               <option value="Closed">Completed</option>
             </select>
             <select id="filter-category">
@@ -521,11 +523,10 @@
               <option value="Rush / Same-Day">Rush / Same-Day</option>
               <option value="Standard">Standard</option>
             </select>
-            <select id="filter-assignee">
-              <option value="">All Assignees</option>
-            </select>
+            <input id="filter-assignee" type="search" placeholder="All assignees" autocomplete="off" data-person-picker="all" aria-label="Filter by assignee">
           </div>
 
+          <button type="button" id="queue-new-jobs" hidden></button>
           <!-- Dense Enterprise Table View -->
           <div id="queue-table-wrap" class="card table-card">
             <table class="data-table queue-table">
@@ -1035,6 +1036,10 @@
           <button type="button" id="open-new-staff-btn" class="btn-primary hidden" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
         </div>
 
+        <details id="st-settings" class="hidden" open>
+          <summary>Server storage</summary>
+          <div id="storage-panel"><p>Loading...</p></div>
+        </details>
         <details id="jt-settings" class="hidden" open>
           <summary>Job tags</summary>
           <p>Tags fill the Priority field on every job, for everyone. The first tag is the default for new jobs.</p>
@@ -1255,7 +1260,7 @@
           </label>
           <label>
             <span>Assignee</span>
-            <input id="nt-assignee" list="desk-assignees" placeholder="Unassigned" autocomplete="off">
+            <input id="nt-assignee" placeholder="Type a name or leave unassigned" autocomplete="off" data-person-picker="desk">
           </label>
         </div>
 
@@ -1362,6 +1367,7 @@
           <div>
             <div class="settings-label" id="set-sound-label">Notification sounds</div>
             <div class="settings-hint">Play a soft chime when a new notification arrives. Saved in this browser.</div>
+            <button type="button" class="btn-secondary btn-sm" id="set-sound-test">Play test sound</button>
           </div>
           <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label" data-sound-switch><span></span></button>
         </div>
@@ -1386,6 +1392,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-tags-2"></script>
+  <script src="/app.js?v=desk-live-1"></script>
 </body>
 </html>

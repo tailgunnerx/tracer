@@ -30,6 +30,7 @@ mod drops;
 mod notifications;
 mod attachments;
 mod job_tags;
+mod storage;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
 static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
@@ -843,6 +844,7 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/tickets/:ticket_id", patch(update_ticket))
         .route("/api/tickets/:ticket_id/audit", get(export_ticket_audit))
         .route("/api/job-tags", get(job_tags::list).put(job_tags::save))
+        .route("/api/admin/storage", get(storage::report))
         .route(
             "/api/tickets/:ticket_id/attachments",
             get(attachments::list)
@@ -1609,7 +1611,7 @@ async fn update_ticket(
     }
 
     if let Some(ref st) = req.status {
-        if !matches!(st.as_str(), "Open" | "In Progress" | "Closed") {
+        if !matches!(st.as_str(), "Open" | "In Progress" | "On Hold" | "Closed") {
             return json_error(StatusCode::BAD_REQUEST, "Invalid ticket status");
         }
         if st == "Closed" {
