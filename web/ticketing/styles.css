@@ -2055,3 +2055,9 @@ body.compact-rows .data-table th, body.compact-rows .data-table td { padding-top
 #tab-clients .data-table td.nowrap { white-space:nowrap; overflow-wrap:normal; }
 #tab-clients .table-card { overflow-x:auto; }
 .df-search { width:100%; margin:0 0 10px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:13px; }
+.df-count { margin-left:4px; font-size:12px; font-weight:600; color:#475569; white-space:nowrap; }
+.df-count.empty { font-weight:400; color:#94a3b8; }
+/* Shared folders and Matters each sit in a slightly off-white box so they stand apart from the page */
+#df-tree .df-group { margin:12px 0 0; padding:2px 6px 8px; border:1px solid #dbe3f0; border-radius:12px; background:#f1f5fb; }
+#df-tree .df-group h3 { margin:12px 6px 6px; }
+#df-tree .df-group .df-node:hover { background:#e6edf8; }

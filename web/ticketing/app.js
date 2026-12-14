@@ -4576,7 +4576,7 @@ const deskFiles = (() => {
   // A matter's folder starts with its number, then its name.
   const title=r=>r.key.startsWith('m:') ? r.key.slice(2)+' · '+r.name : r.name;
   const byNumber=(a,b)=>a.key.slice(2).localeCompare(b.key.slice(2),undefined,{numeric:true});
-  let search='';
+  let search='', box=tree;
   const matches=r=>{
     const q=search.trim().toLowerCase().replace(/^#/,'');
     return !q || title(r).toLowerCase().includes(q) || (r.client||'').toLowerCase().includes(q);
@@ -4584,6 +4584,7 @@ const deskFiles = (() => {
   el('search').addEventListener('input',()=>{search=el('search').value;render();});
   const key=(r,id)=>JSON.stringify([r.key,id]);
   const children=(r,id)=>(cache.get(r.key)||[]).filter(n=>n.parent===id);
+  const countFiles=(r,id)=>children(r,id).reduce((n,c)=>n+(c.folder?countFiles(r,c.id):1),0);
   function clear() {
     closeMenu();
     generation++;
@@ -4607,16 +4608,21 @@ const deskFiles = (() => {
     closeMenu();
     tree.replaceChildren();
     for (const shared of [true,false]) {
+      // Shared folders and matters each sit in their own softly shaded box.
+      const group=document.createElement('section');
+      group.className='df-group';
+      tree.append(group);
+      box=group;
       const section=document.createElement('h3');
       section.textContent=shared?'Shared folders':'Matters';
-      tree.append(section);
+      group.append(section);
       const all=roots.filter(r=>r.key.startsWith('s:')===shared);
       // Matters are listed by number, and the search box narrows them by number, name or client.
       const list=shared?all:all.filter(matches).sort(byNumber);
       if(!list.length) {
         const hint=document.createElement('p');
         hint.textContent=shared?'No shared folders yet.':all.length?'No matter matches that search.':'No matters available.';
-        tree.append(hint);
+        group.append(hint);
       }
       for(const r of list) branch(r,{id:0,folder:true,name:title(r)},0);
     }
@@ -4758,6 +4764,17 @@ const deskFiles = (() => {
     icon.textContent=item.folder?(open?'▾':'▸'):'';
     icon.setAttribute('aria-hidden','true');
     row.append(icon,itemIcon(item.folder,open),item.name);
+    // Folders show how many files they hold, in brackets after the name.
+    if(item.folder) {
+      const total=item.id===0 && !cache.has(r.key) ? r.files : countFiles(r,item.id);
+      if(Number.isFinite(total)) {
+        const count=document.createElement('span');
+        count.className='df-count'+(total?'':' empty');
+        count.textContent=' ('+total+')';
+        count.title=total===1?'1 file':total+' files';
+        row.append(count);
+      }
+    }
     row.title=item.name;
     row.onclick=()=>select(r,item,true).catch(report);
     row.draggable=!!item.id && r.rights.reorganize;
@@ -4778,7 +4795,7 @@ const deskFiles = (() => {
         if(dragging?.r===r) move(r,dragging.item,item.id).catch(report);
       };
     }
-    tree.append(actions(row,r,item));
+    box.append(actions(row,r,item));
     if(open) for(const n of children(r,item.id)) branch(r,n,level+1);
   }
   async function load(r) {
