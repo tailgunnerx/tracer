@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-notes-7" />
+  <link rel="stylesheet" href="/styles.css?v=desk-notes-9" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -1371,6 +1371,14 @@
           </div>
           <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label" data-sound-switch><span></span></button>
         </div>
+        <div class="settings-row sound-volume">
+          <label class="settings-label" for="set-volume">Volume</label>
+          <input id="set-volume" type="range" min="0" max="100" step="1" value="50" aria-describedby="set-volume-value" />
+          <output id="set-volume-value" class="sound-volume-value">50%</output>
+        </div>
+        <div class="settings-label" style="margin-top:6px;">Choose a sound</div>
+        <div class="settings-hint">Press the arrow to listen. Click a name to pick it. Saved in this browser.</div>
+        <div id="set-sound-list" class="sound-list" role="radiogroup" aria-label="Notification sound"></div>
       </section>
     </div>
   </div>
@@ -1392,6 +1400,7 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-notes-7"></script>
+  <script src="/sounds.js?v=desk-notes-9"></script>
+  <script src="/app.js?v=desk-notes-9"></script>
 </body>
 </html>

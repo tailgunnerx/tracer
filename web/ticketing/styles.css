@@ -1936,3 +1936,21 @@ input:focus, select:focus, textarea:focus {
 #desk-inbox .note-avatar.av4 { background:#fce7f3; color:#be185d; }
 #desk-inbox .note-avatar.av5 { background:#cffafe; color:#0e7490; }
 #desk-inbox .note-avatar.avx { background:#f1f5f9; color:var(--kc); }
+
+/* Notification sound picker in Settings */
+.sound-list { margin-top:10px; }
+.sound-group + .sound-group { margin-top:12px; }
+.sound-group-name { font-size:11.5px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin:0 0 6px; }
+.sound-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.sound-item { display:flex; align-items:center; gap:8px; padding:5px 8px 5px 5px; border:1px solid var(--border); border-radius:10px; background:#fff; transition:background .12s,border-color .12s; }
+.sound-item:hover { background:#f8fafc; border-color:#c7d2fe; }
+.sound-item.picked { background:#eef2ff; border-color:var(--indigo); }
+.sound-play { flex:none; display:grid; place-items:center; width:26px; height:26px; padding:0; border:0; border-radius:50%; background:#e0e7ff; color:var(--indigo); cursor:pointer; }
+.sound-play:hover { background:var(--indigo); color:#fff; }
+.sound-pick { flex:1; min-width:0; padding:4px 0; border:0; background:none; text-align:left; font:500 13px/1.2 inherit; color:#0f172a; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sound-item.picked .sound-pick { font-weight:700; color:var(--indigo); }
+.sound-item.picked .sound-pick::after { content:" \2713"; }
+@media (max-width:480px) { .sound-grid { grid-template-columns:minmax(0,1fr); } }
+.sound-volume { gap:12px; padding:6px 0 2px; }
+.sound-volume input[type=range] { flex:1; min-width:0; accent-color:var(--indigo); }
+.sound-volume-value { flex:none; width:40px; text-align:right; font-size:13px; font-weight:600; color:#334155; }

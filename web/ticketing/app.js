@@ -2316,8 +2316,38 @@ function renderTagEditor(status = '') {
   };
 }
 
+// The list of sounds in Settings: the play button previews one, clicking a name picks it.
+function renderSoundPicker() {
+  const box = $('set-sound-list'), picked = deskAlerts.chosenId();
+  box.innerHTML = DeskSounds.groups.map((g) => `
+    <div class="sound-group">
+      <div class="sound-group-name">${escapeHtml(g.name)}</div>
+      <div class="sound-grid">${g.sounds.map((snd) => `
+        <div class="sound-item${snd.id === picked ? ' picked' : ''}" data-sound="${snd.id}">
+          <button type="button" class="sound-play" aria-label="Preview ${escapeHtml(snd.name)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+          <button type="button" class="sound-pick" role="radio" aria-checked="${snd.id === picked}">${escapeHtml(snd.name)}</button>
+        </div>`).join('')}
+      </div>
+    </div>`).join('');
+  box.querySelectorAll('.sound-item').forEach((row) => {
+    row.querySelector('.sound-play').onclick = () => deskAlerts.preview(row.dataset.sound);
+    row.querySelector('.sound-pick').onclick = () => {
+      deskAlerts.choose(row.dataset.sound);
+      deskAlerts.preview(row.dataset.sound);
+      renderSoundPicker();
+    };
+  });
+}
+
 function openSettings() {
   deskAlerts.bind($('set-sound'));
+  renderSoundPicker();
+  const vol = $('set-volume'), shown = $('set-volume-value');
+  vol.value = deskAlerts.volume();
+  shown.textContent = vol.value + '%';
+  vol.oninput = () => { shown.textContent = vol.value + '%'; deskAlerts.setVolume(vol.value); };
+  // Let go of the slider and the chosen sound plays once at the new level.
+  vol.onchange = () => deskAlerts.preview(deskAlerts.chosenId());
   $('set-sound-test').onclick = () => deskAlerts.test();
   $('settings-modal').classList.remove('hidden');
   $('settings-close').focus();
@@ -4763,21 +4793,27 @@ const deskAlerts=(()=>{
   }
   document.addEventListener('pointerdown',unlock);
   document.addEventListener('keydown',unlock);
-  // A soft two-note chime (E6 then A6), loud enough to notice over other sounds.
+  // Which sound this person picked in Settings (saved in this browser).
+  const soundKey=()=> 'desk.sound.'+state.user?.email;
+  const chosen=()=>DeskSounds.find(localStorage.getItem(soundKey()))||DeskSounds.find(DeskSounds.DEFAULT);
+  // Volume is a 0 to 100 slider in Settings, saved in this browser. 50 is how each sound was designed.
+  const volKey=()=> 'desk.volume.'+state.user?.email;
+  const volume=()=>{const v=parseFloat(localStorage.getItem(volKey()));return Number.isFinite(v)?Math.min(100,Math.max(0,v)):50;};
+  const setVolume=v=>localStorage.setItem(volKey(),String(Math.round(Math.min(100,Math.max(0,v)))));
   function chime(){
     if(muted() || audio?.state!=='running') return;
-    const start=audio.currentTime;
-    [[1318.5,0],[1760,.13]].forEach(([freq,delay])=>{
-      const tone=audio.createOscillator(), gain=audio.createGain(), t=start+delay;
-      tone.type='sine';
-      tone.frequency.value=freq;
-      gain.gain.setValueAtTime(0,t);
-      gain.gain.linearRampToValueAtTime(.16,t+.015);
-      gain.gain.exponentialRampToValueAtTime(.0001,t+.55);
-      tone.connect(gain).connect(audio.destination);
-      tone.start(t);
-      tone.stop(t+.6);
-    });
+    DeskSounds.play(chosen(),audio,volume()/50);
+  }
+  // Plays one sound from the picker, even when notification sounds are switched off.
+  function preview(id){
+    unlock();
+    const sound=DeskSounds.find(id);
+    if(!audio||!sound) return;
+    const go=()=>DeskSounds.play(sound,audio,volume()/50);
+    if(audio.state==='running') go(); else audio.resume().then(go).catch(()=>{});
+  }
+  function choose(id){
+    if(DeskSounds.find(id)) localStorage.setItem(soundKey(),id);
   }
   // Binds an on/off switch (role="switch") to this user's per-browser sound preference.
   function bind(btn){
@@ -4899,7 +4935,7 @@ const deskAlerts=(()=>{
     }
     if(polling===token) polling=null;
   }
-  return {start,bind,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
+  return {start,bind,preview,choose,volume,setVolume,chosenId:()=>chosen().id,test(){unlock();setTimeout(()=>{const was=localStorage.getItem(key());localStorage.removeItem(key());chime();if(was!==null)localStorage.setItem(key(),was);},60);}};
 })();
 
 
