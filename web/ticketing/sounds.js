@@ -39,7 +39,7 @@
     const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), amp = ctx.createGain();
     src.buffer = buffer;
     filter.type = 'bandpass';
-    filter.Q.value = 4;
+    filter.Q.value = 2;
     filter.frequency.setValueAtTime(o.from, t);
     filter.frequency.exponentialRampToValueAtTime(o.to, t + dur);
     amp.gain.setValueAtTime(0.0001, t);
@@ -100,7 +100,7 @@
     { name: 'Sci-fi', sounds: [
       { id: 'comm-beeps', name: 'Comm beeps', play: function (c) {
         [1250, 1250, 1650].forEach(function (f, i) {
-          tone(c, { f: f, at: i * 0.09, dur: 0.06, type: 'square', gain: 0.022 });
+          tone(c, { f: f, at: i * 0.09, dur: 0.06, type: 'square', gain: 0.04 });
         });
       } },
       { id: 'energy-shimmer', name: 'Energy shimmer', play: function (c) {
@@ -117,7 +117,7 @@
         });
       } },
       { id: 'portal-whoosh', name: 'Portal whoosh', play: function (c) {
-        whoosh(c, { from: 300, to: 2600, dur: 0.6, gain: 0.06 });
+        whoosh(c, { from: 300, to: 2600, dur: 0.6, gain: 0.5 });
       } },
       { id: 'minor-bell', name: 'Minor bell', play: function (c) {
         tone(c, { f: 392, dur: 1, gain: 0.045, partials: BELL });
@@ -126,11 +126,11 @@
     ] },
     { name: 'Retro', sounds: [
       { id: 'cursor-tick', name: 'Cursor tick', play: function (c) {
-        tone(c, { f: 880, dur: 0.05, type: 'square', gain: 0.025 });
+        tone(c, { f: 880, dur: 0.05, type: 'square', gain: 0.04 });
       } },
       { id: 'item-jingle', name: 'Item jingle', play: function (c) {
         [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(function (f, i) {
-          tone(c, { f: f, at: i * 0.06, dur: 0.09, type: 'square', gain: 0.026 });
+          tone(c, { f: f, at: i * 0.06, dur: 0.09, type: 'square', gain: 0.04 });
         });
       } },
       { id: 'crystal-chime', name: 'Crystal chime', play: function (c) {
