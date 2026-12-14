@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-toast-5" />
+  <link rel="stylesheet" href="/styles.css?v=desk-time-5" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -433,6 +433,13 @@
               <div class="mt-range">
                 <label>Start time<select id="time-start" required><option value="">Select start</option></select></label>
                 <label>End time<select id="time-end" required><option value="">Select end</option></select></label>
+                <div class="mt-nudge" role="group" aria-label="Adjust end time">
+                  <button type="button" class="btn-secondary btn-sm" data-nudge="-15" aria-label="Subtract 15 minutes">&minus;15m</button>
+                  <button type="button" class="btn-secondary btn-sm" data-nudge="15" aria-label="Add 15 minutes">+15m</button>
+                  <button type="button" class="btn-secondary btn-sm" data-nudge="30" aria-label="Add 30 minutes">+30m</button>
+                  <button type="button" class="btn-secondary btn-sm" data-nudge="60" aria-label="Add 1 hour">+1h</button>
+                  <output id="time-entry-total" class="mt-total" aria-live="polite"></output>
+                </div>
               </div>
               <div class="mt-split">
                 <div>Worked<output id="time-duration" for="time-start time-end"></output></div>
@@ -1488,7 +1495,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-toast-5"></script>
-  <script src="/app.js?v=desk-toast-5"></script>
+  <script src="/sounds.js?v=desk-time-5"></script>
+  <script src="/app.js?v=desk-time-5"></script>
 </body>
 </html>

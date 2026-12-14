@@ -1531,6 +1531,10 @@ input:focus, select:focus, textarea:focus {
 .mt-empty { padding:20px 0; border-top:1px solid var(--border); }
 .mt-range { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .mt-range select { min-width:0; width:100%; font-size:17px; font-variant-numeric:tabular-nums; }
+.mt-nudge { grid-column:2; display:flex; flex-wrap:wrap; gap:6px; margin-top:-4px; }
+.mt-nudge button { white-space:nowrap; }
+.mt-total { flex:1 0 100%; font-size:13px; font-weight:600; color:var(--indigo); font-variant-numeric:tabular-nums; }
+.mt-nudge button { flex:1 1 auto; min-width:0; padding:5px 8px; font-variant-numeric:tabular-nums; }
 .mt-shell dialog { width:min(510px,95vw); max-height:90vh; padding:22px; border:1px solid var(--border); border-radius:14px; color:inherit; overflow-wrap:anywhere; }
 .mt-shell dialog::backdrop { background:#13213d66; }
 #time-form { display:grid; gap:12px; }
@@ -1561,6 +1565,7 @@ input:focus, select:focus, textarea:focus {
   .mt-length { grid-area:1/2; }
   .mt-shell #time-editor { padding:14px; }
   .mt-range { grid-template-columns:1fr; }
+  .mt-nudge { grid-column:1; }
   .mt-dates [data-day="0"] { font-size:12px; padding:4px; }
   .mt-review-row { flex-direction:column; gap:4px; }
   .mt-review-row > div:last-child { text-align:left; }
