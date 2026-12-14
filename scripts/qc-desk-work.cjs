@@ -109,7 +109,7 @@ const net = require('node:net');
     const row=observer.locator('#queue-tbody tr').filter({hasText:'Review submitted documents'});
     await row.click({button:'right'});
     await observer.click('#job-menu [data-follow-job]');
-    await row.getByText('★').waitFor();
+    await row.locator('.job-actions .follow-bell').waitFor();
     await staff.fill(area+' textarea','Keep this draft');
     await staff.click(area+' summary');
     await write(owner,'The files are ready for intake.');

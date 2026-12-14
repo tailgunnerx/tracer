@@ -111,12 +111,11 @@ pub(super) async fn convert(
     AxumPath(id): AxumPath<String>,
     Json(d): Json<Draft>,
 ) -> Result<Response, Response> {
-    if d.title.trim().is_empty()
-        || !matches!(
-            d.priority.as_str(),
-            "Standard" | "Rush / Same-Day" | "Court/SEC Deadline"
-        )
-    {
+    let known_tag = {
+        let db = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        super::job_tags::exists(&db, &d.priority)
+    };
+    if d.title.trim().is_empty() || !known_tag {
         return Err(json_error(
             StatusCode::BAD_REQUEST,
             "Check the title and priority.",

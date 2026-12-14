@@ -28,6 +28,8 @@ mod billing;
 mod files;
 mod drops;
 mod notifications;
+mod attachments;
+mod job_tags;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
 static LOGIN_FAILURES: std::sync::LazyLock<shared_models::SlidingWindowLimiter> =
@@ -716,6 +718,8 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         );
         "#,
     )?;
+    conn.execute_batch(attachments::SCHEMA)?;
+    job_tags::init(&conn)?;
 
     {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -838,6 +842,17 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/tickets", get(list_tickets).post(create_ticket))
         .route("/api/tickets/:ticket_id", patch(update_ticket))
         .route("/api/tickets/:ticket_id/audit", get(export_ticket_audit))
+        .route("/api/job-tags", get(job_tags::list).put(job_tags::save))
+        .route(
+            "/api/tickets/:ticket_id/attachments",
+            get(attachments::list)
+                .post(attachments::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(attachments::LIMIT)),
+        )
+        .route(
+            "/api/tickets/:ticket_id/attachments/:id",
+            get(attachments::read).delete(attachments::remove),
+        )
         .route(
             "/api/tickets/:ticket_id/comments",
             get(list_comments).post(create_comment),
@@ -1282,7 +1297,10 @@ async fn create_ticket(
     let priority = req
         .priority
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "Standard".into());
+        .unwrap_or_else(|| job_tags::default_tag(&conn));
+    if !job_tags::exists(&conn, &priority) {
+        return json_error(StatusCode::BAD_REQUEST, "Choose one of the job tags.");
+    }
     let due_date = req.due_date.unwrap_or_default();
     let assignee = req
         .assignee_email
@@ -1628,6 +1646,12 @@ async fn update_ticket(
         }
     }
     if let Some(ref pr) = req.priority {
+        let current: String = conn
+            .query_row("SELECT priority FROM tickets WHERE ticket_id=?1", [&ticket_id], |r| r.get(0))
+            .unwrap_or_default();
+        if *pr != current && !job_tags::exists(&conn, pr) {
+            return json_error(StatusCode::BAD_REQUEST, "Choose one of the job tags.");
+        }
         let _ = conn.execute(
             "UPDATE tickets SET priority = ?1, updated_at = ?2 WHERE ticket_id = ?3",
             params![pr, now, ticket_id],
@@ -2442,8 +2466,8 @@ async fn create_template(
     let now = Utc::now().to_rfc3339();
     let desc = req.description.unwrap_or_default();
     let ticket_title = req.ticket_title.unwrap_or_default();
-    let priority = req.priority.unwrap_or_else(|| "Standard".into());
-    if !matches!(priority.as_str(), "Standard" | "Rush / Same-Day" | "Court/SEC Deadline") {
+    let priority = req.priority.filter(|p| !p.trim().is_empty()).unwrap_or_else(|| job_tags::default_tag(&conn));
+    if !job_tags::exists(&conn, &priority) {
         return json_error(StatusCode::BAD_REQUEST, "Invalid template priority");
     }
     let res = conn.execute(

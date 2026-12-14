@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-settings-1" />
+  <link rel="stylesheet" href="/styles.css?v=desk-tags-1" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -124,7 +124,7 @@
             <span class="badge badge-closed">Authorized</span>
           </div>
           <h2>Ticketing &amp; Workflow Command</h2>
-          <p class="muted">Full legal ops dashboard, job queues &amp; Kanban boards, drag-and-drop workflow templates, SOW rate cards, IT Helpdesk, and Project Manager reports.</p>
+          <p class="muted">Full legal ops dashboard, job queues, drag-and-drop workflow templates, SOW rate cards, IT Helpdesk, and Project Manager reports.</p>
           <div id="hub-desk-stats" class="hub-stats"></div>
           <div class="hub-actions">
             <button type="button" id="enter-desk-btn" class="btn-primary full-width">Open tracer Desk</button>
@@ -261,7 +261,6 @@
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="mine">My Assigned Jobs</button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="ready">Ready for me</button>
           <button type="button" class="flyout-link" data-go-tab="requests" data-qview="qa">QC or closure</button>
-          <button type="button" class="flyout-link" data-go-tab="requests" data-qview="deadline">Court / SEC Deadlines</button>
           <button type="button" class="flyout-link" data-go-tab="templates">Workflow Templates <span id="badge-templates" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="clients">Client Organizations <span id="badge-clients" class="nav-badge">0</span></button>
           <button type="button" class="flyout-link" data-go-tab="sows">Clients &amp; SOWs <span id="badge-sows" class="nav-badge">0</span></button>
@@ -318,7 +317,7 @@
               <div class="card">
                 <div class="card-head-row">
                   <h3>Job Status Distribution</h3>
-                  <button type="button" class="btn-ghost-sm" id="dash-goto-kanban">Open Board</button>
+                  <button type="button" class="btn-ghost-sm" id="dash-goto-kanban">View Jobs</button>
                 </div>
                 <div id="dash-status-donut" class="donut-wrap"></div>
               </div>
@@ -361,7 +360,7 @@
             </div>
           </section>
 
-      <!-- TAB 2: TICKET QUEUE (TABLE + KANBAN + STRUCTURED ISSUE INSPECTOR) -->
+      <!-- TAB 2: TICKET QUEUE (TABLE + STRUCTURED ISSUE INSPECTOR) -->
       <section id="tab-files" class="tab-panel hidden">
         <aside class="df-nav">
           <div class="df-bar"><h1>Files</h1><button class="btn-primary" id="df-root" hidden>+ Add new folder</button></div>
@@ -476,7 +475,7 @@
       </section>
 
       <section id="tab-requests" class="tab-panel subpage-scroll hidden">
-        <!-- Queue List / Kanban View -->
+        <!-- Queue List -->
         <div id="queue-shell">
           <div class="page-header">
             <div>
@@ -484,10 +483,6 @@
               <p class="muted">Open a request to review Intake, Ingest and QC.</p>
             </div>
             <div class="queue-actions">
-              <div class="view-switch">
-                <button type="button" id="view-table-btn" class="view-btn active">Queue Table</button>
-                <button type="button" id="view-kanban-btn" class="view-btn">Kanban Board</button>
-              </div>
               <button id="open-new-ticket" class="btn-primary">+ New Job</button>
             </div>
           </div>
@@ -499,7 +494,6 @@
             <button type="button" class="q-pill" data-qview="mine">Assigned to Me</button>
             <button type="button" class="q-pill" data-qview="ready">Ready for me</button>
             <button type="button" class="q-pill" data-qview="qa">QC or closure</button>
-            <button type="button" class="q-pill" data-qview="deadline">Court / SEC Deadlines</button>
             <button type="button" class="q-pill" data-qview="closed">Closed</button>
           </div>
 
@@ -524,7 +518,6 @@
             </select>
             <select id="filter-priority">
               <option value="">All Priorities</option>
-              <option value="Court/SEC Deadline">Court/SEC Deadline</option>
               <option value="Rush / Same-Day">Rush / Same-Day</option>
               <option value="Standard">Standard</option>
             </select>
@@ -552,8 +545,6 @@
             </table>
           </div>
 
-          <!-- Kanban Board View -->
-          <div id="queue-kanban-wrap" class="kanban-board hidden"></div>
         </div>
 
         <div id="issue-shell" class="hidden" role="region" aria-label="Job details" tabindex="0">
@@ -604,7 +595,7 @@
               <input id="tpl-title" type="text" />
             </label>
             <label><span>Default priority</span>
-              <select id="tpl-priority"><option>Standard</option><option>Rush / Same-Day</option><option>Court/SEC Deadline</option></select>
+              <select id="tpl-priority"><option>Standard</option><option>Rush / Same-Day</option></select>
             </label>
             <label style="display:block;margin:12px 0">
               <span>Job instructions</span>
@@ -1247,12 +1238,15 @@
             <select id="nt-priority">
               <option value="Standard">Standard</option>
               <option value="Rush / Same-Day">Rush / Same-Day</option>
-              <option value="Court/SEC Deadline">Court/SEC Deadline</option>
             </select>
           </label>
           <label>
             <span>Due date</span>
             <input id="nt-due" type="date" />
+          </label>
+          <label>
+            <span>Due time <small class="muted">(optional)</small></span>
+            <input id="nt-due-time" type="time" />
           </label>
           <label>
             <span>Assignee</span>
@@ -1355,7 +1349,7 @@
     <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="settings-head">
         <h2 id="settings-title">Settings</h2>
-        <button type="button" id="settings-close" class="settings-close" aria-label="Close settings">&times;</button>
+        <button type="button" id="settings-close" class="x-close" aria-label="Close settings">&times;</button>
       </div>
       <section class="settings-section">
         <h3>Notifications</h3>
@@ -1366,6 +1360,11 @@
           </div>
           <button type="button" id="set-sound" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-sound-label" data-sound-switch><span></span></button>
         </div>
+      </section>
+      <section class="settings-section">
+        <h3>Job tags</h3>
+        <p class="settings-hint">Tags fill each job's Priority field. The first tag is the default for new jobs.</p>
+        <div id="tag-editor"></div>
       </section>
     </div>
   </div>
@@ -1387,6 +1386,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=desk-settings-1"></script>
+  <script src="/app.js?v=desk-tags-1"></script>
 </body>
 </html>
