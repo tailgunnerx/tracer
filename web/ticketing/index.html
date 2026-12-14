@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-onboard-2" />
+  <link rel="stylesheet" href="/styles.css?v=desk-onboard-3" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -1044,24 +1044,51 @@
 
       <!-- TAB 8: STAFF DIRECTORY + LIVE ACCOUNT PROVISIONING (@IT) -->
       <section id="tab-directory" class="tab-panel subpage-scroll hidden">
-        <div class="page-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div class="page-header">
           <div>
-            <h1>Staff Access Directory &amp; Provisioning (<code>@IT</code>)</h1>
-            <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault). Click any staff member to inspect their access profile.</p>
+            <h1>Admin</h1>
+            <p class="muted">Manage people, job settings, files, billing and the server.</p>
           </div>
-          <button type="button" id="open-new-staff-btn" class="btn-primary hidden" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
+        </div>
+        <div id="admin-tabs" class="admin-tabs" role="tablist" aria-label="Admin sections">
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="people">People</button>
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="jobs">Job settings</button>
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="files">Files &amp; access</button>
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="billing">Time &amp; billing</button>
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="system">System</button>
         </div>
 
-        <details id="st-settings" class="hidden" open>
+        <div class="admin-pane" data-admin-pane="people">
+          <div class="admin-people-head">
+            <p class="muted">Hard JWT scope separation between Tracer Desk (operations) and Tracer Discovery (evidence vault). Click any staff member to inspect their access profile.</p>
+            <button type="button" id="open-new-staff-btn" class="btn-primary hidden" onclick="document.getElementById('new-staff-modal')?.classList.remove('hidden'); document.getElementById('st-email')?.focus();">+ Provision Staff Account</button>
+          </div>
+        <div class="card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Work Email</th>
+                <th>Role</th>
+                <th>tracer Desk</th>
+                <th>tracer Discovery</th>
+              </tr>
+            </thead>
+            <tbody id="directory-tbody"></tbody>
+          </table>
+        </div>
+        </div>
+
+        <details id="st-settings" class="admin-pane hidden" data-admin-pane="system" open>
           <summary>Server storage</summary>
           <div id="storage-panel"><p>Loading...</p></div>
         </details>
-        <details id="jt-settings" class="hidden" open>
+        <details id="jt-settings" class="admin-pane hidden" data-admin-pane="jobs" open>
           <summary>Job tags</summary>
           <p>Tags fill the Priority field on every job, for everyone. The first tag is the default for new jobs.</p>
           <div id="tag-editor"></div>
         </details>
-        <details id="df-settings" class="hidden">
+        <details id="df-settings" class="admin-pane hidden" data-admin-pane="files" open>
           <summary>Files &amp; folder access</summary>
           <p>Choose defaults or override a location for everyone or one employee. Location rules take priority over general rules. Admins always have full access.</p>
           <div class="bt-grid"><label>Location<select id="df-space"></select></label><label>Applies to<select id="df-user"></select></label></div>
@@ -1073,7 +1100,7 @@
           </div>
           <div class="bt-actions"><button class="btn-primary" id="df-save">Save access</button><button class="btn-secondary" id="df-reset">Reset to inherited</button><span role="status" id="df-feedback"></span></div>
         </details>
-        <details id="billing-settings" class="hidden">
+        <details id="billing-settings" class="admin-pane hidden" data-admin-pane="billing" open>
           <summary>Time &amp; billing settings</summary>
           <p>Save to share settings with Desk users on their next reload. Time entries are saved to Desk. Demo accounts use temporary data.</p>
           <div class="bt-actions">
@@ -1192,20 +1219,6 @@
           </div>
         </div>
 
-        <div class="card table-card">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Work Email</th>
-                <th>Role</th>
-                <th>tracer Desk</th>
-                <th>tracer Discovery</th>
-              </tr>
-            </thead>
-            <tbody id="directory-tbody"></tbody>
-          </table>
-        </div>
       </section>
         </main>
       </div>
@@ -1430,7 +1443,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-onboard-2"></script>
-  <script src="/app.js?v=desk-onboard-2"></script>
+  <script src="/sounds.js?v=desk-onboard-3"></script>
+  <script src="/app.js?v=desk-onboard-3"></script>
 </body>
 </html>

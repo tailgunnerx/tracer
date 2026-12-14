@@ -144,7 +144,7 @@ const net = require('node:net');
     await action(owner,'Delete…').click();
     await entry.waitFor({state:'detached'});
     await owner.click('[data-rail="directory"]');
-    await owner.click('#df-settings summary');
+    await owner.click('[data-admin-tab="files"]');
     await owner.selectOption('#df-space','s:1');
     await owner.selectOption('#df-user','alex@example.test');
     await owner.uncheck('#df-view-rule');

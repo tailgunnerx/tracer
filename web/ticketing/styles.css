@@ -2016,3 +2016,16 @@ input:focus, select:focus, textarea:focus {
   .onb-step small { display:none; }
   .onb-grid { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Admin page: tabs across the top, one section at a time */
+.admin-tabs { display:flex; gap:2px; margin:0 0 18px; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:thin; }
+.admin-tab { flex:none; margin-bottom:-1px; padding:10px 16px; border:0; border-bottom:2px solid transparent; border-radius:8px 8px 0 0; background:none; font:500 14px/1 inherit; color:#475569; white-space:nowrap; cursor:pointer; }
+.admin-tab:hover { background:#f8fafc; color:#0f172a; }
+.admin-tab[aria-selected="true"] { color:var(--indigo); border-bottom-color:var(--indigo); font-weight:700; }
+.admin-tab[hidden] { display:none; }
+.admin-pane-off { display:none !important; }
+/* A tab's section is always open, so its heading is plain text, not a fold-away control. */
+.admin-pane > summary { list-style:none; cursor:default; font-weight:700; font-size:16px; }
+.admin-pane > summary::-webkit-details-marker { display:none; }
+.admin-people-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin:0 0 12px; }
+.admin-people-head p { flex:1 1 360px; margin:0; }
