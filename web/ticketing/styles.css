@@ -1739,11 +1739,11 @@ input:focus, select:focus, textarea:focus {
 .job-actions { font-size:16px; color:#355693; border:0; background:none; cursor:pointer; padding:2px 5px; }
 .job-actions:hover { background:#e3ecff; border-radius:4px; }
 .job-actions .follow-bell { display:block; color:var(--indigo); }
-#earlier-activity { width:min(640px,90vw); max-height:75vh; box-sizing:border-box; padding:18px; border:1px solid #dae3f0; border-radius:12px; color:#182a48; }
-#earlier-activity::backdrop { background:#14284450; }
-#earlier-activity header { display:flex; align-items:center; justify-content:space-between; }
-#earlier-activity article { border-bottom:1px solid #dce4ed; padding-bottom:14px; overflow-wrap:anywhere; }
-#earlier-activity .comment-head { flex-wrap:wrap; }
+#earlier-activity, #job-history-pop { width:min(640px,90vw); max-height:75vh; box-sizing:border-box; padding:18px; border:1px solid #dae3f0; border-radius:12px; color:#182a48; }
+#earlier-activity::backdrop, #job-history-pop::backdrop { background:#14284450; }
+#earlier-activity header, #job-history-pop header { display:flex; align-items:center; justify-content:space-between; }
+#earlier-activity article, #job-history-pop article { border-bottom:1px solid #dce4ed; padding-bottom:14px; overflow-wrap:anywhere; }
+#earlier-activity .comment-head, #job-history-pop .comment-head { flex-wrap:wrap; }
 :is(#tab-sows,#tab-clients,#tab-billing) .data-table th { overflow-wrap:normal; }
 
 #job-menu hr { border:none; border-top:1px solid #e3eaf2; margin:4px; }
@@ -1855,3 +1855,5 @@ input:focus, select:focus, textarea:focus {
 .st-parts td:last-child { text-align:right; color:#0f172a; font-variant-numeric:tabular-nums; }
 .st-foot { display:flex; align-items:center; gap:10px; margin:10px 0 0; font-size:12px; color:#64748b; }
 .st-foot button { margin-left:auto; }
+#job-history-pop .history-job { margin:4px 0 10px; color:#475569; font-size:13.5px; }
+#job-history-pop footer { display:flex; justify-content:flex-end; margin-top:12px; }

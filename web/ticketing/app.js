@@ -4752,6 +4752,29 @@ function paintFollowing(ids){
     b.setAttribute('aria-label','Job '+formatJobId(id)+' actions'+(followedJobs.has(id)?' (following)':''));
   });
 }
+// Job history in a pop-out, opened from a job's menu without leaving the list.
+const historyPop=document.createElement('dialog');
+historyPop.id='job-history-pop';
+historyPop.setAttribute('aria-labelledby','job-history-pop-title');
+document.body.append(historyPop);
+async function showJobHistory(id){
+  const t=state.tickets.find(x=>x.ticket_id===id);
+  historyPop.innerHTML=`<header><strong id="job-history-pop-title">History · Job #${escapeHtml(formatJobId(id))}</strong>
+    <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
+    ${t?`<p class="history-job">${escapeHtml(t.title||'')}</p>`:''}
+    <div class="history-list"><p class="muted">Loading...</p></div>
+    <footer><button type="button" class="btn-secondary btn-sm" data-history-open>Open job</button></footer>`;
+  historyPop.querySelector('[data-history-open]').onclick=()=>{historyPop.close();openTicketIssue(id);};
+  if(!historyPop.open) historyPop.showModal();
+  const list=historyPop.querySelector('.history-list');
+  try{
+    const notes=await api(`/api/tickets/${encodeURIComponent(id)}/comments`);
+    const history=notes.filter(n=>!n.phase).reverse();
+    list.innerHTML=history.length?renderNotes(history):'<p class="muted">No history yet.</p>';
+    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
+  }catch(err){list.textContent=err.message||'Unable to load history.';}
+}
+
 const jobMenu=document.createElement('div');
 jobMenu.id='job-menu';
 jobMenu.hidden=true;
@@ -4764,11 +4787,7 @@ function showJobMenu(id,x,y,trigger){
     <button type="button" data-follow-job="${escapeHtml(id)}">${followLabel(id)}</button>
     <button type="button">History</button>`;
   jobMenu.querySelector('button').onclick=()=>{jobMenu.hidden=true;openTicketIssue(id);};
-  jobMenu.lastElementChild.onclick=async()=>{
-    jobMenu.hidden=true;
-    await openTicketIssue(id);
-    $('job-history')?.click();
-  };
+  jobMenu.lastElementChild.onclick=()=>{jobMenu.hidden=true;showJobHistory(id);};
   if(trigger?.closest('[data-tab-tid]')){
     const index=openTicketTabs.indexOf(id);
     const actions=[
