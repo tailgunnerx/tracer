@@ -523,7 +523,7 @@ input:focus, select:focus, textarea:focus {
 .ops-bar-track { height: 9px; background: #eef2f6; border-radius: 999px; overflow: hidden; }
 .ops-bar-fill { height: 100%; background: var(--indigo); border-radius: 999px; }
 
-/* ===== MODERN TICKETING DASHBOARD, QUEUE TABLE, KANBAN, STRUCTURED ISSUE VIEW & DRAG-DROP BUILDER ===== */
+/* ===== MODERN TICKETING DASHBOARD, QUEUE TABLE, STRUCTURED ISSUE VIEW & DRAG-DROP BUILDER ===== */
 .dash-kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
@@ -604,44 +604,6 @@ input:focus, select:focus, textarea:focus {
 .prog-bar { flex: 1; height: 7px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
 .prog-fill { height: 100%; background: var(--indigo); border-radius: 999px; }
 .prog-fill.done { background: #047857; }
-
-/* Kanban Board */
-.kanban-board {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(220px, 1fr));
-  gap: 12px;
-  overflow-x: auto;
-  padding-bottom: 12px;
-}
-.kanban-col {
-  background: #f1f5f9;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 10px;
-  min-height: 420px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.kanban-col-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  font-weight: 700;
-  color: #334155;
-  padding: 2px 4px 6px;
-  border-bottom: 1px solid #e2e8f0;
-}
-.kanban-card {
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 10px 11px;
-  cursor: pointer;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-}
-.kanban-card:hover { border-color: var(--indigo); transform: translateY(-1px); }
 
 /* Ticket heading and details */
 .issue-topbar {
@@ -1217,8 +1179,8 @@ input:focus, select:focus, textarea:focus {
 .ticket-phases { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 16px 0; }
 .phase-panel { background: white; border: 1px solid var(--border); border-radius: 10px; }
 .phase-header {
-  display: grid; align-items: center; gap: 8px 14px;
-  grid-template-columns: 142px minmax(0, 1fr) auto; padding: 12px 20px; background: white;
+  display: grid; align-items: center; gap: 8px 20px;
+  grid-template-columns: minmax(142px, max-content) minmax(0, 1fr) auto; padding: 12px 20px; background: white;
   border-radius: 10px;
 }
 .phase-header h3 { margin: 0; color: #19263c; font-size: 16px; }
@@ -1235,6 +1197,8 @@ input:focus, select:focus, textarea:focus {
 .phase-toggle:hover { color: var(--indigo); text-decoration: underline; }
 .phase-owner { color: #526176; font-size: 12.5px; }
 .phase-check { color: #087443; font-size: 15px; font-weight: 700; }
+.phase-clip { display: inline-flex; color: #50678d; }
+.phase-toggle:hover .phase-clip { color: var(--indigo); }
 .phase-status {
   width: auto; padding: 6px 10px; color: #475569; background: white; font-size: 13px;
   border-color: var(--border); font-weight: 600;
@@ -1761,6 +1725,7 @@ input:focus, select:focus, textarea:focus {
 .task-id { font-size:11px; font-weight:500; color:#5a6d88; white-space:nowrap; margin-left:5px; }
 .job-actions { font-size:16px; color:#355693; border:0; background:none; cursor:pointer; padding:2px 5px; }
 .job-actions:hover { background:#e3ecff; border-radius:4px; }
+.job-actions .follow-bell { display:block; color:var(--indigo); }
 #earlier-activity { width:min(640px,90vw); max-height:75vh; box-sizing:border-box; padding:18px; border:1px solid #dae3f0; border-radius:12px; color:#182a48; }
 #earlier-activity::backdrop { background:#14284450; }
 #earlier-activity header { display:flex; align-items:center; justify-content:space-between; }
@@ -1775,9 +1740,11 @@ input:focus, select:focus, textarea:focus {
 .settings-card { max-width:480px; }
 .settings-head { display:flex; align-items:center; justify-content:space-between; margin:0 0 12px; }
 .settings-head h2 { margin:0; font-size:18px; }
-.settings-close { width:32px; height:32px; display:grid; place-items:center; border:0; border-radius:8px; background:transparent; color:var(--muted); font-size:22px; line-height:1; cursor:pointer; }
-.settings-close:hover { background:#f1f5f9; color:var(--text); }
-.settings-close:focus-visible,.settings-switch:focus-visible { outline:2px solid var(--indigo); outline-offset:2px; }
+/* Shared X close button: lights up in Tracer blue on hover so it's clearly clickable. */
+.x-close { width:32px; height:32px; display:grid; place-items:center; flex:none; padding:0; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--muted); font-size:22px; line-height:1; cursor:pointer; transition:background .15s,color .15s,border-color .15s,transform .1s; }
+.x-close:hover { background:var(--indigo-soft); border-color:var(--indigo-border); color:var(--indigo); }
+.x-close:active { transform:scale(.92); }
+.x-close:focus-visible,.settings-switch:focus-visible { outline:2px solid var(--indigo); outline-offset:2px; }
 .settings-section { border-top:1px solid var(--border); padding-top:12px; }
 .settings-section h3 { margin:0 0 8px; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
 .settings-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 0; }
@@ -1787,3 +1754,44 @@ input:focus, select:focus, textarea:focus {
 .settings-switch span { position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px #0003; transition:transform .15s; }
 .settings-switch[aria-checked=true] { background:var(--indigo); }
 .settings-switch[aria-checked=true] span { transform:translateX(18px); }
+
+/* Stage attachments */
+.phase-files { margin: 18px 0 16px; }
+.phase-body > .phase-files:first-child { margin-top: 0; }
+.phase-files-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px; }
+.phase-files-head h4 { margin:0 !important; }
+.pf-count { display:inline-block; min-width:18px; margin-left:4px; padding:0 6px; border-radius:9px; background:#eef2f7; color:#526176; font-size:11.5px; font-weight:600; text-align:center; }
+.pf-add { position:relative; cursor:pointer; }
+.pf-add.is-busy { opacity:.7; pointer-events:none; }
+.pf-list { list-style:none; margin:0; padding:0; border:1px solid var(--border); border-radius:8px; }
+.pf-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 12px; padding:8px 12px; }
+.pf-list li + li { border-top:1px solid var(--border); }
+.pf-name { display:flex; align-items:center; gap:6px; min-width:0; padding:0; border:0; background:none; color:var(--indigo); font:inherit; font-weight:600; font-size:13.5px; text-align:left; cursor:pointer; }
+.pf-name span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pf-name:hover span { text-decoration:underline; }
+.pf-list small { grid-column:1; color:var(--muted); font-size:12px; }
+.pf-actions { grid-column:2; grid-row:1 / span 2; display:flex; gap:6px; }
+.pf-empty { margin:0; font-size:13px; }
+.pf-error:empty { display:none; }
+.pf-error { margin-top:6px; font-size:12.5px; }
+.pf-viewer { margin-top:10px; border:1px solid var(--indigo-border); border-radius:10px; overflow:hidden; background:#fff; }
+.pf-viewer-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 6px 6px 12px; background:var(--indigo-soft); }
+.pf-viewer-head strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.pf-viewer-body { padding:10px; max-height:420px; overflow:auto; font-size:13px; color:var(--muted); }
+.pf-viewer-body img { display:block; max-width:100%; max-height:400px; margin:0 auto; }
+.pf-viewer-body iframe { display:block; width:100%; height:400px; border:0; }
+.pf-viewer-body pre { margin:0; color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere; font-size:12.5px; }
+@media (max-width: 640px) {
+  .pf-list li { grid-template-columns:1fr; }
+  .pf-actions { grid-column:1; grid-row:auto; }
+}
+
+/* Due date under the job title */
+.issue-due { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin:4px 0 2px; font-size:13px; color:#475569; }
+.issue-due svg { flex:none; color:#64748b; }
+.issue-due strong { padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; background:#eef2f7; color:#334155; }
+.issue-due.is-later strong { background:var(--indigo-soft); color:var(--indigo); }
+.issue-due.is-soon strong { background:#fef3c7; color:#92400e; }
+.issue-due.is-overdue strong { background:#fee2e2; color:#b91c1c; }
+.issue-due.is-overdue svg { color:#b91c1c; }
+.issue-due.is-none { color:var(--muted); font-style:italic; }

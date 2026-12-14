@@ -13,7 +13,6 @@ const state = {
   directory: [],
   itLoadError: '',
   activeQuickView: 'all',
-  queueViewMode: 'table',
   selectedTicketId: null,
   canvasStages: [
     { id: 'intake', label: 'CPU Intake', owner: 'Intake' },
@@ -89,7 +88,61 @@ const ticketStages = [
   { key: 'execution', label: 'Ingest', owner: 'eDiscovery Specialist or Discovery Production Lead', guidance: 'ingest_checks' },
   { key: 'qa', label: 'QC', owner: 'QA Specialist', guidance: 'qc_checks' },
 ];
-const taskId=(job,phase)=>formatJobId(job)+'.'+({cpuboss:'01',execution:'02',qa:'03'})[phase];
+// Due dates are stored as "YYYY-MM-DD", or "YYYY-MM-DDTHH:MM" when a time is set (local time).
+function dueParts(v) {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(v || '');
+  return { date: m?.[1] || '', time: m?.[2] || '' };
+}
+function joinDue(date, time) { return date ? (time ? `${date}T${time}` : date) : ''; }
+function dueMoment(v) {
+  const { date, time } = dueParts(v);
+  if (!date) return null;
+  const [y, mo, d] = date.split('-').map(Number);
+  const [h, mi] = time ? time.split(':').map(Number) : [23, 59];
+  return { at: new Date(y, mo - 1, d, h, mi), timed: !!time };
+}
+function formatDue(v) {
+  const d = dueMoment(v);
+  if (!d) return v || '';
+  const day = d.at.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return d.timed ? `${day}, ${d.at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : day;
+}
+// "Today", "In about 3 hours", "In 4 days", "Overdue by 2 days" and a tone for colour.
+function dueCountdown(v, now = new Date()) {
+  const d = dueMoment(v);
+  if (!d) return null;
+  const H = 3600e3, D = 24 * H, ms = d.at - now, abs = Math.abs(ms);
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const startOf = x => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const days = Math.round((startOf(d.at) - startOf(now)) / D);
+  if (ms < 0) {
+    const text = d.timed && abs < H ? `Overdue by ${plural(Math.max(1, Math.round(abs / 60000)), 'minute')}`
+      : d.timed && abs < 48 * H ? `Overdue by about ${plural(Math.round(abs / H), 'hour')}`
+      : `Overdue by ${plural(Math.max(1, -days), 'day')}`;
+    return { text, tone: 'overdue' };
+  }
+  if (!d.timed) return { text: days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${plural(days, 'day')}`, tone: days <= 1 ? 'soon' : 'later' };
+  const text = ms < H ? `In about ${plural(Math.max(1, Math.round(ms / 60000)), 'minute')}`
+    : ms < 48 * H ? `In about ${plural(Math.round(ms / H), 'hour')}`
+    : `In ${plural(days, 'day')}`;
+  return { text, tone: ms < D ? 'soon' : 'later' };
+}
+const DUE_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+function dueLine(v) {
+  const c = dueCountdown(v);
+  if (!c) return `<div class="issue-due is-none">${DUE_ICON}<span>No due date</span></div>`;
+  return `<div class="issue-due is-${c.tone}" data-due="${escapeHtml(v)}">${DUE_ICON}<span>Due ${escapeHtml(formatDue(v))}</span><strong>${escapeHtml(c.text)}</strong></div>`;
+}
+// Keep countdowns current while a job stays open.
+setInterval(() => document.querySelectorAll('.issue-due[data-due]').forEach(el => {
+  const c = dueCountdown(el.dataset.due);
+  if (!c) return;
+  el.className = `issue-due is-${c.tone}`;
+  el.querySelector('strong').textContent = c.text;
+}), 60000);
+
+// Task IDs are the job number followed by the stage number, with no separator: job 1001's Intake is 100101.
+const taskId=(job,phase)=>formatJobId(job)+({cpuboss:'01',execution:'02',qa:'03'})[phase];
 const ticketGroups = [
   ...ticketStages,
   { key: 'closure', label: 'Awaiting closure' },
@@ -431,7 +484,6 @@ function getFilteredTickets() {
     if (state.activeQuickView === 'unassigned' && (t.assignee_email || t.status==='Closed')) return false;
     if (state.activeQuickView === 'mine' && t.assignee_email !== state.user?.email) return false;
     if (state.activeQuickView === 'qa' && !pendingQcOrClosure(t)) return false;
-    if (state.activeQuickView === 'deadline' && t.priority !== 'Court/SEC Deadline') return false;
     if (st && t.status !== st) return false;
     if (cat && t.category !== cat) return false;
     if (pri && t.priority !== pri) return false;
@@ -472,7 +524,7 @@ function renderQueue() {
               <span style="font-size:11.5px;font-weight:600;">${st.done}/${st.total}</span>
             </div>
           </td>
-          <td>${t.due_date || '—'}</td>
+          <td>${t.due_date ? escapeHtml(formatDue(t.due_date)) : '—'}</td>
           <td><span class="badge ${statusClass(t.status)}">${displayStatus(t.status)}</span></td>
         </tr>`;
       })
@@ -484,37 +536,6 @@ function renderQueue() {
       });
     });
   }
-
-  // Kanban View
-  const kb = $('queue-kanban-wrap');
-  kb.innerHTML = ticketGroups
-    .map((c) => {
-      const items = filtered.filter((t) => ticketStageInfo(t).stageKey === c.key);
-      return `<div class="kanban-col">
-        <div class="kanban-col-head"><span>${c.label}</span><span class="nav-badge">${items.length}</span></div>
-        ${items
-          .map(
-            (t) => `<div class="kanban-card" data-open-tkt="${t.ticket_id}">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                <strong style="font-size:12px;color:var(--indigo);">${formatJobId(t.ticket_id)}${jobMenuButton(t.ticket_id)}</strong>
-                ${priorityBadge(t.priority)}
-              </div>
-              <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${escapeHtml(t.title)}</div>
-              <div class="muted" style="font-size:11.5px;">#${escapeHtml(t.matter_code)} · ${escapeHtml(t.category)}</div>
-              <div class="queue-phase">${escapeHtml(ticketStageInfo(t).stageLabel)}</div>
-              <div class="muted" style="font-size:11.5px;margin-top:4px;">${assignment(t)}</div>
-            </div>`
-          )
-          .join('')}
-      </div>`;
-    })
-    .join('');
-  kb.querySelectorAll('.kanban-card[data-open-tkt]').forEach((card) => {
-    card.addEventListener('click', () => {
-      if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
-      openTicketIssue(card.dataset.openTkt);
-    });
-  });
 }
 
 $('back-to-queue-btn').addEventListener('click', () => switchTab('requests'));
@@ -719,9 +740,133 @@ function phaseNotes(stage, comments, view) {
   </details>`;
 }
 
+const CLIP_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>';
+const ATTACH_LIMIT = 25 * 1024 * 1024;
+const isDeskAdmin = () => (state.user?.scopes || []).includes('admin:all');
+
+// Files attached to one workflow stage: list, Add file, and a small inline viewer.
+function phaseFiles(stage, files, writable) {
+  const items = files.filter(f => f.phase === stage.key);
+  const me = (state.user?.email || '').toLowerCase();
+  const rows = items.map(f => {
+    const removable = writable && (f.author_email.toLowerCase() === me || isDeskAdmin());
+    return `<li>
+      <button type="button" class="pf-name" data-file-view="${f.id}" title="Preview ${escapeHtml(f.name)}">${CLIP_ICON}<span>${escapeHtml(f.name)}</span></button>
+      <small>${formatBytes(f.bytes)} · ${escapeHtml(f.author_name)} · ${escapeHtml(formatUtc(f.created_at))}</small>
+      <span class="pf-actions">
+        <button type="button" class="btn-secondary btn-sm" data-file-download="${f.id}">Download</button>
+        ${removable ? `<button type="button" class="btn-secondary btn-sm" data-file-remove="${f.id}">Remove</button>` : ''}
+      </span>
+    </li>`;
+  }).join('');
+  return `<div class="phase-files" data-phase="${stage.key}">
+    <div class="phase-files-head">
+      <h4>Attachments <span class="pf-count">${items.length}</span></h4>
+      ${writable ? `<label class="btn-secondary btn-sm pf-add">+ Add file<input type="file" multiple hidden data-attach="${stage.key}" /></label>` : ''}
+    </div>
+    ${items.length ? `<ul class="pf-list">${rows}</ul>` : '<p class="muted pf-empty">No files attached.</p>'}
+    <div class="pf-error text-danger" role="alert"></div>
+    <div class="pf-viewer" hidden>
+      <div class="pf-viewer-head"><strong></strong><button type="button" class="x-close" aria-label="Close preview">&times;</button></div>
+      <div class="pf-viewer-body"></div>
+    </div>
+  </div>`;
+}
+
 function phaseGuidance(lines) {
   if (!Array.isArray(lines) || !lines.length) return '';
   return `<ul class="phase-guidance">${lines.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`;
+}
+
+// Upload, preview, download and removal for stage attachments.
+function wireStageFiles(panel, t, attachments) {
+  const base = `/api/tickets/${encodeURIComponent(t.ticket_id)}/attachments`;
+  const byId = id => attachments.find(f => String(f.id) === String(id));
+  async function fileBytes(file) {
+    const res = await fetch(`${base}/${file.id}`, { headers: { Authorization: 'Bearer ' + state.token }, cache: 'no-store' });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'File unavailable.');
+    return res.arrayBuffer();
+  }
+  const imageTypes = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+  const textTypes = /^(txt|csv|json|md|log|xml|tsv|dat|opt|lst)$/;
+  panel.querySelectorAll('.phase-files').forEach(section => {
+    const error = section.querySelector('.pf-error');
+    const viewer = section.querySelector('.pf-viewer');
+    const viewerBody = viewer.querySelector('.pf-viewer-body');
+    let url = null;
+    const closeViewer = () => { viewer.hidden = true; viewerBody.replaceChildren(); if (url) URL.revokeObjectURL(url); url = null; };
+    viewer.querySelector('.x-close').onclick = closeViewer;
+    section.querySelector('[data-attach]')?.addEventListener('change', async ({ target }) => {
+      const files = [...target.files];
+      target.value = '';
+      error.textContent = '';
+      const label = target.closest('.pf-add');
+      for (const file of files) {
+        if (file.size > ATTACH_LIMIT) { error.textContent = `${file.name} is over the 25 MB limit.`; continue; }
+        if (!file.size) { error.textContent = `${file.name} is empty.`; continue; }
+        label.classList.add('is-busy');
+        label.firstChild.textContent = 'Uploading…';
+        try {
+          const res = await fetch(`${base}?phase=${encodeURIComponent(section.dataset.phase)}&name=${encodeURIComponent(file.name)}`, {
+            method: 'POST', headers: { Authorization: 'Bearer ' + state.token, 'Content-Type': 'application/octet-stream' }, body: file,
+          });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Could not attach ${file.name}.`);
+        } catch (err) { error.textContent = err.message; break; }
+      }
+      const message = error.textContent;
+      await renderTicketDetail();
+      if (message) { const again = $('ticket-detail').querySelector(`.phase-files[data-phase="${section.dataset.phase}"] .pf-error`); if (again) again.textContent = message; }
+    });
+    section.querySelectorAll('[data-file-view]').forEach(button => button.onclick = async () => {
+      const file = byId(button.dataset.fileView);
+      error.textContent = '';
+      closeViewer();
+      viewer.hidden = false;
+      viewer.querySelector('strong').textContent = file.name;
+      viewerBody.textContent = 'Opening…';
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (!imageTypes[ext] && ext !== 'pdf' && !textTypes.test(ext)) {
+        viewerBody.textContent = 'Preview isn\'t available for this file type. Use Download to open it.';
+        return;
+      }
+      try {
+        const data = await fileBytes(file);
+        if (viewer.hidden || viewer.querySelector('strong').textContent !== file.name) return;
+        viewerBody.replaceChildren();
+        if (textTypes.test(ext)) {
+          const pre = document.createElement('pre');
+          const text = new TextDecoder().decode(data.slice(0, 512 * 1024));
+          pre.textContent = data.byteLength > 512 * 1024 ? text + '\n\n… Preview shows the first 512 KB. Download for the full file.' : text;
+          viewerBody.append(pre);
+        } else {
+          url = URL.createObjectURL(new Blob([data], { type: ext === 'pdf' ? 'application/pdf' : imageTypes[ext] }));
+          const media = document.createElement(ext === 'pdf' ? 'iframe' : 'img');
+          media.src = url;
+          media.title = media.alt = file.name;
+          viewerBody.append(media);
+        }
+      } catch (err) { viewerBody.textContent = err.message; }
+    });
+    section.querySelectorAll('[data-file-download]').forEach(button => button.onclick = async () => {
+      const file = byId(button.dataset.fileDownload);
+      try {
+        const data = await fileBytes(file);
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+        link.download = file.name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      } catch (err) { error.textContent = err.message; }
+    });
+    section.querySelectorAll('[data-file-remove]').forEach(button => button.onclick = async () => {
+      const file = byId(button.dataset.fileRemove);
+      if (!confirm(`Remove ${file.name} from this stage?`)) return;
+      try {
+        await api(`${base}/${file.id}`, { method: 'DELETE' });
+        await renderTicketDetail();
+      } catch (err) { error.textContent = err.message; }
+    });
+  });
 }
 
 let ticketRenderId = 0;
@@ -742,6 +887,9 @@ async function renderTicketDetail() {
   } catch (err) {
     notesError = err.message;
   }
+  if (renderId !== ticketRenderId || state.selectedTicketId !== t.ticket_id) return;
+  const attachments = await api(`/api/tickets/${encodeURIComponent(t.ticket_id)}/attachments`).then(list => Array.isArray(list) ? list : [], () => []);
+  const canAttach = state.user?.scopes?.some(scope => scope === 'tickets:write' || scope === 'admin:all');
   if (renderId !== ticketRenderId || state.selectedTicketId !== t.ticket_id) return;
   const earlier = comments.filter(note => !note.phase);
 
@@ -778,7 +926,7 @@ async function renderTicketDetail() {
         <dt>Submitted</dt><dd>${escapeHtml(formatUtc(t.phase_intake_at || t.created_at))}</dd>
       </dl>
       <dl>
-        <dt>Due date</dt><dd>${escapeHtml(t.due_date || '—')}</dd>
+        <dt>Due date</dt><dd>${escapeHtml(t.due_date ? formatDue(t.due_date) : '—')}</dd>
         <dt>Priority</dt><dd>${escapeHtml(t.priority || '—')}</dd>
         ${t.billing_code ? `<dt>Billing reference</dt><dd>${escapeHtml(t.billing_code)}</dd>` : ''}
       </dl>
@@ -821,6 +969,7 @@ async function renderTicketDetail() {
   panel.innerHTML = `
     <div class="issue-topbar">
       <h2 class="issue-heading">${escapeHtml(t.title)}</h2>
+      ${dueLine(t.due_date)}
       <div class="issue-context">
         <strong>Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
         <span>${escapeHtml(resolvedClientName)}</span>
@@ -861,7 +1010,7 @@ async function renderTicketDetail() {
             <select id="priority-select">
               <option ${t.priority === 'Standard' ? 'selected' : ''}>Standard</option>
               <option ${t.priority === 'Rush / Same-Day' ? 'selected' : ''}>Rush / Same-Day</option>
-              <option ${t.priority === 'Court/SEC Deadline' ? 'selected' : ''}>Court/SEC Deadline</option>
+              ${t.priority === 'Court/SEC Deadline' ? '<option selected>Court/SEC Deadline</option>' : ''}
             </select>
           </label>
         </div>
@@ -872,7 +1021,10 @@ async function renderTicketDetail() {
         </div>
         <div class="inspector-row">
           <label><span>Due date</span>
-            <input id="due-select" type="date" value="${t.due_date || ''}" />
+            <input id="due-select" type="date" value="${dueParts(t.due_date).date}" />
+          </label>
+          <label><span>Due time <small class="muted">(optional)</small></span>
+            <input id="due-time" type="time" value="${dueParts(t.due_date).time}" />
           </label>
         </div>
         <div style="margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0;">
@@ -908,6 +1060,8 @@ async function renderTicketDetail() {
                 </svg>
                 <span>${stage.label} <small class="task-id">Task ID ${escapeHtml(taskId(t.ticket_id,stage.key))}</small></span>
                 ${doneBy ? '<span aria-hidden="true" class="phase-check">✓</span>' : ''}
+                ${(() => { const n = attachments.filter(f => f.phase === stage.key).length;
+                  return n ? `<span class="phase-clip" title="${n} attachment${n === 1 ? '' : 's'}" aria-label="${n} attachment${n === 1 ? '' : 's'}">${CLIP_ICON}</span>` : ''; })()}
               </button>
             </h3>
             <span class="phase-owner">${doneBy ? 'Completed by ' + escapeHtml(doneBy) : stage.owner}</span>
@@ -919,6 +1073,7 @@ async function renderTicketDetail() {
             ${stage.key === 'cpuboss' ? intakeDetails : ''}
             ${stage.key === 'execution' ? loadSpecs : ''}
             ${stage.guidance ? phaseGuidance(t[stage.guidance]) : ''}
+            ${phaseFiles(stage, attachments, canAttach)}
             ${phaseNotes(stage, comments, view)}
           </div>
         </section>`;
@@ -939,7 +1094,7 @@ async function renderTicketDetail() {
     </section>` : ''}
     <dialog id="earlier-activity" aria-labelledby="history-title">
       <header><strong id="history-title">History · Job #${escapeHtml(formatJobId(t.ticket_id))}</strong>
-      <form method="dialog"><button class="btn-secondary btn-sm">Close</button></form></header>
+      <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
       <div class="history-list">${renderNotes(earlier.reverse())}</div>
       <p class="muted">Created by ${escapeHtml(t.requester_email)} · ${escapeHtml(formatUtc(t.created_at))}</p>
     </dialog>
@@ -993,10 +1148,14 @@ async function renderTicketDetail() {
     await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ priority: e.target.value }) });
     await refreshData();
   });
-  $('due-select').addEventListener('change', async (e) => {
-    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ due_date: e.target.value }) });
+  const saveDue = async () => {
+    const due_date = joinDue($('due-select').value, $('due-time').value);
+    if (due_date === (t.due_date || '')) return;
+    await api(`/api/tickets/${t.ticket_id}`, { method: 'PATCH', body: JSON.stringify({ due_date }) });
     await refreshData();
-  });
+  };
+  $('due-select').addEventListener('change', saveDue);
+  $('due-time').addEventListener('change', saveDue);
   $('assignee-select').onchange = async ({target}) => {
     const email = resolveAssignee(target);
     if (email === null || email === t.assignee_email) return;
@@ -1047,6 +1206,7 @@ async function renderTicketDetail() {
     });
   });
   $('approve-ticket-btn')?.addEventListener('click', event => saveStageUpdate(event.target, { approve: true }));
+  wireStageFiles(panel, t, attachments);
   panel.querySelectorAll('.phase-notes').forEach(section=>{
     section.ontoggle=()=>{ if(section.isConnected) view.drafts.get(section.dataset.phase).collapsed=!section.open; };
   });
@@ -2132,26 +2292,9 @@ $('dash-new-ticket')?.addEventListener('click', openNewTicket);
 $('dash-open-builder')?.addEventListener('click', () => switchTab('templates'));
 $('dash-goto-queue')?.addEventListener('click', () => switchTab('requests'));
 $('dash-goto-reports')?.addEventListener('click', () => switchTab('reports'));
-$('dash-goto-kanban')?.addEventListener('click', () => {
-  switchTab('requests');
-  $('view-kanban-btn').click();
-});
+$('dash-goto-kanban')?.addEventListener('click', () => switchTab('requests'));
 
-// Queue Table vs Kanban & Quick Pills
-$('view-table-btn')?.addEventListener('click', () => {
-  state.queueViewMode = 'table';
-  $('view-table-btn').classList.add('active');
-  $('view-kanban-btn').classList.remove('active');
-  $('queue-table-wrap').classList.remove('hidden');
-  $('queue-kanban-wrap').classList.add('hidden');
-});
-$('view-kanban-btn')?.addEventListener('click', () => {
-  state.queueViewMode = 'kanban';
-  $('view-kanban-btn').classList.add('active');
-  $('view-table-btn').classList.remove('active');
-  $('queue-table-wrap').classList.add('hidden');
-  $('queue-kanban-wrap').classList.remove('hidden');
-});
+// Queue quick pills
 $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
   btn.addEventListener('click', async () => {
     $('queue-quick-pills').querySelectorAll('.q-pill').forEach((b) => b.classList.remove('active'));
@@ -2933,7 +3076,7 @@ $('new-ticket-form').addEventListener('submit', async (e) => {
       matter_code: $('nt-matter').value,
       category: $('nt-category').value,
       priority: $('nt-priority').value,
-      due_date: $('nt-due').value,
+      due_date: joinDue($('nt-due').value, $('nt-due-time').value),
       assignee_email: $('nt-assignee').value,
       title: $('nt-title').value.trim(),
       description: $('nt-desc').value.trim(),
@@ -4448,13 +4591,20 @@ const deskAlerts=(()=>{
 
 let followedJobs=new Set();
 function followLabel(id){return followedJobs.has(id)?'Stop following':'Get notifications';}
+// Followed jobs show the Desk bell in the job menu button; others show the usual three dots.
+const FOLLOW_BELL='<svg class="follow-bell" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4V2.5h3V4"/><path d="M9 4.5h6l2.5 2.8v6.2l2.5 2.7v1.3H4v-1.3l2.5-2.7V7.3L9 4.5Z"/><path d="M9.5 17.5l1 2.5h3l1-2.5"/></svg>';
+const jobMarker=id=>followedJobs.has(id)?FOLLOW_BELL:'⋯';
 function jobMenuButton(id){
-  return `<button type="button" class="job-actions" aria-label="Job ${escapeHtml(formatJobId(id))} actions" aria-haspopup="true" data-job-actions="${escapeHtml(id)}">${followedJobs.has(id)?'★':'⋯'}</button>`;
+  return `<button type="button" class="job-actions" aria-label="Job ${escapeHtml(formatJobId(id))} actions${followedJobs.has(id)?' (following)':''}" aria-haspopup="true" data-job-actions="${escapeHtml(id)}">${jobMarker(id)}</button>`;
 }
 function paintFollowing(ids){
   followedJobs=new Set(ids);
   document.querySelectorAll('[data-follow-job]').forEach(b=>b.textContent=followLabel(b.dataset.followJob));
-  document.querySelectorAll('[data-job-actions]').forEach(b=>b.textContent=followedJobs.has(b.dataset.jobActions)?'★':'⋯');
+  document.querySelectorAll('[data-job-actions]').forEach(b=>{
+    const id=b.dataset.jobActions;
+    b.innerHTML=jobMarker(id);
+    b.setAttribute('aria-label','Job '+formatJobId(id)+' actions'+(followedJobs.has(id)?' (following)':''));
+  });
 }
 const jobMenu=document.createElement('div');
 jobMenu.id='job-menu';

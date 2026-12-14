@@ -345,8 +345,7 @@ const { chromium } = require('playwright-core');
       await click('#back-to-queue-btn');
       assert.ok(await page.locator('#issue-shell').isHidden());
       assert.equal(await page.inputValue('#filter-matter'), '101');
-      await click('#view-kanban-btn');
-      await click('.kanban-card[data-open-tkt="Q1"]');
+      await click('#queue-tbody tr[data-open-tkt="Q1"]');
       assert.ok(await queue.isHidden());
       // Model a stage handoff and a failed write without changing the ticket-wide status.
       await page.evaluate(async () => {
@@ -443,14 +442,14 @@ const { chromium } = require('playwright-core');
       assert.equal(await page.locator('#signoff-whole-ticket-btn').count(), 0);
       await page.evaluate(() => window.restoreDesk());
       await click('#back-to-queue-btn');
-      assert.ok(await page.locator('.kanban-card[data-open-tkt="Q1"]').isVisible());
+      assert.ok(await page.locator('#queue-tbody tr[data-open-tkt="Q1"]').isVisible());
       await page.evaluate(() => {
         api = async url => url === '/api/tickets'
           ? state.tickets.map(t => ({...t, can_update_phase:t.ticket_id === 'Q3'})) : [];
       });
       await click('.q-pill[data-qview="ready"]');
-      await page.locator('.kanban-card[data-open-tkt="Q3"]').waitFor();
-      assert.equal(await page.locator('.kanban-card').count(), 1);
+      await page.locator('#queue-tbody tr[data-open-tkt="Q3"]').waitFor();
+      assert.equal(await page.locator('#queue-tbody tr[data-open-tkt]').count(), 1);
       await page.selectOption('#desk-workspace', 'it');
       assert.ok(await strip.isHidden());
       // Import is a draft. Only an explicit admin save publishes it.
