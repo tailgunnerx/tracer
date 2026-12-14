@@ -4671,13 +4671,26 @@ const timePreview = (() => {
     $('time-other').textContent = duration(sum(entries)-billed(entries));
     $('time-count').textContent = entries.length + (entries.length===1?' entry':' entries');
     options();
-    $('time-list').innerHTML = sorted(entries).map(e =>
-      '<button class="mt-entry" data-time-edit="'+entries.indexOf(e)+'" '+(day.submitted?'disabled':'')+'>'+
-      '<span class="mt-when">'+range(e)+'</span>'+
+    $('time-list').innerHTML = dayStrip(entries)+(sorted(entries).map(e => {
+      const full = e.billable === e.minutes, none = e.billable === 0;
+      const tone = none ? 'none' : full ? 'full' : 'part';
+      return '<button class="mt-entry is-'+tone+'" data-time-edit="'+entries.indexOf(e)+'" '+(day.submitted?'disabled':'')+'>'+
+      '<span class="mt-time"><span class="mt-when">'+range(e)+'</span><small>'+duration(e.minutes)+' · '+(e.minutes/60).toFixed(2).replace(/\.?0+$/,'')+' hr</small></span>'+
       '<span class="mt-work"><strong>'+h(label(e.ticket))+'</strong><small>'+h(context(e.ticket))+'</small>'+
-      (e.description ? '<small>'+h(e.description)+'</small>' : '')+serviceLine(e)+detailsLine(e)+'</span>'+
-      '<span class="mt-length">'+duration(e.minutes)+' worked<small>'+duration(e.billable)+' billable</small></span></button>'
-    ).join('') || '<p class="mt-empty">No entries for this day. Select a ticket to add your first time range.</p>';
+      (e.description ? '<span class="mt-desc">'+h(e.description)+'</span>' : '')+serviceLine(e)+detailsLine(e)+'</span>'+
+      '<span class="mt-length"><span class="mt-pill">'+(none ? 'Non-billable' : full ? 'Billable' : 'Part billable')+'</span><b>'+duration(e.billable)+'</b><small>billable</small></span></button>';
+    }).join('') || '<p class="mt-empty"><b>No entries yet</b>Select a ticket on the left to add your first time range.</p>');
+  }
+  // A thin strip of the working day with each entry laid out where it happened.
+  function dayStrip(entries) {
+    if (!entries.length) return '';
+    const from = Math.min(480, Math.floor(Math.min(...entries.map(e=>e.start))/60)*60);
+    const to = Math.max(1080, Math.ceil(Math.max(...entries.map(e=>e.end))/60)*60);
+    const span = to - from, pct = m => ((m-from)/span*100).toFixed(2);
+    const hours = []; for (let m=from; m<=to; m+=Math.max(60,Math.ceil(span/60/6)*60)) hours.push(m);
+    return '<div class="mt-strip" aria-hidden="true"><div class="mt-track">'+
+      sorted(entries).map(e=>'<i class="'+(e.billable===0?'none':e.billable===e.minutes?'full':'part')+'" style="left:'+pct(e.start)+'%;width:'+Math.max(.8,(e.end-e.start)/span*100).toFixed(2)+'%"></i>').join('')+
+      '</div><div class="mt-hours">'+hours.map(m=>'<span style="left:'+pct(m)+'%">'+clock(m).replace(':00','').replace(' ','').toLowerCase()+'</span>').join('')+'</div></div>';
   }
   function edit(ticket,index=-1) {
     if (day.submitted || !ticket) return;
