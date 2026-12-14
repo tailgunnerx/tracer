@@ -67,17 +67,18 @@ function formatBytes(bytes) {
 const adminTabs = (() => {
   const bar = document.getElementById('admin-tabs');
   const tabs = bar ? [...bar.querySelectorAll('[data-admin-tab]')] : [];
-  const pane = (tab) => document.querySelector('[data-admin-pane="' + tab.dataset.adminTab + '"]');
+  // A tab can own several sections (Job settings has Priority and Tags), so work with all of them.
+  const panes = (tab) => [...document.querySelectorAll('[data-admin-pane="' + tab.dataset.adminTab + '"]')];
   function refresh() {
     if (!tabs.length) return;
-    tabs.forEach((t) => { const p = pane(t); t.hidden = !p || p.classList.contains('hidden'); });
+    tabs.forEach((t) => { const p = panes(t); t.hidden = !p.length || p.every((x) => x.classList.contains('hidden')); });
     const want = sessionStorage.getItem('desk.adminTab') || 'people';
     const active = tabs.find((t) => t.dataset.adminTab === want && !t.hidden) || tabs.find((t) => !t.hidden);
     tabs.forEach((t) => {
-      const on = t === active, p = pane(t);
+      const on = t === active;
       t.setAttribute('aria-selected', String(on));
       t.tabIndex = on ? 0 : -1;
-      if (p) p.classList.toggle('admin-pane-off', !on);
+      panes(t).forEach((p) => p.classList.toggle('admin-pane-off', !on));
     });
   }
   tabs.forEach((t) => {
@@ -90,7 +91,7 @@ const adminTabs = (() => {
   });
   // The page code shows and hides sections by permission, so follow those changes.
   const watcher = new MutationObserver(refresh);
-  tabs.forEach((t) => { const p = pane(t); if (p) watcher.observe(p, { attributes: true, attributeFilter: ['class'] }); });
+  tabs.forEach((t) => panes(t).forEach((p) => watcher.observe(p, { attributes: true, attributeFilter: ['class'] })));
   // These sections are always open, so their headings must not fold them away.
   document.querySelectorAll('.admin-pane > summary').forEach((s) => { s.tabIndex = -1; s.addEventListener('click', (e) => e.preventDefault()); });
   refresh();
@@ -335,6 +336,8 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
     if (isDeskAdmin()) renderStorage();
     $('jt-settings').classList.toggle('hidden', !isDeskAdmin());
     $('jl-settings').classList.toggle('hidden', !isDeskAdmin());
+    $('rl-settings').classList.toggle('hidden', !isDeskAdmin());
+    if (isDeskAdmin()) loadRoles();
     if (isDeskAdmin()) { labelDraft = jobLabels().map(l => ({ ...l, from: l.name })); renderLabelEditor(); }
     if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
@@ -3368,6 +3371,338 @@ function renderLabelEditor(status = '') {
     }
   };
 }
+
+// Roles and the org chart (Admin, Roles). Roles are job titles with a place in the company, not permissions.
+let roleDraft = [], roleView = 'list';
+function roleKey(name) { return String(name || '').trim().toLowerCase(); }
+function roleBelow(list, name) {
+  const out = new Set();
+  const walk = (n) => list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(n)).forEach(c => { if (!out.has(c.name)) { out.add(c.name); walk(c.name); } });
+  walk(name);
+  return out;
+}
+function fillRoleChoices(roles) {
+  const list = $('staff-roles');
+  if (list && roles.length) list.innerHTML = roles.map(r => `<option value="${escapeHtml(r.name)}"></option>`).join('');
+}
+async function loadRoles() {
+  try {
+    const data = await api('/api/roles');
+    state.roles = data.roles;
+    roleDraft = data.roles.map(r => ({ ...r, saved: true }));
+    fillRoleChoices(data.roles);
+  } catch (err) { state.roles = []; roleDraft = []; }
+  renderRoles();
+}
+// ---- The org chart: draw it, drag roles onto their manager, click a role for details, and fit it to the screen.
+let orgZoom = 'fit', orgScale = 1, orgPicked = '', orgDrag = '', orgNote = '';
+const orgCollapsed = new Set();
+const orgByKey = (key) => roleDraft.find(r => roleKey(r.name) === key);
+function roleDirty() {
+  const flat = (list) => JSON.stringify(list.filter(r => r.name.trim()).map(r => [r.name, r.reports_to || '', r.description || '']));
+  return flat(state.roles || []) !== flat(roleDraft);
+}
+function orgKids(list, name) { return list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(name)); }
+function orgCard(r, below = [], folded = false, count = 0) {
+  const shown = r.people.slice(0, 3), key = roleKey(r.name), n = r.people.length;
+  return `<div class="org-node${n ? '' : ' is-vacant'}${orgPicked === key ? ' is-picked' : ''}${r.saved ? '' : ' is-new'}" draggable="true" tabindex="0" role="button" data-role="${escapeHtml(r.name)}"
+      aria-label="${escapeHtml(r.name)}, ${n} ${n === 1 ? 'person' : 'people'}. Press Enter for details.">
+    <strong>${escapeHtml(r.name)}</strong>${r.description ? `<small>${escapeHtml(r.description)}</small>` : ''}
+    <div class="org-people">${shown.map(p => `<span class="org-person" title="${escapeHtml(p.email)}"><i>${escapeHtml(initialsOfName(p.name))}</i>${escapeHtml(plainName(p.name))}</span>`).join('') || '<span class="org-vacant">No one yet</span>'}${n > 3 ? `<span class="org-more">+${n - 3} more</span>` : ''}</div>
+    ${below.length ? `<button type="button" class="org-fold" data-fold="${escapeHtml(r.name)}" aria-expanded="${!folded}" title="${folded ? 'Show' : 'Hide'} ${count} role${count === 1 ? '' : 's'} under ${escapeHtml(r.name)}" aria-label="${folded ? 'Show' : 'Hide'} ${count} role${count === 1 ? '' : 's'} under ${escapeHtml(r.name)}">${folded ? '+' + count : '&minus;'}</button>` : ''}
+  </div>`;
+}
+// A role that is not on the chart yet, as a small chip that can be dragged onto its manager.
+function orgChip(r) {
+  const n = r.people.length;
+  return `<div class="org-node org-chip${orgPicked === roleKey(r.name) ? ' is-picked' : ''}${r.saved ? '' : ' is-new'}" draggable="true" tabindex="0" role="button" data-role="${escapeHtml(r.name)}"
+    aria-label="${escapeHtml(r.name)}, ${n} ${n === 1 ? 'person' : 'people'}, not placed yet. Press Enter for details."><strong>${escapeHtml(r.name)}</strong><span>${n ? n + (n === 1 ? ' person' : ' people') : 'No one yet'}</span></div>`;
+}
+function orgPanel(list) {
+  const r = list.find(o => roleKey(o.name) === orgPicked);
+  if (!r) return '';
+  const n = r.people.length;
+  const why = r.system ? 'Built in: Desk uses this title to decide who can do what.' : n ? `${n} ${n === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove this role';
+  return `<aside class="org-panel" aria-label="${escapeHtml(r.name)} details">
+    <div class="org-panel-head"><strong>${escapeHtml(r.name)}</strong>${r.system ? '<span class="role-lock" title="Built in: Desk uses this title to decide who can do what.">Built in</span>' : ''}<button type="button" class="x-close" data-org-close aria-label="Close details">&times;</button></div>
+    <label class="org-field"><span>Reports to</span><select data-org-parent>${roleParentOptions(r)}</select></label>
+    <label class="org-field"><span>What this role does</span><input type="text" maxlength="120" data-org-about value="${escapeHtml(r.description)}" placeholder="Optional" /></label>
+    <div class="org-field"><span>People (${n})</span>${n ? `<ul class="org-roster">${r.people.map(p => `<li><i>${escapeHtml(initialsOfName(p.name))}</i><div><b>${escapeHtml(plainName(p.name))}</b><small>${escapeHtml(p.email)}</small></div></li>`).join('')}</ul>` : '<p class="settings-hint">Nobody holds this role yet.</p>'}</div>
+    <form class="org-add" data-org-add><input type="text" maxlength="40" placeholder="New role under ${escapeHtml(r.name)}" aria-label="New role title" /><button type="submit" class="btn-secondary btn-sm">Add</button></form>
+    <button type="button" class="btn-secondary btn-sm org-remove" data-org-remove ${r.system || n ? 'disabled' : ''} title="${escapeHtml(why)}">Remove role</button>
+  </aside>`;
+}
+// Scale the chart so all of it shows at once, or to the size the person chose. A phone gets an indented list instead.
+function orgFit() {
+  const box = $('org-chart'), vp = box?.querySelector('.org-viewport'), sizer = vp?.querySelector('.org-sizer'), tree = sizer?.querySelector('.org-tree');
+  if (!vp || !tree) return;
+  const pct = $('org-pct');
+  if (matchMedia('(max-width:760px)').matches) { tree.style.transform = ''; sizer.style.width = sizer.style.height = ''; vp.style.maxHeight = ''; if (pct) pct.textContent = ''; return; }
+  if (!vp.clientWidth) return;
+  tree.style.transform = 'none';
+  const cw = tree.offsetWidth, ch = tree.offsetHeight, full = document.fullscreenElement === box;
+  // Room left below where the chart starts (as if the page were scrolled to the top), minus its padding.
+  const top = vp.getBoundingClientRect().top + (full ? 0 : scrollY);
+  const availW = Math.max(200, vp.clientWidth - 24), availH = Math.max(300, innerHeight - top - 40);
+  // Never bigger than 125%: a small chart on a big monitor grows a little, but not past what reads well.
+  const fit = Math.min(1.25, availW / cw, availH / ch);
+  orgScale = orgZoom === 'fit' ? fit : orgZoom;
+  tree.style.transform = `scale(${orgScale})`;
+  sizer.style.width = Math.ceil(cw * orgScale) + 'px';
+  sizer.style.height = Math.ceil(ch * orgScale) + 'px';
+  vp.style.maxHeight = (availH + 24) + 'px';
+  vp.style.overflow = orgZoom === 'fit' ? 'hidden' : 'auto';
+  if (pct) pct.textContent = Math.round(orgScale * 100) + '%';
+  box.querySelector('[data-z="fit"]')?.setAttribute('aria-pressed', String(orgZoom === 'fit'));
+  vp.classList.toggle('can-pan', orgZoom !== 'fit');
+}
+// Zoom to a size (or back to Fit) without redrawing, keeping the point under the pointer where it was.
+function orgSetZoom(next, at) {
+  const vp = document.querySelector('#org-chart .org-viewport');
+  if (!vp) return;
+  const rect = vp.getBoundingClientRect(), before = orgScale;
+  const ax = at ? at.x - rect.left + vp.scrollLeft : 0, ay = at ? at.y - rect.top + vp.scrollTop : 0;
+  orgZoom = next === 'fit' ? 'fit' : Math.min(1.6, Math.max(0.3, +next.toFixed(2)));
+  orgFit();
+  if (at && orgZoom !== 'fit' && before) {
+    const k = orgScale / before;
+    vp.scrollLeft = ax * k - (at.x - rect.left);
+    vp.scrollTop = ay * k - (at.y - rect.top);
+  }
+}
+function orgSyncDirty() { const bar = $('org-chart')?.querySelector('.org-dirty'); if (bar) bar.hidden = !roleDirty(); }
+function renderOrgChart() {
+  const box = $('org-chart');
+  if (!box) return;
+  const list = roleDraft.filter(r => r.name.trim());
+  if (!list.length) { box.innerHTML = '<p class="settings-hint">No roles yet. Add the first one in the Roles view.</p>'; return; }
+  if (!orgByKey(orgPicked)) orgPicked = '';
+  const node = (r) => {
+    const below = orgKids(list, r.name), folded = orgCollapsed.has(roleKey(r.name));
+    return `<li>${orgCard(r, below, folded, roleBelow(list, r.name).size)}${below.length && !folded ? `<ul>${below.map(node).join('')}</ul>` : ''}</li>`;
+  };
+  const tops = list.filter(r => !r.reports_to || !list.some(o => roleKey(o.name) === roleKey(r.reports_to)));
+  // A role with no manager and nobody under it is not on the chart yet, so it waits below instead of widening the chart.
+  const trees = tops.filter(r => orgKids(list, r.name).length), loose = trees.length ? tops.filter(r => !orgKids(list, r.name).length) : [];
+  const focused = document.activeElement?.dataset?.role;
+  const isFull = document.fullscreenElement === box;
+  box.innerHTML = `
+    <div class="org-tools">
+      <p class="org-hint">Drag a role onto its manager to move it. Click a role for details. Ctrl + scroll to zoom; drag the background to move around when zoomed in.</p>
+      <form class="org-quick" data-org-new><input type="text" maxlength="40" placeholder="New role title" aria-label="New role title" /><button type="submit" class="btn-secondary btn-sm">+ Add role</button></form>
+      <div class="org-zoom" role="group" aria-label="Chart size">
+        <button type="button" data-z="out" aria-label="Zoom out">&minus;</button>
+        <button type="button" data-z="fit" aria-pressed="${orgZoom === 'fit'}">Fit</button>
+        <span class="org-pct" id="org-pct"></span>
+        <button type="button" data-z="in" aria-label="Zoom in">+</button>
+        <button type="button" data-z="expand">Expand all</button>
+        <button type="button" data-z="full">${isFull ? 'Exit full screen' : 'Full screen'}</button>
+      </div>
+    </div>
+    <div class="org-dirty" role="status" ${roleDirty() ? '' : 'hidden'}><span>You have unsaved changes to the chart.</span>
+      <button type="button" class="btn-primary btn-sm" data-org-save>Save roles</button><button type="button" class="btn-secondary btn-sm" data-org-discard>Discard</button></div>
+    <p class="tag-status org-note" role="status">${escapeHtml(orgNote)}</p>
+    ${loose.length ? `<div class="org-loose"><span class="org-loose-label">Not placed yet. Drag one onto its manager:</span>${loose.map(orgChip).join('')}</div>` : ''}
+    <div class="org-stage">
+      <div class="org-viewport"><div class="org-top-drop" data-top>Drop here to make a role report to no one</div>
+        <div class="org-sizer"><ul class="org-tree">${(trees.length ? trees : tops).map(node).join('')}</ul></div></div>
+      ${orgPanel(list)}
+    </div>
+  `;
+  orgFit();
+  if (focused) [...box.querySelectorAll('.org-node')].find(n => n.dataset.role === focused)?.focus();
+}
+async function saveRoles() {
+  try {
+    const saved = await api('/api/roles', { method: 'PUT', body: JSON.stringify({ roles: roleDraft.filter(r => r.name.trim()).map(({ name, reports_to, description }) => ({ name, reports_to, description })) }) });
+    state.roles = saved.roles;
+    roleDraft = saved.roles.map(r => ({ ...r, saved: true }));
+    fillRoleChoices(saved.roles);
+    orgNote = 'Saved.';
+    renderRoles('Saved.');
+  } catch (err) {
+    orgNote = err.message;
+    renderRoles(err.message);
+    document.querySelectorAll('#roles-editor .tag-status, #org-chart .tag-status').forEach(el => el.classList.add('text-danger'));
+  }
+}
+function addRoleToDraft(parent, input) {
+  const title = input.value.split(/\s+/).filter(Boolean).join(' ');
+  if (!title) { input.focus(); return; }
+  if (roleDraft.some(r => roleKey(r.name) === roleKey(title))) { orgNote = `"${title}" is already on the chart.`; renderRoles(); return; }
+  roleDraft.push({ name: title, reports_to: parent, description: '', system: false, people: [], saved: false });
+  orgPicked = roleKey(title); orgNote = '';
+  if (parent) orgCollapsed.delete(roleKey(parent));
+  renderRoles();
+}
+(() => {
+  const box = $('org-chart');
+  if (!box) return;
+  const reset = () => { orgDrag = ''; box.querySelectorAll('.is-dragged,.is-drop-ok,.is-drop-bad').forEach(x => x.classList.remove('is-dragged', 'is-drop-ok', 'is-drop-bad')); box.querySelector('.org-stage')?.classList.remove('is-dragging'); };
+  const canDrop = (targetKey) => {
+    const d = orgByKey(orgDrag);
+    if (!d) return false;
+    if (targetKey === '') return !!d.reports_to;
+    const t = orgByKey(targetKey);
+    return !!t && t !== d && !roleBelow(roleDraft, d.name).has(t.name) && roleKey(d.reports_to) !== targetKey;
+  };
+  const targetOf = (e) => e.target.closest?.('.org-node, [data-top]');
+  const pick = (name) => { orgPicked = roleKey(name); orgNote = ''; renderRoles(); [...box.querySelectorAll('.org-node')].find(n => n.dataset.role === name)?.focus(); };
+  box.addEventListener('click', (e) => {
+    const t = e.target;
+    const z = t.closest('[data-z]');
+    if (z) {
+      const how = z.dataset.z;
+      if (how === 'full') { document.fullscreenElement === box ? document.exitFullscreen() : box.requestFullscreen?.(); return; }
+      if (how === 'fit') orgSetZoom('fit');
+      else if (how === 'in') orgSetZoom(orgScale * 1.2);
+      else if (how === 'out') orgSetZoom(orgScale / 1.2);
+      else if (how === 'expand') { orgCollapsed.clear(); renderRoles(); }
+      return;
+    }
+    const fold = t.closest('[data-fold]');
+    if (fold) { const k = roleKey(fold.dataset.fold); orgCollapsed.has(k) ? orgCollapsed.delete(k) : orgCollapsed.add(k); renderRoles(); return; }
+    if (t.closest('[data-org-save]')) { saveRoles(); return; }
+    if (t.closest('[data-org-discard]')) { roleDraft = (state.roles || []).map(r => ({ ...r, saved: true })); orgNote = ''; renderRoles(); return; }
+    if (t.closest('[data-org-close]')) { orgPicked = ''; renderRoles(); return; }
+    if (t.closest('[data-org-remove]')) {
+      const r = orgByKey(orgPicked);
+      if (r && !r.system && !r.people.length) {
+        roleDraft.forEach(o => { if (o.reports_to && roleKey(o.reports_to) === orgPicked) o.reports_to = r.reports_to; });
+        roleDraft.splice(roleDraft.indexOf(r), 1); orgPicked = ''; renderRoles();
+      }
+      return;
+    }
+    const card = t.closest('.org-node');
+    if (card && !t.closest('button,input,select')) pick(card.dataset.role);
+  });
+  box.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.org-node')) { e.preventDefault(); pick(e.target.dataset.role); }
+    else if (e.key === 'Escape' && orgPicked && !document.fullscreenElement) { orgPicked = ''; renderRoles(); }
+  });
+  box.addEventListener('change', (e) => {
+    if (e.target.matches('[data-org-parent]')) { const r = orgByKey(orgPicked); if (r) { r.reports_to = e.target.value; if (e.target.value) orgCollapsed.delete(roleKey(e.target.value)); orgNote = ''; renderRoles(); } }
+  });
+  // The description is saved into the draft as you type; only the "unsaved" bar needs refreshing, so nothing is redrawn under the pointer.
+  box.addEventListener('input', (e) => { if (e.target.matches('[data-org-about]')) { const r = orgByKey(orgPicked); if (r) { r.description = e.target.value; orgSyncDirty(); } } });
+  box.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = e.target.querySelector('input');
+    if (e.target.matches('[data-org-new]')) addRoleToDraft('', input);
+    else if (e.target.matches('[data-org-add]')) { const r = orgByKey(orgPicked); if (r) addRoleToDraft(r.name, input); }
+  });
+  // Ctrl + scroll (a trackpad pinch sends the same) zooms at the pointer. A plain scroll still scrolls the page.
+  box.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || !e.target.closest?.('.org-viewport')) return;
+    e.preventDefault();
+    orgSetZoom(orgScale * (e.deltaY < 0 ? 1.1 : 1 / 1.1), { x: e.clientX, y: e.clientY });
+  }, { passive: false });
+  // When zoomed in, drag the empty background to move around the chart.
+  let pan = null;
+  box.addEventListener('pointerdown', (e) => {
+    const vp = e.target.closest?.('.org-viewport');
+    if (!vp || orgZoom === 'fit' || e.button !== 0 || e.target.closest('.org-node, button, .org-top-drop')) return;
+    pan = { vp, x: e.clientX, y: e.clientY, left: vp.scrollLeft, top: vp.scrollTop };
+    vp.setPointerCapture?.(e.pointerId);
+    vp.classList.add('is-panning');
+  });
+  box.addEventListener('pointermove', (e) => { if (pan) { pan.vp.scrollLeft = pan.left - (e.clientX - pan.x); pan.vp.scrollTop = pan.top - (e.clientY - pan.y); } });
+  const endPan = () => { if (pan) { pan.vp.classList.remove('is-panning'); pan = null; } };
+  box.addEventListener('pointerup', endPan);
+  box.addEventListener('pointercancel', endPan);
+  box.addEventListener('dragstart', (e) => {
+    const n = e.target.closest?.('.org-node');
+    if (!n) return;
+    orgDrag = roleKey(n.dataset.role);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', n.dataset.role);
+    setTimeout(() => { n.classList.add('is-dragged'); box.querySelector('.org-stage')?.classList.add('is-dragging'); }, 0);
+  });
+  box.addEventListener('dragover', (e) => {
+    box.querySelectorAll('.is-drop-ok,.is-drop-bad').forEach(x => x.classList.remove('is-drop-ok', 'is-drop-bad'));
+    const t = targetOf(e);
+    if (!t || !orgDrag) return;
+    const ok = canDrop(t.matches('[data-top]') ? '' : roleKey(t.dataset.role));
+    t.classList.add(ok ? 'is-drop-ok' : 'is-drop-bad');
+    if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+  });
+  box.addEventListener('drop', (e) => {
+    const t = targetOf(e);
+    if (!t || !orgDrag) return;
+    e.preventDefault();
+    const key = t.matches('[data-top]') ? '' : roleKey(t.dataset.role), d = orgByKey(orgDrag);
+    if (d && canDrop(key)) { d.reports_to = key ? orgByKey(key).name : ''; if (key) orgCollapsed.delete(key); orgNote = ''; reset(); renderRoles(); }
+    else reset();
+  });
+  box.addEventListener('dragend', reset);
+  document.addEventListener('fullscreenchange', () => { if (!box.classList.contains('hidden')) renderRoles(); });
+  // Refit when the chart's width changes (window resized, or its tab opened).
+  let lastWidth = 0;
+  new ResizeObserver(() => { const w = box.clientWidth; if (w !== lastWidth) { lastWidth = w; orgFit(); } }).observe(box);
+})();
+// The choices for one role's "Reports to": everyone except itself and the roles below it.
+function roleParentOptions(role) {
+  const below = roleBelow(roleDraft, role.name);
+  return ['<option value="">Top of the company</option>'].concat(roleDraft
+    .filter(o => o !== role && o.name.trim() && !below.has(o.name))
+    .map(o => `<option value="${escapeHtml(o.name)}"${roleKey(o.name) === roleKey(role.reports_to) ? ' selected' : ''}>${escapeHtml(o.name)}</option>`)).join('');
+}
+function renderRoles(status = '') {
+  const box = $('roles-editor');
+  if (!box) return;
+  $('rl-view-list').setAttribute('aria-pressed', String(roleView === 'list'));
+  $('rl-view-chart').setAttribute('aria-pressed', String(roleView === 'chart'));
+  box.classList.toggle('hidden', roleView !== 'list');
+  $('org-chart').classList.toggle('hidden', roleView !== 'chart');
+  renderOrgChart();
+  const builtIn = 'Built in: Desk uses this title to decide who can do what.';
+  box.innerHTML = `<ul class="role-rows">${roleDraft.map((r, i) => {
+    const people = r.people.length, options = roleParentOptions(r);
+    const why = r.system ? builtIn : people ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
+    return `<li data-i="${i}">
+      <div class="role-name">${r.saved
+        ? `<strong>${escapeHtml(r.name)}</strong>${r.system ? `<span class="role-lock" title="${builtIn}">Built in</span>` : ''}`
+        : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
+      <label class="role-field"><span>Reports to</span><select class="role-parent" aria-label="${escapeHtml(r.name || 'New role')} reports to">${options}</select></label>
+      <input type="text" class="role-about" maxlength="120" value="${escapeHtml(r.description)}" placeholder="What this role does (optional)" aria-label="What ${escapeHtml(r.name || 'this role')} does" />
+      <span class="role-count" title="People in this role">${people} ${people === 1 ? 'person' : 'people'}</span>
+      <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${r.system || people ? 'disabled' : ''}>&times;</button>
+    </li>`;
+  }).join('')}</ul>
+    <div class="tag-actions">
+      <button type="button" class="btn-secondary btn-sm" id="role-add" ${roleDraft.length >= 60 ? 'disabled' : ''}>+ Add role</button>
+      <button type="button" class="btn-primary btn-sm" id="role-save">Save roles</button>
+      <span class="tag-status" role="status">${escapeHtml(status)}</span>
+    </div>
+    <p class="settings-hint">A saved title cannot be renamed, because staff access is tied to it. If a role has nobody in it, remove it and add it again under the new name.</p>`;
+  box.querySelectorAll('.role-rows li').forEach(row => {
+    const index = +row.dataset.i, role = roleDraft[index], title = row.querySelector('.role-title');
+    if (title) {
+      title.oninput = e => { const old = role.name; role.name = e.target.value; roleDraft.forEach(o => { if (o.reports_to && o.reports_to === old) o.reports_to = role.name; }); };
+      // Update the other rows' choices in place: redrawing here would replace the Save button under the pointer.
+      title.onchange = () => box.querySelectorAll('.role-rows li').forEach(li => { li.querySelector('.role-parent').innerHTML = roleParentOptions(roleDraft[+li.dataset.i]); });
+    }
+    row.querySelector('.role-parent').onchange = e => {
+      role.reports_to = e.target.value;
+      renderRoles();
+      box.querySelector(`.role-rows li[data-i="${index}"] .role-parent`)?.focus();
+    };
+    row.querySelector('.role-about').oninput = e => { role.description = e.target.value; };
+    row.querySelector('.role-remove').onclick = () => {
+      roleDraft.forEach(o => { if (o.reports_to && roleKey(o.reports_to) === roleKey(role.name)) o.reports_to = role.reports_to; });
+      roleDraft.splice(index, 1);
+      renderRoles();
+    };
+  });
+  $('role-add').onclick = () => {
+    roleDraft.push({ name: '', reports_to: '', description: '', system: false, people: [], saved: false });
+    renderRoles();
+    box.querySelector('.role-rows li:last-child .role-title').focus();
+  };
+  $('role-save').onclick = () => { $('role-save').disabled = true; saveRoles(); };
+}
+$('rl-view-list')?.addEventListener('click', () => { roleView = 'list'; renderRoles(); });
+$('rl-view-chart')?.addEventListener('click', () => { roleView = 'chart'; renderRoles(); });
 
 // Settings. Changes are kept as a draft until Save is pressed, so it is always clear what is saved.
 const SOUND_KINDS = [

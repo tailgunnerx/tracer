@@ -31,6 +31,7 @@ mod notifications;
 mod attachments;
 mod job_tags;
 mod job_labels;
+mod roles;
 mod storage;
 
 /// Failed Desk sign-ins per client IP per 15 minutes.
@@ -744,6 +745,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
     conn.execute_batch(attachments::SCHEMA)?;
     job_tags::init(&conn)?;
     job_labels::init(&conn)?;
+    roles::init(&conn)?;
 
     {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -887,6 +889,7 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/tickets/:ticket_id/audit", get(export_ticket_audit))
         .route("/api/job-tags", get(job_tags::list).put(job_tags::save))
         .route("/api/job-labels", get(job_labels::list).put(job_labels::save))
+        .route("/api/roles", get(roles::list).put(roles::save))
         .route("/api/admin/storage", get(storage::report))
         .route(
             "/api/tickets/:ticket_id/attachments",
