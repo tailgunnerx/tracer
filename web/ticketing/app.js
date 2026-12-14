@@ -4727,14 +4727,25 @@ const deskFiles = (() => {
 // Each kind of notification gets its own icon and colour in the bell's list.
 const noteSvg=d=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const NOTE_KINDS={
-  assignment:{label:'Assigned to you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M19 15v6M16 18h6"/>')},
-  reassigned:{label:'Reassigned to you',icon:noteSvg('<path d="M4 8h13l-3-3M20 16H7l3 3"/>')},
-  unassigned:{label:'Unassigned from you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M16 18h6"/>')},
-  update:{label:'Job updated',icon:noteSvg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')},
-  comment:{label:'commented',icon:noteSvg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>')},
-  reply:{label:'replied',icon:noteSvg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/>')},
+  assignment:{verb:'assigned you',label:'Assigned to you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M19 15v6M16 18h6"/>')},
+  reassigned:{verb:'reassigned you',label:'Reassigned to you',icon:noteSvg('<path d="M4 8h13l-3-3M20 16H7l3 3"/>')},
+  unassigned:{verb:'unassigned you',label:'Unassigned from you',icon:noteSvg('<circle cx="10" cy="8" r="4"/><path d="M3 20c.8-3.5 3.6-5.5 7-5.5 1.3 0 2.5.3 3.5.8"/><path d="M16 18h6"/>')},
+  update:{verb:'updated',label:'Job updated',icon:noteSvg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')},
+  comment:{verb:'commented',label:'commented',icon:noteSvg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>')},
+  reply:{verb:'replied',label:'replied',icon:noteSvg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/>')},
 };
 
+const noteInitials=name=>name.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
+// "now", "2m", "3h", "4d", then a short date, like a chat app.
+function noteAgo(iso){
+  const t=Date.parse(iso); if(Number.isNaN(t)) return '';
+  const m=Math.max(0,Math.round((Date.now()-t)/60000));
+  if(m<1) return 'now';
+  if(m<60) return m+'m';
+  if(m<1440) return Math.floor(m/60)+'h';
+  if(m<10080) return Math.floor(m/1440)+'d';
+  return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+}
 // Long polling keeps the notification list and open discussion in sync without rebuilding forms.
 const deskAlerts=(()=>{
   const bell=$('desk-bell'), inbox=$('desk-inbox'), badge=bell.querySelector('span');
@@ -4783,9 +4794,16 @@ const deskAlerts=(()=>{
     inbox.style.maxWidth=(innerWidth-16)+'px';
     const r=bell.getBoundingClientRect(), top=Math.round(r.bottom+8);
     inbox.style.top=top+'px';
-    // Line up with the bell's right edge, but keep the whole panel on screen on narrow layouts.
-    inbox.style.right=Math.max(8,Math.round(Math.min(innerWidth-r.right,innerWidth-inbox.offsetWidth-12)))+'px';
+    // Line the panel's right edge up with the user badge, and let the arrow point at the bell.
+    // On narrow screens the badge is hidden or tiny, so fall back to the page edge.
+    const badgeBox=document.querySelector('.desk-topbar .user-trigger-btn')?.getBoundingClientRect();
+    // A few pixels further in, so the list's scroll bar doesn't stack on the page's scroll bar.
+    const edge=badgeBox&&badgeBox.width?innerWidth-badgeBox.right+6:12;
+    inbox.style.right=Math.max(4,Math.min(edge,innerWidth-inbox.offsetWidth-4))+'px';
     inbox.style.maxHeight=Math.max(160,innerHeight-top-12)+'px';
+    // Point the little arrow at the middle of the bell.
+    const rightPx=parseFloat(inbox.style.right)||0;
+    inbox.style.setProperty('--arrow',Math.min(inbox.offsetWidth-30,Math.max(14,Math.round(innerWidth-(r.left+r.width/2)-rightPx-6)))+'px');
   }
   function toggle(open){
     inbox.hidden=!open;
@@ -4828,10 +4846,17 @@ const deskAlerts=(()=>{
       const b=document.createElement('button');
       b.type='button';
       b.classList.toggle('unread',!row.seen);
-      const look=NOTE_KINDS[row.kind]||NOTE_KINDS.update;
-      const label=row.kind==='comment'||row.kind==='reply'?(row.author||'Someone')+' '+look.label:look.label;
-      b.className='note-item note-'+(NOTE_KINDS[row.kind]?row.kind:'update')+(row.seen?'':' unread');
-      b.innerHTML=`<i class="note-icon" aria-hidden="true">${look.icon}</i><span class="note-text"><strong>${escapeHtml(label)}</strong> · ${escapeHtml(row.title)}${row.body?`<small>${escapeHtml(row.body)}</small>`:''}<small>${escapeHtml(formatUtc(row.created))}</small></span>`;
+      const kind=NOTE_KINDS[row.kind]?row.kind:'update', look=NOTE_KINDS[kind];
+      // Staff names carry a role tag like "Morgan Vance (@pm)"; show just the person's name.
+      const who=(row.author||row.actor||'').replace(/\s*\(.*?\)\s*$/,'').trim();
+      b.className='note-item note-'+kind+(row.seen?'':' unread');
+      // With a name: "Alex Rivera assigned you". Older notifications have no name, so keep the plain wording.
+      const line=who?`<strong>${escapeHtml(who)}</strong> ${escapeHtml(look.verb)}`:`<strong>${escapeHtml(look.label)}</strong>`;
+      const hue=[...who].reduce((n,ch)=>n+ch.charCodeAt(0),0)%6;
+      const face=who?`<span class="note-avatar av${hue}">${escapeHtml(noteInitials(who))}<i class="note-badge">${look.icon}</i></span>`
+                    :`<span class="note-avatar avx">${look.icon}</span>`;
+      const preview=row.body||[row.matter,row.category].filter(Boolean).join(' · ');
+      b.innerHTML=`${face}<span class="note-text"><span class="note-line"><span>${line}</span><span class="note-time">${row.seen?'':'<i class="note-dot"></i>'}${escapeHtml(noteAgo(row.created))}</span></span><span class="note-job">#${escapeHtml(formatJobId(row.ticket))} · ${escapeHtml(row.title)}</span>${preview?`<span class="note-preview">${escapeHtml(preview)}</span>`:''}</span>`;
       b.onclick=()=>visit(row);
       return b;
     }));
