@@ -527,22 +527,86 @@ input:focus, select:focus, textarea:focus {
 .ops-bar-fill { height: 100%; background: var(--indigo); border-radius: 999px; }
 
 /* ===== MODERN TICKETING DASHBOARD, QUEUE TABLE, STRUCTURED ISSUE VIEW & DRAG-DROP BUILDER ===== */
-.dash-kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
+/* Personal operations dashboard */
+#tab-dashboard { font-variant-numeric:tabular-nums; background:#f5f7fb; }
+#tab-dashboard [hidden] { display:none !important; }
+#tab-dashboard > * { max-width:1500px; margin-inline:auto; }
+.dash-title, #dash-actions, #dash-tools, #dash-add, .dash-move, [data-drag], .dash-stat-label {
+  display:flex; align-items:center; gap:8px;
 }
-.dash-kpi {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px 18px;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+.dash-title { justify-content:space-between; margin-bottom:18px; }
+.dash-title h1 { font-size:clamp(19px,1.75vw,26px); margin:0; color:#142745; letter-spacing:-.035em; }
+#dash-edit { display:grid; place-items:center; width:38px; height:38px; flex:none; padding:0; border-radius:9px; color:#23488b; }
+#dash-edit:hover { background:#eaf1ff; border-color:#9ab7ed; }
+#dash-actions, #dash-add { flex-wrap:wrap; }
+#dash-tools { flex-wrap:wrap; padding:12px 16px; margin-bottom:14px; background:#e6efff; border-radius:10px; color:#244786; font-size:13px; }
+#dash-error { color:#a62c33; }
+#dash-board { display:flex; flex-wrap:wrap; gap:16px; }
+#dash-board [data-panel] {
+  flex:1 1 calc(50% - 8px); min-width:min(100%,400px); padding:18px 21px;
+  border:1px solid #dce3ee; background:white; border-radius:13px;
+  box-shadow:0 2px 4px #18376305; overflow:hidden;
 }
-.dash-kpi-val { font-size: 24px; font-weight: 800; color: var(--text); letter-spacing: -0.02em; }
-.dash-kpi-lbl { font-size: 12px; color: var(--muted); margin-top: 2px; font-weight: 500; }
-.dash-kpi-sub { font-size: 11px; color: var(--indigo); margin-top: 6px; font-weight: 600; }
+#dash-board .dash-wide { flex-basis:100%; }
+#dash-board [data-panel=overview] { padding:0; }
+#dash-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.25fr); padding-block:18px; }
+.dash-kpi { padding-inline:clamp(12px,1.6vw,25px); border-left:1px solid #e5eaf1; overflow-wrap:anywhere; }
+.dash-kpi:first-child { border:0; }
+.dash-stat-label { color:#384c6b; font-size:13px; font-weight:600; }
+.dash-stat-label svg { color:#275ccb; flex:none; }
+.dash-kpi:nth-child(2) svg { color:#c2781d; }
+.dash-kpi:last-child svg { color:#088479; }
+.dash-kpi strong { display:block; margin:7px 0 2px; font-size:clamp(23px,2vw,31px); letter-spacing:-.04em; color:#132746; line-height:1.2; }
+.dash-kpi small, #dash-board .card-head-row > span { color:#61728c; font-size:12px; }
+#dash-board .card-head-row { min-height:28px; gap:8px; }
+#dash-board h3 { font-size:16px; letter-spacing:-.025em; color:#172e50; }
+#dash-board .btn-ghost-sm { color:#2155bc; font-size:12px; }
+#dash-status-donut { justify-content:space-evenly; min-height:144px; gap:12px; }
+#dash-status-donut .donut-legend { max-width:285px; gap:14px; color:#40536c; }
+#dash-status-donut .donut-legend-row strong { font-size:14px; color:#152b49; }
+.dash-bars, #dash-deadlines { max-height:153px; overflow:auto; scrollbar-width:thin; padding-right:4px; }
+.dash-bars > div { display:grid; min-height:30px; align-items:center; gap:12px; grid-template-columns:minmax(105px,29%) 1fr max-content; font-size:13px; color:#354968; }
+.dash-bars > div > span:first-child, #dash-deadlines strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.dash-bars strong { min-width:2em; text-align:right; }
+.dash-track, .dash-track span { display:block; height:8px; border-radius:5px; background:#eef3f9; }
+#dash-deadlines button { display:flex; align-items:center; width:100%; gap:12px; padding:9px 2px; text-align:left; color:#1f3556; border:0; border-bottom:1px solid #edf0f5; background:white; font:inherit; font-size:13px; cursor:pointer; }
+#dash-deadlines button:hover { background:#f4f7fc; }
+#dash-deadlines button > span { color:#295abe; }
+#dash-deadlines strong { font-weight:500; }
+#dash-deadlines time { white-space:nowrap; color:#455772; font-size:12px; margin-left:auto; }
+#dash-deadlines time.late { color:#bb3f32; }
+#dash-board [data-panel=queue] { padding:0; }
+#dash-board [data-panel=queue] .card-head-row { margin:14px 20px; }
+.dash-table { overflow-x:auto; }
+.dash-table .data-table { min-width:820px; }
+#dash-board.editing [data-panel] { border-color:#a7c0ee; }
+#dash-board.editing .dash-target { outline:3px solid #3268ce; outline-offset:1px; }
+.dash-move { margin:-18px -21px 14px; border-bottom:1px solid #d7e4f8; background:#eef4ff; color:#244886; padding:6px 12px; gap:5px; }
+#dash-board .dash-wide .dash-move { margin:0; }
+.dash-move [data-drag] { flex:1; cursor:grab; user-select:none; font-size:12px; font-weight:600; min-height:32px; }
+.dash-move [data-drag]:active { cursor:grabbing; }
+.dash-move button { border:1px solid #c3d3ea; background:white; color:inherit; font-size:16px; border-radius:6px; min-width:32px; min-height:32px; cursor:pointer; }
+.dash-move button[data-hide] { font-size:12px; }
+.dash-move button:hover:enabled { background:#dce9ff; }
+.dash-move button:disabled { opacity:.45; cursor:default; }
+@media(max-width:940px) {
+  #dash-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:18px; }
+  .dash-kpi:nth-child(odd) { border:0; }
+  .dash-kpi:last-child { grid-column:1/-1; }
+  #tab-dashboard { padding:16px; }
+}
+@media(max-width:580px) {
+  .dash-title:has(#dash-actions:not([hidden])) { flex-wrap:wrap; }
+  #dash-board { gap:12px; }
+  #dash-board [data-panel]:not(.dash-wide) { padding:14px; }
+  .dash-move { margin:-14px -14px 12px; }
+  .dash-move button { min-width:36px; min-height:36px; }
+  #dash-status-donut svg { width:112px; height:112px; }
+  #dash-status-donut .donut-legend { min-width:128px; }
+  .dash-kpi small { font-size:11px; }
+  .dash-stat-label { gap:5px; font-size:12px; }
+  #dash-deadlines button { gap:6px; font-size:12px; }
+}
 .dash-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .card-head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .card-head-row h3 { margin: 0; font-size: 14.5px; }
