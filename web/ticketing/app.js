@@ -685,6 +685,31 @@ function persistOpenTicketTabs() {
   try { sessionStorage.setItem('tracer_desk_open_tabs', JSON.stringify(openTicketTabs)); } catch {}
 }
 
+// New-client forms open as tabs beside the job tabs, so several can be filled in at once.
+const clientTabs = [];
+let activeClientTab = null;
+function clientTabLabel(tab) {
+  const name = (tab.values['cli-name'] || '').trim();
+  return name ? `New client · ${name}` : 'New client';
+}
+function clientTabsHtml() {
+  const onPage = !$('tab-client-new').classList.contains('hidden');
+  return clientTabs.map((tab) => {
+    const label = escapeHtml(clientTabLabel(tab)), isAct = onPage && tab.id === activeClientTab;
+    return `
+        <div class="chrome-ticket-tab chrome-client-tab ${isAct ? 'active' : ''}" data-tab-client="${tab.id}" title="${label}">
+          <button type="button" class="chrome-tab-label" aria-controls="tab-client-new" ${isAct ? 'aria-current="page"' : ''}>${label}</button>
+          <button type="button" class="chrome-tab-x" data-close-client="${tab.id}" aria-label="Close ${label}">&times;</button>
+        </div>`;
+  }).join('');
+}
+function wireClientTabs(host) {
+  host.querySelectorAll('[data-tab-client]').forEach((tab) => {
+    const id = tab.dataset.tabClient;
+    tab.addEventListener('click', (e) => { if (!e.target.closest('.chrome-tab-x')) onboarding.activate(id); });
+    tab.querySelector('.chrome-tab-x').addEventListener('click', (e) => { e.stopPropagation(); onboarding.closeTab(id); });
+  });
+}
 function renderOpenTicketTabs(activeTicketId = null) {
   const host = $('open-ticket-tabs');
   const hadFocus = host.contains(document.activeElement);
@@ -699,13 +724,14 @@ function renderOpenTicketTabs(activeTicketId = null) {
           <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close job #${escapeHtml(formatJobId(tid))}">&times;</button>
         </div>`;
     })
-    .join('');
+    .join('') + clientTabsHtml();
 
   const active = host.querySelector('.chrome-ticket-tab.active');
   active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (hadFocus) (active?.querySelector('.chrome-tab-label') || host.querySelector('.chrome-tab-label') ||
     document.querySelector('.wtab.active, .rail-btn.active'))?.focus({ preventScroll: true });
-  host.querySelectorAll('.chrome-ticket-tab').forEach((tab) => {
+  wireClientTabs(host);
+  host.querySelectorAll('.chrome-ticket-tab[data-tab-tid]').forEach((tab) => {
     const tid = tab.dataset.tabTid;
     tab.addEventListener('click', (e) => {
       if (e.target.closest('.chrome-tab-x')) return;
@@ -1733,10 +1759,10 @@ function renderClients() {
       <tr data-client-idx="${idx}" style="cursor:pointer;" title="Click to inspect full client profile">
         <td><strong>${escapeHtml(clientNumber(c.client_id))}</strong></td>
         <td><strong>${escapeHtml(c.name)}</strong><div class="muted" style="font-size:11.5px;">${escapeHtml(c.billing_address || '')}</div></td>
-        <td><code>/${escapeHtml(c.firm_domain)}/</code></td>
+        <td class="nowrap"><code>/${escapeHtml(c.firm_domain)}/</code></td>
         <td>${escapeHtml(c.primary_contact)}</td>
-        <td>${escapeHtml(c.contact_email)}</td>
-        <td>${escapeHtml(c.contact_phone || '—')}</td>
+        <td class="nowrap">${escapeHtml(c.contact_email)}</td>
+        <td class="nowrap">${escapeHtml(c.contact_phone || '—')}</td>
       </tr>`
     )
     .join('');
@@ -3271,14 +3297,15 @@ $('new-client-form')?.addEventListener('submit', async (e) => {
 // Onboarding is its own page. The steps on the left track where you are and what is filled in.
 const onboarding = (() => {
   const page = $('tab-client-new'), form = $('new-client-form');
-  if (!page || !form) return { open() {}, close() {}, update() {} };
+  if (!page || !form) return { open() {}, activate() {}, closeTab() {}, update() {} };
   const steps = [...page.querySelectorAll('.onb-step')];
   const need = {
     'onb-org': ['cli-name', 'cli-domain'],
     'onb-contacts': ['cli-contact', 'cli-email'],
     'onb-billing': [], 'onb-security': [],
   };
-  let current = 'onb-org', dirty = false;
+  let current = 'onb-org', seq = 0;
+  const tabById = (id) => clientTabs.find((t) => t.id === id);
   function update() {
     steps.forEach((step) => {
       const id = step.dataset.target, ready = need[id].every((f) => $(f).checkValidity() && $(f).value.trim());
@@ -3303,32 +3330,69 @@ const onboarding = (() => {
     if (area.scrollTop + area.clientHeight >= area.scrollHeight - 4) pick = 'onb-security';
     if (pick !== current) { current = pick; update(); }
   }
+  // Each tab keeps its own typed values; showing a tab puts them back into the form.
+  function fill(tab) {
+    form.reset();
+    for (const [id, value] of Object.entries(tab.values)) { const el = $(id); if (el) el.value = value; }
+    $('client-save-error').textContent = tab.error || '';
+  }
+  function show(id) {
+    const tab = tabById(id);
+    if (!tab) return;
+    activeClientTab = id;
+    fill(tab);
+    current = 'onb-org';
+    switchTab('client-new');
+    document.querySelector('.wtab[data-wtab="clients"]')?.classList.add('active');
+    renderOpenTicketTabs(null);
+    scroller().scrollTop = 0;
+    update();
+  }
   steps.forEach((step) => { step.onclick = () => { $(step.dataset.target).scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
   document.addEventListener('scroll', spy, true);
-  form.addEventListener('input', () => { dirty = true; update(); });
+  form.addEventListener('input', (e) => {
+    const tab = tabById(activeClientTab);
+    if (!tab || !e.target.id) return;
+    tab.values[e.target.id] = e.target.value;
+    tab.dirty = true;
+    update();
+    if (e.target.id === 'cli-name') {
+      const label = document.querySelector(`[data-tab-client="${tab.id}"] .chrome-tab-label`);
+      if (label) { label.textContent = clientTabLabel(tab); label.parentElement.title = label.textContent; }
+    }
+  });
   return {
+    // Every click opens a fresh tab, so more than one client can be added at a time.
     open() {
-      form.reset(); dirty = false; current = 'onb-org';
-      $('client-save-error').textContent = '';
-      switchTab('client-new');
-      document.querySelector('.wtab[data-wtab="clients"]')?.classList.add('active');
-      scroller().scrollTop = 0;
-      update();
+      const tab = { id: 'client-' + (++seq), values: {}, dirty: false };
+      clientTabs.push(tab);
+      show(tab.id);
       $('cli-name').focus();
     },
-    // Leaving with something typed asks first, unless the client was just saved.
-    close(force) {
-      if (!force && dirty && !confirm('Discard this new client? What you typed will be lost.')) return;
-      form.reset(); dirty = false;
+    activate: show,
+    // Closing a tab with something typed asks first, unless the client was just saved.
+    closeTab(id = activeClientTab, force = false) {
+      const tab = tabById(id);
+      if (!tab) return;
+      if (!force && tab.dirty && !confirm('Discard this new client? What you typed will be lost.')) return;
+      const index = clientTabs.indexOf(tab), wasActive = id === activeClientTab;
+      clientTabs.splice(index, 1);
+      if (!wasActive) return renderOpenTicketTabs(state.selectedTicketId);
+      activeClientTab = null;
+      const next = clientTabs[Math.min(index, clientTabs.length - 1)];
+      if (next) return show(next.id);
+      form.reset();
       switchTab('clients');
+      renderOpenTicketTabs(null);
     },
+    setError(message) { const tab = tabById(activeClientTab); if (tab) tab.error = message; },
     update,
   };
 })();
-function closeClientOnboarding(force) { onboarding.close(force); }
+function closeClientOnboarding(force) { onboarding.closeTab(undefined, force); }
 $('toggle-new-client-btn')?.addEventListener('click', () => onboarding.open());
-$('onb-back')?.addEventListener('click', () => closeClientOnboarding(false));
-$('onb-cancel')?.addEventListener('click', () => closeClientOnboarding(false));
+$('onb-back')?.addEventListener('click', () => { switchTab('clients'); renderOpenTicketTabs(null); });
+$('onb-cancel')?.addEventListener('click', () => onboarding.closeTab());
 function showItDialog(dialog) {
   dialog.classList.remove('hidden');
   dialog.showModal();
@@ -4568,9 +4632,18 @@ const deskFiles = (() => {
   let canCreateShared=false, roots=[], location=null, current=null, dragging=null, url='', generation=0;
   const message=text=>el('status').textContent=text;
   const report=error=>message(error.message);
-  const title=r=>r.key.startsWith('m:') ? r.name+' · #'+r.key.slice(2) : r.name;
+  // A matter's folder starts with its number, then its name.
+  const title=r=>r.key.startsWith('m:') ? r.key.slice(2)+' · '+r.name : r.name;
+  const byNumber=(a,b)=>a.key.slice(2).localeCompare(b.key.slice(2),undefined,{numeric:true});
+  let search='', box=tree;
+  const matches=r=>{
+    const q=search.trim().toLowerCase().replace(/^#/,'');
+    return !q || title(r).toLowerCase().includes(q) || (r.client||'').toLowerCase().includes(q);
+  };
+  el('search').addEventListener('input',()=>{search=el('search').value;render();});
   const key=(r,id)=>JSON.stringify([r.key,id]);
   const children=(r,id)=>(cache.get(r.key)||[]).filter(n=>n.parent===id);
+  const countFiles=(r,id)=>children(r,id).reduce((n,c)=>n+(c.folder?countFiles(r,c.id):1),0);
   function clear() {
     closeMenu();
     generation++;
@@ -4594,14 +4667,21 @@ const deskFiles = (() => {
     closeMenu();
     tree.replaceChildren();
     for (const shared of [true,false]) {
+      // Shared folders and matters each sit in their own softly shaded box.
+      const group=document.createElement('section');
+      group.className='df-group';
+      tree.append(group);
+      box=group;
       const section=document.createElement('h3');
       section.textContent=shared?'Shared folders':'Matters';
-      tree.append(section);
-      const list=roots.filter(r=>r.key.startsWith('s:')===shared);
+      group.append(section);
+      const all=roots.filter(r=>r.key.startsWith('s:')===shared);
+      // Matters are listed by number, and the search box narrows them by number, name or client.
+      const list=shared?all:all.filter(matches).sort(byNumber);
       if(!list.length) {
         const hint=document.createElement('p');
-        hint.textContent=shared?'No shared folders yet.':'No matters available.';
-        tree.append(hint);
+        hint.textContent=shared?'No shared folders yet.':all.length?'No matter matches that search.':'No matters available.';
+        group.append(hint);
       }
       for(const r of list) branch(r,{id:0,folder:true,name:title(r)},0);
     }
@@ -4743,6 +4823,17 @@ const deskFiles = (() => {
     icon.textContent=item.folder?(open?'▾':'▸'):'';
     icon.setAttribute('aria-hidden','true');
     row.append(icon,itemIcon(item.folder,open),item.name);
+    // Folders show how many files they hold, in brackets after the name.
+    if(item.folder) {
+      const total=item.id===0 && !cache.has(r.key) ? r.files : countFiles(r,item.id);
+      if(Number.isFinite(total)) {
+        const count=document.createElement('span');
+        count.className='df-count'+(total?'':' empty');
+        count.textContent=' ('+total+')';
+        count.title=total===1?'1 file':total+' files';
+        row.append(count);
+      }
+    }
     row.title=item.name;
     row.onclick=()=>select(r,item,true).catch(report);
     row.draggable=!!item.id && r.rights.reorganize;
@@ -4763,7 +4854,7 @@ const deskFiles = (() => {
         if(dragging?.r===r) move(r,dragging.item,item.id).catch(report);
       };
     }
-    tree.append(actions(row,r,item));
+    box.append(actions(row,r,item));
     if(open) for(const n of children(r,item.id)) branch(r,n,level+1);
   }
   async function load(r) {
