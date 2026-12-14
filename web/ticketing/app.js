@@ -5592,53 +5592,205 @@ const deskFiles = (() => {
   view.ondragover=e=>e.preventDefault();
   view.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length) upload([...e.dataTransfer.files]).catch(report);};
 
-  const controls=['view','upload','reorganize','delete'];
-  const scope=el('space'), user=el('user'), feedback=el('feedback');
-  let rules=[];
-  function showRule() {
-    const find=(s,u)=>rules.find(rule=>rule.space===s && rule.email===u);
-    const exact=find(scope.value,user.value);
-    const spaces=[scope.value,...(scope.value.startsWith('s:')?['shared']:[]),'*'];
-    const rule=spaces.map(s=>find(s,user.value)||find(s,'')).find(Boolean);
-    for(const k of controls) el(k+'-rule').checked=rule?rule.rights[k]:k!=='delete';
-    feedback.textContent=exact?'Saved override':'Inherited permissions';
-    el('reset').disabled=!exact;
-    el('save').disabled=false;
-    toggle();
+  // ---- Access module (Admin > Files): who can do what, by person, group or for everyone ----------------
+  const esc=escapeHtml;
+  const PRESETS=[
+    ['none','No access',{view:false,upload:false,reorganize:false,delete:false}],
+    ['view','View only',{view:true,upload:false,reorganize:false,delete:false}],
+    ['contribute','View and upload',{view:true,upload:true,reorganize:false,delete:false}],
+    ['edit','View, upload and move',{view:true,upload:true,reorganize:true,delete:false}],
+    ['full','Full control',{view:true,upload:true,reorganize:true,delete:true}],
+  ];
+  const KEYS=[['view','View'],['upload','Upload'],['reorganize','Move'],['delete','Delete']];
+  const presetOf=r=>(PRESETS.find(p=>KEYS.every(([k])=>!!p[2][k]===!!r[k]))||['custom'])[0];
+  const personName=u=>(u.display_name||u.email).replace(/\s*\(.*?\)\s*$/,'').trim();
+  const ini=name=>name.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
+  let ac={roots:[],grants:[],groups:[],log:[]}, people=[], acSpace='*', acGroup=0, acTab='locations', acCheck='';
+  const feedback=el('feedback');
+  const say=text=>{feedback.textContent=text;};
+  const spaceLabel=key=>key==='*'?'All locations':key==='shared'?'Shared folders':(()=>{const r=ac.roots.find(x=>x.key===key);return r?title(r):key;})();
+  const person=email=>people.find(p=>p.email===email);
+  const group=id=>ac.groups.find(g=>String(g.id)===String(id));
+  const ruleCount=key=>ac.grants.filter(g=>g.space===key).length;
+  const subjectOf=g=>g.kind==='everyone'?{name:'Everyone',sub:'All Desk staff without a more specific rule',pill:'Everyone',ini:'∗'}
+    :g.kind==='group'?{name:(group(g.subject)||{name:g.label}).name,sub:((group(g.subject)||{members:[]}).members.length)+' people',pill:'Group',ini:'G'}
+    :{name:person(g.subject)?personName(person(g.subject)):g.subject,sub:g.subject,pill:'Person',ini:ini(person(g.subject)?personName(person(g.subject)):g.subject)};
+  function tab(name) {
+    acTab=name;
+    document.querySelectorAll('#df-settings [data-ac-tab]').forEach(b=>{const on=b.dataset.acTab===name;b.classList.toggle('active',on);b.setAttribute('aria-selected',on);});
+    document.querySelectorAll('#df-settings .ac-pane').forEach(p=>p.hidden=p.dataset.acPane!==name);
+    draw();
   }
-  function toggle(){
-    for(const k of controls.slice(1)) el(k+'-rule').disabled=!el('view-rule').checked;
+  document.querySelectorAll('#df-settings [data-ac-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.acTab));
+  async function loadAccess() {
+    const [data,directory]=await Promise.all([api('/api/files/access',{cache:'no-store'}),api('/api/directory')]);
+    ac=data;
+    people=directory.filter(u=>u.desk_access&&!u.is_admin);
+    if(acSpace!=='*'&&acSpace!=='shared'&&!ac.roots.some(r=>r.key===acSpace)) acSpace='*';
+    if(!group(acGroup)) acGroup=ac.groups[0]?.id||0;
   }
-  el('view-rule').onchange=toggle;
-  scope.onchange=user.onchange=showRule;
+  async function reload(text) {
+    try { await loadAccess(); draw(); if(text) say(text); } catch(err){ say(err.message); }
+  }
+  function draw() {
+    if(acTab==='locations') drawLocations();
+    else if(acTab==='groups') drawGroups();
+    else if(acTab==='check') drawCheck();
+    else drawLog();
+  }
+  // Locations: pick a place on the left, see and edit who has rules there on the right.
+  function drawLocations() {
+    const q=el('loc-search').value.trim().toLowerCase();
+    const all=[{key:'*',name:'All locations',client:''},{key:'shared',name:'Shared folders',client:''},...ac.roots];
+    const hits=all.filter(r=>!q||r.key==='*'&&!q||[title(r),r.client,r.key.slice(2)].some(v=>String(v).toLowerCase().includes(q)));
+    el('loc-list').innerHTML=hits.slice(0,200).map(r=>{
+      const n=ruleCount(r.key), label=r.key==='*'||r.key==='shared'?r.name:title(r);
+      return '<button type="button" class="ac-loc'+(r.key===acSpace?' on':'')+'" data-space="'+esc(r.key)+'"><span>'+esc(label)+(r.client?'<small>'+esc(r.client)+'</small>':'')+'</span>'+
+        (n?'<em>'+n+(n===1?' rule':' rules')+'</em>':'')+'</button>';
+    }).join('')+(hits.length>200?'<p class="muted">'+(hits.length-200)+' more. Search to narrow the list.</p>':'')+(hits.length?'':'<p class="muted">No location matches.</p>');
+    const here=ac.grants.filter(g=>g.space===acSpace);
+    const up=acSpace==='*'?[]:[...(acSpace.startsWith('s:')?['shared']:[]),'*'];
+    const inherited=up.flatMap(s=>ac.grants.filter(g=>g.space===s).map(g=>({...g,from:s})));
+    const row=g=>{
+      const s=subjectOf(g), p=presetOf(g.rights), off=!g.rights.view;
+      return '<div class="ac-rule" data-kind="'+g.kind+'" data-subject="'+esc(g.subject)+'"><span class="ac-avatar '+g.kind+'">'+esc(s.ini)+'</span>'+
+        '<span class="ac-who"><b>'+esc(s.name)+'</b><small><i class="ac-pill">'+s.pill+'</i> '+esc(s.sub)+'</small></span>'+
+        '<select class="ac-preset" aria-label="Access level for '+esc(s.name)+'">'+PRESETS.map(x=>'<option value="'+x[0]+'"'+(p===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+(p==='custom'?'<option value="custom" selected>Custom</option>':'')+'</select>'+
+        '<span class="ac-flags">'+KEYS.map(([k,l])=>'<label><input type="checkbox" data-k="'+k+'"'+(g.rights[k]?' checked':'')+((off&&k!=='view')?' disabled':'')+'> '+l+'</label>').join('')+'</span>'+
+        '<button type="button" class="x-close" data-act="remove" aria-label="Remove the rule for '+esc(s.name)+'">&times;</button></div>';
+    };
+    const level=r=>(PRESETS.find(p=>p[0]===presetOf(r))||[0,'Custom'])[1];
+    el('loc-main').innerHTML='<h4>'+esc(spaceLabel(acSpace))+'</h4>'+
+      '<p class="muted">'+(acSpace==='*'?'These rules apply everywhere that has no rule of its own.':acSpace==='shared'?'These rules apply to the shared folders that have no rule of their own.':'Rules here replace the broader rules for this location only.')+'</p>'+
+      '<div class="ac-add"><input type="search" id="df-add" autocomplete="off" placeholder="Add a person, group or Everyone" aria-label="Add a rule for a person or group"><div id="df-add-results" class="ac-results" hidden></div></div>'+
+      (here.length?'<div class="ac-rules">'+here.map(row).join('')+'</div>':'<div class="ac-none"><b>No rules here yet</b>Staff get the default: view, upload and move, but not delete.</div>')+
+      (inherited.length?'<h5>Also applies from broader rules</h5><div class="ac-inherit">'+inherited.map(g=>{const s=subjectOf(g);return '<div><span class="ac-avatar '+g.kind+'">'+esc(s.ini)+'</span><span><b>'+esc(s.name)+'</b> <small>'+esc(level(g.rights))+' · '+esc(spaceLabel(g.from))+'</small></span></div>';}).join('')+'</div>':'');
+  }
+  el('loc-search').oninput=drawLocations;
+  el('loc-list').onclick=e=>{const b=e.target.closest('[data-space]'); if(b){acSpace=b.dataset.space; say(''); drawLocations();}};
+  async function put(space,kind,subject,rights,text) {
+    try { await api('/api/files/access',{method:'PUT',body:JSON.stringify({space,kind,subject,rights})}); await reload(text); }
+    catch(err){ say(err.message); }
+  }
+  el('loc-main').onchange=e=>{
+    const row=e.target.closest('.ac-rule'); if(!row) return;
+    const g=ac.grants.find(x=>x.space===acSpace&&x.kind===row.dataset.kind&&x.subject===row.dataset.subject); if(!g) return;
+    let rights;
+    if(e.target.classList.contains('ac-preset')) rights={...(PRESETS.find(p=>p[0]===e.target.value)||[0,0,g.rights])[2]};
+    else {
+      rights=Object.fromEntries(KEYS.map(([k])=>[k,row.querySelector('[data-k='+k+']').checked]));
+      if(!rights.view) rights={view:false,upload:false,reorganize:false,delete:false};
+      if(rights.delete||rights.reorganize||rights.upload) rights.view=true;
+    }
+    put(acSpace,g.kind,g.subject,rights,'Saved.');
+  };
+  el('loc-main').onclick=e=>{
+    const rm=e.target.closest('[data-act=remove]');
+    if(rm){const row=rm.closest('.ac-rule'); put(acSpace,row.dataset.kind,row.dataset.subject,null,'Rule removed.'); return;}
+    const add=e.target.closest('[data-add-kind]');
+    if(add) put(acSpace,add.dataset.addKind,add.dataset.addSubject,{...PRESETS[1][2]},'Rule added. Choose what they can do.');
+  };
+  function candidates(query) {
+    const q=query.trim().toLowerCase(), has=(k,s)=>ac.grants.some(g=>g.space===acSpace&&g.kind===k&&g.subject===s);
+    const out=[];
+    if(!has('everyone','')&&(!q||'everyone all staff'.includes(q))) out.push({kind:'everyone',subject:'',name:'Everyone',sub:'All Desk staff',pill:'Everyone'});
+    for(const g of ac.groups) if(!has('group',String(g.id))&&(!q||g.name.toLowerCase().includes(q))) out.push({kind:'group',subject:String(g.id),name:g.name,sub:g.members.length+' people',pill:'Group'});
+    for(const u of people) if(!has('user',u.email)&&(!q||[u.email,personName(u)].some(v=>v.toLowerCase().includes(q)))) out.push({kind:'user',subject:u.email,name:personName(u),sub:u.email,pill:'Person'});
+    return out.slice(0,8);
+  }
+  el('loc-main').oninput=e=>{
+    if(e.target.id!=='df-add') return;
+    const box=el('add-results'), list=candidates(e.target.value);
+    box.hidden=!list.length;
+    box.innerHTML=list.map(c=>'<button type="button" data-add-kind="'+c.kind+'" data-add-subject="'+esc(c.subject)+'"><b>'+esc(c.name)+'</b><small><i class="ac-pill">'+c.pill+'</i> '+esc(c.sub)+'</small></button>').join('');
+  };
+  el('loc-main').addEventListener('focusin',e=>{ if(e.target.id==='df-add') e.target.dispatchEvent(new Event('input',{bubbles:true})); });
+  // Groups: named sets of people, so a rule can cover a whole team at once.
+  function drawGroups() {
+    const q=el('group-search').value.trim().toLowerCase();
+    const shown=ac.groups.filter(g=>!q||g.name.toLowerCase().includes(q));
+    el('group-list').innerHTML=shown.map(g=>'<button type="button" class="ac-loc'+(String(g.id)===String(acGroup)?' on':'')+'" data-group="'+g.id+'"><span>'+esc(g.name)+'<small>'+g.members.length+(g.members.length===1?' person':' people')+'</small></span></button>').join('')||'<p class="muted">'+(ac.groups.length?'No group matches.':'No groups yet.')+'</p>';
+    const g=group(acGroup);
+    if(!g){ el('group-main').innerHTML='<div class="ac-none"><b>Make your first group</b>Groups let you give a whole team access in one rule, like Review team or Outside contractors.</div>'; return; }
+    el('group-main').innerHTML='<div class="ac-grid"><label>Group name<input id="df-group-name" maxlength="60" value="'+esc(g.name)+'"></label>'+
+      '<label>Description<input id="df-group-desc" maxlength="200" value="'+esc(g.description)+'" placeholder="Optional"></label></div>'+
+      '<div class="bt-actions"><button type="button" class="btn-primary btn-sm" data-act="group-save">Save details</button><button type="button" class="btn-secondary btn-sm" data-act="group-delete">Delete group</button></div>'+
+      '<h5>People in this group</h5><div class="ac-chips">'+(g.members.map(m=>'<span class="ac-chip"><span class="ac-avatar user">'+esc(ini(person(m)?personName(person(m)):m))+'</span>'+esc(person(m)?personName(person(m)):m)+'<button type="button" class="x-close" data-act="member-remove" data-email="'+esc(m)+'" aria-label="Remove '+esc(m)+'">&times;</button></span>').join('')||'<span class="muted">No one yet.</span>')+'</div>'+
+      '<div class="ac-add"><input type="search" id="df-member-add" autocomplete="off" placeholder="Add people by name or email" aria-label="Add people to this group"><div id="df-member-results" class="ac-results" hidden></div></div>'+
+      '<p class="muted">Used in '+ac.grants.filter(x=>x.kind==='group'&&x.subject===String(g.id)).length+' location rule(s).</p>';
+  }
+  el('group-search').oninput=drawGroups;
+  el('group-list').onclick=e=>{const b=e.target.closest('[data-group]'); if(b){acGroup=b.dataset.group; say(''); drawGroups();}};
+  el('group-new').onclick=async()=>{
+    const input=el('group-new-name'), name=input.value.trim();
+    if(!name){ say('Type a name for the new group.'); input.focus(); return; }
+    try { const r=await api('/api/files/groups',{method:'POST',body:JSON.stringify({name})}); input.value=''; acGroup=r.id; await reload('Group created. Add people below.'); }
+    catch(err){ say(err.message); }
+  };
+  async function members(list,text) {
+    try { await api('/api/files/groups/'+acGroup,{method:'PUT',body:JSON.stringify({members:list})}); await reload(text); }
+    catch(err){ say(err.message); }
+  }
+  el('group-main').onclick=async e=>{
+    const g=group(acGroup); if(!g) return;
+    const act=e.target.closest('[data-act]')?.dataset.act;
+    if(act==='group-save') {
+      try { await api('/api/files/groups/'+g.id,{method:'PUT',body:JSON.stringify({name:el('group-name').value,description:el('group-desc').value})}); await reload('Group saved.'); }
+      catch(err){ say(err.message); }
+    } else if(act==='group-delete') {
+      if(!confirm('Delete the group "'+g.name+'"? Its location rules go with it.')) return;
+      try { await api('/api/files/groups/'+g.id,{method:'DELETE'}); acGroup=0; await reload('Group deleted.'); }
+      catch(err){ say(err.message); }
+    } else if(act==='member-remove') members(g.members.filter(m=>m!==e.target.closest('[data-email]').dataset.email),'Person removed.');
+    const add=e.target.closest('[data-member]');
+    if(add) members([...g.members,add.dataset.member],'Person added.');
+  };
+  el('group-main').oninput=e=>{
+    if(e.target.id!=='df-member-add') return;
+    const g=group(acGroup), q=e.target.value.trim().toLowerCase(), box=el('member-results');
+    const list=q?people.filter(u=>!g.members.includes(u.email)&&[u.email,personName(u)].some(v=>v.toLowerCase().includes(q))).slice(0,8):[];
+    box.hidden=!list.length;
+    box.innerHTML=list.map(u=>'<button type="button" data-member="'+esc(u.email)+'"><b>'+esc(personName(u))+'</b><small>'+esc(u.email)+'</small></button>').join('');
+  };
+  // Check a person: every location, what they can do there, and which rule decided it.
+  async function drawCheck() {
+    const box=el('check-main');
+    if(!acCheck){ box.innerHTML='<div class="ac-none"><b>Pick someone to check</b>See exactly what a person can do in each matter and shared folder, and which rule says so.</div>'; return; }
+    box.innerHTML='<p class="muted">Checking…</p>';
+    try {
+      const d=await api('/api/files/access/check?email='+encodeURIComponent(acCheck),{cache:'no-store'});
+      const q=el('check-filter').value.trim().toLowerCase();
+      const rows=d.rows.filter(r=>!q||[title(r),r.client].some(v=>String(v).toLowerCase().includes(q)));
+      const why=w=>w.kind==='user'?'Their own rule on '+spaceLabel(w.space):w.kind==='group'?'Group '+w.label+' on '+spaceLabel(w.space):w.kind==='everyone'?'The Everyone rule on '+spaceLabel(w.space):w.kind==='default'?'Default: nobody has set a rule':w.label;
+      const mark=v=>v?'<span class="ac-yes" aria-label="Yes">✓</span>':'<span class="ac-no" aria-label="No">–</span>';
+      box.innerHTML='<p><b>'+esc(person(d.email)?personName(person(d.email)):d.email)+'</b> '+(d.admin?'is an administrator, so has full access everywhere.':d.readOnly?'has read-only Desk access, so can view but not change files.':'')+'</p>'+
+        '<div class="ac-table"><table class="data-table"><thead><tr><th>Location</th>'+KEYS.map(([,l])=>'<th>'+l+'</th>').join('')+'<th>Because</th></tr></thead><tbody>'+
+        (rows.map(r=>'<tr><td>'+esc(title(r))+'</td>'+KEYS.map(([k])=>'<td>'+mark(r.rights[k])+'</td>').join('')+'<td><small>'+esc(why(r.why))+'</small></td></tr>').join('')||'<tr><td colspan="6" class="muted">No location matches.</td></tr>')+'</tbody></table></div>';
+    } catch(err){ box.innerHTML=''; say(err.message); }
+  }
+  el('check-filter').oninput=()=>{ if(acCheck) drawCheck(); };
+  el('check-person').oninput=e=>{
+    const q=e.target.value.trim().toLowerCase(), box=el('check-results');
+    const list=q?people.filter(u=>[u.email,personName(u)].some(v=>v.toLowerCase().includes(q))).slice(0,8):[];
+    box.hidden=!list.length;
+    box.innerHTML=list.map(u=>'<button type="button" data-check="'+esc(u.email)+'"><b>'+esc(personName(u))+'</b><small>'+esc(u.email)+'</small></button>').join('');
+  };
+  el('check-results').onclick=e=>{
+    const b=e.target.closest('[data-check]'); if(!b) return;
+    acCheck=b.dataset.check; el('check-person').value=personName(person(acCheck)||{display_name:acCheck}); el('check-results').hidden=true; drawCheck();
+  };
+  function drawLog() {
+    el('log-main').innerHTML=ac.log.length?'<ul class="ac-log">'+ac.log.map(l=>'<li><span>'+esc(l.summary)+'</span><small>'+esc((person(l.actor)?personName(person(l.actor)):l.actor))+' · '+esc(new Date(l.at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))+'</small></li>').join('')+'</ul>':'<div class="ac-none"><b>No changes yet</b>Every change to rules and groups shows up here.</div>';
+  }
+  // Click away from a search box closes its list.
+  document.addEventListener('click',e=>{ if(!e.target.closest('.ac-add,#df-check-person,#df-check-results')) document.querySelectorAll('#df-settings .ac-results').forEach(b=>b.hidden=true); });
   async function settings() {
     el('settings').classList.toggle('hidden',!canProvisionStaff());
     if(!canProvisionStaff()||!el('settings').open) return;
-    el('save').disabled=el('reset').disabled=true;
-    try {
-      const [data,directory]=await Promise.all([api('/api/files/access',{cache:'no-store'}),api('/api/directory')]);
-      rules=data.rules;
-      scope.replaceChildren(new Option('All locations','*'),new Option('Shared folders & creation','shared'),
-        ...data.roots.map(r=>new Option(title(r),r.key)));
-      user.replaceChildren(new Option('All Desk staff',''),...directory.filter(u=>u.desk_access&&!u.is_admin)
-        .map(u=>new Option(u.display_name+' · '+u.email,u.email)));
-      showRule();
-    } catch(err){feedback.textContent=err.message;}
+    say('');
+    try { await loadAccess(); tab(acTab); } catch(err){ say(err.message); }
   }
   el('settings').ontoggle=settings;
-  async function save(reset) {
-    const rights=reset?null:Object.fromEntries(controls.map(k=>[k,el(k+'-rule').checked&&!el(k+'-rule').disabled]));
-    const body={space:scope.value,email:user.value,rights};
-    try {
-      await api('/api/files/access',{method:'PUT',body:JSON.stringify(body)});
-      rules=rules.filter(r=>r.space!==body.space||r.email!==body.email);
-      if(rights) rules.push(body);
-      showRule();
-      feedback.textContent=reset?'Inherited permissions restored.':'Access saved.';
-    } catch(err){feedback.textContent=err.message;}
-  }
-  el('save').onclick=()=>save(false);
-  el('reset').onclick=()=>save(true);
   return {open,clear,settings};
 })();
 
