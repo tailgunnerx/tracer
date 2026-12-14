@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=desk-tpl-1" />
+  <link rel="stylesheet" href="/styles.css?v=desk-tpl-2" />
 </head>
 <body>
   <div id="demo-banner" class="demo-banner hidden" role="status">
@@ -364,6 +364,7 @@
       <section id="tab-files" class="tab-panel hidden">
         <aside class="df-nav">
           <div class="df-bar"><h1>Files</h1><button class="btn-primary" id="df-root" hidden>+ Add new folder</button></div>
+          <input id="df-search" type="search" class="df-search" placeholder="Find a matter by number or name" aria-label="Find a matter by number or name" autocomplete="off">
           <div id="df-tree"></div>
         </aside>
         <section class="df-work">
@@ -433,10 +434,10 @@
                 <label>Start time<select id="time-start" required><option value="">Select start</option></select></label>
                 <label>End time<select id="time-end" required><option value="">Select end</option></select></label>
                 <div class="mt-nudge" role="group" aria-label="Adjust end time">
-                  <button type="button" class="btn-secondary btn-sm" data-nudge="-15" aria-label="Subtract 15 minutes">&minus;15 min</button>
-                  <button type="button" class="btn-secondary btn-sm" data-nudge="15" aria-label="Add 15 minutes">+15 min</button>
-                  <button type="button" class="btn-secondary btn-sm" data-nudge="30" aria-label="Add 30 minutes">+30 min</button>
-                  <button type="button" class="btn-secondary btn-sm" data-nudge="60" aria-label="Add 1 hour">+1 hr</button>
+                  <button type="button" class="btn-secondary btn-sm" data-nudge="-15" aria-label="Subtract 15 minutes">&minus;15m</button>
+                  <button type="button" class="btn-secondary btn-sm" data-nudge="15" aria-label="Add 15 minutes">+15m</button>
+                  <button type="button" class="btn-secondary btn-sm" data-nudge="30" aria-label="Add 30 minutes">+30m</button>
+                  <button type="button" class="btn-secondary btn-sm" data-nudge="60" aria-label="Add 1 hour">+1h</button>
                   <output id="time-entry-total" class="mt-total" aria-live="polite"></output>
                 </div>
               </div>
@@ -472,13 +473,13 @@
             </form>
           </dialog>
           <dialog id="time-finance">
-            <div class="mt-row"><h2>Invoices</h2><button class="btn-secondary" data-dismiss>Close</button></div>
+            <div class="mt-row"><h2>Invoices</h2><button type="button" class="x-close" data-dismiss aria-label="Close invoices">&times;</button></div>
             <label>Month <input type="month" id="finance-month"></label>
             <p class="mt-notice">Unbilled hours by work month · Issued invoices by issue month (UTC). Review client details before issuing. No email is sent.</p>
             <div id="finance-message" role="status"></div><div id="finance-list"></div>
           </dialog>
           <dialog id="time-recap" aria-labelledby="time-recap-title">
-            <div class="mt-row"><h2 id="time-recap-title"></h2><button class="btn-secondary" data-dismiss>Close</button></div>
+            <div class="mt-row"><h2 id="time-recap-title"></h2><button type="button" class="x-close" data-dismiss aria-label="Close review">&times;</button></div>
             <p class="mt-notice">Preview only · This session’s entries</p>
             <div id="time-rows"></div>
             <div class="mt-row"><button class="btn-primary" id="time-confirm">Simulate submission</button></div>
@@ -513,9 +514,13 @@
           <div id="queue-refresh-message" class="muted" role="status"></div>
           <div class="filter-bar">
             <input id="filter-search" type="text" placeholder="Search Job ID, Task ID, title, tracking #, seal #, box ID..." autocomplete="off" />
-            <select id="filter-matter" aria-label="Filter jobs by matter">
-              <option value="">All Matters</option>
-            </select>
+            <div class="matter-filter">
+              <input id="filter-matter-find" type="search" list="matter-find-list" placeholder="Find a matter by name or number" autocomplete="off" aria-label="Find a matter by name or number" />
+              <datalist id="matter-find-list"></datalist>
+              <select id="filter-matter" aria-label="Filter jobs by matter">
+                <option value="">All Matters</option>
+              </select>
+            </div>
             <select id="filter-status">
               <option value="">All Statuses</option>
               <option value="Open">Open</option>
@@ -545,7 +550,7 @@
               <thead>
                 <tr>
                   <th>Job ID</th>
-                  <th>Summary &amp; Matter</th>
+                  <th id="queue-sort-matter" class="sortable" tabindex="0" title="Click to sort by matter name" aria-sort="none">Summary &amp; Matter</th>
                   <th>Category</th>
                   <th>Priority</th>
                   <th>Assignee</th>
@@ -1433,6 +1438,13 @@
               </div>
             </section>
             <section class="set-card">
+              <h3>Notifications</h3>
+              <div class="set-row">
+                <div><div class="set-label" id="set-toasts-label">Show a pop-up for new notifications</div><div class="set-hint">A small card shows who did what, so you can see it without opening the bell.</div></div>
+                <button type="button" id="set-toasts" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="set-toasts-label"><span></span></button>
+              </div>
+            </section>
+            <section class="set-card">
               <h3>Layout</h3>
               <div class="set-row">
                 <div><div class="set-label" id="set-compact-label">Compact tables</div><div class="set-hint">Tighter rows, so more fits on the screen.</div></div>
@@ -1500,7 +1512,7 @@
     </div>
   </div>
 
-  <script src="/sounds.js?v=desk-tpl-1"></script>
-  <script src="/app.js?v=desk-tpl-1"></script>
+  <script src="/sounds.js?v=desk-tpl-2"></script>
+  <script src="/app.js?v=desk-tpl-2"></script>
 </body>
 </html>

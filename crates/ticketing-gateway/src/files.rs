@@ -108,7 +108,11 @@ fn roots(db: &Connection, c: &Claims) -> Res<Vec<Value>> {
         let (key, name, client) = row.map_err(fail)?;
         let rights = access(db, c, &key)?;
         if rights.view {
-            out.push(json!({"key":key,"name":name,"client":client,"rights":rights}));
+            // How many files sit anywhere inside this folder, so the list can show it without opening it.
+            let files: i64 = db
+                .query_row("SELECT COUNT(*) FROM desk_files WHERE space=?1 AND folder=0 AND removed_at IS NULL", [&key], |r| r.get(0))
+                .unwrap_or(0);
+            out.push(json!({"key":key,"name":name,"client":client,"files":files,"rights":rights}));
         }
     }
     Ok(out)
