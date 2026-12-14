@@ -2473,3 +2473,60 @@ body.compact-rows .data-table th, body.compact-rows .data-table td { padding-top
 .phase-header:has(.phase-toggle[aria-expanded=true]) { border-radius:10px 10px 0 0; }
 .phase-body { background:#fff; border-radius:0 0 10px 10px; }
 select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0; }
+
+/* Roles and org chart (Admin) */
+.rl-card { padding:16px 18px; }
+.rl-seg { display:inline-flex; padding:3px; border:1px solid #dbe3ee; border-radius:10px; background:#f4f7fb; }
+.rl-seg-btn { border:0; background:transparent; padding:6px 14px; border-radius:7px; font:inherit; font-size:13px; font-weight:600; color:#475569; cursor:pointer; }
+.rl-seg-btn:hover { color:#0f172a; background:#e8eef6; }
+.rl-seg-btn[aria-pressed="true"] { background:#fff; color:var(--indigo); box-shadow:0 1px 3px rgba(15,23,42,.14); }
+.role-rows { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.role-rows li { display:grid; grid-template-columns:minmax(150px,1.1fr) minmax(170px,1fr) minmax(160px,1.5fr) 74px 30px; align-items:center; gap:10px; padding:8px 10px; border:1px solid #e6ebf2; border-radius:10px; background:#fff; }
+.role-rows li:hover { border-color:#cbd5e1; }
+.role-name { display:flex; align-items:center; gap:8px; min-width:0; padding-left:calc(var(--depth, 0) * 16px); }
+.role-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; }
+.role-lock { flex:none; padding:1px 7px; border-radius:999px; background:#eef2f7; color:#64748b; font-size:11px; font-weight:600; }
+.role-field { display:flex; align-items:center; gap:6px; margin:0; font-size:12px; color:var(--muted); min-width:0; }
+.role-field span { flex:none; }
+.role-field select, .role-title, .role-about { width:100%; min-width:0; padding:6px 8px; border:1px solid #d4dce8; border-radius:8px; background:#fff; font:inherit; font-size:13px; }
+.role-count { font-size:12px; color:var(--muted); text-align:right; white-space:nowrap; }
+.role-remove:disabled { opacity:.35; cursor:not-allowed; }
+.org-wrap { overflow:auto; padding:6px 4px 14px; }
+.org-tree, .org-tree ul { list-style:none; margin:0; padding:0; display:flex; justify-content:center; position:relative; }
+.org-tree ul { padding-top:24px; }
+.org-wrap > .org-tree { width:max-content; margin:0 auto; }
+.org-tree li { position:relative; display:flex; flex-direction:column; align-items:center; padding:24px 8px 0; }
+.org-tree li::before, .org-tree li::after { content:""; position:absolute; top:0; right:50%; width:50%; height:24px; border-top:2px solid #cbd5e1; }
+.org-tree li::after { right:auto; left:50%; border-left:2px solid #cbd5e1; }
+.org-tree li:only-child::before, .org-tree li:only-child::after { display:none; }
+.org-tree li:only-child { padding-top:0; }
+.org-tree li:first-child::before, .org-tree li:last-child::after { border:0 none; }
+.org-tree li:last-child::before { border-right:2px solid #cbd5e1; border-radius:0 8px 0 0; }
+.org-tree li:first-child::after { border-radius:8px 0 0 0; }
+.org-tree ul::before { content:""; position:absolute; top:0; left:50%; height:24px; border-left:2px solid #cbd5e1; }
+.org-tree > li { padding-top:0; }
+.org-tree > li::before, .org-tree > li::after { display:none; }
+.org-node { width:196px; padding:10px 12px; border:1px solid #d9e2ee; border-top:3px solid var(--indigo); border-radius:12px; background:#fff; box-shadow:0 1px 3px rgba(15,23,42,.08); text-align:left; }
+.org-node.is-vacant { border-top-color:#cbd5e1; background:#fafbfd; }
+.org-node strong { display:block; font-size:13.5px; color:#0f172a; }
+.org-node small { display:block; margin-top:2px; font-size:11.5px; line-height:1.35; color:var(--muted); }
+.org-people { display:grid; gap:4px; margin-top:8px; }
+.org-person { display:flex; align-items:center; gap:6px; font-size:12.5px; color:#1e293b; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.org-person i { flex:none; width:20px; height:20px; border-radius:50%; background:#e0e7ff; color:#3730a3; font:700 9px/20px inherit; font-style:normal; text-align:center; }
+.org-vacant, .org-more { font-size:12px; color:var(--muted); font-style:italic; }
+@media (max-width:760px) {
+  .role-rows li { grid-template-columns:1fr 30px; }
+  .role-rows li > :not(.role-name):not(.role-remove) { grid-column:1 / -1; }
+  .role-rows li .role-remove { grid-row:1; grid-column:2; }
+  .org-wrap > .org-tree { width:auto; margin:0; }
+  .org-tree, .org-tree ul { display:block; padding-left:16px; border-left:2px solid #e2e8f0; }
+  .org-tree ul::before, .org-tree li::before, .org-tree li::after { display:none; }
+  .org-tree li { align-items:stretch; padding:10px 0 0 6px; }
+  .org-tree > li { padding-left:0; }
+  .org-tree ul { padding-top:0; }
+  .org-node { width:auto; }
+}
+.org-loose { margin-top:14px; padding-top:12px; border-top:1px solid #e6ebf2; }
+.org-loose h4 { margin:0 0 2px; font-size:13px; }
+.org-loose-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(196px, 1fr)); gap:10px; margin-top:8px; }
+.org-loose-grid .org-node { width:auto; }

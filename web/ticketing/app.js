@@ -67,17 +67,18 @@ function formatBytes(bytes) {
 const adminTabs = (() => {
   const bar = document.getElementById('admin-tabs');
   const tabs = bar ? [...bar.querySelectorAll('[data-admin-tab]')] : [];
-  const pane = (tab) => document.querySelector('[data-admin-pane="' + tab.dataset.adminTab + '"]');
+  // A tab can own several sections (Job settings has Priority and Tags), so work with all of them.
+  const panes = (tab) => [...document.querySelectorAll('[data-admin-pane="' + tab.dataset.adminTab + '"]')];
   function refresh() {
     if (!tabs.length) return;
-    tabs.forEach((t) => { const p = pane(t); t.hidden = !p || p.classList.contains('hidden'); });
+    tabs.forEach((t) => { const p = panes(t); t.hidden = !p.length || p.every((x) => x.classList.contains('hidden')); });
     const want = sessionStorage.getItem('desk.adminTab') || 'people';
     const active = tabs.find((t) => t.dataset.adminTab === want && !t.hidden) || tabs.find((t) => !t.hidden);
     tabs.forEach((t) => {
-      const on = t === active, p = pane(t);
+      const on = t === active;
       t.setAttribute('aria-selected', String(on));
       t.tabIndex = on ? 0 : -1;
-      if (p) p.classList.toggle('admin-pane-off', !on);
+      panes(t).forEach((p) => p.classList.toggle('admin-pane-off', !on));
     });
   }
   tabs.forEach((t) => {
@@ -90,7 +91,7 @@ const adminTabs = (() => {
   });
   // The page code shows and hides sections by permission, so follow those changes.
   const watcher = new MutationObserver(refresh);
-  tabs.forEach((t) => { const p = pane(t); if (p) watcher.observe(p, { attributes: true, attributeFilter: ['class'] }); });
+  tabs.forEach((t) => panes(t).forEach((p) => watcher.observe(p, { attributes: true, attributeFilter: ['class'] })));
   // These sections are always open, so their headings must not fold them away.
   document.querySelectorAll('.admin-pane > summary').forEach((s) => { s.tabIndex = -1; s.addEventListener('click', (e) => e.preventDefault()); });
   refresh();
@@ -334,6 +335,8 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
     if (isDeskAdmin()) renderStorage();
     $('jt-settings').classList.toggle('hidden', !isDeskAdmin());
     $('jl-settings').classList.toggle('hidden', !isDeskAdmin());
+    $('rl-settings').classList.toggle('hidden', !isDeskAdmin());
+    if (isDeskAdmin()) loadRoles();
     if (isDeskAdmin()) { labelDraft = jobLabels().map(l => ({ ...l, from: l.name })); renderLabelEditor(); }
     if (isDeskAdmin()) { tagDraft = jobTags().map(tag => ({ ...tag, from: tag.name })); renderTagEditor(); }
     timePreview.settings();
@@ -3368,6 +3371,131 @@ function renderLabelEditor(status = '') {
     }
   };
 }
+
+// Roles and the org chart (Admin, Roles). Roles are job titles with a place in the company, not permissions.
+let roleDraft = [], roleView = 'list';
+function roleKey(name) { return String(name || '').trim().toLowerCase(); }
+function roleDepth(list, role) {
+  let depth = 0, at = role, guard = 0;
+  while (at && at.reports_to && guard++ < 80) { at = list.find(o => roleKey(o.name) === roleKey(at.reports_to)); if (at) depth++; }
+  return depth;
+}
+function roleBelow(list, name) {
+  const out = new Set();
+  const walk = (n) => list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(n)).forEach(c => { if (!out.has(c.name)) { out.add(c.name); walk(c.name); } });
+  walk(name);
+  return out;
+}
+function fillRoleChoices(roles) {
+  const list = $('staff-roles');
+  if (list && roles.length) list.innerHTML = roles.map(r => `<option value="${escapeHtml(r.name)}"></option>`).join('');
+}
+async function loadRoles() {
+  try {
+    const data = await api('/api/roles');
+    state.roles = data.roles;
+    roleDraft = data.roles.map(r => ({ ...r, saved: true }));
+    fillRoleChoices(data.roles);
+  } catch (err) { state.roles = []; roleDraft = []; }
+  renderRoles();
+}
+function renderOrgChart() {
+  const box = $('org-chart');
+  if (!box) return;
+  const list = state.roles || [];
+  if (!list.length) { box.innerHTML = '<p class="settings-hint">No roles yet.</p>'; return; }
+  const kids = (name) => list.filter(r => r.reports_to && roleKey(r.reports_to) === roleKey(name));
+  const node = (r) => {
+    const shown = r.people.slice(0, 4), below = kids(r.name);
+    return `<li><div class="org-node${r.people.length ? '' : ' is-vacant'}">
+        <strong>${escapeHtml(r.name)}</strong>${r.description ? `<small>${escapeHtml(r.description)}</small>` : ''}
+        <div class="org-people">${shown.map(p => `<span class="org-person" title="${escapeHtml(p.email)}"><i>${escapeHtml(initialsOfName(p.name))}</i>${escapeHtml(p.name)}</span>`).join('') || '<span class="org-vacant">No one yet</span>'}${r.people.length > 4 ? `<span class="org-more">+${r.people.length - 4} more</span>` : ''}</div>
+      </div>${below.length ? `<ul>${below.map(node).join('')}</ul>` : ''}</li>`;
+  };
+  const tops = list.filter(r => !r.reports_to || !list.some(o => roleKey(o.name) === roleKey(r.reports_to)));
+  // A role with no manager and nobody under it is not really on the chart yet, so it waits below
+  // instead of widening the chart. A lone title with nothing else around it still shows as the top.
+  const trees = tops.filter(r => kids(r.name).length), loose = trees.length ? tops.filter(r => !kids(r.name).length) : [];
+  box.innerHTML = `<div class="org-wrap" tabindex="0" aria-label="Org chart, from the top of the company down"><ul class="org-tree">${(trees.length ? trees : tops).map(node).join('')}</ul></div>
+    ${loose.length ? `<div class="org-loose"><h4>Not placed on the chart yet</h4><p class="settings-hint">These roles do not report to anyone and nobody reports to them. Set "Reports to" on the Roles view to place them.</p>
+      <div class="org-loose-grid">${loose.map(r => `<div class="org-node${r.people.length ? '' : ' is-vacant'}"><strong>${escapeHtml(r.name)}</strong><div class="org-people">${r.people.slice(0, 4).map(p => `<span class="org-person" title="${escapeHtml(p.email)}"><i>${escapeHtml(initialsOfName(p.name))}</i>${escapeHtml(p.name)}</span>`).join('') || '<span class="org-vacant">No one yet</span>'}</div></div>`).join('')}</div></div>` : ''}`;
+}
+// The choices for one role's "Reports to": everyone except itself and the roles below it.
+function roleParentOptions(role) {
+  const below = roleBelow(roleDraft, role.name);
+  return ['<option value="">Top of the company</option>'].concat(roleDraft
+    .filter(o => o !== role && o.name.trim() && !below.has(o.name))
+    .map(o => `<option value="${escapeHtml(o.name)}"${roleKey(o.name) === roleKey(role.reports_to) ? ' selected' : ''}>${escapeHtml(o.name)}</option>`)).join('');
+}
+function renderRoles(status = '') {
+  const box = $('roles-editor');
+  if (!box) return;
+  $('rl-view-list').setAttribute('aria-pressed', String(roleView === 'list'));
+  $('rl-view-chart').setAttribute('aria-pressed', String(roleView === 'chart'));
+  box.classList.toggle('hidden', roleView !== 'list');
+  $('org-chart').classList.toggle('hidden', roleView !== 'chart');
+  renderOrgChart();
+  const builtIn = 'Built in: Desk uses this title to decide who can do what.';
+  box.innerHTML = `<ul class="role-rows">${roleDraft.map((r, i) => {
+    const people = r.people.length, options = roleParentOptions(r);
+    const why = r.system ? builtIn : people ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
+    return `<li data-i="${i}" style="--depth:${roleDepth(roleDraft, r)}">
+      <div class="role-name">${r.saved
+        ? `<strong>${escapeHtml(r.name)}</strong>${r.system ? `<span class="role-lock" title="${builtIn}">Built in</span>` : ''}`
+        : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
+      <label class="role-field"><span>Reports to</span><select class="role-parent" aria-label="${escapeHtml(r.name || 'New role')} reports to">${options}</select></label>
+      <input type="text" class="role-about" maxlength="120" value="${escapeHtml(r.description)}" placeholder="What this role does (optional)" aria-label="What ${escapeHtml(r.name || 'this role')} does" />
+      <span class="role-count" title="People in this role">${people} ${people === 1 ? 'person' : 'people'}</span>
+      <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${r.system || people ? 'disabled' : ''}>&times;</button>
+    </li>`;
+  }).join('')}</ul>
+    <div class="tag-actions">
+      <button type="button" class="btn-secondary btn-sm" id="role-add" ${roleDraft.length >= 60 ? 'disabled' : ''}>+ Add role</button>
+      <button type="button" class="btn-primary btn-sm" id="role-save">Save roles</button>
+      <span class="tag-status" role="status">${escapeHtml(status)}</span>
+    </div>
+    <p class="settings-hint">A saved title cannot be renamed, because staff access is tied to it. If a role has nobody in it, remove it and add it again under the new name.</p>`;
+  box.querySelectorAll('.role-rows li').forEach(row => {
+    const index = +row.dataset.i, role = roleDraft[index], title = row.querySelector('.role-title');
+    if (title) {
+      title.oninput = e => { const old = role.name; role.name = e.target.value; roleDraft.forEach(o => { if (o.reports_to && o.reports_to === old) o.reports_to = role.name; }); };
+      // Update the other rows' choices in place: redrawing here would replace the Save button under the pointer.
+      title.onchange = () => box.querySelectorAll('.role-rows li').forEach(li => { li.querySelector('.role-parent').innerHTML = roleParentOptions(roleDraft[+li.dataset.i]); });
+    }
+    row.querySelector('.role-parent').onchange = e => {
+      role.reports_to = e.target.value;
+      renderRoles();
+      box.querySelector(`.role-rows li[data-i="${index}"] .role-parent`)?.focus();
+    };
+    row.querySelector('.role-about').oninput = e => { role.description = e.target.value; };
+    row.querySelector('.role-remove').onclick = () => {
+      roleDraft.forEach(o => { if (o.reports_to && roleKey(o.reports_to) === roleKey(role.name)) o.reports_to = role.reports_to; });
+      roleDraft.splice(index, 1);
+      renderRoles();
+    };
+  });
+  $('role-add').onclick = () => {
+    roleDraft.push({ name: '', reports_to: '', description: '', system: false, people: [], saved: false });
+    renderRoles();
+    box.querySelector('.role-rows li:last-child .role-title').focus();
+  };
+  $('role-save').onclick = async () => {
+    const button = $('role-save');
+    button.disabled = true;
+    try {
+      const saved = await api('/api/roles', { method: 'PUT', body: JSON.stringify({ roles: roleDraft.map(({ name, reports_to, description }) => ({ name, reports_to, description })) }) });
+      state.roles = saved.roles;
+      roleDraft = saved.roles.map(r => ({ ...r, saved: true }));
+      fillRoleChoices(saved.roles);
+      renderRoles('Saved.');
+    } catch (err) {
+      renderRoles(err.message);
+      box.querySelector('.tag-status').classList.add('text-danger');
+    }
+  };
+}
+$('rl-view-list')?.addEventListener('click', () => { roleView = 'list'; renderRoles(); });
+$('rl-view-chart')?.addEventListener('click', () => { roleView = 'chart'; renderRoles(); });
 
 // Settings. Changes are kept as a draft until Save is pressed, so it is always clear what is saved.
 const SOUND_KINDS = [
