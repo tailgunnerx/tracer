@@ -5439,7 +5439,7 @@ $('submit-matter-mockup').addEventListener('click', async () => {
     setMatterEcaEnabled(m.matter_code, Boolean($('nm-enable-eca')?.checked));
     if ($('nm-enable-eca')) $('nm-enable-eca').checked = false;
     if (res.initial_ticket_id) {
-      $('ing-ticket').value = res.initial_ticket_id;
+      $('ing-ticket').value = jobIdNumber(res.initial_ticket_id);
       $('ov-ticket').value = res.initial_ticket_id;
       $('code-ticket').value = res.initial_ticket_id;
     }
@@ -5489,8 +5489,14 @@ function normalizeJobId(raw) {
   return m ? `TKT-${m[1]}` : v;
 }
 
+// The Job ID box shows only the number; the TKT- prefix is added when it is sent to Desk.
+function jobIdNumber(raw) {
+  const m = normalizeJobId(raw).match(/^TKT-(\d+)$/);
+  return m ? m[1] : String(raw || '').trim();
+}
+
 $('ing-ticket')?.addEventListener('blur', (e) => {
-  e.target.value = normalizeJobId(e.target.value);
+  e.target.value = jobIdNumber(e.target.value);
 });
 
 $('ingest-from-drop-btn')?.addEventListener('click', async () => {
@@ -5542,7 +5548,7 @@ $('ingest-form').addEventListener('submit', async (e) => {
 
   // The server takes one custodian per job, so files assigned to different custodians go as separate jobs.
   const ticketId = normalizeJobId($('ing-ticket').value);
-  $('ing-ticket').value = ticketId;
+  $('ing-ticket').value = jobIdNumber(ticketId);
   const defaultCustodian = $('ing-custodian').value.trim();
   const chosen = Array.from($('ing-files').files);
   const perFile = _stagedIngestRows.length === chosen.length ? _stagedIngestRows : [];
@@ -12144,7 +12150,7 @@ $('ext-run-import-btn').addEventListener('click', async () => {
         ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
       },
       body: JSON.stringify({
-        ticket_id: (state.batches?.[0]?.ticket_id) || $('ing-ticket')?.value?.trim() || '',
+        ticket_id: (state.batches?.[0]?.ticket_id) || normalizeJobId($('ing-ticket')?.value) || '',
         matter_code: state.activeMatterCode,
         custodian: volName,
         control_prefix: volName,
