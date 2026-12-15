@@ -58,8 +58,6 @@ struct LoginResponse {
 #[derive(Debug, Deserialize)]
 struct FilterParams {
     matter_code: Option<String>,
-    #[serde(default)]
-    batch_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,6 +153,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
         .route("/api/documents/:doc_id/production-tag", post(set_doc_production_tag))
         .route("/api/filters", get(get_filters))
         .route("/api/eca", get(get_eca))
+        .route("/api/eca/promote", post(eca_promote))
         .route("/api/productions/concordance", get(export_concordance))
         .route("/api/productions/tagged", get(list_production_tagged))
         .route("/api/productions", get(list_productions).post(create_production))
@@ -1160,22 +1159,79 @@ async fn get_filters(
     }
 }
 
+/// ECA filters come as repeated query keys (`custodian=A&custodian=B`) because names can contain commas.
+fn eca_filter_from_query(pairs: &[(String, String)]) -> (Option<String>, ediscovery_engine::EcaFilter) {
+    let mut matter = None;
+    let mut f = ediscovery_engine::EcaFilter::default();
+    for (k, v) in pairs {
+        let v = v.trim();
+        if v.is_empty() {
+            continue;
+        }
+        match k.as_str() {
+            "matter_code" => matter = Some(v.to_string()),
+            "batch_id" => f.batch_id = Some(v.to_string()),
+            "custodian" => f.custodians.push(v.to_string()),
+            "file_type" => f.file_types.push(v.to_string()),
+            "date_from" => f.date_from = Some(v.to_string()),
+            "date_to" => f.date_to = Some(v.to_string()),
+            _ => {}
+        }
+    }
+    (matter, f)
+}
+
 async fn get_eca(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
-    Query(p): Query<FilterParams>,
+    Query(pairs): Query<Vec<(String, String)>>,
 ) -> Response {
     let claims = match extract_discovery_claims(&headers, &state) {
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    if let Err(resp) = require_matter_param(&state, &claims, p.matter_code.as_deref(), MatterPerm::View) {
+    let (matter, filter) = eca_filter_from_query(&pairs);
+    if let Err(resp) = require_matter_param(&state, &claims, matter.as_deref(), MatterPerm::View) {
         return resp;
     }
-    let bid = p.batch_id.clone();
-    match run_blocking(&state, { let mc = p.matter_code.clone(); move |e| e.eca_summary(mc.as_deref(), bid.as_deref()) }).await {
+    match run_blocking(&state, move |e| e.eca_summary(matter.as_deref(), &filter)).await {
         Ok(summary) => Json(summary).into_response(),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct EcaPromoteRequest {
+    matter_code: String,
+    #[serde(flatten)]
+    filter: ediscovery_engine::EcaFilter,
+}
+
+/// Send everything that matches the current ECA selection to Review (logged).
+async fn eca_promote(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    Json(req): Json<EcaPromoteRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let matter = req.matter_code.trim().to_string();
+    if matter.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "matter_code is required.");
+    }
+    if let Err(resp) = require_matter(&state, &claims, &matter, MatterPerm::Code) {
+        return resp;
+    }
+    if !claims.has_scope(Scope::DataWrite) {
+        return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to send documents to Review.");
+    }
+    let email = claims.email.clone();
+    let filter = req.filter;
+    match run_blocking(&state, move |e| e.eca_promote(&matter, &filter, &email)).await {
+        Ok(p) => Json(p).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
 
