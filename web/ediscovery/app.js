@@ -12096,7 +12096,7 @@ $('ext-run-import-btn').addEventListener('click', async () => {
         ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
       },
       body: JSON.stringify({
-        ticket_id: (state.batches?.[0]?.ticket_id) || $('ing-ticket')?.value?.trim() || 'TKT-1001',
+        ticket_id: (state.batches?.[0]?.ticket_id) || $('ing-ticket')?.value?.trim() || '',
         matter_code: state.activeMatterCode,
         custodian: volName,
         control_prefix: volName,
