@@ -2664,5 +2664,17 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 
 /* The gradient circle after the colour choices: opens the colour chooser for any colour. */
 .tag-custom { position:relative; overflow:hidden; background:conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444); }
-.tag-custom input { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:pointer; }
-.tag-custom:focus-within { outline:2px solid var(--indigo); outline-offset:2px; }
+.tag-custom { border:0; padding:0; }
+.tag-custom:focus-visible { outline:2px solid var(--indigo); outline-offset:2px; }
+/* Our own colour picker: a shade square, a hue slider, a hex box, and OK / Cancel so the colour is applied on purpose. */
+.tag-picker { grid-column:1 / -1; display:grid; gap:10px; width:min(100%, 300px); padding:10px; border:1px solid var(--border); border-radius:8px; background:#fff; box-shadow:0 4px 14px rgba(15,23,42,.08); }
+.cp-area { --h:0; position:relative; height:150px; border-radius:6px; cursor:crosshair; touch-action:none; background-color:hsl(var(--h), 100%, 50%); background-image:linear-gradient(to top, #000, rgba(0,0,0,0)), linear-gradient(to right, #fff, rgba(255,255,255,0)); }
+.cp-area:focus-visible { outline:2px solid var(--indigo); outline-offset:2px; }
+.cp-handle { position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 0 1px rgba(15,23,42,.55); pointer-events:none; }
+.cp-hue { -webkit-appearance:none; appearance:none; width:100%; height:12px; margin:0; border-radius:6px; background:linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.cp-hue::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; border-radius:50%; border:2px solid #fff; background:#fff; box-shadow:0 0 0 1px rgba(15,23,42,.55); cursor:pointer; }
+.cp-hue::-moz-range-thumb { width:12px; height:12px; border-radius:50%; border:2px solid #fff; background:#fff; box-shadow:0 0 0 1px rgba(15,23,42,.55); cursor:pointer; }
+.cp-row { display:flex; align-items:center; gap:8px; }
+.cp-chip { flex:0 0 auto; width:26px; height:26px; border-radius:50%; border:1px solid var(--border); }
+.cp-hex { flex:1 1 auto; min-width:0; width:0; font:inherit; font-variant-numeric:tabular-nums; text-transform:lowercase; }
+.cp-hex[aria-invalid="true"] { border-color:var(--danger, #b91c1c); }

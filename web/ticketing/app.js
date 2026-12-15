@@ -130,21 +130,97 @@ const paintTagColor = (el, color) => { el.style.setProperty('--tag', color); el.
 function tagBadge(tag) {
   return `<span class="badge tag-badge" style="--tag:${tag.color};--tag-ink:${tagInk(tag.color)}">${escapeHtml(tag.name)}</span>`;
 }
-// The last circle in a colour list: a gradient that opens the browser's colour chooser for any colour.
+// The last circle in a colour list: a gradient that opens our own picker (with OK and Cancel) for any colour.
 function customColorSwatch(tag, palette) {
   const custom = !palette.includes(tag.color);
-  return `<label class="tag-swatch tag-custom${custom ? ' is-on' : ''}" style="--tag:${tag.color}" title="Pick any colour"><input type="color" value="${tag.color}" aria-label="Pick a custom colour" /></label>`;
+  return `<button type="button" class="tag-swatch tag-custom${custom ? ' is-on' : ''}" style="--tag:${tag.color}" title="Pick any colour" aria-label="Pick a custom colour" aria-expanded="${!!tag.customOpen}"></button>`;
 }
+function colorPickerPanel(tag) {
+  return `<div class="tag-picker" role="group" aria-label="Pick a custom colour">
+    <div class="cp-area" tabindex="0" role="application" aria-label="Shade. Use the arrow keys to adjust."><span class="cp-handle"></span></div>
+    <input type="range" class="cp-hue" min="0" max="360" aria-label="Hue" />
+    <div class="cp-row">
+      <span class="cp-chip" style="background:${tag.color}"></span>
+      <input type="text" class="cp-hex" maxlength="7" spellcheck="false" aria-label="Colour as #rrggbb" value="${tag.color}" />
+      <button type="button" class="btn-secondary btn-sm cp-cancel">Cancel</button>
+      <button type="button" class="btn-primary btn-sm cp-ok">OK</button>
+    </div>
+  </div>`;
+}
+const hexToHsv = hex => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) { h = (max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60; if (h < 0) h += 360; }
+  return { h, s: max ? d / max : 0, v: max };
+};
+const hsvToHex = ({ h, s, v }) => {
+  const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+};
+// Opens the picker under a tag's colour list. The colour only sticks when OK is pressed; Cancel puts back the old one.
 function wireCustomColor(row, tag, rerender) {
-  const input = row.querySelector('.tag-custom input');
-  if (!input) return;
-  input.oninput = () => {
-    tag.color = input.value.toLowerCase();
-    paintTagColor(row.querySelector('.tag-swatch'), tag.color);
+  const opener = row.querySelector('.tag-custom');
+  if (!opener) return;
+  opener.onclick = () => { if (!tag.customOpen) { tag.before = tag.color; tag.customOpen = true; rerender(); } };
+  const panel = row.querySelector('.tag-picker');
+  if (!panel) return;
+  const area = panel.querySelector('.cp-area'), handle = panel.querySelector('.cp-handle'), hue = panel.querySelector('.cp-hue');
+  const hexIn = panel.querySelector('.cp-hex'), chip = panel.querySelector('.cp-chip'), ok = panel.querySelector('.cp-ok');
+  let hsv = hexToHsv(tag.color);
+  const show = (hex, fromHex) => {
+    tag.color = hex;
+    area.style.setProperty('--h', Math.round(hsv.h));
+    handle.style.left = hsv.s * 100 + '%';
+    handle.style.top = (1 - hsv.v) * 100 + '%';
+    hue.value = Math.round(hsv.h);
+    chip.style.background = hex;
+    if (!fromHex) hexIn.value = hex;
+    paintTagColor(row.querySelector('.tag-swatch'), hex);
     const badge = row.querySelector('.tag-badge');
-    if (badge) paintTagColor(badge, tag.color);
+    if (badge) paintTagColor(badge, hex);
+    paintTagColor(opener, hex);
   };
-  input.onchange = () => { tag.picking = false; rerender(); };
+  const fromHsv = () => show(hsvToHex(hsv), false);
+  const clamp = n => Math.min(1, Math.max(0, n));
+  const aim = e => {
+    const box = area.getBoundingClientRect();
+    hsv.s = clamp((e.clientX - box.left) / box.width);
+    hsv.v = 1 - clamp((e.clientY - box.top) / box.height);
+    fromHsv();
+  };
+  area.onpointerdown = e => { area.setPointerCapture(e.pointerId); aim(e); };
+  area.onpointermove = e => { if (e.buttons) aim(e); };
+  area.onkeydown = e => {
+    const step = e.shiftKey ? .1 : .02;
+    const move = { ArrowLeft: ['s', -step], ArrowRight: ['s', step], ArrowUp: ['v', step], ArrowDown: ['v', -step] }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    hsv[move[0]] = clamp(hsv[move[0]] + move[1]);
+    fromHsv();
+  };
+  hue.oninput = () => { hsv.h = +hue.value; fromHsv(); };
+  hexIn.oninput = () => {
+    const typed = hexIn.value.trim().toLowerCase();
+    const hex = typed.startsWith('#') ? typed : '#' + typed;
+    const good = /^#[0-9a-f]{6}$/.test(hex);
+    hexIn.setAttribute('aria-invalid', String(!good));
+    ok.disabled = !good;
+    if (good) { hsv = hexToHsv(hex); show(hex, true); }
+  };
+  const close = keep => {
+    if (!keep) tag.color = tag.before;
+    tag.customOpen = false;
+    tag.picking = keep ? false : true;
+    rerender();
+  };
+  ok.onclick = () => close(true);
+  panel.querySelector('.cp-cancel').onclick = () => close(false);
+  panel.onkeydown = e => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(false); }
+    else if (e.key === 'Enter' && e.target === hexIn && !ok.disabled) { e.preventDefault(); close(true); }
+  };
+  show(tag.color, false);
 }
 // Options for a tag menu. A value no longer in the list (renamed or legacy) stays selectable on that job.
 function tagOptions(selected = '') {
@@ -3368,7 +3444,7 @@ function renderTagEditor(status = '') {
       <button type="button" class="tag-move x-close" aria-label="Move up" title="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button type="button" class="tag-remove x-close" aria-label="Remove ${escapeHtml(tag.name)}"
         title="${tag.open_jobs ? `On ${tag.open_jobs} open job${tag.open_jobs === 1 ? '' : 's'}. Change those jobs first.` : 'Remove tag'}" ${tag.open_jobs || tagDraft.length === 1 ? 'disabled' : ''}>&times;</button>
-      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}${customColorSwatch(tag, palette)}</div>` : ''}
+      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}${customColorSwatch(tag, palette)}</div>${tag.customOpen ? colorPickerPanel(tag) : ''}` : ''}
     </li>`).join('')}</ul>
     <div class="tag-actions">
       <button type="button" class="btn-secondary btn-sm" id="tag-add" ${tagDraft.length >= 20 ? 'disabled' : ''}>+ Add tag</button>
@@ -3378,7 +3454,7 @@ function renderTagEditor(status = '') {
   box.querySelectorAll('.tag-rows li').forEach(row => {
     const tag = tagDraft[+row.dataset.i];
     row.querySelector('.tag-name').oninput = e => { tag.name = e.target.value; row.querySelector('.tag-badge').textContent = tag.name || 'Preview'; };
-    row.querySelector('.tag-swatch').onclick = () => { tagDraft.forEach(t => { if (t !== tag) t.picking = false; }); tag.picking = !tag.picking; renderTagEditor(); };
+    row.querySelector('.tag-swatch').onclick = () => { tagDraft.forEach(t => { if (t !== tag) t.picking = false; }); tag.picking = !tag.picking; tag.customOpen = false; renderTagEditor(); };
     row.querySelectorAll('.tag-palette [data-color]').forEach(b => b.onclick = () => { tag.color = b.dataset.color; tag.picking = false; renderTagEditor(); });
     wireCustomColor(row, tag, renderTagEditor);
     row.querySelector('.tag-move').onclick = () => { const i = +row.dataset.i; [tagDraft[i - 1], tagDraft[i]] = [tagDraft[i], tagDraft[i - 1]]; renderTagEditor(); };
@@ -3421,7 +3497,7 @@ function renderLabelEditor(status = '') {
       <button type="button" class="tag-move x-close" aria-label="Move up" title="Move up" ${i === 0 ? 'disabled' : ''}>&uarr;</button>
       <button type="button" class="tag-remove x-close" aria-label="Remove ${escapeHtml(tag.name)}"
         title="${tag.open_jobs ? `On ${tag.open_jobs} open job${tag.open_jobs === 1 ? '' : 's'}. Change those jobs first.` : 'Remove tag'}" ${tag.open_jobs ? 'disabled' : ''}>&times;</button>
-      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}${customColorSwatch(tag, palette)}</div>` : ''}
+      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}${customColorSwatch(tag, palette)}</div>${tag.customOpen ? colorPickerPanel(tag) : ''}` : ''}
     </li>`).join('')}</ul>
     <div class="tag-actions">
       <button type="button" class="btn-secondary btn-sm" id="label-add" ${labelDraft.length >= 40 ? 'disabled' : ''}>+ Add tag</button>
@@ -3431,7 +3507,7 @@ function renderLabelEditor(status = '') {
   box.querySelectorAll('.tag-rows li').forEach(row => {
     const tag = labelDraft[+row.dataset.i];
     row.querySelector('.tag-name').oninput = e => { tag.name = e.target.value; row.querySelector('.tag-badge').textContent = tag.name || 'Preview'; };
-    row.querySelector('.tag-swatch').onclick = () => { labelDraft.forEach(t => { if (t !== tag) t.picking = false; }); tag.picking = !tag.picking; renderLabelEditor(); };
+    row.querySelector('.tag-swatch').onclick = () => { labelDraft.forEach(t => { if (t !== tag) t.picking = false; }); tag.picking = !tag.picking; tag.customOpen = false; renderLabelEditor(); };
     row.querySelectorAll('.tag-palette [data-color]').forEach(b => b.onclick = () => { tag.color = b.dataset.color; tag.picking = false; renderLabelEditor(); });
     wireCustomColor(row, tag, renderLabelEditor);
     row.querySelector('.tag-move').onclick = () => { const i = +row.dataset.i; [labelDraft[i - 1], labelDraft[i]] = [labelDraft[i], labelDraft[i - 1]]; renderLabelEditor(); };
