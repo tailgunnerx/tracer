@@ -806,6 +806,7 @@ pub fn init_desk_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
     // Idempotent migrations for existing tickets.db files
     let migrations = [
         "ALTER TABLE tickets ADD COLUMN source_drop_id TEXT",
+        "ALTER TABLE tickets ADD COLUMN status_before_inactive TEXT",
         "CREATE UNIQUE INDEX IF NOT EXISTS ticket_drop ON tickets(source_drop_id)",
         "ALTER TABLE workflow_templates ADD COLUMN ticket_title TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE workflow_templates ADD COLUMN priority TEXT NOT NULL DEFAULT 'Standard'",
@@ -890,6 +891,8 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/matters", get(list_matters))
         .route("/api/tickets", get(list_tickets).post(create_ticket))
         .route("/api/tickets/:ticket_id", patch(update_ticket))
+        .route("/api/tickets/:ticket_id/inactive", post(deactivate_ticket))
+        .route("/api/tickets/:ticket_id/reactivate", post(reactivate_ticket))
         .route("/api/tickets/:ticket_id/audit", get(export_ticket_audit))
         .route("/api/job-tags", get(job_tags::list).put(job_tags::save))
         .route("/api/job-labels", get(job_labels::list).put(job_labels::save))
@@ -1307,22 +1310,23 @@ async fn list_tickets(State(state): State<DeskState>, headers: HeaderMap) -> Res
                    WHERE r.ticket_id = t.ticket_id OR r.reference_ticket_id = t.ticket_id) AS receipt_count,
                   t.created_at, t.updated_at, t.phase_status, t.tag
            FROM tickets t
+           WHERE (t.status <> 'Inactive' OR ?1 = 1)
            ORDER BY t.ticket_id DESC"#,
     ) {
         Ok(s) => s,
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
     let rows = stmt
-        .query_map([], |row| {
+        .query_map([has_current_scope(&conn, &claims, shared_models::Scope::TicketsWrite) as i64], |row| {
             let mut t = map_ticket_row(row)?;
             let phase = current_phase([t.phase_cpuboss_by.is_some(),
                 t.phase_execution_by.is_some(), t.phase_qa_by.is_some()]);
-            t.can_close = Some(t.status != "Closed" && phase.is_none() && access.allows("coord", false));
+            t.can_close = Some(t.status != "Closed" && t.status != "Inactive" && phase.is_none() && access.allows("coord", false));
             let pending = t.approval_status == "Pending Approval";
             if phase.is_none() { t.phase_status = "Completed".into(); }
-            t.can_update_phase = Some(t.status != "Closed" &&
+            t.can_update_phase = Some(t.status != "Closed" && t.status != "Inactive" &&
                 phase.is_some_and(|i| access.allows(PHASES[i].0, pending)));
-            t.can_approve = Some(t.status != "Closed" && pending && access.allows("approve", pending)
+            t.can_approve = Some(t.status != "Closed" && t.status != "Inactive" && pending && access.allows("approve", pending)
                 && !claims.email.eq_ignore_ascii_case(&t.requester_email));
             Ok(t)
         })
@@ -1637,6 +1641,81 @@ fn record_details(db:&Connection, id:&str, actor:&Claims, now:&str, previous:Vec
     Ok(true)
 }
 
+/// Anyone who can edit jobs may set one inactive: the job is kept, marked Inactive and left out of the queue and counts.
+async fn deactivate_ticket(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    AxumPath(ticket_id): AxumPath<String>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    if !has_current_scope(&conn, &claims, shared_models::Scope::TicketsWrite) {
+        return json_error(StatusCode::FORBIDDEN, "You need permission to edit jobs to make one inactive.");
+    }
+    let now = Utc::now().to_rfc3339();
+    let matter: Option<String> = conn
+        .query_row("SELECT matter_code FROM tickets WHERE ticket_id = ?1 AND status <> 'Inactive'", params![ticket_id], |r| r.get(0))
+        .optional()
+        .unwrap_or(None);
+    let Some(matter_code) = matter else {
+        return json_error(StatusCode::NOT_FOUND, "Job not found, or it is already inactive.");
+    };
+    if conn
+        .execute(
+            "UPDATE tickets SET status_before_inactive = status, status = 'Inactive', updated_at = ?2 WHERE ticket_id = ?1",
+            params![ticket_id, now],
+        )
+        .is_err()
+    {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not make the job inactive.");
+    }
+    log_activity(&conn, &claims.email, &claims.display_name, &claims.role, "TICKET_INACTIVE",
+        Some(&ticket_id), Some(&matter_code), &format!("Set job {} inactive", ticket_id));
+    state.changes.send_modify(|v| *v += 1);
+    Json(serde_json::json!({"ticket_id": ticket_id, "status": "Inactive"})).into_response()
+}
+
+/// Same permission: bring an inactive job back with the status it had.
+async fn reactivate_ticket(
+    State(state): State<DeskState>,
+    headers: HeaderMap,
+    AxumPath(ticket_id): AxumPath<String>,
+) -> Response {
+    let claims = match extract_desk_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    if !has_current_scope(&conn, &claims, shared_models::Scope::TicketsWrite) {
+        return json_error(StatusCode::FORBIDDEN, "You need permission to edit jobs to reactivate one.");
+    }
+    let now = Utc::now().to_rfc3339();
+    let row: Option<(String, Option<String>)> = conn
+        .query_row("SELECT matter_code, status_before_inactive FROM tickets WHERE ticket_id = ?1 AND status = 'Inactive'", params![ticket_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .unwrap_or(None);
+    let Some((matter_code, before)) = row else {
+        return json_error(StatusCode::NOT_FOUND, "That job is not inactive.");
+    };
+    let back = before.filter(|b| b != "Inactive").unwrap_or_else(|| "Open".into());
+    if conn
+        .execute(
+            "UPDATE tickets SET status = ?2, status_before_inactive = NULL, updated_at = ?3 WHERE ticket_id = ?1",
+            params![ticket_id, back, now],
+        )
+        .is_err()
+    {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not reactivate the job.");
+    }
+    log_activity(&conn, &claims.email, &claims.display_name, &claims.role, "TICKET_REACTIVATED",
+        Some(&ticket_id), Some(&matter_code), &format!("Reactivated job {} as {}", ticket_id, back));
+    state.changes.send_modify(|v| *v += 1);
+    Json(serde_json::json!({"ticket_id": ticket_id, "status": back})).into_response()
+}
+
 async fn update_ticket(
     State(state): State<DeskState>,
     headers: HeaderMap,
@@ -1651,6 +1730,12 @@ async fn update_ticket(
         return json_error(StatusCode::FORBIDDEN, "Missing tickets:write scope to update tickets.");
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let is_inactive: bool = conn
+        .query_row("SELECT status = 'Inactive' FROM tickets WHERE ticket_id = ?1", params![ticket_id], |r| r.get(0))
+        .unwrap_or(false);
+    if is_inactive {
+        return json_error(StatusCode::CONFLICT, "This job is inactive. Reactivate it first.");
+    }
     let now = Utc::now().to_rfc3339();
 
     let Ok((matter_code, ready)) = conn.query_row(
@@ -3204,6 +3289,14 @@ async fn internal_validate_ticket(
         .unwrap_or(None);
 
     match row {
+        Some((matter_code, status, _)) if status == "Inactive" => Json(TicketValidationResponse {
+            valid: false,
+            ticket_id,
+            matter_code: Some(matter_code),
+            status: Some(status),
+            reason: Some("Job is inactive in tracer Desk.".into()),
+        })
+        .into_response(),
         Some((matter_code, status, approval)) if status != "Closed" && approval != "Pending Approval" => {
             Json(TicketValidationResponse {
                 valid: true,

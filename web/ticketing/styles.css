@@ -2708,3 +2708,6 @@ button.wl-tile[aria-pressed="true"] { border-color:var(--accent,#1d4ed8); box-sh
 #tag-pop[hidden] { display:none; }
 #tag-pop strong { display:block; font-size:12px; color:#475569; margin-bottom:8px; }
 .tag-pop-list { display:flex; flex-wrap:wrap; gap:6px; }
+
+/* Inactive jobs read as grey */
+.badge-inactive { background: #f3f4f6; color: #6b7280; border-color: #d1d5db; }
