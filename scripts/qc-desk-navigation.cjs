@@ -282,7 +282,10 @@ const { chromium } = require('playwright-core');
         await rail('audit');
         await click('[data-close-tid="T2"]');
         await check('audit', 'reports');
-        assert.equal(await page.locator('.chrome-ticket-tab.active').count(), 0);
+        // Audit opens as its own tab in the strip; the job tab behind it is no longer the one in front.
+        assert.deepEqual(await page.locator('.chrome-ticket-tab.active').evaluateAll(tabs => tabs.map(t => t.dataset.key)), ['p:audit']);
+        await click('[data-close-panel="audit"]');
+        assert.equal(await page.locator('[data-tab-panel="audit"]').count(), 0, 'closing the Audit tab removes it from the strip');
       }
       // Keep queue filters and scroll position when returning from a full-width ticket.
       await click('[data-wtab="requests"]');
@@ -331,7 +334,7 @@ const { chromium } = require('playwright-core');
       // Open jobs show only their number, so a dozen of them fit on a desktop screen without scrolling;
       // details appear on hover. Phones still scroll.
       const overflows = await strip.evaluate(el => el.scrollWidth > el.clientWidth);
-      const labels = await strip.locator('.chrome-ticket-tab .chrome-tab-label').allTextContents();
+      const labels = await strip.locator('.chrome-ticket-tab[data-tab-tid] .chrome-tab-label').allTextContents();
       assert.ok(labels.every(text => !text.includes(' · ')), 'tabs show the job number only');
       assert.ok(await strip.locator('.chrome-ticket-tab[title]').count() === await strip.locator('.chrome-ticket-tab').count(), 'every tab carries its details for hover');
       if (!mobile) assert.equal(overflows, false, 'a dozen open jobs fit without a scroll bar');

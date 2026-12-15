@@ -82,11 +82,11 @@ const adminTabs = (() => {
     });
   }
   tabs.forEach((t) => {
-    t.onclick = () => { sessionStorage.setItem('desk.adminTab', t.dataset.adminTab); refresh(); };
+    t.onclick = () => openAdminPane(t.dataset.adminTab);
     t.onkeydown = (e) => {
       const shown = tabs.filter((x) => !x.hidden), at = shown.indexOf(t);
       const next = e.key === 'ArrowRight' ? shown[(at + 1) % shown.length] : e.key === 'ArrowLeft' ? shown[(at - 1 + shown.length) % shown.length] : null;
-      if (next) { e.preventDefault(); next.click(); next.focus(); }
+      if (next) { e.preventDefault(); next.focus(); }
     };
   });
   // The page code shows and hides sections by permission, so follow those changes.
@@ -384,6 +384,54 @@ const tabRail = {
   sows: 'accounting', billing: 'accounting', 'client-new': 'workspace',
 };
 
+// Every screen that is not one of the main tabs opens as its own tab in the strip beside the open jobs.
+var panelTabs = [];      // ids: 'sows', 'billing', 'audit', 'admin:<pane>'
+var tabOrder = [];       // strip order: 'j:<job>', 'c:<new client tab>', 'p:<panel>'
+var activePanel = null;  // the panel tab being shown, if any
+var stripReady = false;
+const PANEL_INFO = {
+  sows: { label: 'SOWs', tab: 'sows', rail: 'accounting' },
+  billing: { label: 'Billing', tab: 'billing', rail: 'accounting' },
+  audit: { label: 'Audit', tab: 'reports', rail: 'audit' },
+};
+const adminPane = () => sessionStorage.getItem('desk.adminTab') || 'people';
+function panelInfo(id) {
+  if (PANEL_INFO[id]) return PANEL_INFO[id];
+  if (typeof id === 'string' && id.startsWith('admin:')) {
+    const pane = id.slice(6), button = document.querySelector('[data-admin-tab="' + pane + '"]');
+    if (!button) return null;
+    return { label: 'Admin · ' + button.textContent.trim().replace(/\s+/g, ' '), tab: 'directory', rail: 'directory', pane };
+  }
+  return null;
+}
+// The strip tab a destination belongs to, or null for the main tabs along the top.
+function panelIdFor(tabName, rail) {
+  if (tabName === 'sows' || tabName === 'billing') return tabName;
+  if (tabName === 'reports' && rail === 'audit') return 'audit';
+  if (tabName === 'directory') return 'admin:' + adminPane();
+  return null;
+}
+function addPanelTab(id) {
+  if (!panelInfo(id) || panelTabs.includes(id)) return;
+  panelTabs.push(id);
+  if (stripReady) persistOpenTicketTabs();
+}
+// Admin panels open as their own tabs too. Moving between them keeps whatever is typed in each one.
+function openAdminPane(pane) {
+  sessionStorage.setItem('desk.adminTab', pane);
+  if ($('tab-directory').classList.contains('hidden')) return switchTab('directory', 'directory');
+  activePanel = 'admin:' + pane;
+  addPanelTab(activePanel);
+  adminTabs.refresh();
+  renderOpenTicketTabs(state.selectedTicketId);
+}
+function showPanel(id) {
+  const info = panelInfo(id);
+  if (!info) return;
+  if (info.pane) return openAdminPane(info.pane);
+  switchTab(info.tab, info.rail);
+}
+
 let queueScrollTop = 0;
 // A small count on the Jobs tab for jobs that appeared while you were somewhere else, so a new
 // job is noticed even when it was not assigned to you. It clears when you open Jobs.
@@ -466,6 +514,9 @@ function switchTab(tabName, rail = tabRail[tabName] || tabName, ticketId = null)
   $('queue-shell').classList.toggle('hidden', Boolean(ticketId));
   $('issue-shell').classList.toggle('hidden', !ticketId);
   if (tabName === 'requests') requests.scrollTop = ticketId ? 0 : queueScrollTop;
+  activePanel = panelIdFor(tabName, rail);
+  if (activePanel) addPanelTab(activePanel);
+  if (stripReady) renderOpenTicketTabs(ticketId);
 }
 
 // Client IDs are numbers only. Older records saved as "CLI-001" show just their number.
@@ -971,8 +1022,16 @@ let openTicketTabs = (() => {
 let dragTicketTabId = null;
 
 function persistOpenTicketTabs() {
-  try { sessionStorage.setItem('tracer_desk_open_tabs', JSON.stringify(openTicketTabs)); } catch {}
+  try {
+    sessionStorage.setItem('tracer_desk_open_tabs', JSON.stringify(openTicketTabs));
+    sessionStorage.setItem('tracer_desk_panel_tabs', JSON.stringify({ panels: panelTabs, order: tabOrder.filter(k => !k.startsWith('c:')) }));
+  } catch {}
 }
+try {
+  const savedPanels = JSON.parse(sessionStorage.getItem('tracer_desk_panel_tabs') || '{}');
+  panelTabs = (Array.isArray(savedPanels.panels) ? savedPanels.panels : []).filter(id => typeof id === 'string');
+  tabOrder = (Array.isArray(savedPanels.order) ? savedPanels.order : []).filter(k => typeof k === 'string');
+} catch {}
 
 // New-client forms open as tabs beside the job tabs, so several can be filled in at once.
 const clientTabs = [];
@@ -981,16 +1040,41 @@ function clientTabLabel(tab) {
   const name = (tab.values['cli-name'] || '').trim();
   return name ? `New client · ${name}` : 'New client';
 }
-function clientTabsHtml() {
+function clientTabHtml(tab) {
   const onPage = !$('tab-client-new').classList.contains('hidden');
-  return clientTabs.map((tab) => {
-    const label = escapeHtml(clientTabLabel(tab)), isAct = onPage && tab.id === activeClientTab;
-    return `
-        <div class="chrome-ticket-tab chrome-client-tab ${isAct ? 'active' : ''}" data-tab-client="${tab.id}" title="${label}">
+  const label = escapeHtml(clientTabLabel(tab)), isAct = onPage && tab.id === activeClientTab;
+  return `
+        <div class="chrome-ticket-tab chrome-client-tab ${isAct ? 'active' : ''}" draggable="true" data-key="c:${tab.id}" data-tab-client="${tab.id}" title="${label}">
           <button type="button" class="chrome-tab-label" aria-controls="tab-client-new" ${isAct ? 'aria-current="page"' : ''}>${label}</button>
           <button type="button" class="chrome-tab-x" data-close-client="${tab.id}" aria-label="Close ${label}">&times;</button>
         </div>`;
-  }).join('');
+}
+function jobTabHtml(tid, activeTicketId) {
+  const t = (state.tickets || []).find((x) => x.ticket_id === tid);
+  // The tab itself is just the job number so many open jobs stay compact; hovering shows the details.
+  const short = escapeHtml('#' + formatJobId(tid));
+  const details = escapeHtml(['#' + formatJobId(tid), t?.title, t && matterNameOf(t.matter_code), t && displayStatus(t.status)].filter(Boolean).join(' · '));
+  const isAct = activeTicketId === tid;
+  return `
+        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-key="j:${escapeHtml(tid)}" data-tab-tid="${escapeHtml(tid)}" title="${details}">
+          <button type="button" class="chrome-tab-label" aria-label="${details}" aria-controls="issue-shell" ${isAct ? 'aria-current="page"' : ''}>${short}</button>
+          <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close job #${escapeHtml(formatJobId(tid))}">&times;</button>
+        </div>`;
+}
+function panelTabHtml(id) {
+  const info = panelInfo(id), label = escapeHtml(info.label), isAct = activePanel === id;
+  return `
+        <div class="chrome-ticket-tab chrome-panel-tab ${isAct ? 'active' : ''}" draggable="true" data-key="p:${escapeHtml(id)}" data-tab-panel="${escapeHtml(id)}" title="${label}">
+          <button type="button" class="chrome-tab-label" aria-controls="tab-${info.tab}" ${isAct ? 'aria-current="page"' : ''}>${label}</button>
+          <button type="button" class="chrome-tab-x" data-close-panel="${escapeHtml(id)}" aria-label="Close ${label}">&times;</button>
+        </div>`;
+}
+// One order for every kind of tab, so any of them can be dragged anywhere in the strip.
+function stripKeys() {
+  panelTabs = panelTabs.filter(id => panelInfo(id));
+  const have = [...openTicketTabs.map(id => 'j:' + id), ...clientTabs.map(t => 'c:' + t.id), ...panelTabs.map(id => 'p:' + id)];
+  tabOrder = [...tabOrder.filter(k => have.includes(k)), ...have.filter(k => !tabOrder.includes(k))];
+  return tabOrder;
 }
 function wireClientTabs(host) {
   host.querySelectorAll('[data-tab-client]').forEach((tab) => {
@@ -999,39 +1083,54 @@ function wireClientTabs(host) {
     tab.querySelector('.chrome-tab-x').addEventListener('click', (e) => { e.stopPropagation(); onboarding.closeTab(id); });
   });
 }
+function activateTabKey(key) {
+  const id = key.slice(2);
+  if (key.startsWith('j:')) return openTicketIssue(id);
+  if (key.startsWith('c:')) return onboarding.activate(id);
+  return showPanel(id);
+}
+function closePanelTab(id) {
+  const keys = stripKeys().slice(), at = keys.indexOf('p:' + id);
+  panelTabs = panelTabs.filter(p => p !== id);
+  tabOrder = tabOrder.filter(k => k !== 'p:' + id);
+  persistOpenTicketTabs();
+  if (activePanel !== id) return renderOpenTicketTabs(state.selectedTicketId);
+  activePanel = null;
+  const next = tabOrder[Math.min(at, tabOrder.length - 1)];
+  if (next) return activateTabKey(next);
+  switchTab('dashboard');
+}
 function renderOpenTicketTabs(activeTicketId = null) {
   const host = $('open-ticket-tabs');
   const hadFocus = host.contains(document.activeElement);
-  host.innerHTML = openTicketTabs
-    .map((tid) => {
-      const t = (state.tickets || []).find((x) => x.ticket_id === tid);
-      // The tab itself is just the job number so many open jobs stay compact; hovering shows the details.
-      const short = escapeHtml('#' + formatJobId(tid));
-      const details = escapeHtml(['#' + formatJobId(tid), t?.title, t && matterNameOf(t.matter_code), t && displayStatus(t.status)].filter(Boolean).join(' · '));
-      const isAct = activeTicketId === tid;
-      return `
-        <div class="chrome-ticket-tab ${isAct ? 'active' : ''}" draggable="true" data-tab-tid="${escapeHtml(tid)}" title="${details}">
-          <button type="button" class="chrome-tab-label" aria-label="${details}" aria-controls="issue-shell" ${isAct ? 'aria-current="page"' : ''}>${short}</button>
-          <button type="button" class="chrome-tab-x" data-close-tid="${escapeHtml(tid)}" aria-label="Close job #${escapeHtml(formatJobId(tid))}">&times;</button>
-        </div>`;
-    })
-    .join('') + clientTabsHtml();
+  host.innerHTML = stripKeys().map((key) => {
+    const id = key.slice(2);
+    return key.startsWith('j:') ? jobTabHtml(id, activeTicketId)
+      : key.startsWith('c:') ? clientTabHtml(clientTabs.find(t => t.id === id))
+      : panelTabHtml(id);
+  }).join('');
 
   const active = host.querySelector('.chrome-ticket-tab.active');
   active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (hadFocus) (active?.querySelector('.chrome-tab-label') || host.querySelector('.chrome-tab-label') ||
     document.querySelector('.wtab.active, .rail-btn.active'))?.focus({ preventScroll: true });
   wireClientTabs(host);
-  host.querySelectorAll('.chrome-ticket-tab[data-tab-tid]').forEach((tab) => {
-    const tid = tab.dataset.tabTid;
-    tab.addEventListener('click', (e) => {
-      if (e.target.closest('.chrome-tab-x')) return;
-      openTicketIssue(tid);
-    });
+  host.querySelectorAll('.chrome-ticket-tab[data-key]').forEach((tab) => {
+    const key = tab.dataset.key;
+    if (tab.dataset.tabTid) {
+      tab.addEventListener('click', (e) => {
+        if (e.target.closest('.chrome-tab-x')) return;
+        openTicketIssue(tab.dataset.tabTid);
+      });
+    }
+    if (tab.dataset.tabPanel) {
+      tab.addEventListener('click', (e) => { if (!e.target.closest('.chrome-tab-x')) showPanel(tab.dataset.tabPanel); });
+      tab.querySelector('.chrome-tab-x').addEventListener('click', (e) => { e.stopPropagation(); closePanelTab(tab.dataset.tabPanel); });
+    }
     tab.addEventListener('dragstart', (e) => {
-      dragTicketTabId = tid;
+      dragTicketTabId = key;
       e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', tid);
+      e.dataTransfer.setData('text/plain', key);
       tab.style.opacity = '0.5';
     });
     tab.addEventListener('dragend', () => {
@@ -1050,24 +1149,28 @@ function renderOpenTicketTabs(activeTicketId = null) {
       tab.classList.remove('tab-drag-over');
       const src = dragTicketTabId || e.dataTransfer.getData('text/plain');
       dragTicketTabId = null;
-      if (!src || src === tid) return;
-      const from = openTicketTabs.indexOf(src);
-      const to = openTicketTabs.indexOf(tid);
+      if (!src || src === key) return;
+      const from = tabOrder.indexOf(src), to = tabOrder.indexOf(key);
       if (from === -1 || to === -1) return;
-      const [moved] = openTicketTabs.splice(from, 1);
-      openTicketTabs.splice(to, 0, moved);
+      const [moved] = tabOrder.splice(from, 1);
+      tabOrder.splice(to, 0, moved);
+      // Keep each kind's own list in the same order as the strip.
+      openTicketTabs = tabOrder.filter(k => k.startsWith('j:')).map(k => k.slice(2));
+      panelTabs = tabOrder.filter(k => k.startsWith('p:')).map(k => k.slice(2));
+      clientTabs.sort((x, y) => tabOrder.indexOf('c:' + x.id) - tabOrder.indexOf('c:' + y.id));
       persistOpenTicketTabs();
       renderOpenTicketTabs(state.selectedTicketId);
     });
   });
 
-  host.querySelectorAll('.chrome-tab-x').forEach((btn) => {
+  host.querySelectorAll('.chrome-tab-x[data-close-tid]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeJobTabs([btn.dataset.closeTid]);
     });
   });
 }
+stripReady = true;
 
 function closeJobTabs(ids) {
   const drafts=ids.flatMap(id=>Array.from(phaseViews.get(id)?.drafts.values()||[]));
