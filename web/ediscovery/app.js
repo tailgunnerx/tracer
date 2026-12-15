@@ -376,6 +376,7 @@ const state = {
   mattersSortKey: 'matter_id',
   mattersSortDir: 'desc',
   activeMatterCode: '',
+  ecaBatchId: '',
   activeMatterName: 'All Matters',
   activeCustodian: '',
   activeFileExt: '',
@@ -2119,9 +2120,37 @@ function connectLogWebSocket() {
 }
 
 async function loadEca() {
-  const q = state.activeMatterCode ? `?matter_code=${encodeURIComponent(state.activeMatterCode)}` : '';
-  const data = await api(`/api/eca${q}`);
+  const params = new URLSearchParams();
+  if (state.activeMatterCode) params.set('matter_code', state.activeMatterCode);
+  if (state.ecaBatchId) params.set('batch_id', state.ecaBatchId);
+  const qs = params.toString();
+  const data = await api(`/api/eca${qs ? `?${qs}` : ''}`);
   const kb = (data.total_bytes / 1024).toFixed(1);
+
+  // Job picker + stage badges (Holding vs In Review) + promote action.
+  const jobs = data.jobs || [];
+  const sel = $('eca-job-select');
+  if (sel) {
+    if (state.ecaBatchId && !jobs.some((j) => j.batch_id === state.ecaBatchId)) state.ecaBatchId = '';
+    sel.innerHTML =
+      `<option value="">All jobs in this matter</option>` +
+      jobs
+        .map(
+          (j) =>
+            `<option value="${directoryText(j.batch_id)}"${j.batch_id === state.ecaBatchId ? ' selected' : ''}>${directoryText(j.batch_id)} · ${j.documents} docs · ${j.published_to_review ? 'In Review' : 'Holding'}</option>`
+        )
+        .join('');
+  }
+  if ($('eca-stage-badges')) {
+    $('eca-stage-badges').innerHTML = `<span class="badge badge-warn">Holding: ${data.held_documents ?? 0}</span> <span class="badge badge-ok">In Review: ${data.in_review_documents ?? 0}</span>`;
+  }
+  const promoteBtn = $('eca-promote-btn');
+  if (promoteBtn) {
+    const job = jobs.find((j) => j.batch_id === state.ecaBatchId);
+    promoteBtn.classList.toggle('hidden', !(job && !job.published_to_review));
+    promoteBtn.dataset.batch = job ? job.batch_id : '';
+    promoteBtn.disabled = false;
+  }
   $('eca-kpis').innerHTML = `
     <div class="eca-kpi"><div class="eca-kpi-val">${data.total_documents}</div><div class="eca-kpi-lbl">Indexed Documents</div></div>
     <div class="eca-kpi"><div class="eca-kpi-val">${kb} KB</div><div class="eca-kpi-lbl">Native Vault Volume</div></div>
@@ -4057,6 +4086,27 @@ document.querySelectorAll('.btn-hotkey').forEach((btn) => {
 });
 
 $('refresh-eca-btn')?.addEventListener('click', loadEca);
+$('eca-job-select')?.addEventListener('change', (e) => {
+  state.ecaBatchId = e.target.value || '';
+  $('eca-promote-status').textContent = '';
+  loadEca();
+});
+$('eca-promote-btn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  const batchId = btn.dataset.batch;
+  if (!batchId) return;
+  if (!window.confirm(`Promote job ${batchId} to Review? All of its documents will become visible in Document Review.`)) return;
+  btn.disabled = true;
+  try {
+    const res = await api(`/api/batches/${encodeURIComponent(batchId)}/publish`, { method: 'POST' });
+    $('eca-promote-status').textContent = `Promoted ${res.docs_published ?? 0} documents to Review (by ${res.published_by}).`;
+    await loadEca();
+    if (typeof refreshAll === 'function') refreshAll();
+  } catch (err) {
+    btn.disabled = false;
+    $('eca-promote-status').textContent = `Promote failed: ${err.message || err}`;
+  }
+});
 $('toggle-console-btn')?.addEventListener('click', () => $('live-console-drawer').classList.toggle('hidden'));
 $('clear-console-btn')?.addEventListener('click', () => ($('console-feed').innerHTML = ''));
 $('export-concordance-btn')?.addEventListener('click', async () => {

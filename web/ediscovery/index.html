@@ -1215,6 +1215,13 @@
           <button type="button" id="refresh-eca-btn" class="btn-secondary">Refresh Analytics</button>
         </div>
       </div>
+      <div class="card" id="eca-scope-card" style="margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+        <label for="eca-job-select" style="font-weight:600;">Ingest job</label>
+        <select id="eca-job-select"><option value="">All jobs in this matter</option></select>
+        <span id="eca-stage-badges" class="muted"></span>
+        <button type="button" id="eca-promote-btn" class="btn-discovery btn-sm hidden">Promote job to Review →</button>
+        <span id="eca-promote-status" class="muted" role="status"></span>
+      </div>
       <div id="eca-kpis" class="eca-kpi-grid"></div>
       <div class="eca-charts-grid">
         <div class="card">
