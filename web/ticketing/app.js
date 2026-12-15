@@ -115,8 +115,36 @@ const FALLBACK_TAGS = [{ name: 'Standard', color: '#64748b' }, { name: 'Rush / S
 const jobTags = () => (state.jobTags?.length ? state.jobTags : FALLBACK_TAGS);
 const defaultTag = () => jobTags()[0].name;
 const findTag = name => jobTags().find(tag => tag.name.toLowerCase() === String(name || '').toLowerCase());
+// A tag's text is its colour darkened just enough to read on the light tint behind it, so any colour picked works.
+function tagInk(hex) {
+  const parts = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+  if (!parts) return hex;
+  const [r, g, b] = parts.slice(1).map(v => parseInt(v, 16));
+  const lum = (R, G, B) => [R, G, B].map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+  for (let k = 1; k > 0; k -= .04) {
+    if (lum(r * k, g * k, b * k) <= .16) return '#' + [r, g, b].map(v => Math.round(v * k).toString(16).padStart(2, '0')).join('');
+  }
+  return '#000000';
+}
+const paintTagColor = (el, color) => { el.style.setProperty('--tag', color); el.style.setProperty('--tag-ink', tagInk(color)); };
 function tagBadge(tag) {
-  return `<span class="badge tag-badge" style="--tag:${tag.color}">${escapeHtml(tag.name)}</span>`;
+  return `<span class="badge tag-badge" style="--tag:${tag.color};--tag-ink:${tagInk(tag.color)}">${escapeHtml(tag.name)}</span>`;
+}
+// The last circle in a colour list: a gradient that opens the browser's colour chooser for any colour.
+function customColorSwatch(tag, palette) {
+  const custom = !palette.includes(tag.color);
+  return `<label class="tag-swatch tag-custom${custom ? ' is-on' : ''}" style="--tag:${tag.color}" title="Pick any colour"><input type="color" value="${tag.color}" aria-label="Pick a custom colour" /></label>`;
+}
+function wireCustomColor(row, tag, rerender) {
+  const input = row.querySelector('.tag-custom input');
+  if (!input) return;
+  input.oninput = () => {
+    tag.color = input.value.toLowerCase();
+    paintTagColor(row.querySelector('.tag-swatch'), tag.color);
+    const badge = row.querySelector('.tag-badge');
+    if (badge) paintTagColor(badge, tag.color);
+  };
+  input.onchange = () => { tag.picking = false; rerender(); };
 }
 // Options for a tag menu. A value no longer in the list (renamed or legacy) stays selectable on that job.
 function tagOptions(selected = '') {
@@ -229,6 +257,7 @@ const ticketGroups = [
   { key: 'closed', label: 'Completed' },
 ];
 const phaseStatuses = ['Not started', 'In progress', 'Completed'];
+const phaseClass = s => s === 'Completed' ? 'badge-closed' : s === 'In progress' ? 'badge-progress' : 'badge-idle';
 
 function ticketStageInfo(t) {
   const pending = ticketStages.filter(stage => !t['phase_' + stage.key + '_by']);
@@ -1376,6 +1405,9 @@ async function renderTicketDetail() {
         const editable = current && canUpdate;
         const doneBy = t['phase_' + stage.key + '_by'];
         const status = doneBy ? 'Completed' : current ? phaseStatus : 'Not started';
+        // A stray Completed can be taken back, but only the most recent one, by whoever may do that task or coordinate.
+        const lastDone = [...ticketStages].reverse().find(s => t['phase_' + s.key + '_by']);
+        const canReopen = doneBy && stage === lastDone && t.status !== 'Closed' && (hasAbility('coord') || hasAbility(stage.key));
         const expanded = view.expanded.has(stage.key);
         return `<section class="phase-panel" data-phase="${stage.key}" ${current ? 'aria-current="step"' : ''}>
           <div class="phase-header">
@@ -1393,7 +1425,7 @@ async function renderTicketDetail() {
                 return `<button type="button" class="phase-clip${n ? ' has-files' : ''}" data-stage-files="${stage.key}" title="${label}" aria-label="${label}">${CLIP_ICON}${n ? `<span>${n}</span>` : ''}</button>`; })()}
               ${doneBy ? '<span aria-hidden="true" class="phase-check">✓</span>' : ''}
             </h3>
-            <span class="phase-owner">${doneBy ? 'Completed by ' + escapeHtml(doneBy) : stage.owner}</span>
+            <span class="phase-owner">${doneBy ? 'Completed by ' + escapeHtml(doneBy) : stage.owner}${canReopen ? ` <button type="button" class="phase-reopen" data-reopen-phase="${stage.key}" title="Completed by mistake? Take ${stage.label} back to In progress.">Reopen</button>` : ''}</span>
             <select class="phase-status" aria-label="${stage.label} status" data-phase="${stage.key}" ${editable ? '' : 'disabled'}>
               ${phaseStatuses.map(value => `<option value="${value}" ${value === status ? 'selected' : ''}>${value}</option>`).join('')}
             </select>
@@ -1519,7 +1551,7 @@ async function renderTicketDetail() {
     if (control.disabled) return;
     const error = $('ticket-detail-error');
     error.classList.add('hidden');
-    const controls = panel.querySelectorAll('.phase-status:enabled, #approve-ticket-btn:enabled, #status-select:enabled');
+    const controls = panel.querySelectorAll('.phase-status:enabled, #approve-ticket-btn:enabled, #status-select:enabled, [data-reopen-phase]:enabled');
     controls.forEach(input => { input.disabled = true; });
     let saved = false;
     try {
@@ -1543,6 +1575,9 @@ async function renderTicketDetail() {
       saveStageUpdate(select, { complete_phase: nextPendingStage.key, phase_status: select.value },
         () => { select.value = phaseStatus; });
     });
+  });
+  panel.querySelectorAll('[data-reopen-phase]').forEach(button => {
+    button.addEventListener('click', () => saveStageUpdate(button, { reopen_phase: button.dataset.reopenPhase }));
   });
   $('approve-ticket-btn')?.addEventListener('click', event => saveStageUpdate(event.target, { approve: true }));
   const filesDialog = $('stage-files');
@@ -3333,7 +3368,7 @@ function renderTagEditor(status = '') {
       <button type="button" class="tag-move x-close" aria-label="Move up" title="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button type="button" class="tag-remove x-close" aria-label="Remove ${escapeHtml(tag.name)}"
         title="${tag.open_jobs ? `On ${tag.open_jobs} open job${tag.open_jobs === 1 ? '' : 's'}. Change those jobs first.` : 'Remove tag'}" ${tag.open_jobs || tagDraft.length === 1 ? 'disabled' : ''}>&times;</button>
-      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}</div>` : ''}
+      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}${customColorSwatch(tag, palette)}</div>` : ''}
     </li>`).join('')}</ul>
     <div class="tag-actions">
       <button type="button" class="btn-secondary btn-sm" id="tag-add" ${tagDraft.length >= 20 ? 'disabled' : ''}>+ Add tag</button>
@@ -3345,6 +3380,7 @@ function renderTagEditor(status = '') {
     row.querySelector('.tag-name').oninput = e => { tag.name = e.target.value; row.querySelector('.tag-badge').textContent = tag.name || 'Preview'; };
     row.querySelector('.tag-swatch').onclick = () => { tagDraft.forEach(t => { if (t !== tag) t.picking = false; }); tag.picking = !tag.picking; renderTagEditor(); };
     row.querySelectorAll('.tag-palette [data-color]').forEach(b => b.onclick = () => { tag.color = b.dataset.color; tag.picking = false; renderTagEditor(); });
+    wireCustomColor(row, tag, renderTagEditor);
     row.querySelector('.tag-move').onclick = () => { const i = +row.dataset.i; [tagDraft[i - 1], tagDraft[i]] = [tagDraft[i], tagDraft[i - 1]]; renderTagEditor(); };
     row.querySelector('.tag-remove').onclick = () => { tagDraft.splice(+row.dataset.i, 1); renderTagEditor(); };
   });
@@ -3385,7 +3421,7 @@ function renderLabelEditor(status = '') {
       <button type="button" class="tag-move x-close" aria-label="Move up" title="Move up" ${i === 0 ? 'disabled' : ''}>&uarr;</button>
       <button type="button" class="tag-remove x-close" aria-label="Remove ${escapeHtml(tag.name)}"
         title="${tag.open_jobs ? `On ${tag.open_jobs} open job${tag.open_jobs === 1 ? '' : 's'}. Change those jobs first.` : 'Remove tag'}" ${tag.open_jobs ? 'disabled' : ''}>&times;</button>
-      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}</div>` : ''}
+      ${tag.picking ? `<div class="tag-palette">${palette.map(c => `<button type="button" class="tag-swatch${c === tag.color ? ' is-on' : ''}" style="--tag:${c}" data-color="${c}" aria-label="Use colour ${c}"></button>`).join('')}${customColorSwatch(tag, palette)}</div>` : ''}
     </li>`).join('')}</ul>
     <div class="tag-actions">
       <button type="button" class="btn-secondary btn-sm" id="label-add" ${labelDraft.length >= 40 ? 'disabled' : ''}>+ Add tag</button>
@@ -3397,6 +3433,7 @@ function renderLabelEditor(status = '') {
     row.querySelector('.tag-name').oninput = e => { tag.name = e.target.value; row.querySelector('.tag-badge').textContent = tag.name || 'Preview'; };
     row.querySelector('.tag-swatch').onclick = () => { labelDraft.forEach(t => { if (t !== tag) t.picking = false; }); tag.picking = !tag.picking; renderLabelEditor(); };
     row.querySelectorAll('.tag-palette [data-color]').forEach(b => b.onclick = () => { tag.color = b.dataset.color; tag.picking = false; renderLabelEditor(); });
+    wireCustomColor(row, tag, renderLabelEditor);
     row.querySelector('.tag-move').onclick = () => { const i = +row.dataset.i; [labelDraft[i - 1], labelDraft[i]] = [labelDraft[i], labelDraft[i - 1]]; renderLabelEditor(); };
     row.querySelector('.tag-remove').onclick = () => { labelDraft.splice(+row.dataset.i, 1); renderLabelEditor(); };
   });
@@ -6700,7 +6737,16 @@ const deskFiles = (() => {
   function render() {
     closeMenu();
     tree.replaceChildren();
+    const searching=!!search.trim();
+    let shown=0;
     for (const shared of [true,false]) {
+      const all=roots.filter(r=>r.key.startsWith('s:')===shared);
+      // The search box narrows both boxes by number, name or client; matters are listed by number.
+      const list=searching?all.filter(matches):all;
+      if(!shared) list.sort(byNumber);
+      // While searching, a box with nothing that matches goes away instead of listing everything.
+      if(searching&&!list.length) continue;
+      shown++;
       // Shared folders and matters each sit in their own softly shaded box.
       const group=document.createElement('section');
       group.className='df-group';
@@ -6709,15 +6755,18 @@ const deskFiles = (() => {
       const section=document.createElement('h3');
       section.textContent=shared?'Shared folders':'Matters';
       group.append(section);
-      const all=roots.filter(r=>r.key.startsWith('s:')===shared);
-      // Matters are listed by number, and the search box narrows them by number, name or client.
-      const list=shared?all:all.filter(matches).sort(byNumber);
       if(!list.length) {
         const hint=document.createElement('p');
-        hint.textContent=shared?'No shared folders yet.':all.length?'No matter matches that search.':'No matters available.';
+        hint.textContent=shared?'No shared folders yet.':'No matters available.';
         group.append(hint);
       }
       for(const r of list) branch(r,{id:0,folder:true,name:title(r)},0);
+    }
+    if(searching&&!shown) {
+      const none=document.createElement('p');
+      none.className='df-none';
+      none.textContent='Nothing matches that search.';
+      tree.append(none);
     }
   }
   function itemIcon(folder,open=false) {
@@ -7586,11 +7635,53 @@ const historyPop=document.createElement('dialog');
 historyPop.id='job-history-pop';
 historyPop.setAttribute('aria-labelledby','job-history-pop-title');
 document.body.append(historyPop);
+// One entry per change: an icon for the kind of change, and the old and new values as badges.
+const HIST_PATHS={
+  status:'<circle cx="12" cy="12" r="8.5"/><path d="M8.2 12.4l2.6 2.6 5-5.4"/>',
+  person:'<circle cx="12" cy="8.2" r="3.4"/><path d="M5.2 19.5c.9-3.4 3.4-5.2 6.8-5.2s5.9 1.8 6.8 5.2"/>',
+  flag:'<path d="M6.5 20.5V4"/><path d="M6.5 5h11l-2.6 4 2.6 4h-11"/>',
+  calendar:'<rect x="4" y="5.5" width="16" height="14.5" rx="2.2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  tag:'<path d="M3.8 12.4V5a1 1 0 0 1 1-1h7.4l8 8a1.6 1.6 0 0 1 0 2.2l-5.6 5.6a1.6 1.6 0 0 1-2.2 0z"/><circle cx="8.3" cy="8.3" r="1.2"/>',
+  reopen:'<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4.5v4h4"/>',
+  edit:'<path d="M4 20h4L19.2 8.8a2.1 2.1 0 0 0-3-3L5 17z"/>',
+  note:'<path d="M4.5 5.5A1.5 1.5 0 0 1 6 4h12a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 18 16h-7l-4.5 4v-4H6a1.5 1.5 0 0 1-1.5-1.5z"/>',
+  created:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>',
+};
+const HIST_KIND={Status:'status',Assignee:'person',Priority:'flag','Due date':'calendar',Tag:'tag'};
+const histIcon=kind=>`<span class="hist-icon hist-${kind}" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${HIST_PATHS[kind]}</svg></span>`;
+function histChip(field,raw){
+  const v=String(raw||'').trim();
+  if(field==='Status') return `<span class="badge ${statusClass(v)}">${escapeHtml(displayStatus(v))}</span>`;
+  if(ticketStages.some(s=>s.label===field)) return `<span class="badge ${phaseClass(v)}">${escapeHtml(v)}</span>`;
+  if(v==='Unset'||v==='Unassigned') return `<span class="hist-chip hist-none">${escapeHtml(v)}</span>`;
+  if(field==='Priority') return priorityBadge(v);
+  if(field==='Tag'){const l=jobLabels().find(x=>x.name.toLowerCase()===v.toLowerCase());return l?tagBadge(l):`<span class="hist-chip">${escapeHtml(v)}</span>`;}
+  if(field==='Assignee') return `<span class="hist-chip">${escapeHtml(personName(v))}</span>`;
+  return `<span class="hist-chip">${escapeHtml(v)}</span>`;
+}
+function historyEntry(n){
+  const rows=String(n.body||'').split('\n').map(s=>s.trim()).filter(Boolean).map(line=>{
+    const m=/^(.+?) changed from (.*) to (.*)$/.exec(line);
+    return m?{field:m[1],from:m[2],to:m[3]}:{text:line};
+  });
+  const changes=rows.filter(r=>r.field);
+  let kind='note';
+  if(changes.length){
+    const kinds=new Set(changes.map(c=>HIST_KIND[c.field]||(ticketStages.some(s=>s.label===c.field)?(c.from==='Completed'&&c.to!=='Completed'?'reopen':'status'):'edit')));
+    kind=rows.length===changes.length&&kinds.size===1?[...kinds][0]:'edit';
+  }
+  const who=n.author_email?personName(n.author_email):(n.author_name||'System');
+  const lines=rows.map(r=>r.field
+    ?`<div class="hist-line"><span class="hist-field">${escapeHtml(r.field)}</span>${histChip(r.field,r.from)}<span class="hist-arrow" aria-hidden="true">&rarr;</span>${histChip(r.field,r.to)}</div>`
+    :`<p class="hist-text">${escapeHtml(noteText(r.text))}</p>`).join('');
+  return `<li class="hist-item">${histIcon(kind)}<div class="hist-main"><div class="hist-head"><strong>${escapeHtml(who)}</strong><time>${escapeHtml(formatUtc(n.created_at))}</time></div>${lines}</div></li>`;
+}
+const historyCreated=t=>`<li class="hist-item">${histIcon('created')}<div class="hist-main"><div class="hist-head"><strong>${escapeHtml(personName(t.requester_email))}</strong><time>${escapeHtml(formatUtc(t.created_at))}</time></div><p class="hist-text">Created this job</p></div></li>`;
 async function showJobHistory(id){
   const t=state.tickets.find(x=>x.ticket_id===id);
-  historyPop.innerHTML=`<header><strong id="job-history-pop-title">History · Job #${escapeHtml(formatJobId(id))}</strong>
+  // The header (label and X) and the footer stay put; only the list between them scrolls.
+  historyPop.innerHTML=`<header><div><strong id="job-history-pop-title">History · Job #${escapeHtml(formatJobId(id))}</strong>${t?`<p class="history-job">${escapeHtml(t.title||'')}</p>`:''}</div>
     <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
-    ${t?`<p class="history-job">${escapeHtml(t.title||'')}</p>`:''}
     <div class="history-list"><p class="muted">Loading...</p></div>
     <footer><button type="button" class="btn-secondary btn-sm" data-history-open>Open job</button></footer>`;
   historyPop.querySelector('[data-history-open]').onclick=()=>{historyPop.close();openTicketIssue(id);};
@@ -7598,9 +7689,9 @@ async function showJobHistory(id){
   const list=historyPop.querySelector('.history-list');
   try{
     const notes=await api(`/api/tickets/${encodeURIComponent(id)}/comments`);
-    const history=notes.filter(n=>!n.phase).reverse();
-    list.innerHTML=history.length?renderNotes(history):'<p class="muted">No history yet.</p>';
-    if(t) list.insertAdjacentHTML('beforeend',`<p class="muted">Created by ${escapeHtml(personName(t.requester_email))} · ${escapeHtml(formatUtc(t.created_at))}</p>`);
+    const items=notes.filter(n=>!n.phase).reverse().map(historyEntry);
+    if(t) items.push(historyCreated(t));
+    list.innerHTML=items.length?`<ol class="hist-list" aria-label="Job history">${items.join('')}</ol>`:'<p class="muted">No history yet.</p>';
   }catch(err){list.textContent=err.message||'Unable to load history.';}
 }
 
@@ -7649,17 +7740,17 @@ function wireJobSubmenus(){
     sub.onmouseleave=()=>{clearTimeout(timer); timer=setTimeout(()=>close(sub),200);};
   });
 }
-// Assign: everyone can take an unassigned job for themselves; administrators can give a job to anyone.
+// Assign: everyone can take an unassigned job for themselves; administrators and coordinators can give a job to anyone.
 function jobAssignItems(id){
   const t=state.tickets.find(x=>x.ticket_id===id);
   if(!t||t.status==='Closed') return '';
   const scopes=state.user?.scopes||[];
   if(!scopes.some(s=>s==='tickets:write'||s==='admin:all')) return '';
-  const admin=scopes.includes('admin:all'), me=state.user.email;
+  const manage=scopes.includes('admin:all')||hasAbility('coord'), me=state.user.email;
   const mine=t.assignee_email===me;
   let rows='';
-  if(!mine&&(admin||!t.assignee_email)) rows+=`<button type="button" role="menuitem" data-assign="${escapeHtml(me)}"><strong>Assign to me</strong></button>`;
-  if(admin){
+  if(!mine&&(manage||!t.assignee_email)) rows+=`<button type="button" role="menuitem" data-assign="${escapeHtml(me)}"><strong>Assign to me</strong></button>`;
+  if(manage){
     const people=pickerPeople('desk').filter(u=>u.email!==me);
     if(people.length>7) rows+=`<input type="search" class="job-sub-filter" placeholder="Find a person" aria-label="Find a person" autocomplete="off">`;
     rows+=people.map(u=>`<button type="button" role="menuitem" data-assign="${escapeHtml(u.email)}" data-find="${escapeHtml(((u.display_name||'')+' '+u.email+' '+(u.role||'')).toLowerCase())}" ${u.email===t.assignee_email?'disabled':''}><span class="avatar-dot">${initialsOfName(u.display_name||u.email)}</span>${escapeHtml(u.display_name||u.email)}${u.email===t.assignee_email?' <small>(current)</small>':''}${u.role?`<small class="job-sub-role">${escapeHtml(u.role)}</small>`:''}</button>`).join('');

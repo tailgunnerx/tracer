@@ -14,6 +14,12 @@ pub(super) const PALETTE: [&str; 10] = [
 ];
 const MAX_TAGS: usize = 20;
 
+/// A colour is one of the offered ones, or any six-digit `#rrggbb` picked in Settings. Only that exact shape
+/// is accepted (lower case), because the colour is written into the page's styles.
+pub(super) fn valid_color(c: &str) -> bool {
+    PALETTE.contains(&c) || (c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
 pub(super) fn init(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS job_tags (
@@ -98,8 +104,8 @@ fn validate(tags: Vec<TagInput>) -> std::result::Result<Vec<(String, String, Opt
             return Err(format!("\"{name}\" is listed twice."));
         }
         let color = t.color.to_ascii_lowercase();
-        if !PALETTE.contains(&color.as_str()) {
-            return Err(format!("Choose one of the offered colours for \"{name}\"."));
+        if !valid_color(&color) {
+            return Err(format!("Choose a colour for \"{name}\": one of the offered ones, or a six-digit #rrggbb colour."));
         }
         out.push((name, color, t.from.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty())));
     }
@@ -175,7 +181,10 @@ mod tests {
         let ok = validate(vec![tag("  Hot   matter ", "#B91C1C", Some("Rush / Same-Day"))]).unwrap();
         assert_eq!(ok, vec![("Hot matter".into(), "#b91c1c".into(), Some("Rush / Same-Day".into()))]);
         assert!(validate(vec![]).is_err());
-        assert!(validate(vec![tag("A", "#123456", None)]).is_err(), "colours come from the palette");
+        assert!(validate(vec![tag("A", "#123456", None)]).is_ok(), "any six-digit colour can be picked");
+        for bad in ["red", "#12345", "#1234567", "#12345g", "#fff", "url(x)", "", "#12345;", "123456"] {
+            assert!(validate(vec![tag("A", bad, None)]).is_err(), "{bad} is not an accepted colour");
+        }
         assert!(validate(vec![tag("Same", "#64748b", None), tag("same", "#1e40af", None)]).is_err());
         assert!(validate(vec![tag(&"x".repeat(41), "#64748b", None)]).is_err());
     }
