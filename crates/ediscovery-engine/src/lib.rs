@@ -250,6 +250,30 @@ pub struct EcaSummary {
     pub by_magic_type: HashMap<String, usize>,
     pub by_review_status: HashMap<String, usize>,
     pub by_privilege: HashMap<String, usize>,
+    /// Job (batch) the summary is scoped to, if any.
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    /// Documents still in Holding (not yet promoted to Review).
+    #[serde(default)]
+    pub held_documents: usize,
+    /// Documents already promoted to Review.
+    #[serde(default)]
+    pub in_review_documents: usize,
+    /// Jobs available to scope ECA to, newest first.
+    #[serde(default)]
+    pub jobs: Vec<EcaJob>,
+}
+
+/// One ingestion job as shown in the ECA job picker.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcaJob {
+    pub batch_id: String,
+    pub status: String,
+    pub started_at: String,
+    pub documents: usize,
+    pub published_to_review: bool,
+    pub published_by: Option<String>,
+    pub published_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2666,8 +2690,9 @@ impl VaultEngine {
             .map_err(Into::into)
     }
 
-    pub fn eca_summary(&self, matter_code: Option<&str>) -> Result<EcaSummary> {
-        let docs = self.search_documents(&SearchQuery {
+    pub fn eca_summary(&self, matter_code: Option<&str>, batch_id: Option<&str>) -> Result<EcaSummary> {
+        let batch_id = batch_id.filter(|b| !b.is_empty());
+        let all_docs = self.search_documents(&SearchQuery {
             q: None,
             matter_code: matter_code.map(|s| s.to_string()),
             custodian: None,
@@ -2681,14 +2706,38 @@ impl VaultEngine {
         let batches = self.list_batches(matter_code)?;
         let exceptions = self.list_exceptions(matter_code)?;
 
+        let mut jobs: Vec<EcaJob> = batches
+            .iter()
+            .filter(|b| matter_code.map(|m| m.is_empty() || b.matter_code == m).unwrap_or(true))
+            .map(|b| EcaJob {
+                batch_id: b.batch_id.clone(),
+                status: b.status.clone(),
+                started_at: b.started_at.clone(),
+                documents: all_docs.iter().filter(|d| d.batch_id == b.batch_id).count(),
+                published_to_review: b.published_to_review,
+                published_by: b.published_by.clone(),
+                published_at: b.published_at.clone(),
+            })
+            .collect();
+        jobs.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+
+        let docs: Vec<&DocumentRecord> = all_docs
+            .iter()
+            .filter(|d| batch_id.map(|b| d.batch_id == b).unwrap_or(true))
+            .collect();
+
         let mut total_bytes = 0i64;
         let mut by_custodian = HashMap::new();
         let mut by_magic_type = HashMap::new();
         let mut by_review_status = HashMap::new();
         let mut by_privilege = HashMap::new();
+        let mut in_review_documents = 0usize;
 
         for d in &docs {
             total_bytes += d.byte_size;
+            if d.published_to_review {
+                in_review_documents += 1;
+            }
             *by_custodian.entry(d.custodian.clone()).or_insert(0) += 1;
             *by_magic_type.entry(d.magic_file_type.clone()).or_insert(0) += 1;
             *by_review_status.entry(d.review_status.clone()).or_insert(0) += 1;
@@ -2698,6 +2747,7 @@ impl VaultEngine {
         let filtered_batches: Vec<_> = batches
             .into_iter()
             .filter(|b| matter_code.map(|m| m.is_empty() || b.matter_code == m).unwrap_or(true))
+            .filter(|b| batch_id.map(|id| b.batch_id == id).unwrap_or(true))
             .collect();
         let total_deduplicated = filtered_batches.iter().map(|b| b.documents_deduplicated).sum();
         let total_denisted = filtered_batches.iter().map(|b| b.documents_denisted).sum();
@@ -2705,6 +2755,7 @@ impl VaultEngine {
         let total_exceptions = exceptions
             .into_iter()
             .filter(|e| matter_code.map(|m| m.is_empty() || e.matter_code == m).unwrap_or(true))
+            .filter(|e| batch_id.map(|id| e.batch_id == id).unwrap_or(true))
             .count();
 
         Ok(EcaSummary {
@@ -2719,6 +2770,10 @@ impl VaultEngine {
             by_magic_type,
             by_review_status,
             by_privilege,
+            batch_id: batch_id.map(|s| s.to_string()),
+            held_documents: docs.len() - in_review_documents,
+            in_review_documents,
+            jobs,
         })
     }
 

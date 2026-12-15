@@ -58,6 +58,8 @@ struct LoginResponse {
 #[derive(Debug, Deserialize)]
 struct FilterParams {
     matter_code: Option<String>,
+    #[serde(default)]
+    batch_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1170,7 +1172,8 @@ async fn get_eca(
     if let Err(resp) = require_matter_param(&state, &claims, p.matter_code.as_deref(), MatterPerm::View) {
         return resp;
     }
-    match run_blocking(&state, { let mc = p.matter_code.clone(); move |e| e.eca_summary(mc.as_deref()) }).await {
+    let bid = p.batch_id.clone();
+    match run_blocking(&state, { let mc = p.matter_code.clone(); move |e| e.eca_summary(mc.as_deref(), bid.as_deref()) }).await {
         Ok(summary) => Json(summary).into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
