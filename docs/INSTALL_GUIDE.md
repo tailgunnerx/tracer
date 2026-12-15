@@ -56,7 +56,7 @@ sudo DOMAIN=yourdomain.com \
 ```
 
 The installer automatically:
-1. Installs all required processing tools (`readpst` for Outlook PST/OST, `7z` for archives, `msgconvert` for `.msg`, `sleuthkit` for EnCase `.E01/.L01`, `tesseract-ocr`, and `caddy`).
+1. Installs all required processing tools (`readpst` for Outlook PST/OST, `7z` for archives, `msgconvert` for `.msg`, `sleuthkit` for EnCase `.E01/.L01`, `tesseract-ocr`, and `caddy`). Tracer checks for these programs at startup and logs a warning for any that are missing; the Ingest screen shows the same warning before you upload. `GET /api/system/tools` lists what is installed. Docker images include the same tools.
 2. Creates an isolated `tracer` system user and `/data` vault directories.
 3. Installs and starts the three background services (`tracer-desk`, `tracer-discovery`, `tracer-drop`).
 4. Configures hardened HTTPS security headers (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).

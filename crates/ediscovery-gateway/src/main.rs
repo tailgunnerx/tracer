@@ -119,6 +119,7 @@ struct JsonIngestRequest {
 pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) -> Router {
     let api = Router::new()
         .route("/health", get(health))
+        .route("/api/system/tools", get(system_tools))
         .route("/ws/logs", get(ws_logs_handler))
         .route("/api/auth/login", post(login))
         .route("/api/admin/login-history", get(list_login_history))
@@ -491,6 +492,14 @@ async fn push_receipt_to_desk(state: &DiscoveryState, receipt: &OperationalRecei
             tracing::warn!(error = %e, receipt_id = %receipt.receipt_id, "Failed pushing Zero-PII receipt to tracer Desk");
         }
     }
+}
+
+/// Which outside programs ingest needs, and whether this server has them.
+async fn system_tools(State(state): State<DiscoveryState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = extract_discovery_claims(&headers, &state) {
+        return resp;
+    }
+    Json(ediscovery_engine::tools::processing_tools()).into_response()
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -2259,6 +2268,9 @@ async fn main() -> Result<()> {
 
     let app = build_discovery_router(state, Some(web_root));
     let addr = shared_models::bind_addr_from_env(port);
+    for warning in ediscovery_engine::tools::missing_tool_warnings(&ediscovery_engine::tools::processing_tools()) {
+        tracing::warn!("{warning}");
+    }
     tracing::info!("tracer Discovery (ediscovery-gateway) listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(
