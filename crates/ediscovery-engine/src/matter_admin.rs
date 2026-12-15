@@ -561,7 +561,7 @@ fn parse_day(v: &serde_json::Value, key: &str) -> Option<chrono::NaiveDate> {
 }
 
 /// Dates as they appear in email headers and in `sent_date`.
-fn parse_sent_day(raw: &str) -> Option<chrono::NaiveDate> {
+pub(crate) fn parse_sent_day(raw: &str) -> Option<chrono::NaiveDate> {
     let raw = raw.trim();
     if let Ok(dt) = chrono::DateTime::parse_from_rfc2822(raw) {
         return Some(dt.date_naive());

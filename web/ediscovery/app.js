@@ -376,6 +376,9 @@ const state = {
   mattersSortKey: 'matter_id',
   mattersSortDir: 'desc',
   activeMatterCode: '',
+  ecaFilter: null,
+  ecaFilterMatter: null,
+  ecaData: null,
   activeMatterName: 'All Matters',
   activeCustodian: '',
   activeFileExt: '',
@@ -2118,38 +2121,206 @@ function connectLogWebSocket() {
   } catch {}
 }
 
-async function loadEca() {
-  const q = state.activeMatterCode ? `?matter_code=${encodeURIComponent(state.activeMatterCode)}` : '';
-  const data = await api(`/api/eca${q}`);
-  const kb = (data.total_bytes / 1024).toFixed(1);
-  $('eca-kpis').innerHTML = `
-    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_documents}</div><div class="eca-kpi-lbl">Indexed Documents</div></div>
-    <div class="eca-kpi"><div class="eca-kpi-val">${kb} KB</div><div class="eca-kpi-lbl">Native Vault Volume</div></div>
-    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_deduplicated}</div><div class="eca-kpi-lbl">Deduplicated</div></div>
-    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_denisted}</div><div class="eca-kpi-lbl">De-NISTed (NSRL)</div></div>
-    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_ocr_queued}</div><div class="eca-kpi-lbl">OCR Queue</div></div>
-    <div class="eca-kpi"><div class="eca-kpi-val">${data.total_exceptions}</div><div class="eca-kpi-lbl">Quarantined Exceptions</div></div>
-  `;
+// ---- Early Case Assessment: see it, shrink it, send it ----
+const ecaFmtNum = (n) => Number(n || 0).toLocaleString();
+function ecaFmtBytes(b) {
+  const n = Number(b || 0);
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} GB`;
+  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${n} B`;
+}
+const ecaMoney = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
-  const renderBars = (elId, map) => {
-    const entries = Object.entries(map || {}).sort((a, b) => b[1] - a[1]);
-    const max = Math.max(1, ...entries.map((e) => e[1]));
-    $(elId).innerHTML = entries.length
-      ? entries
-          .map(
-            ([k, v]) => `
-          <div class="bar-row">
-            <div class="bar-meta"><span>${k}</span><strong>${v}</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:${Math.round((v / max) * 100)}%"></div></div>
-          </div>`
-          )
+function ecaFilterState() {
+  if (!state.ecaFilter || state.ecaFilterMatter !== state.activeMatterCode) {
+    state.ecaFilter = { batchId: '', custodians: [], fileTypes: [], dateFrom: '', dateTo: '' };
+    state.ecaFilterMatter = state.activeMatterCode;
+  }
+  return state.ecaFilter;
+}
+
+function ecaQuery() {
+  const f = ecaFilterState();
+  const p = new URLSearchParams();
+  if (state.activeMatterCode) p.set('matter_code', state.activeMatterCode);
+  if (f.batchId) p.set('batch_id', f.batchId);
+  f.custodians.forEach((c) => p.append('custodian', c));
+  f.fileTypes.forEach((t) => p.append('file_type', t));
+  if (f.dateFrom) p.set('date_from', f.dateFrom);
+  if (f.dateTo) p.set('date_to', f.dateTo);
+  return p;
+}
+
+function ecaRate() {
+  const v = parseFloat($('eca-rate')?.value);
+  return Number.isFinite(v) && v >= 0 ? v : 0;
+}
+
+async function loadEca() {
+  const errEl = $('eca-error');
+  try {
+    const data = await api(`/api/eca?${ecaQuery().toString()}`);
+    errEl?.classList.add('hidden');
+    state.ecaData = data;
+    renderEca(data);
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = `Couldn't load the assessment: ${err.message || err}`;
+      errEl.classList.remove('hidden');
+    }
+  }
+}
+
+function renderEca(data) {
+  const f = ecaFilterState();
+  const bk = data.basket || {};
+  const jobs = data.jobs || [];
+  const funnel = data.funnel || [];
+  const filtersOn = Boolean(f.custodians.length || f.fileTypes.length || f.dateFrom || f.dateTo);
+
+  // 1 · What do we have?
+  const sel = $('eca-job-select');
+  if (sel) {
+    if (f.batchId && !jobs.some((j) => j.batch_id === f.batchId)) f.batchId = '';
+    sel.innerHTML =
+      `<option value="">Everything in this matter</option>` +
+      jobs
+        .map((j) => `<option value="${directoryText(j.batch_id)}"${j.batch_id === f.batchId ? ' selected' : ''}>${directoryText(j.batch_id)} · ${ecaFmtNum(j.documents)} documents · ${j.published_to_review ? 'sent to Review' : 'waiting'}</option>`)
+        .join('');
+  }
+  const waiting = data.held_documents || 0;
+  const people = (data.custodian_facets || []).length;
+  const range = data.date_min && data.date_max ? ` sent between <strong>${directoryText(data.date_min)}</strong> and <strong>${directoryText(data.date_max)}</strong>` : '';
+  const removed = [];
+  if (data.duplicates_removed) removed.push(`${ecaFmtNum(data.duplicates_removed)} duplicates`);
+  if (data.system_files_removed) removed.push(`${ecaFmtNum(data.system_files_removed)} system files`);
+  const notes = [];
+  if (removed.length) notes.push(`${removed.join(' and ')} were already removed.`);
+  if (data.in_review_documents) notes.push(`${ecaFmtNum(data.in_review_documents)} are already in Review.`);
+  if (data.total_exceptions) notes.push(`${ecaFmtNum(data.total_exceptions)} files couldn't be opened.`);
+  $('eca-summary-line').innerHTML = waiting
+    ? `<strong>${ecaFmtNum(waiting)}</strong> documents (<strong>${ecaFmtBytes(funnel.find((s) => s.key === 'waiting')?.bytes)}</strong>) from <strong>${people}</strong> ${people === 1 ? 'person' : 'people'}${range} are waiting for your decision. ${notes.join(' ')}`
+    : `Nothing is waiting here. ${notes.join(' ') || 'Ingest data to get started.'}`;
+
+  const pickList = (elId, facets, selected, kind) => {
+    const max = Math.max(1, ...facets.map((x) => x.documents));
+    $(elId).innerHTML = facets.length
+      ? facets
+          .map((x) => `<button type="button" class="eca-pick" data-kind="${kind}" data-name="${directoryText(x.name)}" aria-pressed="${selected.includes(x.name)}">
+            <span class="eca-pick-meta"><span class="eca-pick-name">${directoryText(x.name || '(blank)')}</span><strong>${ecaFmtNum(x.documents)}</strong></span>
+            <span class="bar-track"><span class="bar-fill" style="display:block;width:${Math.max(2, Math.round((x.documents / max) * 100))}%"></span></span></button>`)
           .join('')
-      : `<div class="muted">No data yet.</div>`;
+      : `<div class="muted">Nothing waiting.</div>`;
   };
-  renderBars('eca-custodian-bars', data.by_custodian);
-  renderBars('eca-type-bars', data.by_magic_type);
-  renderBars('eca-status-bars', data.by_review_status);
-  renderBars('eca-priv-bars', data.by_privilege);
+  pickList('eca-custodian-bars', data.custodian_facets || [], f.custodians, 'custodian');
+  pickList('eca-type-bars', data.type_facets || [], f.fileTypes, 'type');
+
+  const months = data.by_month || [];
+  const mmax = Math.max(1, ...months.map((m) => m.waiting));
+  $('eca-month-chart').innerHTML = months.length
+    ? months
+        .map((m) => `<div class="eca-month" title="${directoryText(m.month)}: ${m.selected} selected of ${m.waiting} waiting"><div class="eca-month-bar" style="height:${Math.max(2, Math.round((m.waiting / mmax) * 100))}%"><div class="eca-month-sel" style="height:${m.waiting ? Math.round((m.selected / m.waiting) * 100) : 0}%"></div></div></div>`)
+        .join('')
+    : `<div class="muted" style="align-self:center;">No dates yet.</div>`;
+  $('eca-month-axis').innerHTML = months.length ? `<span>${directoryText(months[0].month)}</span><span>${directoryText(months[months.length - 1].month)}</span>` : '';
+
+  // 2 · How much does it shrink?
+  if ($('eca-date-from') && document.activeElement !== $('eca-date-from')) $('eca-date-from').value = f.dateFrom;
+  if ($('eca-date-to') && document.activeElement !== $('eca-date-to')) $('eca-date-to').value = f.dateTo;
+  $('eca-date-note').textContent = data.undated_waiting ? `${ecaFmtNum(data.undated_waiting)} documents have no readable date and always stay in.` : '';
+  $('eca-clear-filters').classList.toggle('hidden', !filtersOn);
+  const top = Math.max(1, funnel[0]?.documents || 1);
+  $('eca-funnel').innerHTML = funnel
+    .map((s, i) => {
+      const prev = i > 0 ? funnel[i - 1] : null;
+      const drop = prev ? prev.documents - s.documents : 0;
+      const last = i === funnel.length - 1;
+      const off = i > 1 && !s.active;
+      return `<div class="eca-fstep${off ? ' is-off' : ''}${last ? ' is-last' : ''}">
+        <div class="eca-flabel">${directoryText(s.label)}${off ? ' <span class="muted">(no choice made)</span>' : ''}</div>
+        <div class="eca-ftrack"><div class="eca-ffill" style="width:${Math.round((s.documents / top) * 100)}%"></div></div>
+        <div class="eca-fnum"><strong>${ecaFmtNum(s.documents)}</strong><small>${ecaFmtBytes(s.bytes)}</small></div>
+        ${drop > 0 ? `<div class="eca-fdrop">${ecaFmtNum(drop)} fewer</div>` : ''}
+      </div>`;
+    })
+    .join('');
+
+  // 3 · What will go to Review?
+  $('eca-basket-count').textContent = ecaFmtNum(bk.documents);
+  $('eca-basket-sub').textContent = bk.documents ? `documents · ${ecaFmtBytes(bk.bytes)}` : 'documents. Nothing matches your choices.';
+  const rateKey = `tracer_eca_rate_${state.activeMatterCode || 'all'}`;
+  if ($('eca-rate') && !$('eca-rate').dataset.loaded) {
+    const saved = localStorage.getItem(rateKey);
+    if (saved) $('eca-rate').value = saved;
+    $('eca-rate').dataset.loaded = '1';
+  }
+  updateEcaCost();
+  const send = $('eca-send-btn');
+  send.disabled = !bk.documents || !state.activeMatterCode;
+  send.textContent = bk.documents ? `Send ${ecaFmtNum(bk.documents)} to Review →` : 'Send to Review →';
+  send.title = state.activeMatterCode ? '' : 'Open a matter first.';
+
+  // 4 · What needs a look first?
+  const todo = [
+    [bk.possibly_privileged, 'Possibly privileged', 'A lawyer should look at these before they go to Review.'],
+    [bk.undated, 'With no readable date', 'They stay in even when you set a date range.'],
+    [bk.ocr_pending, 'Still being read', 'Their text is not searchable yet (scanned or image files).'],
+    [data.total_exceptions, 'Files that couldn’t be opened', 'Fix or retry them on the Ingest screen.'],
+  ].filter((t) => t[0] > 0);
+  $('eca-todo-list').innerHTML = todo.length
+    ? todo.map((t) => `<li><span class="eca-todo-n warn">${ecaFmtNum(t[0])}</span><span><strong>${directoryText(t[1])}</strong></span><span class="eca-todo-why">${directoryText(t[2])}</span></li>`).join('')
+    : `<li><span class="eca-todo-n">✓</span><span>Nothing needs attention.</span></li>`;
+
+  // Already sent
+  const promos = data.promotions || [];
+  $('eca-promotions').innerHTML = promos.length
+    ? promos
+        .map((p) => `<div class="eca-promo"><strong>${ecaFmtNum(p.documents)} documents</strong><span>${ecaFmtBytes(p.bytes)}</span><span class="muted">${directoryText(new Date(p.promoted_at).toLocaleString())} · ${directoryText(p.promoted_by)}${p.batch_id ? ` · ${directoryText(p.batch_id)}` : ''}</span></div>`)
+        .join('')
+    : `<div class="muted">Nothing has been sent from here yet.</div>`;
+}
+
+function updateEcaCost() {
+  const data = state.ecaData;
+  if (!data) return;
+  const rate = ecaRate();
+  const docs = data.basket?.documents || 0;
+  const everything = data.funnel?.find((s) => s.key === 'readable')?.documents || 0;
+  $('eca-cost-line').textContent = `${ecaMoney(docs * rate)} estimated`;
+  const saved = Math.max(0, everything - docs) * rate;
+  $('eca-saving-line').textContent = everything > docs ? `${ecaMoney(saved)} less than reviewing all ${ecaFmtNum(everything)} documents.` : '';
+}
+
+async function ecaSendToReview() {
+  const data = state.ecaData;
+  const bk = data?.basket;
+  const f = ecaFilterState();
+  if (!bk?.documents || !state.activeMatterCode) return;
+  const extra = bk.possibly_privileged ? `\n\n${ecaFmtNum(bk.possibly_privileged)} of them are marked possibly privileged.` : '';
+  if (!window.confirm(`Send ${ecaFmtNum(bk.documents)} documents (${ecaFmtBytes(bk.bytes)}) to Review?${extra}\n\nThey will appear in Document Review. This is recorded in the log.`)) return;
+  const btn = $('eca-send-btn');
+  btn.disabled = true;
+  $('eca-send-status').textContent = 'Sending…';
+  try {
+    const res = await api('/api/eca/promote', {
+      method: 'POST',
+      body: JSON.stringify({
+        matter_code: state.activeMatterCode,
+        batch_id: f.batchId || null,
+        custodians: f.custodians,
+        file_types: f.fileTypes,
+        date_from: f.dateFrom || null,
+        date_to: f.dateTo || null,
+      }),
+    });
+    $('eca-send-status').textContent = `Sent ${ecaFmtNum(res.documents)} documents to Review (${res.promotion_id}).`;
+    await loadEca();
+    if (typeof refreshAll === 'function') refreshAll();
+  } catch (err) {
+    $('eca-send-status').textContent = `Couldn't send: ${err.message || err}`;
+    btn.disabled = false;
+  }
 }
 
 function hydratePersistedProductionMetadata(docs) {
@@ -4057,6 +4228,43 @@ document.querySelectorAll('.btn-hotkey').forEach((btn) => {
 });
 
 $('refresh-eca-btn')?.addEventListener('click', loadEca);
+$('eca-job-select')?.addEventListener('change', (e) => {
+  ecaFilterState().batchId = e.target.value || '';
+  loadEca();
+});
+function ecaToggle(list, value) {
+  const i = list.indexOf(value);
+  if (i >= 0) list.splice(i, 1);
+  else list.push(value);
+}
+document.addEventListener('click', (e) => {
+  const pick = e.target.closest?.('.eca-pick');
+  if (!pick) return;
+  const f = ecaFilterState();
+  ecaToggle(pick.dataset.kind === 'custodian' ? f.custodians : f.fileTypes, pick.dataset.name);
+  loadEca();
+});
+['eca-date-from', 'eca-date-to'].forEach((id) => {
+  $(id)?.addEventListener('change', (e) => {
+    const f = ecaFilterState();
+    if (id === 'eca-date-from') f.dateFrom = e.target.value;
+    else f.dateTo = e.target.value;
+    loadEca();
+  });
+});
+$('eca-clear-filters')?.addEventListener('click', () => {
+  const f = ecaFilterState();
+  f.custodians = [];
+  f.fileTypes = [];
+  f.dateFrom = '';
+  f.dateTo = '';
+  loadEca();
+});
+$('eca-rate')?.addEventListener('input', (e) => {
+  localStorage.setItem(`tracer_eca_rate_${state.activeMatterCode || 'all'}`, e.target.value);
+  updateEcaCost();
+});
+$('eca-send-btn')?.addEventListener('click', ecaSendToReview);
 $('toggle-console-btn')?.addEventListener('click', () => $('live-console-drawer').classList.toggle('hidden'));
 $('clear-console-btn')?.addEventListener('click', () => ($('console-feed').innerHTML = ''));
 $('export-concordance-btn')?.addEventListener('click', async () => {

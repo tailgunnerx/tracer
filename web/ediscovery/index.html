@@ -1207,32 +1207,69 @@
     <section id="tab-eca" class="tab-panel wb-subpage hidden">
       <div class="page-header">
         <div>
-          <h1>Early Case Assessment (ECA)</h1>
-          <p class="muted">Real-time collection reduction funnel, custodian volume breakdown, and magic-byte file type analytics.</p>
+          <h1>Early Case Assessment</h1>
+          <p class="muted">See what you have, narrow it down, and send only what matters to Review.</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <button type="button" class="btn-secondary btn-back-to-review">← Back to Review</button>
-          <button type="button" id="refresh-eca-btn" class="btn-secondary">Refresh Analytics</button>
+          <button type="button" id="refresh-eca-btn" class="btn-secondary">Refresh</button>
         </div>
       </div>
-      <div id="eca-kpis" class="eca-kpi-grid"></div>
-      <div class="eca-charts-grid">
-        <div class="card">
-          <h3 style="margin:0 0 12px;font-size:15px;">Volume by Custodian</h3>
-          <div id="eca-custodian-bars" class="bar-list"></div>
+
+      <div id="eca-error" class="status-banner err hidden" role="alert"></div>
+
+      <div class="eca-layout">
+        <div class="eca-main">
+          <section class="card eca-section" aria-labelledby="eca-h-have">
+            <div class="eca-step-head"><span class="eca-step-no">1</span><h3 id="eca-h-have">What do we have?</h3>
+              <label class="eca-job-pick">Show <select id="eca-job-select" aria-label="Ingest job"><option value="">Everything in this matter</option></select></label>
+            </div>
+            <p id="eca-summary-line" class="eca-summary-line">Loading…</p>
+            <div class="eca-trio">
+              <div><h4>Who it came from</h4><div id="eca-custodian-bars" class="eca-pick-list"></div></div>
+              <div><h4>What kind of files</h4><div id="eca-type-bars" class="eca-pick-list"></div></div>
+              <div><h4>When it was sent</h4><div id="eca-month-chart" class="eca-months"></div><div id="eca-month-axis" class="eca-month-axis muted"></div></div>
+            </div>
+            <p class="muted eca-hint">Click a person or a file type to narrow the selection. Click it again to undo.</p>
+          </section>
+
+          <section class="card eca-section" aria-labelledby="eca-h-shrink">
+            <div class="eca-step-head"><span class="eca-step-no">2</span><h3 id="eca-h-shrink">How much does it shrink?</h3>
+              <button type="button" id="eca-clear-filters" class="btn-secondary btn-sm hidden">Clear choices</button>
+            </div>
+            <div class="eca-date-row">
+              <label>From <input type="date" id="eca-date-from" /></label>
+              <label>To <input type="date" id="eca-date-to" /></label>
+              <span class="muted" id="eca-date-note"></span>
+            </div>
+            <div id="eca-funnel" class="eca-funnel"></div>
+          </section>
+
+          <section class="card eca-section" aria-labelledby="eca-h-sent">
+            <div class="eca-step-head"><span class="eca-step-no">✓</span><h3 id="eca-h-sent">Already sent to Review</h3></div>
+            <div id="eca-promotions" class="eca-promotions"></div>
+          </section>
         </div>
-        <div class="card">
-          <h3 style="margin:0 0 12px;font-size:15px;">True File Types (Magic Byte ID)</h3>
-          <div id="eca-type-bars" class="bar-list"></div>
-        </div>
-        <div class="card">
-          <h3 style="margin:0 0 12px;font-size:15px;">Review Progress</h3>
-          <div id="eca-status-bars" class="bar-list"></div>
-        </div>
-        <div class="card">
-          <h3 style="margin:0 0 12px;font-size:15px;">Privilege Breakdown</h3>
-          <div id="eca-priv-bars" class="bar-list"></div>
-        </div>
+
+        <aside class="eca-side" aria-label="Review basket">
+          <div class="card eca-basket">
+            <div class="eca-step-head"><span class="eca-step-no">3</span><h3>What will go to Review?</h3></div>
+            <div id="eca-basket-count" class="eca-basket-count">–</div>
+            <div id="eca-basket-sub" class="muted"></div>
+            <div class="eca-cost">
+              <label for="eca-rate">Review cost per document <span class="muted">(starter estimate, change it to your rate)</span></label>
+              <div class="eca-rate-row"><span>$</span><input id="eca-rate" type="number" min="0" step="0.05" value="1.50" /></div>
+              <div id="eca-cost-line" class="eca-cost-line"></div>
+              <div id="eca-saving-line" class="muted"></div>
+            </div>
+            <button type="button" id="eca-send-btn" class="btn-discovery eca-send">Send to Review →</button>
+            <div id="eca-send-status" class="muted" role="status"></div>
+          </div>
+          <div class="card eca-todo">
+            <div class="eca-step-head"><span class="eca-step-no">4</span><h3>What needs a look first?</h3></div>
+            <ul id="eca-todo-list" class="eca-todo-list"></ul>
+          </div>
+        </aside>
       </div>
     </section>
 

@@ -3183,3 +3183,60 @@ kbd {
 /* Inline field validation (password confirmation) */
 .field-error { color: var(--danger); font-size: 12.5px; margin: -8px 0 14px; }
 .login-form input.input-invalid { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-bg); }
+
+/* ---- ECA panel: summary, funnel, Review basket ---- */
+.eca-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+@media (max-width: 1050px) { .eca-layout { grid-template-columns: 1fr; } }
+.eca-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.eca-side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 14px; }
+.eca-section h3, .eca-basket h3, .eca-todo h3 { margin: 0; font-size: 16px; }
+.eca-section h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.eca-step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.eca-step-head .btn-sm, .eca-step-head .eca-job-pick { margin-left: auto; }
+.eca-job-pick { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.eca-step-no { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--emerald-soft); color: var(--emerald); font-weight: 700; font-size: 13px; flex: none; }
+.eca-summary-line { font-size: 15px; margin: 4px 0 14px; }
+.eca-summary-line strong { font-weight: 700; }
+.eca-trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 20px; }
+.eca-hint { margin-top: 12px; font-size: 12px; }
+.eca-pick-list { display: flex; flex-direction: column; gap: 4px; max-height: 232px; overflow-y: auto; }
+.eca-pick { display: block; width: 100%; text-align: left; font: inherit; font-size: 12.5px; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 5px 8px; cursor: pointer; }
+.eca-pick:hover { background: #f8fafc; }
+.eca-pick:focus-visible { outline: 2px solid var(--indigo); outline-offset: 1px; }
+.eca-pick[aria-pressed="true"] { background: var(--emerald-soft); border-color: var(--emerald-border); }
+.eca-pick .eca-pick-meta { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.eca-pick .eca-pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eca-months { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--border); }
+.eca-month { flex: 1 1 0; min-width: 3px; height: 100%; display: flex; align-items: flex-end; position: relative; }
+.eca-month-bar { width: 100%; background: #d1d5db; border-radius: 2px 2px 0 0; position: relative; min-height: 2px; }
+.eca-month-sel { position: absolute; left: 0; right: 0; bottom: 0; background: var(--emerald); border-radius: 2px 2px 0 0; }
+.eca-month-axis { display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px; }
+.eca-date-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; font-size: 13px; }
+.eca-date-row input { font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.eca-funnel { display: flex; flex-direction: column; gap: 6px; }
+.eca-fstep { display: grid; grid-template-columns: minmax(170px, 34%) 1fr auto; gap: 12px; align-items: center; font-size: 13px; }
+.eca-fstep .eca-flabel { color: var(--text); }
+.eca-fstep.is-off .eca-flabel, .eca-fstep.is-off .eca-fnum { color: var(--muted); }
+.eca-ftrack { height: 22px; background: #eef2f6; border-radius: 6px; overflow: hidden; }
+.eca-ffill { height: 100%; background: #86d1b3; border-radius: 6px; min-width: 2px; }
+.eca-fstep.is-last .eca-ffill { background: var(--emerald); }
+.eca-fstep.is-off .eca-ffill { background: #d1d5db; }
+.eca-fnum { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.eca-fnum small { color: var(--muted); display: block; font-size: 11px; }
+.eca-fdrop { grid-column: 2 / 4; font-size: 11.5px; color: var(--muted); margin: -2px 0 2px; }
+.eca-basket-count { font-size: 38px; font-weight: 700; line-height: 1.1; color: var(--emerald); }
+.eca-cost { margin: 14px 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
+.eca-rate-row { display: flex; align-items: center; gap: 4px; margin: 6px 0; }
+.eca-rate-row input { width: 100px; font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.eca-cost-line { font-size: 20px; font-weight: 700; }
+.eca-send { width: 100%; justify-content: center; margin-top: 4px; }
+.eca-todo-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.eca-todo-list li { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; }
+.eca-todo-list .eca-todo-n { font-weight: 700; min-width: 34px; text-align: right; }
+.eca-todo-list .eca-todo-n.warn { color: var(--amber-text); }
+.eca-todo-list .eca-todo-why { color: var(--muted); font-size: 12px; grid-column: 2; }
+.eca-promotions { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.eca-promo { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.eca-promo strong { font-weight: 700; }
+.eca-pick .bar-track { display: block; }
+.eca-fstep.is-off .eca-ffill { background: #e5e7eb; }

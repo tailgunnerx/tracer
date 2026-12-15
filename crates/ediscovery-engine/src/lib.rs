@@ -250,6 +250,125 @@ pub struct EcaSummary {
     pub by_magic_type: HashMap<String, usize>,
     pub by_review_status: HashMap<String, usize>,
     pub by_privilege: HashMap<String, usize>,
+    /// Job (batch) the summary is scoped to, if any.
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    /// Documents still in Holding (not yet promoted to Review).
+    #[serde(default)]
+    pub held_documents: usize,
+    /// Documents already promoted to Review.
+    #[serde(default)]
+    pub in_review_documents: usize,
+    /// Jobs available to scope ECA to, newest first.
+    #[serde(default)]
+    pub jobs: Vec<EcaJob>,
+    #[serde(default)]
+    pub filter: EcaFilter,
+    /// Everything received, step by step down to the Review basket.
+    #[serde(default)]
+    pub funnel: Vec<EcaFunnelStep>,
+    #[serde(default)]
+    pub basket: EcaBasket,
+    /// People with documents still waiting, for the "who" filter.
+    #[serde(default)]
+    pub custodian_facets: Vec<EcaFacet>,
+    /// True file types still waiting, for the "what kind" filter.
+    #[serde(default)]
+    pub type_facets: Vec<EcaFacet>,
+    #[serde(default)]
+    pub by_month: Vec<EcaMonth>,
+    #[serde(default)]
+    pub date_min: Option<String>,
+    #[serde(default)]
+    pub date_max: Option<String>,
+    /// Documents still waiting that have no readable date.
+    #[serde(default)]
+    pub undated_waiting: usize,
+    #[serde(default)]
+    pub duplicates_removed: u64,
+    #[serde(default)]
+    pub system_files_removed: u64,
+    #[serde(default)]
+    pub promotions: Vec<EcaPromotion>,
+}
+
+/// What the lawyer has narrowed the data to in ECA. Empty lists / `None` mean "no limit".
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EcaFilter {
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    #[serde(default)]
+    pub custodians: Vec<String>,
+    /// True file types (`magic_file_type`).
+    #[serde(default)]
+    pub file_types: Vec<String>,
+    /// Inclusive, `YYYY-MM-DD`.
+    #[serde(default)]
+    pub date_from: Option<String>,
+    /// Inclusive, `YYYY-MM-DD`.
+    #[serde(default)]
+    pub date_to: Option<String>,
+}
+
+/// One step of the reduction funnel.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcaFunnelStep {
+    pub key: String,
+    pub label: String,
+    pub documents: usize,
+    pub bytes: i64,
+    /// False when the step removes nothing because no filter is set for it.
+    pub active: bool,
+}
+
+/// The documents that would go to Review if the lawyer sends the current selection now.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EcaBasket {
+    pub documents: usize,
+    pub bytes: i64,
+    pub possibly_privileged: usize,
+    pub undated: usize,
+    pub ocr_pending: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcaFacet {
+    pub name: String,
+    pub documents: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcaMonth {
+    pub month: String,
+    /// Documents still waiting in that month.
+    pub waiting: usize,
+    /// Of those, how many are in the current selection.
+    pub selected: usize,
+}
+
+/// A logged "Send to Review" action.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcaPromotion {
+    pub promotion_id: String,
+    pub matter_code: String,
+    pub batch_id: Option<String>,
+    pub documents: usize,
+    pub bytes: i64,
+    pub promoted_by: String,
+    pub promoted_at: String,
+    pub filter: EcaFilter,
+}
+
+/// One ingestion job as shown in the ECA job picker.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcaJob {
+    pub batch_id: String,
+    pub status: String,
+    pub started_at: String,
+    pub documents: usize,
+    pub published_to_review: bool,
+    pub published_by: Option<String>,
+    pub published_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -675,6 +794,17 @@ impl VaultEngine {
                 slipsheet_reason TEXT NOT NULL DEFAULT '',
                 page_count INTEGER NOT NULL DEFAULT 1,
                 FOREIGN KEY (prod_id) REFERENCES production_sets(prod_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS eca_promotions (
+                promotion_id TEXT PRIMARY KEY,
+                matter_code TEXT NOT NULL,
+                batch_id TEXT,
+                filter_json TEXT NOT NULL,
+                documents INTEGER NOT NULL,
+                bytes INTEGER NOT NULL,
+                promoted_by TEXT NOT NULL,
+                promoted_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS grid_views (
@@ -2666,8 +2796,10 @@ impl VaultEngine {
             .map_err(Into::into)
     }
 
-    pub fn eca_summary(&self, matter_code: Option<&str>) -> Result<EcaSummary> {
-        let docs = self.search_documents(&SearchQuery {
+    /// Documents in scope for ECA: the matter, narrowed to one job when `batch_id` is set.
+    fn eca_scope_docs(&self, matter_code: Option<&str>, batch_id: Option<&str>) -> Result<Vec<DocumentRecord>> {
+        let batch_id = batch_id.filter(|b| !b.is_empty());
+        let mut docs = self.search_documents(&SearchQuery {
             q: None,
             matter_code: matter_code.map(|s| s.to_string()),
             custodian: None,
@@ -2678,17 +2810,53 @@ impl VaultEngine {
             processing_tag: None,
             limit: Some(50_000),
         })?;
+        if let Some(b) = batch_id {
+            docs.retain(|d| d.batch_id == b);
+        }
+        Ok(docs)
+    }
+
+    /// Reduction funnel, Review basket and chart data for the ECA panel.
+    pub fn eca_summary(&self, matter_code: Option<&str>, filter: &EcaFilter) -> Result<EcaSummary> {
+        let (date_from, date_to) = eca_filter_dates(filter)?;
+        let batch_id = filter.batch_id.as_deref().filter(|b| !b.is_empty());
+        let all_docs = self.eca_scope_docs(matter_code, batch_id)?;
         let batches = self.list_batches(matter_code)?;
         let exceptions = self.list_exceptions(matter_code)?;
+
+        let mut jobs: Vec<EcaJob> = batches
+            .iter()
+            .filter(|b| matter_code.map(|m| m.is_empty() || b.matter_code == m).unwrap_or(true))
+            .map(|b| EcaJob {
+                batch_id: b.batch_id.clone(),
+                status: b.status.clone(),
+                started_at: b.started_at.clone(),
+                documents: self_count_batch(&all_docs, &b.batch_id, batch_id),
+                published_to_review: b.published_to_review,
+                published_by: b.published_by.clone(),
+                published_at: b.published_at.clone(),
+            })
+            .collect();
+        jobs.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+        // Job picker counts should not shrink when one job is selected.
+        if batch_id.is_some() {
+            let every = self.eca_scope_docs(matter_code, None)?;
+            for j in jobs.iter_mut() {
+                j.documents = every.iter().filter(|d| d.batch_id == j.batch_id).count();
+            }
+        }
 
         let mut total_bytes = 0i64;
         let mut by_custodian = HashMap::new();
         let mut by_magic_type = HashMap::new();
         let mut by_review_status = HashMap::new();
         let mut by_privilege = HashMap::new();
-
-        for d in &docs {
+        let mut in_review_documents = 0usize;
+        for d in &all_docs {
             total_bytes += d.byte_size;
+            if d.published_to_review {
+                in_review_documents += 1;
+            }
             *by_custodian.entry(d.custodian.clone()).or_insert(0) += 1;
             *by_magic_type.entry(d.magic_file_type.clone()).or_insert(0) += 1;
             *by_review_status.entry(d.review_status.clone()).or_insert(0) += 1;
@@ -2698,18 +2866,113 @@ impl VaultEngine {
         let filtered_batches: Vec<_> = batches
             .into_iter()
             .filter(|b| matter_code.map(|m| m.is_empty() || b.matter_code == m).unwrap_or(true))
+            .filter(|b| batch_id.map(|id| b.batch_id == id).unwrap_or(true))
             .collect();
-        let total_deduplicated = filtered_batches.iter().map(|b| b.documents_deduplicated).sum();
-        let total_denisted = filtered_batches.iter().map(|b| b.documents_denisted).sum();
+        let total_deduplicated: u64 = filtered_batches.iter().map(|b| b.documents_deduplicated).sum();
+        let total_denisted: u64 = filtered_batches.iter().map(|b| b.documents_denisted).sum();
         let total_ocr_queued = filtered_batches.iter().map(|b| b.ocr_queued).sum();
         let total_exceptions = exceptions
             .into_iter()
             .filter(|e| matter_code.map(|m| m.is_empty() || e.matter_code == m).unwrap_or(true))
+            .filter(|e| batch_id.map(|id| e.batch_id == id).unwrap_or(true))
             .count();
+
+        // ---- funnel: received -> readable -> waiting -> dates -> people -> file types ----
+        let sum_bytes = |v: &[&DocumentRecord]| v.iter().map(|d| d.byte_size).sum::<i64>();
+        let waiting: Vec<&DocumentRecord> = all_docs.iter().filter(|d| !d.published_to_review).collect();
+        let after_dates: Vec<&DocumentRecord> = waiting
+            .iter()
+            .copied()
+            .filter(|d| eca_date_ok(d, date_from, date_to))
+            .collect();
+        let after_people: Vec<&DocumentRecord> = after_dates
+            .iter()
+            .copied()
+            .filter(|d| filter.custodians.is_empty() || filter.custodians.contains(&d.custodian))
+            .collect();
+        let basket_docs: Vec<&DocumentRecord> = after_people
+            .iter()
+            .copied()
+            .filter(|d| filter.file_types.is_empty() || filter.file_types.contains(&d.magic_file_type))
+            .collect();
+
+        let received = all_docs.len() as u64 + total_deduplicated + total_denisted + total_exceptions as u64;
+        let all_refs: Vec<&DocumentRecord> = all_docs.iter().collect();
+        let step = |key: &str, label: &str, docs: &[&DocumentRecord], active: bool| EcaFunnelStep {
+            key: key.into(),
+            label: label.into(),
+            documents: docs.len(),
+            bytes: sum_bytes(docs),
+            active,
+        };
+        let funnel = vec![
+            EcaFunnelStep {
+                key: "received".into(),
+                label: "Received".into(),
+                documents: received as usize,
+                // Bytes of removed files are not kept; show only what is stored.
+                bytes: total_bytes,
+                active: true,
+            },
+            step("readable", "Kept after removing duplicates and system files", &all_refs, true),
+            step("waiting", "Not yet sent to Review", &waiting, in_review_documents > 0),
+            step("dates", "Within your date range", &after_dates, date_from.is_some() || date_to.is_some()),
+            step("people", "From the people you picked", &after_people, !filter.custodians.is_empty()),
+            step("types", "Of the file types you picked", &basket_docs, !filter.file_types.is_empty()),
+        ];
+
+        let basket = EcaBasket {
+            documents: basket_docs.len(),
+            bytes: sum_bytes(&basket_docs),
+            possibly_privileged: basket_docs.iter().filter(|d| d.privilege_tag != "None").count(),
+            undated: basket_docs.iter().filter(|d| eca_doc_day(d).is_none()).count(),
+            ocr_pending: basket_docs
+                .iter()
+                .filter(|d| !matches!(d.ocr_status.as_str(), "NOT_REQUIRED" | "COMPLETE" | "COMPLETED" | "DONE"))
+                .count(),
+        };
+
+        // ---- facets and timeline over everything still waiting ----
+        let facet = |name_of: &dyn Fn(&DocumentRecord) -> String| {
+            let mut m: HashMap<String, usize> = HashMap::new();
+            for d in &waiting {
+                *m.entry(name_of(d)).or_insert(0) += 1;
+            }
+            let mut v: Vec<EcaFacet> = m.into_iter().map(|(name, documents)| EcaFacet { name, documents }).collect();
+            v.sort_by(|a, b| b.documents.cmp(&a.documents).then(a.name.cmp(&b.name)));
+            v
+        };
+        let custodian_facets = facet(&|d| d.custodian.clone());
+        let type_facets = facet(&|d| d.magic_file_type.clone());
+
+        let basket_ids: HashSet<&str> = basket_docs.iter().map(|d| d.doc_id.as_str()).collect();
+        let mut months: std::collections::BTreeMap<String, (usize, usize)> = std::collections::BTreeMap::new();
+        let mut undated_waiting = 0usize;
+        let (mut date_min, mut date_max): (Option<chrono::NaiveDate>, Option<chrono::NaiveDate>) = (None, None);
+        for d in &waiting {
+            match eca_doc_day(d) {
+                Some(day) => {
+                    let e = months.entry(day.format("%Y-%m").to_string()).or_insert((0, 0));
+                    e.0 += 1;
+                    if basket_ids.contains(d.doc_id.as_str()) {
+                        e.1 += 1;
+                    }
+                    date_min = Some(date_min.map_or(day, |m| m.min(day)));
+                    date_max = Some(date_max.map_or(day, |m| m.max(day)));
+                }
+                None => undated_waiting += 1,
+            }
+        }
+        let by_month = months
+            .into_iter()
+            .map(|(month, (waiting, selected))| EcaMonth { month, waiting, selected })
+            .collect();
+
+        let promotions = self.list_eca_promotions(matter_code, 20)?;
 
         Ok(EcaSummary {
             matter_code: matter_code.map(|s| s.to_string()),
-            total_documents: docs.len(),
+            total_documents: all_docs.len(),
             total_bytes,
             total_deduplicated,
             total_denisted,
@@ -2719,7 +2982,119 @@ impl VaultEngine {
             by_magic_type,
             by_review_status,
             by_privilege,
+            batch_id: batch_id.map(|s| s.to_string()),
+            held_documents: all_docs.len() - in_review_documents,
+            in_review_documents,
+            jobs,
+            filter: filter.clone(),
+            funnel,
+            basket,
+            custodian_facets,
+            type_facets,
+            by_month,
+            date_min: date_min.map(|d| d.to_string()),
+            date_max: date_max.map(|d| d.to_string()),
+            undated_waiting,
+            duplicates_removed: total_deduplicated,
+            system_files_removed: total_denisted,
+            promotions,
         })
+    }
+
+    fn list_eca_promotions(&self, matter_code: Option<&str>, limit: usize) -> Result<Vec<EcaPromotion>> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let mc = matter_code.unwrap_or("");
+        let mut stmt = conn.prepare(
+            r#"SELECT promotion_id, matter_code, batch_id, filter_json, documents, bytes, promoted_by, promoted_at
+               FROM eca_promotions WHERE (?1 = '' OR matter_code = ?1)
+               ORDER BY promoted_at DESC LIMIT ?2"#,
+        )?;
+        let rows = stmt.query_map(params![mc, limit as i64], |r| {
+            let filter_json: String = r.get(3)?;
+            Ok(EcaPromotion {
+                promotion_id: r.get(0)?,
+                matter_code: r.get(1)?,
+                batch_id: r.get(2)?,
+                filter: serde_json::from_str(&filter_json).unwrap_or_default(),
+                documents: r.get::<_, i64>(4)? as usize,
+                bytes: r.get(5)?,
+                promoted_by: r.get(6)?,
+                promoted_at: r.get(7)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// Send the documents that match `filter` (and are still waiting) to Review, and log it.
+    pub fn eca_promote(&self, matter_code: &str, filter: &EcaFilter, operator_email: &str) -> Result<EcaPromotion> {
+        if matter_code.trim().is_empty() {
+            return Err(anyhow!("A matter is required to send documents to Review."));
+        }
+        let (date_from, date_to) = eca_filter_dates(filter)?;
+        let batch_id = filter.batch_id.as_deref().filter(|b| !b.is_empty());
+        let docs = self.eca_scope_docs(Some(matter_code), batch_id)?;
+        let chosen: Vec<&DocumentRecord> = docs
+            .iter()
+            .filter(|d| !d.published_to_review)
+            .filter(|d| eca_date_ok(d, date_from, date_to))
+            .filter(|d| filter.custodians.is_empty() || filter.custodians.contains(&d.custodian))
+            .filter(|d| filter.file_types.is_empty() || filter.file_types.contains(&d.magic_file_type))
+            .collect();
+        if chosen.is_empty() {
+            return Err(anyhow!("No waiting documents match the current selection."));
+        }
+        let bytes: i64 = chosen.iter().map(|d| d.byte_size).sum();
+        let promotion = EcaPromotion {
+            promotion_id: format!("PROMO-{}", &Uuid::new_v4().simple().to_string()[..8].to_uppercase()),
+            matter_code: matter_code.to_string(),
+            batch_id: batch_id.map(|s| s.to_string()),
+            documents: chosen.len(),
+            bytes,
+            promoted_by: operator_email.to_string(),
+            promoted_at: Utc::now().to_rfc3339(),
+            filter: filter.clone(),
+        };
+        let touched_batches: HashSet<&str> = chosen.iter().map(|d| d.batch_id.as_str()).collect();
+
+        let mut conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn.transaction()?;
+        {
+            let mut up = tx.prepare("UPDATE documents SET published_to_review = 1 WHERE doc_id = ?1 AND published_to_review = 0")?;
+            for d in &chosen {
+                up.execute(params![d.doc_id])?;
+            }
+        }
+        // A job counts as published once nothing in it is still waiting.
+        for b in touched_batches {
+            let left: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM documents WHERE batch_id = ?1 AND published_to_review = 0",
+                params![b],
+                |r| r.get(0),
+            )?;
+            if left == 0 {
+                tx.execute(
+                    "UPDATE ingestion_batches SET published_to_review = 1, published_by = ?1, published_at = ?2 WHERE batch_id = ?3",
+                    params![operator_email, promotion.promoted_at, b],
+                )?;
+            }
+        }
+        tx.execute(
+            r#"INSERT INTO eca_promotions
+               (promotion_id, matter_code, batch_id, filter_json, documents, bytes, promoted_by, promoted_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"#,
+            params![
+                promotion.promotion_id,
+                promotion.matter_code,
+                promotion.batch_id,
+                serde_json::to_string(filter)?,
+                promotion.documents as i64,
+                promotion.bytes,
+                promotion.promoted_by,
+                promotion.promoted_at
+            ],
+        )?;
+        tx.commit()?;
+        Ok(promotion)
     }
 
     /// Generate a Concordance `.dat` load file (standard thorn `þ` / DC4 `` delimiters).
@@ -5132,6 +5507,40 @@ fn extract_eml_body(
     combined
 }
 
+fn self_count_batch(docs: &[DocumentRecord], batch: &str, scoped: Option<&str>) -> usize {
+    match scoped {
+        Some(sc) if sc != batch => 0,
+        _ => docs.iter().filter(|d| d.batch_id == batch).count(),
+    }
+}
+
+fn eca_doc_day(d: &DocumentRecord) -> Option<chrono::NaiveDate> {
+    matter_admin::parse_sent_day(&d.sent_date)
+}
+
+/// Documents with no readable date are kept (never silently dropped by a date filter).
+fn eca_date_ok(d: &DocumentRecord, from: Option<chrono::NaiveDate>, to: Option<chrono::NaiveDate>) -> bool {
+    if from.is_none() && to.is_none() {
+        return true;
+    }
+    match eca_doc_day(d) {
+        None => true,
+        Some(day) => from.map_or(true, |f| day >= f) && to.map_or(true, |t| day <= t),
+    }
+}
+
+fn eca_filter_dates(f: &EcaFilter) -> Result<(Option<chrono::NaiveDate>, Option<chrono::NaiveDate>)> {
+    let parse = |v: &Option<String>, what: &str| -> Result<Option<chrono::NaiveDate>> {
+        match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(s) => chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .map(Some)
+                .map_err(|_| anyhow!("{what} must look like 2024-03-31.")),
+        }
+    };
+    Ok((parse(&f.date_from, "The start date")?, parse(&f.date_to, "The end date")?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5198,6 +5607,62 @@ mod tests {
         let name = zip_entry_name(&entry);
         assert!(name.ends_with(".txt"), "got: {name:?}");
         assert_eq!(name.chars().count(), 8);
+    }
+
+    fn eml(subject: &str, date: &str) -> Vec<u8> {
+        format!("From: a@example.com\r\nTo: b@example.com\r\nSubject: {subject}\r\nDate: {date}\r\n\r\nBody of {subject}\r\n")
+            .into_bytes()
+    }
+
+    #[test]
+    fn eca_funnel_filters_and_promote_are_logged() {
+        let engine = temp_engine();
+        engine
+            .ingest_files("TKT-1", "MTR-E", "ops@example.com", "Alice",
+                vec![
+                    ("old.eml".into(), eml("old", "Sun, 05 Jan 2020 10:00:00 +0000")),
+                    ("new.eml".into(), eml("new", "Thu, 10 Jun 2021 10:00:00 +0000")),
+                ])
+            .unwrap();
+        engine
+            .ingest_files("TKT-1", "MTR-E", "ops@example.com", "Bob",
+                vec![("bob.eml".into(), eml("bob", "Fri, 11 Jun 2021 10:00:00 +0000"))])
+            .unwrap();
+
+        let all = engine.eca_summary(Some("MTR-E"), &EcaFilter::default()).unwrap();
+        assert_eq!(all.basket.documents, 3);
+        assert_eq!(all.held_documents, 3);
+        assert_eq!(all.funnel.first().unwrap().documents, 3);
+        assert_eq!(all.custodian_facets.len(), 2);
+        assert_eq!(all.date_min.as_deref(), Some("2020-01-05"));
+        assert_eq!(all.date_max.as_deref(), Some("2021-06-11"));
+        assert!(all.funnel.iter().all(|s| s.documents <= 3));
+
+        let since_2021 = EcaFilter { date_from: Some("2021-01-01".into()), ..Default::default() };
+        let s = engine.eca_summary(Some("MTR-E"), &since_2021).unwrap();
+        assert_eq!(s.basket.documents, 2);
+        assert!(s.funnel.iter().find(|f| f.key == "dates").unwrap().active);
+
+        let bob = EcaFilter { custodians: vec!["Bob".into()], ..Default::default() };
+        assert_eq!(engine.eca_summary(Some("MTR-E"), &bob).unwrap().basket.documents, 1);
+
+        let bad = EcaFilter { date_from: Some("last week".into()), ..Default::default() };
+        assert!(engine.eca_summary(Some("MTR-E"), &bad).is_err());
+
+        let sent = engine.eca_promote("MTR-E", &bob, "lawyer@example.com").unwrap();
+        assert_eq!(sent.documents, 1);
+        let after = engine.eca_summary(Some("MTR-E"), &EcaFilter::default()).unwrap();
+        assert_eq!(after.held_documents, 2);
+        assert_eq!(after.in_review_documents, 1);
+        assert_eq!(after.promotions.len(), 1);
+        assert_eq!(after.promotions[0].promoted_by, "lawyer@example.com");
+        // Already sent: nothing left to send for the same selection.
+        assert!(engine.eca_promote("MTR-E", &bob, "lawyer@example.com").is_err());
+        // Sent documents are visible to Review.
+        assert_eq!(engine.list_batches(Some("MTR-E")).unwrap().iter().filter(|b| b.published_to_review).count(), 1);
+
+        engine.eca_promote("MTR-E", &EcaFilter::default(), "lawyer@example.com").unwrap();
+        assert!(engine.list_batches(Some("MTR-E")).unwrap().iter().all(|b| b.published_to_review));
     }
 
     fn temp_engine() -> VaultEngine {
