@@ -2678,3 +2678,6 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 .cp-chip { flex:0 0 auto; width:26px; height:26px; border-radius:50%; border:1px solid var(--border); }
 .cp-hex { flex:1 1 auto; min-width:0; width:0; font:inherit; font-variant-numeric:tabular-nums; text-transform:lowercase; }
 .cp-hex[aria-invalid="true"] { border-color:var(--danger, #b91c1c); }
+
+/* Screens opened from the rail or the Admin panels sit in the same strip as the open jobs. */
+.chrome-panel-tab .chrome-tab-label { font-variant-numeric:normal; max-width:200px; }
