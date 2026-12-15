@@ -2620,3 +2620,9 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 .org-readonly .org-node { pointer-events:none; }
 .org-readonly [data-org-new], .org-readonly .org-dirty { display:none !important; }
 .tag-actions[hidden], .rl-chartbar [hidden] { display:none !important; }
+.staff-role-form { margin-top:16px; border-top:1px solid var(--border); padding-top:14px; display:grid; gap:8px; }
+.staff-role-form label { display:grid; gap:2px; margin:0; font-size:13px; }
+.staff-role-form small { color:var(--muted); font-size:12px; }
+.staff-role-row { display:flex; gap:10px; align-items:center; }
+.staff-role-row select { flex:1; min-width:0; padding:7px 9px; border:1px solid #d4dce8; border-radius:8px; font:inherit; font-size:13px; background:#fff; color:#0f172a; }
+.staff-role-form p { margin:0; font-size:12.5px; min-height:1em; }

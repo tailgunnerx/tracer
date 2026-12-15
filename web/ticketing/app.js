@@ -2813,6 +2813,7 @@ async function loadAbilities() {
 
 function openStaffDetailModal(u) {
   const canEditIT = canProvisionStaff() && u.desk_access && !u.is_admin && u.can_edit_it_access;
+  const canChangeRole = canProvisionStaff() && !isDemoAccount(u.email);
   const assignedCount = (state.tickets || []).filter((t) => t.assignee_email === u.email && t.status !== 'Closed').length;
   $('staff-detail-title').textContent = u.display_name || u.email;
   $('staff-detail-sub').textContent = `${u.role || 'Staff Member'} · ${u.email}`;
@@ -2825,6 +2826,15 @@ function openStaffDetailModal(u) {
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Desk Access</div><span class="badge ${u.desk_access ? 'badge-closed' : 'badge-blocked'}">${u.desk_access ? 'Allowed' : '403 Blocked'}</span></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;"><div class="muted" style="font-size:10.5px;">tracer Discovery Access</div><span class="badge ${u.discovery_access ? 'badge-closed' : 'badge-blocked'}">${u.discovery_access ? 'Allowed' : '403 Blocked'}</span></div>
     </div>
+    ${canChangeRole ? `
+    <form id="staff-role-form" class="staff-role-form">
+      <label for="staff-role-select"><strong>Role</strong><small>Their access follows the role they hold. Roles are set up under Roles.</small></label>
+      <div class="staff-role-row">
+        <select id="staff-role-select" disabled><option>Loading roles...</option></select>
+        <button type="submit" class="btn-secondary btn-sm" disabled>Save role</button>
+      </div>
+      <p id="staff-role-msg" class="muted" role="status"></p>
+    </form>` : ''}
     ${canEditIT ? `
     <form id="staff-it-form" style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;">
       <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
@@ -2842,6 +2852,36 @@ function openStaffDetailModal(u) {
       <button type="submit" class="btn-secondary">Set new password</button>
     </form>` : ''}
   `;
+  if (canChangeRole) {
+    const select = $('staff-role-select'), save = $('staff-role-form').querySelector('button'), status = $('staff-role-msg');
+    api('/api/roles').then((data) => {
+      const names = data.roles.map(r => r.name);
+      const held = names.find(n => n.toLowerCase() === String(u.role || '').toLowerCase());
+      const extra = held || !u.role ? '' : `<option value="" selected disabled>${escapeHtml(u.role)} (not on the chart)</option>`;
+      select.innerHTML = extra + names.map(n => `<option value="${escapeHtml(n)}" ${n === held ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
+      select.disabled = false;
+      const changed = () => { save.disabled = !select.value || select.value === held; status.textContent = ''; };
+      select.addEventListener('change', changed);
+      $('staff-role-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (save.disabled) return;
+        save.disabled = select.disabled = true;
+        status.className = 'muted'; status.textContent = 'Saving...';
+        try {
+          const done = await api('/api/staff/role', { method: 'PATCH', body: JSON.stringify({ email: u.email, role: select.value }) });
+          u.role = done.role;
+          renderDirectory();
+          if (isDeskAdmin()) { loadRoles(); loadCharts(); }
+          openStaffDetailModal(u);
+          const msg = $('staff-role-msg');
+          if (msg) msg.textContent = done.from === done.role ? 'Already in that role.' : `Role changed to ${done.role}. Their access follows it right away.`;
+        } catch (error) {
+          status.className = 'alert-error'; status.textContent = error.message;
+          select.disabled = false; changed();
+        }
+      });
+    }).catch(() => { select.innerHTML = '<option>Roles unavailable</option>'; });
+  }
   if (canEditIT) {
     const checkbox = $('staff-it-manage');
     const save = $('staff-it-form').querySelector('button');
