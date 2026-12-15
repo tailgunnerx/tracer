@@ -228,8 +228,18 @@ function tagOptions(selected = '') {
   if (selected && !findTag(selected)) known.unshift(`<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)}</option>`);
   return known.join('');
 }
-// Tags: free labels a team adds on top of Priority. A job carries one tag or none.
+// Tags: free labels a team adds on top of Priority. A job can carry several, stored one per line.
 const jobLabels = () => state.jobLabels || [];
+const ticketTags = t => String(t?.tag || '').split('\n').map(s => s.trim()).filter(Boolean);
+const TAGS_SHOWN = 2;
+// Fixed-size cell: the first few tags, then a "+N" button that opens a window with every tag, so many tags never stretch the row.
+function tagCell(t) {
+  const tags = ticketTags(t);
+  if (!tags.length) return '<span class="muted">-</span>';
+  const more = tags.length - TAGS_SHOWN;
+  return `<span class="tag-cell">${tags.slice(0, TAGS_SHOWN).map(labelBadge).join('')}${more > 0
+    ? `<button type="button" class="tag-more" data-tag-more="${escapeHtml(t.ticket_id)}" aria-haspopup="dialog" title="Show all ${tags.length} tags" aria-label="Show all ${tags.length} tags">+${more}</button>` : ''}</span>`;
+}
 const findLabel = name => jobLabels().find(l => l.name.toLowerCase() === String(name || '').toLowerCase());
 function labelBadge(name) {
   if (!name) return '<span class="muted">-</span>';
@@ -332,8 +342,8 @@ const ticketGroups = [
   { key: 'closure', label: 'Awaiting closure' },
   { key: 'closed', label: 'Completed' },
 ];
-const phaseStatuses = ['Not started', 'In progress', 'Completed'];
-const phaseClass = s => s === 'Completed' ? 'badge-closed' : s === 'In progress' ? 'badge-progress' : 'badge-idle';
+const phaseStatuses = ['Not started', 'In progress', 'On hold', 'Completed'];
+const phaseClass = s => s === 'Completed' ? 'badge-closed' : s === 'In progress' ? 'badge-progress' : s === 'On hold' ? 'badge-hold' : 'badge-idle';
 
 function ticketStageInfo(t) {
   const pending = ticketStages.filter(stage => !t['phase_' + stage.key + '_by']);
@@ -920,10 +930,11 @@ function getFilteredTickets() {
     if (state.activeQuickView === 'unassigned' && (t.assignee_email || t.status==='Closed')) return false;
     if (state.activeQuickView === 'mine' && t.assignee_email !== state.user?.email) return false;
     if (state.activeQuickView === 'qa' && !pendingQcOrClosure(t)) return false;
+    if (state.wlFilter && state.wlFilter.view === state.activeQuickView && !state.wlFilter.test(t)) return false;
     if (st && t.status !== st) return false;
     if (cat && t.category !== cat) return false;
     if (pri && t.priority !== pri) return false;
-    if (tagF === '__none' ? !!t.tag : (tagF && t.tag !== tagF)) return false;
+    if (tagF === '__none' ? !!t.tag : (tagF && !ticketTags(t).includes(tagF))) return false;
     if (asg) {
       const person = state.directory.find(u => u.email === t.assignee_email);
       const who = `${t.assignee_email || ''} ${person?.display_name || ''}`.toLowerCase();
@@ -966,7 +977,7 @@ function renderQueue() {
             <div class="queue-matter">${matterNameOf(t.matter_code) ? `<strong>${escapeHtml(matterNameOf(t.matter_code))}</strong> · ` : ''}#${escapeHtml(t.matter_code)}${t.box_id ? ` · Box ${escapeHtml(t.box_id)}` : ''}</div>
           </td>
           <td>${t.category}</td>
-          <td>${labelBadge(t.tag)}</td>
+          <td>${tagCell(t)}</td>
           <td>${priorityBadge(t.priority)}</td>
           <td>${assignment(t)}</td>
           <td>
@@ -1516,7 +1527,7 @@ async function renderTicketDetail() {
       </div>
       <div class="issue-summary">
         <span class="badge ${statusClass(t.status)}">${escapeHtml(displayStatus(t.status))}</span>
-        ${priorityBadge(t.priority)}${t.tag ? ' ' + labelBadge(t.tag) : ''}
+        ${priorityBadge(t.priority)}${t.tag ? ' ' + tagCell(t) : ''}
         <span class="issue-assignee">${t.assignee_email ? 'Assigned to '+escapeHtml(assigneeDisplay) : assignment(t)}</span>
       </div>
       <button type="button" id="ticket-props-toggle-btn" class="btn-secondary btn-sm" aria-label="Job menu" title="Job menu">
@@ -4521,6 +4532,42 @@ $('queue-refresh').onclick = async () => {
   finally { setTimeout(() => button.classList.remove('is-busy'), 400); }
 };
 
+// A short notice at the bottom of the screen that fades by itself.
+function wlFlash(message) {
+  const el = document.createElement('div');
+  el.className = 'wl-flash';
+  el.setAttribute('role', 'status');
+  el.textContent = message;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 6000);
+}
+// Choosing any queue view by hand drops a filter that came from a workload box.
+document.addEventListener('click', e => { if (e.target.closest('[data-qview]')) state.wlFilter = null; }, true);
+
+// "+N" on a job's tags opens a small window with every tag, so a job with many tags keeps its row size.
+const tagPop = document.createElement('div');
+tagPop.id = 'tag-pop';
+tagPop.setAttribute('role', 'dialog');
+tagPop.setAttribute('aria-label', 'All tags on this job');
+tagPop.hidden = true;
+document.body.append(tagPop);
+document.addEventListener('click', e => {
+  const more = e.target.closest('[data-tag-more]');
+  if (more) {
+    e.preventDefault(); e.stopPropagation();
+    const t = state.tickets.find(x => x.ticket_id === more.dataset.tagMore);
+    if (!t) return;
+    tagPop.innerHTML = `<strong>Tags on job #${escapeHtml(formatJobId(t.ticket_id))}</strong><div class="tag-pop-list">${ticketTags(t).map(labelBadge).join('')}</div>`;
+    tagPop.hidden = false;
+    const r = more.getBoundingClientRect();
+    tagPop.style.left = Math.max(6, Math.min(r.left, innerWidth - tagPop.offsetWidth - 6)) + 'px';
+    tagPop.style.top = Math.min(r.bottom + 6, innerHeight - tagPop.offsetHeight - 6) + 'px';
+    return;
+  }
+  if (!tagPop.hidden && !tagPop.contains(e.target)) tagPop.hidden = true;
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') tagPop.hidden = true; });
+
 // Team workload: who has how many open jobs, so a manager can see who is overloaded and who is
 // free, then right-click a job in the list to reassign it. It stays open beside the list and
 // follows live changes.
@@ -4557,7 +4604,8 @@ const workloadPanel = (() => {
     const heavyAt = Math.max(4, Math.ceil(avg * 1.5));
     const max = Math.max(1, s.unassigned, ...s.people.map(p => p.open));
     const active = ($('filter-assignee')?.value || '').trim().toLowerCase();
-    const tile = (n, label, tone = '') => `<div class="wl-tile ${tone}"><strong>${n}</strong><span>${label}</span></div>`;
+    const tileOn = key => state.wlFilter ? state.wlFilter.key === key : (key === 'open' && state.activeQuickView === 'active') || (key === 'unassigned' && state.activeQuickView === 'unassigned');
+    const tile = (n, label, tone, key) => `<button type="button" class="wl-tile ${tone}" data-wl-tile="${key}" aria-pressed="${tileOn(key)}" title="Show these in the queue"><strong>${n}</strong><span>${label}</span></button>`;
     const rows = s.people.map(p => {
       const name = p.u.display_name || p.u.email;
       const level = p.open === 0 ? 'free' : p.open >= heavyAt ? 'heavy' : 'ok';
@@ -4569,12 +4617,13 @@ const workloadPanel = (() => {
         <span class="wl-count">${p.open}${note ? `<em>${note}</em>` : ''}</span>
       </button>`;
     }).join('');
-    panel.innerHTML = `<header><h2>Team workload</h2><button type="button" class="x-close" id="wl-close" aria-label="Close workload" title="Close">&times;</button></header>
+    panel.innerHTML = `<div class="wl-top"><header><h2>Team workload</h2><button type="button" class="x-close" id="wl-close" aria-label="Close workload" title="Close">&times;</button></header>
       <div class="wl-tiles">
-        ${tile(s.open, 'Open jobs')}${tile(s.unassigned, 'Unassigned', s.unassigned ? 'is-warn' : '')}${tile(s.overdue, 'Overdue', s.overdue ? 'is-bad' : '')}
-        ${tile(s.dueToday, 'Due today')}${tile(s.newToday, 'New today')}${tile(s.doneToday, 'Completed today')}
+        ${tile(s.open, 'Open jobs', '', 'open')}${tile(s.unassigned, 'Unassigned', s.unassigned ? 'is-warn' : '', 'unassigned')}${tile(s.overdue, 'Overdue', s.overdue ? 'is-bad' : '', 'overdue')}
+        ${tile(s.dueToday, 'Due today', '', 'dueToday')}${tile(s.newToday, 'New today', '', 'newToday')}${tile(s.doneToday, 'Completed today', '', 'doneToday')}
       </div>
-      <p class="wl-hint">Open jobs per person. Choose a name to show their jobs, then right-click a job and use Assign to move it. "Heavy" means ${heavyAt} or more, well above the team average of ${avg.toFixed(1)}.</p>
+      </div>
+      <p class="wl-hint">Click a box to filter the queue. Choose a name to show their jobs, or right-click a name to assign a job or unassign all of theirs. "Heavy" means ${heavyAt} or more, well above the team average of ${avg.toFixed(1)}.</p>
       <button type="button" class="wl-row wl-unassigned ${s.unassigned ? 'is-heavy' : 'is-free'}" data-wl-unassigned>
         <span class="avatar-dot">?</span><span class="wl-who"><strong>Unassigned</strong><small>Waiting for someone to take them</small></span>
         <span class="wl-bar" aria-hidden="true"><i style="width:${Math.round(s.unassigned / max * 100)}%"></i></span><span class="wl-count">${s.unassigned}</span>
@@ -4591,11 +4640,81 @@ const workloadPanel = (() => {
   }
   panel.addEventListener('click', e => {
     if (e.target.closest('#wl-close')) return close();
+    const tileEl = e.target.closest('[data-wl-tile]');
+    if (tileEl) { tileFilter(tileEl.dataset.wlTile); render(); return; }
     const person = e.target.closest('[data-wl-person]');
     const set = value => { const f = $('filter-assignee'); f.value = value; f.dispatchEvent(new Event('input', { bubbles: true })); };
     if (person) { const same = $('filter-assignee').value.trim().toLowerCase() === person.dataset.wlPerson.toLowerCase(); show(() => set(same ? '' : person.dataset.wlPerson)); render(); }
     else if (e.target.closest('[data-wl-unassigned]')) { set(''); document.querySelector('[data-qview="unassigned"]')?.click(); render(); }
     else if (e.target.closest('[data-wl-clear]')) { set(''); document.querySelector('[data-qview="all"]')?.click(); render(); }
+  });
+  // The boxes along the top filter the queue to exactly what they say. Pressing the active one again clears it.
+  function tileFilter(key) {
+    const now = new Date();
+    const overdue = t => dueCountdown(t.due_date)?.tone === 'overdue';
+    const defs = {
+      open: { view: 'active', test: () => true },
+      unassigned: { view: 'unassigned', test: () => true },
+      overdue: { view: 'active', test: overdue },
+      dueToday: { view: 'active', test: t => { const d = dueMoment(t.due_date)?.at; return !!d && sameDay(d, now); } },
+      newToday: { view: 'all', test: t => !!t.created_at && sameDay(new Date(t.created_at), now) },
+      doneToday: { view: 'closed', test: t => t.status === 'Closed' && !!t.updated_at && sameDay(new Date(t.updated_at), now) },
+    };
+    const d = defs[key];
+    if (!d) return;
+    const toggleOff = state.wlFilter?.key === key;
+    document.querySelector(`[data-qview="${toggleOff ? 'all' : d.view}"]`)?.click();
+    state.wlFilter = toggleOff || key === 'open' || key === 'unassigned' ? null : { key, view: d.view, test: d.test };
+    const f = $('filter-assignee'); if (f && f.value) { f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); }
+    renderQueue();
+  }
+  // Right-click a person: assign them a job, or hand all their open jobs back to the queue (for example when someone goes home sick).
+  const menu = document.createElement('div');
+  menu.id = 'wl-menu';
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+  document.body.append(menu);
+  const hideMenu = () => { menu.hidden = true; };
+  document.addEventListener('click', e => { if (!menu.contains(e.target)) hideMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideMenu(); });
+  panel.addEventListener('contextmenu', e => {
+    const row = e.target.closest('[data-wl-person]');
+    if (!row) return;
+    e.preventDefault();
+    const fullName = row.dataset.wlPerson;
+    const name = plainName(fullName);
+    const person = pickerPeople('desk').find(u => (u.display_name || u.email) === fullName);
+    const mine = person ? state.tickets.filter(t => t.status !== 'Closed' && t.assignee_email === person.email) : [];
+    const free = state.tickets.filter(t => t.status !== 'Closed' && !t.assignee_email).length;
+    menu.innerHTML = `<strong class="wl-menu-title">${escapeHtml(name)}</strong>
+      <button type="button" role="menuitem" data-wlm="assign" ${free ? '' : 'disabled'}>Assign a job <small>${free} unassigned</small></button>
+      <button type="button" role="menuitem" data-wlm="show" ${mine.length ? '' : 'disabled'}>Show their jobs <small>${mine.length}</small></button>
+      <button type="button" role="menuitem" data-wlm="unassign" class="is-danger" ${mine.length ? '' : 'disabled'}>Unassign all tasks <small>${mine.length}</small></button>`;
+    menu.hidden = false;
+    menu.style.left = Math.max(6, Math.min(e.clientX, innerWidth - menu.offsetWidth - 6)) + 'px';
+    menu.style.top = Math.max(6, Math.min(e.clientY, innerHeight - menu.offsetHeight - 6)) + 'px';
+    menu.onclick = async ev => {
+      const b = ev.target.closest('[data-wlm]');
+      if (!b || b.disabled) return;
+      hideMenu();
+      if (b.dataset.wlm === 'assign') {
+        state.wlFilter = null;
+        document.querySelector('[data-qview="unassigned"]')?.click();
+        const f = $('filter-assignee'); if (f && f.value) { f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); }
+        renderQueue();
+        wlFlash(`Showing ${free} unassigned job${free === 1 ? '' : 's'}. Right-click one and choose Assign to give it to ${name}.`);
+      } else if (b.dataset.wlm === 'show') {
+        show(() => { const f = $('filter-assignee'); f.value = fullName; f.dispatchEvent(new Event('input', { bubbles: true })); });
+      } else if (b.dataset.wlm === 'unassign') {
+        if (!confirm(`Unassign all ${mine.length} open job${mine.length === 1 ? '' : 's'} from ${name}? They go back to the Unassigned queue.`)) return;
+        try {
+          for (const t of mine) await api('/api/tickets/' + encodeURIComponent(t.ticket_id), { method: 'PATCH', body: JSON.stringify({ assignee_email: '' }) });
+          wlFlash(`Unassigned ${mine.length} job${mine.length === 1 ? '' : 's'} from ${name}.`);
+        } catch (err) { wlFlash(err.message || 'Could not unassign every job.'); }
+        await refreshData().catch(() => {});
+        render();
+      }
+    };
   });
   panel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
   button.onclick = () => (panel.hidden ? open() : close());
@@ -7834,7 +7953,11 @@ function histChip(field,raw){
   if(ticketStages.some(s=>s.label===field)) return `<span class="badge ${phaseClass(v)}">${escapeHtml(v)}</span>`;
   if(v==='Unset'||v==='Unassigned') return `<span class="hist-chip hist-none">${escapeHtml(v)}</span>`;
   if(field==='Priority') return priorityBadge(v);
-  if(field==='Tag'){const l=jobLabels().find(x=>x.name.toLowerCase()===v.toLowerCase());return l?tagBadge(l):`<span class="hist-chip">${escapeHtml(v)}</span>`;}
+  if(field==='Tag'){
+    const chip=name=>{const l=jobLabels().find(x=>x.name.toLowerCase()===name.toLowerCase());return l?tagBadge(l):`<span class="hist-chip">${escapeHtml(name)}</span>`;};
+    const whole=jobLabels().some(x=>x.name.toLowerCase()===v.toLowerCase());
+    return whole||v==='Unset'?chip(v):v.split(', ').map(chip).join(' ');
+  }
   if(field==='Assignee') return `<span class="hist-chip">${escapeHtml(personName(v))}</span>`;
   return `<span class="hist-chip">${escapeHtml(v)}</span>`;
 }
@@ -7953,9 +8076,10 @@ function jobTagItems(id){
   if(!t) return '';
   const canWrite=state.user?.scopes?.some(s=>s==='tickets:write'||s==='admin:all');
   if(!canWrite) return '';
-  const rows=jobLabels().map(l=>`<button type="button" data-set-tag="${escapeHtml(l.name)}" ${t.tag===l.name?'disabled':''}><i class="status-dot" style="background:${l.color}"></i>${escapeHtml(l.name)}${t.tag===l.name?' <small>(current)</small>':''}</button>`).join('');
-  const clear=t.tag?`<button type="button" data-set-tag="">Remove tag</button>`:'';
-  return jobSubmenu('Tag',t.tag||'None',(rows||'<small class="job-menu-empty">No tags yet. An admin can add them in Admin, Job settings.</small>')+clear);
+  const on=ticketTags(t);
+  const rows=jobLabels().map(l=>`<button type="button" role="menuitemcheckbox" aria-checked="${on.includes(l.name)}" data-set-tag="${escapeHtml(l.name)}"><i class="status-dot" style="background:${l.color}"></i>${escapeHtml(l.name)}${on.includes(l.name)?' <small>(on, click to remove)</small>':''}</button>`).join('');
+  const clear=on.length?`<button type="button" data-set-tag="">Remove all tags</button>`:'';
+  return jobSubmenu('Tags',on.length?on.join(', '):'None',(rows||'<small class="job-menu-empty">No tags yet. An admin can add them in Admin, Job settings.</small>')+clear);
 }
 async function setJobTag(id,tag){
   try{
@@ -7988,7 +8112,12 @@ function showJobMenu(id,x,y,trigger){
   [...jobMenu.querySelectorAll('button')].find(b=>b.textContent==='History').onclick=()=>{jobMenu.hidden=true;showJobHistory(id);};
   wireJobSubmenus();
   jobMenu.querySelectorAll('[data-assign]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobAssignee(id,b.dataset.assign);});
-  jobMenu.querySelectorAll('[data-set-tag]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobTag(id,b.dataset.setTag);});
+  jobMenu.querySelectorAll('[data-set-tag]').forEach(b=>b.onclick=()=>{
+    jobMenu.hidden=true;
+    const cur=ticketTags(state.tickets.find(x=>x.ticket_id===id)),name=b.dataset.setTag;
+    const next=name===''?[]:cur.includes(name)?cur.filter(x=>x!==name):[...cur,name];
+    setJobTag(id,next.join('\n'));
+  });
   jobMenu.querySelectorAll('[data-set-status]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobStatus(id,b.dataset.setStatus);});
   if(trigger?.closest('[data-tab-tid]')){
     const index=openTicketTabs.indexOf(id);

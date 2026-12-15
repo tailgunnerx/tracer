@@ -25,6 +25,46 @@ pub(super) fn exists(db: &Connection, name: &str) -> bool {
             .unwrap_or(false)
 }
 
+/// A job can carry several tags. They are stored in the one `tag` column, one per line. A tag name
+/// is always a single line (names are whitespace-normalised on save), so a line break is a safe separator.
+/// Returns the cleaned, de-duplicated list joined by line breaks, or the first name that is not a tag.
+pub(super) fn clean_tags(db: &Connection, raw: &str) -> std::result::Result<String, String> {
+    let mut out: Vec<String> = Vec::new();
+    for piece in raw.split('\n') {
+        let name = piece.split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.is_empty() || out.contains(&name) {
+            continue;
+        }
+        if !exists(db, &name) {
+            return Err(name);
+        }
+        out.push(name);
+    }
+    Ok(out.join("\n"))
+}
+
+/// SQL test for "this job's tag column holds the tag `name`" (a whole line, not a part of one).
+const HAS_TAG: &str = "instr(char(10)||t.tag||char(10), char(10)||?1||char(10))>0";
+
+/// Rename (`to` is Some) or drop (`to` is None) one tag on every job that carries it.
+fn rewrite_tag(tx: &Connection, from: &str, to: Option<&str>, now: &str) -> rusqlite::Result<()> {
+    let rows: Vec<(String, String)> = tx
+        .prepare("SELECT ticket_id, tag FROM tickets WHERE instr(lower(char(10)||tag||char(10)), lower(char(10)||?1||char(10)))>0")?
+        .query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, tag) in rows {
+        let mut out: Vec<String> = Vec::new();
+        for piece in tag.split('\n') {
+            let next = if piece.eq_ignore_ascii_case(from) { to.unwrap_or("") } else { piece };
+            if !next.is_empty() && !out.iter().any(|o| o == next) {
+                out.push(next.to_string());
+            }
+        }
+        tx.execute("UPDATE tickets SET tag=?1, updated_at=?2 WHERE ticket_id=?3", params![out.join("\n"), now, id])?;
+    }
+    Ok(())
+}
+
 type Res<T> = std::result::Result<T, Response>;
 fn fail(e: rusqlite::Error) -> Response {
     tracing::error!("Tags: {e}");
@@ -34,8 +74,8 @@ fn fail(e: rusqlite::Error) -> Response {
 fn load(db: &Connection) -> rusqlite::Result<Vec<serde_json::Value>> {
     let mut q = db.prepare(
         "SELECT name,color,
-           (SELECT COUNT(*) FROM tickets t WHERE t.tag=job_labels.name AND t.status!='Closed'),
-           (SELECT COUNT(*) FROM tickets t WHERE t.tag=job_labels.name)
+           (SELECT COUNT(*) FROM tickets t WHERE instr(char(10)||t.tag||char(10), char(10)||job_labels.name||char(10))>0 AND t.status!='Closed'),
+           (SELECT COUNT(*) FROM tickets t WHERE instr(char(10)||t.tag||char(10), char(10)||job_labels.name||char(10))>0)
          FROM job_labels ORDER BY position",
     )?;
     let rows = q
@@ -104,7 +144,7 @@ pub(super) async fn save(State(state): State<DeskState>, headers: HeaderMap, Jso
     let kept = |old: &str| tags.iter().any(|(n, _, f)| f.as_deref().unwrap_or(n).eq_ignore_ascii_case(old));
     for old in existing.iter().filter(|o| !kept(o)) {
         let open: i64 = tx
-            .query_row("SELECT COUNT(*) FROM tickets WHERE tag=?1 AND status!='Closed'", [old], |r| r.get(0))
+            .query_row(&format!("SELECT COUNT(*) FROM tickets t WHERE {HAS_TAG} AND t.status!='Closed'"), [old], |r| r.get(0))
             .map_err(fail)?;
         if open > 0 {
             return Err(json_error(
@@ -116,12 +156,12 @@ pub(super) async fn save(State(state): State<DeskState>, headers: HeaderMap, Jso
     let now = Utc::now().to_rfc3339();
     for (name, _, from) in &tags {
         if let Some(from) = from.as_deref().filter(|f| existing.iter().any(|e| e.eq_ignore_ascii_case(f)) && *f != name) {
-            tx.execute("UPDATE tickets SET tag=?1, updated_at=?2 WHERE tag=?3 COLLATE NOCASE", params![name, now, from]).map_err(fail)?;
+            rewrite_tag(&tx, from, Some(name), &now).map_err(fail)?;
         }
     }
     // Closed jobs lose a tag that no longer exists.
     for old in existing.iter().filter(|o| !kept(o)) {
-        tx.execute("UPDATE tickets SET tag='' WHERE tag=?1 COLLATE NOCASE", [old]).map_err(fail)?;
+        rewrite_tag(&tx, old, None, &now).map_err(fail)?;
     }
     tx.execute("DELETE FROM job_labels", []).map_err(fail)?;
     for (i, (name, color, _)) in tags.iter().enumerate() {
@@ -165,5 +205,32 @@ mod tests {
         assert!(validate(vec![tag("Same", "#64748b", None), tag("same", "#1e40af", None)]).is_err());
         assert!(validate(vec![tag("", "#64748b", None)]).is_err());
         assert!(validate((0..41).map(|i| tag(&format!("t{i}"), "#64748b", None)).collect()).is_err());
+    }
+
+    #[test]
+    fn a_job_can_carry_several_tags_and_renames_follow_them() {
+        let db = Connection::open_in_memory().unwrap();
+        init(&db).unwrap();
+        for (i, n) in ["Rush client", "VIP", "Waiting"].iter().enumerate() {
+            db.execute("INSERT INTO job_labels VALUES(?1,'#64748b',?2)", params![n, i as i64]).unwrap();
+        }
+        // Several tags are cleaned, de-duplicated and kept in order, one per line.
+        assert_eq!(clean_tags(&db, " VIP \nWaiting\n\nVIP").unwrap(), "VIP\nWaiting");
+        assert_eq!(clean_tags(&db, "").unwrap(), "");
+        assert_eq!(clean_tags(&db, "VIP\nNot a tag").unwrap_err(), "Not a tag");
+
+        db.execute_batch("CREATE TABLE tickets(ticket_id TEXT, tag TEXT, status TEXT, updated_at TEXT);
+            INSERT INTO tickets VALUES('A','VIP\nWaiting','Open',''),('B','VIP','Open',''),('C','Waiting','Open',''),('D','Rush client','Open','');").unwrap();
+        // A tag matches only as a whole line, never inside another tag's name.
+        let n: i64 = db
+            .query_row(&format!("SELECT COUNT(*) FROM tickets t WHERE {HAS_TAG}"), ["VIP"], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 2);
+        rewrite_tag(&db, "vip", Some("Very important"), "now").unwrap();
+        rewrite_tag(&db, "Waiting", None, "now").unwrap();
+        let tags: Vec<String> = db
+            .prepare("SELECT tag FROM tickets ORDER BY ticket_id").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(tags, vec!["Very important", "Very important", "", "Rush client"]);
     }
 }

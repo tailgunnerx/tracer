@@ -1359,10 +1359,10 @@ async fn create_ticket(
     if !job_tags::exists(&conn, &priority) {
         return json_error(StatusCode::BAD_REQUEST, "Choose one of the job tags.");
     }
-    let tag = req.tag.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
-    if !job_labels::exists(&conn, &tag) {
-        return json_error(StatusCode::BAD_REQUEST, "Choose one of the tags, or leave it empty.");
-    }
+    let tag = match job_labels::clean_tags(&conn, req.tag.as_deref().unwrap_or("")) {
+        Ok(t) => t,
+        Err(_) => return json_error(StatusCode::BAD_REQUEST, "Choose from the existing tags, or leave it empty."),
+    };
     let due_date = req.due_date.unwrap_or_default();
     let assignee = req
         .assignee_email
@@ -1572,7 +1572,7 @@ fn update_workflow(conn: &Connection, claims: &Claims, id: &str, matter: &str,
         }
         // Existing clients send only complete_phase for a single completion.
         let next = req.phase_status.as_deref().unwrap_or("Completed");
-        if !matches!(next, "Not started" | "In progress" | "Completed") {
+        if !matches!(next, "Not started" | "In progress" | "On hold" | "Completed") {
             return json_error(StatusCode::BAD_REQUEST, "Invalid stage status");
         }
         if previous == next {
@@ -1587,7 +1587,7 @@ fn update_workflow(conn: &Connection, claims: &Claims, id: &str, matter: &str,
                 format!("PHASE_{}_SIGNED", key.to_ascii_uppercase()))
         } else {
             (tx.execute("UPDATE tickets SET phase_status=?1, updated_at=?2,
-                status=CASE WHEN ?1='In progress' THEN 'In Progress' ELSE status END WHERE ticket_id=?3",
+                status=CASE WHEN ?1='In progress' THEN 'In Progress' WHEN ?1='On hold' THEN 'On Hold' ELSE status END WHERE ticket_id=?3",
                 params![next, now, id]), "PHASE_STATUS_CHANGED".to_string())
         };
         (result, action, format!("{label} changed from {previous} to {next}"))
@@ -1627,7 +1627,8 @@ fn record_details(db:&Connection, id:&str, actor:&Claims, now:&str, previous:Vec
     for ((label,old),new) in labels.into_iter().zip(previous).zip(job_details(db,id)?) {
         if old==new { continue; }
         let empty=if label=="Assignee" {"Unassigned"} else {"Unset"};
-        let display=|v:String| if v.is_empty(){empty.to_string()}else{v};
+        // Several tags are stored one per line; history lines are split on line breaks, so show them as a list.
+        let display=|v:String| if v.is_empty(){empty.to_string()}else{v.replace('\n',", ")};
         lines.push(format!("{label} changed from {} to {}",display(old),display(new)));
     }
     if lines.is_empty() {return Ok(false);}
@@ -1747,10 +1748,10 @@ async fn update_ticket(
         );
     }
     if let Some(ref tag) = req.tag {
-        let tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !job_labels::exists(&conn, &tag) {
-            return json_error(StatusCode::BAD_REQUEST, "Choose one of the tags, or clear it.");
-        }
+        let tag = match job_labels::clean_tags(&conn, tag) {
+            Ok(t) => t,
+            Err(_) => return json_error(StatusCode::BAD_REQUEST, "Choose from the existing tags, or clear them."),
+        };
         let _ = conn.execute(
             "UPDATE tickets SET tag = ?1, updated_at = ?2 WHERE ticket_id = ?3",
             params![tag, now, ticket_id],
