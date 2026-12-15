@@ -5481,9 +5481,21 @@ $('clear-filters').addEventListener('click', () => {
   });
 });
 
+// Desk shows "Job #1058" but stores TKT-1058; accept either form, any case, stray spaces.
+function normalizeJobId(raw) {
+  const v = String(raw || '').trim().replace(/\s+/g, '').toUpperCase();
+  if (/^\d+$/.test(v)) return `TKT-${v}`;
+  const m = v.match(/^(?:TKT|JOB)[-#]?(\d+)$/);
+  return m ? `TKT-${m[1]}` : v;
+}
+
+$('ing-ticket')?.addEventListener('blur', (e) => {
+  e.target.value = normalizeJobId(e.target.value);
+});
+
 $('ingest-from-drop-btn')?.addEventListener('click', async () => {
   const dropId = $('ing-drop-id').value.trim();
-  const ticketId = $('ing-ticket').value.trim();
+  const ticketId = normalizeJobId($('ing-ticket').value);
   const matterCode = $('ing-matter').value.trim();
   const custodian = $('ing-custodian').value.trim();
   const banner = $('ingest-status');
@@ -5528,30 +5540,45 @@ $('ingest-form').addEventListener('submit', async (e) => {
   banner.classList.remove('hidden', 'err');
   banner.textContent = 'Validating Ticket ID with Tracer Desk & queueing Rust worker...';
 
-  const fd = new FormData();
-  fd.append('ticket_id', $('ing-ticket').value.trim());
-  fd.append('matter_code', $('ing-matter').value.trim());
-  fd.append('custodian', $('ing-custodian').value.trim());
-  fd.append('control_prefix', $('ing-prefix').value.trim() || 'CUST01');
-  fd.append('dedupe_scope', $('ing-dedupe').value);
-  fd.append('denist_enabled', $('ing-denist').value);
-  for (const file of $('ing-files').files) {
-    fd.append('files', file);
-  }
+  // The server takes one custodian per job, so files assigned to different custodians go as separate jobs.
+  const ticketId = normalizeJobId($('ing-ticket').value);
+  $('ing-ticket').value = ticketId;
+  const defaultCustodian = $('ing-custodian').value.trim();
+  const chosen = Array.from($('ing-files').files);
+  const perFile = _stagedIngestRows.length === chosen.length ? _stagedIngestRows : [];
+  const groups = new Map();
+  chosen.forEach((file, i) => {
+    const who = (perFile[i]?.custodian || '').trim() || defaultCustodian;
+    if (!groups.has(who)) groups.set(who, []);
+    groups.get(who).push(file);
+  });
   connectLogWebSocket();
 
   try {
-    const job = await api('/api/ingest', { method: 'POST', body: fd });
-    const poll = async () => {
-      const current = await api(`/api/jobs/${job.job_id}`);
-      banner.textContent = `[${current.job_id}] ${current.status} (${current.progress_pct}%) — ${current.message}`;
-      if (current.progress_pct < 100) {
-        setTimeout(poll, 400);
-      } else {
-        await refreshAll();
-      }
-    };
-    await poll();
+    let n = 0;
+    for (const [who, groupFiles] of groups) {
+      n += 1;
+      const fd = new FormData();
+      fd.append('ticket_id', ticketId);
+      fd.append('matter_code', $('ing-matter').value.trim());
+      fd.append('custodian', who);
+      fd.append('control_prefix', $('ing-prefix').value.trim() || 'CUST01');
+      fd.append('dedupe_scope', $('ing-dedupe').value);
+      fd.append('denist_enabled', $('ing-denist').value);
+      for (const file of groupFiles) fd.append('files', file);
+      const label = groups.size > 1 ? `Custodian ${n} of ${groups.size} (${who}): ` : '';
+      const job = await api('/api/ingest', { method: 'POST', body: fd });
+      const poll = async () => {
+        const current = await api(`/api/jobs/${job.job_id}`);
+        banner.textContent = `${label}[${current.job_id}] ${current.status} (${current.progress_pct}%) - ${current.message}`;
+        if (current.progress_pct < 100) {
+          await new Promise((r) => setTimeout(r, 400));
+          await poll();
+        }
+      };
+      await poll();
+    }
+    await refreshAll();
   } catch (err) {
     banner.classList.add('err');
     banner.textContent = err.message;
@@ -11499,6 +11526,9 @@ document.addEventListener('click', (e) => {
       const el = $(id);
       if (el) vals[id] = el.value;
     });
+    // The file chooser and the per-file list are shared controls, so each draft keeps its own copy.
+    vals.__files = Array.from($('ing-files')?.files || []);
+    vals.__rows = _stagedIngestRows.map((r) => ({ ...r }));
     return vals;
   }
 
@@ -11507,6 +11537,18 @@ document.addEventListener('click', (e) => {
       const el = $(id);
       if (el && vals[id] !== undefined) el.value = vals[id];
     });
+    const fileInput = $('ing-files');
+    if (fileInput) {
+      const dt = new DataTransfer();
+      (vals.__files || []).forEach((f) => dt.items.add(f));
+      fileInput.files = dt.files;
+    }
+    _stagedIngestRows = (vals.__rows || []).map((r) => ({ ...r }));
+    const explorer = $('ing-file-explorer');
+    if (explorer) explorer.classList.toggle('hidden', _stagedIngestRows.length === 0);
+    if (_stagedIngestRows.length) renderPreIngestExplorer();
+    const pwPanel = $('ing-pw-panel');
+    if (pwPanel) pwPanel.open = !!(vals['ing-pw-bank'] || '').trim();
     $('ing-format-mode')?.dispatchEvent(new Event('change'));
     if (typeof syncPasswordBankCount === 'function') syncPasswordBankCount();
   }
@@ -11574,6 +11616,12 @@ document.addEventListener('click', (e) => {
   // Override old toggle button to spawn a dedicated Draft Job Tab
   const cloned = newBtn.cloneNode(true);
   newBtn.parentNode.replaceChild(cloned, newBtn);
+  // A new job starts from the open matter's Bates prefix, never from another job's form.
+  function newDraftPrefix() {
+    const m = (state.matters || []).find((x) => x.matter_code === state.activeMatterCode);
+    return (m?.bates_prefix || '').replace(/[-_]\d+$/, '').trim() || `CUST${String(draftSeq).padStart(2, '0')}`;
+  }
+
   cloned.addEventListener('click', () => {
     saveActiveDraft();
     draftSeq++;
@@ -11583,9 +11631,9 @@ document.addEventListener('click', (e) => {
       title: `New Job #${draftSeq}`,
       values: {
         'ing-format-mode': 'esi',
-        'ing-ticket': $('ing-ticket')?.value || '',
+        'ing-ticket': '',
         'ing-custodian': '',
-        'ing-prefix': `CUST${String(draftSeq).padStart(2, '0')}`,
+        'ing-prefix': newDraftPrefix(),
         'ing-dedupe': 'GLOBAL',
         'ing-threading-mode': 'parallel',
         'ing-denist': 'true',
