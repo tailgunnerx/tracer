@@ -930,6 +930,7 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
         .route("/api/billing/erpnext", get(billing::import))
         .route("/api/staff", post(create_staff_user))
         .route("/api/staff/it-access", patch(set_it_access))
+        .route("/api/staff/role", patch(roles::change))
         .route("/api/templates", get(list_templates).post(create_template))
         .route("/api/templates/:template_id", delete(delete_template))
         .route("/api/reports/operations", get(operations_report))
@@ -1123,13 +1124,13 @@ async fn login(
 
 async fn me(State(state): State<DeskState>, headers: HeaderMap) -> Response {
     match extract_desk_claims(&headers, &state) {
-        Ok(c) => Json(UserView {
-            email: c.email,
-            display_name: c.display_name,
-            role: c.role,
-            scopes: c.scopes,
-        })
-        .into_response(),
+        Ok(c) => {
+            // The title can change after sign-in (an administrator moves someone), so show the current one.
+            let role = state.db.lock().unwrap_or_else(|e| e.into_inner())
+                .query_row("SELECT role FROM staff_users WHERE email = ?1", [&c.email], |r| r.get::<_, String>(0))
+                .unwrap_or_else(|_| c.role.clone());
+            Json(UserView { email: c.email, display_name: c.display_name, role, scopes: c.scopes }).into_response()
+        }
         Err(resp) => resp,
     }
 }

@@ -289,6 +289,60 @@ pub(super) async fn save(State(state): State<DeskState>, headers: HeaderMap, Jso
     payload(&db, &WorkflowAccess::load(&db, &c))
 }
 
+#[derive(Deserialize)]
+pub(super) struct ChangeRole {
+    email: String,
+    role: String,
+}
+
+/// Moves one person to another role on the chart in use. Returns their name, the title they held and
+/// the title they hold now (spelled as the chart spells it). Access follows the title, so this is all
+/// that is needed for their abilities to change.
+fn move_person(db: &Connection, email: &str, role: &str) -> std::result::Result<(String, String, String), (StatusCode, String)> {
+    let (email, role) = (email.trim(), role.trim());
+    let bad = |m: &str| (StatusCode::BAD_REQUEST, m.to_string());
+    if role.is_empty() {
+        return Err(bad("Choose a role."));
+    }
+    if setup::is_demo_email(email) {
+        return Err(bad("That is a built-in demo account. Its title is set by the demo."));
+    }
+    let person: Option<(String, String)> = db
+        .query_row("SELECT display_name, role FROM staff_users WHERE email = ?1", [email], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Could not read staff.".to_string()))?;
+    let Some((name, from)) = person else {
+        return Err((StatusCode::NOT_FOUND, "Staff member not found.".to_string()));
+    };
+    let to: Option<String> = db
+        .query_row("SELECT name FROM staff_roles WHERE name = ?1 COLLATE NOCASE", [role], |r| r.get(0))
+        .optional()
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Could not read roles.".to_string()))?;
+    let Some(to) = to else {
+        return Err(bad("That role is not on the chart in use. Add it under Roles first."));
+    };
+    if from != to {
+        db.execute("UPDATE staff_users SET role = ?1 WHERE email = ?2", params![to, email])
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Could not save the role.".to_string()))?;
+    }
+    Ok((name, from, to))
+}
+
+/// PATCH /api/staff/role: an administrator changes one person's role.
+pub(super) async fn change(State(state): State<DeskState>, headers: HeaderMap, Json(req): Json<ChangeRole>) -> Res<Response> {
+    let c = extract_desk_claims(&headers, &state)?;
+    let db = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    if !WorkflowAccess::load(&db, &c).admin {
+        return Err(json_error(StatusCode::FORBIDDEN, "Only administrators can change someone's role."));
+    }
+    let (name, from, to) = move_person(&db, &req.email, &req.role).map_err(|(code, m)| json_error(code, m))?;
+    if from != to {
+        log_activity(&db, &c.email, &c.display_name, &c.role, "STAFF_ROLE_CHANGED", None, None,
+            &format!("{name} ({}): {from} to {to}", req.email.trim()));
+    }
+    Ok(Json(json!({ "email": req.email.trim(), "role": to, "from": from, "abilities": abilities_for(&db, &to) })).into_response())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +377,28 @@ mod tests {
         assert!(check_removals(&existing[..2], &keep).is_ok(), "an empty custom role can go");
         assert!(check_removals(&existing[2..3], &keep).unwrap_err().contains("2 people are"));
         assert!(check_removals(&existing[3..], &keep).is_ok(), "a built-in title is free once nobody holds it");
+    }
+
+    #[test]
+    fn a_person_can_be_moved_only_to_a_role_on_the_chart_and_their_abilities_follow() {
+        let db = desk_db();
+        db.execute("INSERT INTO staff_users(email,display_name,role) VALUES('ann@example.test','Ann','Accounting'),('demo@tracer.test','Demo','Paralegal')", []).unwrap();
+        assert_eq!(abilities_for(&db, "Accounting"), vec!["invoices"]);
+        let (name, from, to) = move_person(&db, " ann@example.test ", "project manager").unwrap();
+        assert_eq!((name.as_str(), from.as_str(), to.as_str()), ("Ann", "Accounting", "Project Manager"), "the chart's spelling is used");
+        let stored: String = db.query_row("SELECT role FROM staff_users WHERE email='ann@example.test'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, "Project Manager");
+        assert_eq!(abilities_for(&db, &stored), vec!["time_review"], "what she can do changes with the title");
+        // The same role again changes nothing; a role that is not on the chart, or nobody, is refused.
+        let same = move_person(&db, "ann@example.test", "Project Manager").unwrap();
+        assert_eq!(same.1, same.2);
+        assert_eq!(move_person(&db, "ann@example.test", "Chief Wizard").unwrap_err().0, StatusCode::BAD_REQUEST);
+        assert_eq!(move_person(&db, "ann@example.test", "  ").unwrap_err().0, StatusCode::BAD_REQUEST);
+        assert_eq!(move_person(&db, "nobody@example.test", "Accounting").unwrap_err().0, StatusCode::NOT_FOUND);
+        let demo = &shared_models::demo_personas()[0].email;
+        assert_eq!(move_person(&db, demo, "Accounting").unwrap_err().0, StatusCode::BAD_REQUEST, "built-in demo accounts are not changed");
+        let unchanged: String = db.query_row("SELECT role FROM staff_users WHERE email='ann@example.test'", [], |r| r.get(0)).unwrap();
+        assert_eq!(unchanged, "Project Manager", "refused changes leave the title alone");
     }
 
     fn desk_db() -> Connection {
