@@ -14,7 +14,7 @@ RUN cargo build --release --bin ticketing-gateway --bin ediscovery-gateway --bin
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl poppler-utils tesseract-ocr tesseract-ocr-eng \
+    ca-certificates curl poppler-utils pst-utils tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 10001 tracer
 
