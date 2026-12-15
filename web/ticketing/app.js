@@ -2650,8 +2650,7 @@ function openClientDetailModal(c) {
     <div style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px;margin-bottom:16px;font-size:12.5px;">
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Billing Model</div><strong>${escapeHtml(ex.billing_model || 'Per-GB Hosting + Processing + PM Hourly')}</strong></div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Payment Terms</div><strong>${escapeHtml(ex.pay_terms || 'Net 30')}</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default Hosting Rate</div><strong>$${escapeHtml(ex.host_rate || '18.00')} / GB / Mo</strong></div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default PO / Matter Prefix</div><strong>${escapeHtml(ex.po_prefix || '—')}</strong></div>
+      <div style="grid-column:1/-1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;"><div class="muted" style="font-size:10.5px;">Default Hosting Rate</div><strong>$${escapeHtml(ex.host_rate || '18.00')} / GB / Mo</strong></div>
     </div>
 
     <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#1d4ed8;margin:0 0 8px;">4. Security, Compliance &amp; Active Matters (${linkedMatters.length})</div>
@@ -4959,7 +4958,6 @@ $('new-client-form')?.addEventListener('submit', async (e) => {
           billing_model: $('cli-billing-model').value.trim(),
           pay_terms: $('cli-pay-terms').value.trim(),
           host_rate: $('cli-host-rate').value.trim(),
-          po_prefix: $('cli-po-prefix').value.trim(),
           compliance: $('cli-compliance').value.trim(),
           region: $('cli-region').value.trim(),
           prod_fmt: $('cli-prod-fmt').value.trim(),
