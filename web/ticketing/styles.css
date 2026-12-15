@@ -369,7 +369,7 @@ input:focus, select:focus, textarea:focus {
 .badge-blocked { background: var(--danger-bg); color: var(--danger); border-color: #fecaca; }
 .badge-rush { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
 /* Job tag badge: the tag's colour as text on a light tint of itself. */
-.tag-badge { color: var(--tag); background: color-mix(in srgb, var(--tag) 10%, #fff); border-color: color-mix(in srgb, var(--tag) 30%, #fff); }
+.tag-badge { color: var(--tag-ink, var(--tag)); background: color-mix(in srgb, var(--tag) 10%, #fff); border-color: color-mix(in srgb, var(--tag) 30%, #fff); }
 .badge-deadline { background: var(--danger-bg); color: var(--danger); border-color: #fecaca; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
@@ -1286,7 +1286,7 @@ input:focus, select:focus, textarea:focus {
 /* A stage that cannot be changed right now looks flat and grey, with no arrow, so it never looks clickable. */
 .phase-status:disabled, select:disabled { cursor: not-allowed; }
 .phase-status:disabled { -webkit-appearance: none; appearance: none; background-image: none; padding-inline: 10px; }
-.phase-status:disabled:not(:has(option[value="Completed"]:checked)) {
+.phase-status:disabled:not(:has(option[value="Completed"]:checked)):not(:has(option[value="In progress"]:checked)) {
   color: #94a3b8; -webkit-text-fill-color: #94a3b8; background-color: #f1f5f9; border-color: #e2e8f0; box-shadow: none;
 }
 /* Completed stages (and closed jobs) get a soft green halo, so finished work stands out at a glance. */
@@ -2626,3 +2626,43 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 .staff-role-row { display:flex; gap:10px; align-items:center; }
 .staff-role-row select { flex:1; min-width:0; padding:7px 9px; border:1px solid #d4dce8; border-radius:8px; font:inherit; font-size:13px; background:#fff; color:#0f172a; }
 .staff-role-form p { margin:0; font-size:12.5px; min-height:1em; }
+
+/* Task status: In progress takes the same soft indigo as the job queue's In Progress badge. */
+.phase-status:has(option[value="In progress"]:checked) { color: var(--indigo); background-color: var(--indigo-soft); border-color: var(--indigo-border); }
+.badge-idle { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+.phase-reopen { margin-left: 8px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 7px; background: #fff; color: #475569; font: 600 12px/1.4 system-ui, sans-serif; cursor: pointer; }
+.phase-reopen:hover, .phase-reopen:focus-visible { border-color: var(--indigo-border); background: var(--indigo-soft); color: var(--indigo); outline: none; }
+.phase-reopen:disabled { opacity: .5; cursor: not-allowed; }
+.df-none { margin: 14px 4px; color: #64748b; font-size: 13.5px; }
+
+/* Job history pop-out: the header with its X and the footer stay in place while the list scrolls. */
+#job-history-pop { padding: 0; }
+#job-history-pop[open] { display: flex; flex-direction: column; overflow: hidden; }
+#job-history-pop header { flex: none; align-items: flex-start; gap: 12px; padding: 16px 18px 12px; border-bottom: 1px solid #e6ebf2; background: #fff; }
+#job-history-pop header .history-job { margin: 3px 0 0; }
+#job-history-pop .history-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 18px 8px; }
+#job-history-pop footer { flex: none; margin: 0; padding: 10px 18px 14px; border-top: 1px solid #e6ebf2; background: #fff; }
+.hist-list { list-style: none; margin: 0; padding: 0; }
+.hist-item { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid #edf1f6; }
+.hist-item:last-child { border-bottom: 0; }
+.hist-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #f1f5f9; color: #475569; }
+.hist-status { background: #eef2ff; color: #3730a3; }
+.hist-person { background: #e0f2fe; color: #0369a1; }
+.hist-flag { background: #fff7ed; color: #c2410c; }
+.hist-calendar { background: #f5f3ff; color: #6d28d9; }
+.hist-tag { background: #f0fdfa; color: #0f766e; }
+.hist-reopen { background: #fef3c7; color: #92400e; }
+.hist-created { background: #ecfdf5; color: #047857; }
+.hist-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 13px; }
+.hist-head time { color: #64748b; font-size: 12px; }
+.hist-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 7px; font-size: 13px; }
+.hist-field { min-width: 62px; color: #64748b; font-size: 12px; font-weight: 600; }
+.hist-arrow { color: #94a3b8; }
+.hist-chip { display: inline-block; padding: 1px 9px; border: 1px solid #dbe3ee; border-radius: 999px; background: #f8fafc; color: #334155; font-size: 12px; }
+.hist-none { border-style: dashed; background: #fff; color: #94a3b8; }
+.hist-text { margin: 6px 0 0; color: #334155; font-size: 13.5px; overflow-wrap: anywhere; }
+
+/* The gradient circle after the colour choices: opens the colour chooser for any colour. */
+.tag-custom { position:relative; overflow:hidden; background:conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444); }
+.tag-custom input { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:pointer; }
+.tag-custom:focus-within { outline:2px solid var(--indigo); outline-offset:2px; }

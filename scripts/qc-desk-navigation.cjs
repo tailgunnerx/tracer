@@ -381,6 +381,11 @@ const { chromium } = require('playwright-core');
           }
           if (opts?.method === 'PATCH') {
             const update = JSON.parse(opts.body);
+            if (update.reopen_phase) {
+              window.updates.push(update);
+              Object.assign(ticket, {phase_execution_by:null, phase_status:'In progress', can_update_phase:true});
+              return [];
+            }
             if (update.phase_status === 'Not started') throw new Error('Update rejected');
             window.updates.push(update);
             ticket.phase_status = update.phase_status;
@@ -449,6 +454,17 @@ const { chromium } = require('playwright-core');
       assert.deepEqual(await page.evaluate(() => window.updates), [
         {complete_phase:'execution', phase_status:'In progress'}, {complete_phase:'execution', phase_status:'Completed'},
       ]);
+      // A task completed by mistake can be taken back: only the most recent one, and only by someone allowed.
+      assert.equal(await page.locator('.phase-reopen').count(), 0, 'no Reopen without the right role');
+      await page.evaluate(() => { state.abilities = ['execution']; return renderTicketDetail(); });
+      assert.equal(await page.locator('.phase-reopen').count(), 1, 'only the most recent completed task has Reopen');
+      assert.equal(await page.locator('.phase-reopen').getAttribute('data-reopen-phase'), 'execution');
+      await click('.phase-reopen');
+      await page.locator('.phase-status[data-phase="execution"]:enabled').waitFor();
+      assert.equal(await stage.inputValue(), 'In progress');
+      assert.equal(await page.locator('.phase-reopen').count(), 0, 'Intake needs its own role to be reopened');
+      assert.equal(await stage.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(238, 242, 255)', 'In progress is the same soft indigo as the job queue');
+      assert.deepEqual((await page.evaluate(() => window.updates)).at(-1), {reopen_phase:'execution'});
       assert.equal(await page.locator('#signoff-whole-ticket-btn').count(), 0);
       await page.evaluate(() => window.restoreDesk());
       await click('#back-to-queue-btn');

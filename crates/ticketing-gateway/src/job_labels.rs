@@ -81,8 +81,8 @@ fn validate(tags: Vec<TagInput>) -> std::result::Result<Vec<(String, String, Opt
             return Err(format!("\"{name}\" is listed twice."));
         }
         let color = t.color.to_ascii_lowercase();
-        if !job_tags::PALETTE.contains(&color.as_str()) {
-            return Err(format!("Choose one of the offered colours for \"{name}\"."));
+        if !job_tags::valid_color(&color) {
+            return Err(format!("Choose a colour for \"{name}\": one of the offered ones, or a six-digit #rrggbb colour."));
         }
         out.push((name, color, t.from.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty())));
     }
@@ -158,7 +158,10 @@ mod tests {
         assert!(validate(vec![]).unwrap().is_empty(), "no tags at all is fine");
         let ok = validate(vec![tag("  Partner   review ", "#B91C1C", Some("Review"))]).unwrap();
         assert_eq!(ok, vec![("Partner review".into(), "#b91c1c".into(), Some("Review".into()))]);
-        assert!(validate(vec![tag("A", "#123456", None)]).is_err(), "colours come from the palette");
+        assert!(validate(vec![tag("A", "#123456", None)]).is_ok(), "any six-digit colour can be picked");
+        for bad in ["red", "#12345", "#1234567", "#12345g", "#fff", "url(x)", "", "#12345;", "123456"] {
+            assert!(validate(vec![tag("A", bad, None)]).is_err(), "{bad} is not an accepted colour");
+        }
         assert!(validate(vec![tag("Same", "#64748b", None), tag("same", "#1e40af", None)]).is_err());
         assert!(validate(vec![tag("", "#64748b", None)]).is_err());
         assert!(validate((0..41).map(|i| tag(&format!("t{i}"), "#64748b", None)).collect()).is_err());

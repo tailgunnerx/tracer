@@ -426,6 +426,8 @@ struct UpdateTicketRequest {
     conversion_tech: Option<String>,
     complete_phase: Option<String>,
     phase_status: Option<String>,
+    /// Take back the most recent completed task (Intake, Ingest or QC), so a stray Completed can be undone.
+    reopen_phase: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1522,9 +1524,32 @@ fn update_workflow(conn: &Connection, claims: &Claims, id: &str, matter: &str,
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Cannot load workflow");
     };
     if status == "Closed" {
-        return json_error(StatusCode::CONFLICT, "Ticket is closed");
+        return json_error(StatusCode::CONFLICT, if req.reopen_phase.is_some() {
+            "This job is completed. Change its status in the job menu first, then reopen the task."
+        } else { "Ticket is closed" });
     }
-    let (result, action, note) = if req.approve == Some(true) {
+    let (result, action, note) = if let Some(requested) = req.reopen_phase.as_deref() {
+        if req.approve == Some(true) || req.complete_phase.is_some() || req.phase_status.is_some() {
+            return json_error(StatusCode::CONFLICT, "Reopening must be a separate action");
+        }
+        // Only the most recent completed task can be taken back, so the order of the work stays intact.
+        let last_done = match phase { Some(0) => None, Some(i) => Some(i - 1), None => Some(PHASES.len() - 1) };
+        let Some(index) = last_done else {
+            return json_error(StatusCode::CONFLICT, "No completed task to reopen");
+        };
+        let (key, label) = PHASES[index];
+        if requested != key {
+            return json_error(StatusCode::CONFLICT, "Only the most recent completed task can be reopened. Refresh the ticket.");
+        }
+        if !(access.allows("coord", false) || access.allows(key, pending)) {
+            return json_error(StatusCode::FORBIDDEN, "Reopening this task needs its role, a coordinator or an administrator");
+        }
+        // Only keys from PHASES can be interpolated into column names.
+        let sql = format!("UPDATE tickets SET phase_{key}_by=NULL, phase_{key}_at=NULL,
+            phase_status='In progress', updated_at=?1 WHERE ticket_id=?2");
+        (tx.execute(&sql, params![now, id]), format!("PHASE_{}_REOPENED", key.to_ascii_uppercase()),
+            format!("{label} changed from Completed to In progress"))
+    } else if req.approve == Some(true) {
         if !pending || req.complete_phase.is_some() || req.phase_status.is_some() {
             return json_error(StatusCode::CONFLICT, "Approval must be a separate pending action");
         }
@@ -1634,7 +1659,7 @@ async fn update_ticket(
         return json_error(StatusCode::NOT_FOUND, "Ticket not found");
     };
 
-    if req.complete_phase.is_some() || req.phase_status.is_some() || req.approve == Some(true) {
+    if req.complete_phase.is_some() || req.phase_status.is_some() || req.approve == Some(true) || req.reopen_phase.is_some() {
         let result=update_workflow(&conn, &claims, &ticket_id, &matter_code, &req, &now);
         if result.status().is_success() {
             notifications::changed(&conn,&ticket_id,&claims.email,&now,None);
@@ -3464,6 +3489,22 @@ mod tests {
         assert_eq!(read(&state, &qa).await.phase_status, "In progress");
         assert_eq!(change(&analyst, "execution", "Completed").await.status(), StatusCode::OK);
         assert_eq!(change(&analyst, "execution", "Completed").await.status(), StatusCode::CONFLICT);
+        // A stray Completed can be taken back: only the most recent completed task, only by someone who may
+        // do it or coordinate, and the history says so.
+        let reopen = |headers: &HeaderMap, phase: &str| patch(headers, serde_json::json!({"reopen_phase":phase}));
+        assert_eq!(reopen(&maker, "cpuboss").await.status(), StatusCode::CONFLICT, "Intake is not the most recent");
+        assert_eq!(reopen(&qa, "execution").await.status(), StatusCode::FORBIDDEN, "QC cannot reopen Ingest");
+        assert_eq!(reopen(&analyst, "execution").await.status(), StatusCode::OK);
+        let reopened = read(&state, &qa).await;
+        assert!(reopened.phase_execution_by.is_none());
+        assert_eq!(reopened.phase_status, "In progress");
+        assert_eq!(reopen(&analyst, "execution").await.status(), StatusCode::CONFLICT, "Intake is now the most recent");
+        let res = list_comments(State(state.clone()), qa.clone(), AxumPath("T".into())).await;
+        let notes: Vec<TicketComment> = serde_json::from_slice(&axum::body::to_bytes(res.into_body(), 65536).await.unwrap()).unwrap();
+        assert!(notes.iter().any(|n| n.body == "Ingest changed from Completed to In progress"));
+        assert_eq!(change(&analyst, "execution", "Completed").await.status(), StatusCode::OK);
+        assert_eq!(reopen(&coordinator, "execution").await.status(), StatusCode::OK, "a coordinator can reopen any task");
+        assert_eq!(change(&analyst, "execution", "Completed").await.status(), StatusCode::OK);
         assert_eq!(read(&state, &analyst).await.can_update_phase, Some(false));
         let ticket = read(&state, &qa).await;
         assert_eq!(ticket.phase_status, "Not started");
