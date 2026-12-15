@@ -2878,6 +2878,7 @@ function switchMatterApp(tabName) {
       extSourceMatter = state.activeMatterCode;
     }
     connectLogWebSocket();
+    loadProcessingTools();
   }
   if (target === 'productions') loadProductions();
   if (target === 'members') loadMatterMembers();
@@ -10882,7 +10883,41 @@ function renderPreIngestExplorer() {
   });
 }
 
-$('ing-files')?.addEventListener('change', (e) => populatePreIngestExplorer(e.target.files));
+// Programs ingest shells out to (readpst, 7z, ...). Missing ones are shown before anyone uploads.
+let processingTools = [];
+async function loadProcessingTools() {
+  try {
+    processingTools = await api('/api/system/tools');
+  } catch (_) {
+    processingTools = [];
+  }
+  renderToolsWarning($('ing-files')?.files);
+}
+
+function renderToolsWarning(files) {
+  const box = $('ingest-tools-warning');
+  if (!box) return;
+  const missing = processingTools.filter((t) => !t.installed);
+  const chosen = new Set([...(files || [])].map((f) => (f.name.split('.').pop() || '').toLowerCase()));
+  const blocked = missing.filter((t) => t.extensions.some((x) => chosen.has(x)));
+  const lines = [];
+  for (const t of blocked) {
+    lines.push(`This server can't read ${t.purpose} yet, so the file${chosen.size > 1 ? 's' : ''} you picked will be set aside as errors. Ask your administrator to run: apt install ${t.package}`);
+  }
+  const others = missing.filter((t) => !blocked.includes(t));
+  if (others.length) {
+    lines.push(`Not installed on this server: ${others.map((t) => `${t.program} (${t.purpose})`).join(', ')}. Files that need these will be set aside as errors.`);
+  }
+  box.textContent = '';
+  for (const line of lines) {
+    const p = document.createElement('div');
+    p.textContent = line;
+    box.appendChild(p);
+  }
+  box.classList.toggle('hidden', lines.length === 0);
+}
+
+$('ing-files')?.addEventListener('change', (e) => { populatePreIngestExplorer(e.target.files); renderToolsWarning(e.target.files); });
 $('ing-folder')?.addEventListener('change', (e) => {
   if (e.target.files?.length) {
     // Also remove required from ing-files if folder was picked

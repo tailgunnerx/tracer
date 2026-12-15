@@ -8,6 +8,7 @@ use std::time::Instant;
 mod matter_admin;
 mod pdf_text;
 pub mod review_workflow;
+pub mod tools;
 mod tiff_render;
 
 pub use matter_admin::{
