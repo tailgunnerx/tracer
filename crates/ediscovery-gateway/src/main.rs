@@ -2684,7 +2684,7 @@ mod tests {
         let other = engine.create_matter(matter_input("Other Matter")).unwrap();
         let outcome = engine
             .ingest_files(
-                "TKT-1",
+                "1",
                 &other.matter_code,
                 "ops@example.com",
                 "Custodian",
@@ -2809,7 +2809,7 @@ mod tests {
 
         // Purging and its audit trail are for matter managers only.
         let purge = serde_json::json!({
-            "control_numbers": ["X"], "scope": "all", "ticket_id": "TKT-1", "reason": "test"
+            "control_numbers": ["X"], "scope": "all", "ticket_id": "1", "reason": "test"
         });
         let uri = format!("/api/matters/{}/purge", mine.matter_code);
         assert_eq!(send_json(&app, "POST", &uri, &reviewer, purge).await.0, StatusCode::FORBIDDEN);

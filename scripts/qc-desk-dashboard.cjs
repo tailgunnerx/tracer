@@ -24,7 +24,7 @@ async function loadDashboard(page, email = 'alex@example.test') {
       due.setDate(due.getDate()+i-1);
       const stage = i%10;
       return {
-        ticket_id:'TKT-'+(1358-i), matter_code:matter.matter_code, client_name:matter.client,
+        ticket_id:''+(1358-i), matter_code:matter.matter_code, client_name:matter.client,
         title:titles[i%titles.length], status:i>=35?'Closed':stage<3?'Open':'In Progress',
         priority:i%7===0?'Rush / Same-Day':i%11===0?'Court/SEC Deadline':'Standard',
         assignee_email:state.directory[[0,1,2,0,3,1,4,0,2,5,1,0][i%12]]?.email || '', category:'Ingestion',
@@ -115,7 +115,7 @@ async function loadDashboard(page, email = 'alex@example.test') {
       await loadDashboard(page,'other@example.test');
       assert.deepEqual(await order(),initial);
       await click('#dash-deadlines button:first-child');
-      assert.equal(await page.evaluate(()=>state.selectedTicketId),'TKT-1358');
+      assert.equal(await page.evaluate(()=>state.selectedTicketId),'1358');
       await click('[data-wtab=dashboard]');
       await page.evaluate(()=>{state.tickets=[];renderDashboard();});
       await checkLocked();

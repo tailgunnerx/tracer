@@ -47,8 +47,8 @@ async function check(browser, width) {
   await page.evaluate(() => {
     state.activeMatterCode = 'HBR-26';
     state.activeMatterName = 'Harbor';
-    state.batches = [{ ticket_id: 'TKT-123' }];
-    $('ing-ticket').value = 'TKT-123';
+    state.batches = [{ ticket_id: '123' }];
+    $('ing-ticket').value = '123';
     connectLogWebSocket = () => {};
     refreshAll = async () => {};
     tracerInAppAlert = () => {};

@@ -21,7 +21,7 @@ const { chromium } = require('playwright-core');
     await page.evaluate(() => {
       state.user = { email: 'pm@example.test', display_name: 'Pat Manager', role: 'Project Manager', scopes: ['tickets:write', 'admin:all'] };
       const at = n => new Date(Date.UTC(2026, 0, 5, 9, n)).toISOString();
-      const note = (id, body, who = 'pm@example.test') => ({ comment_id: id, ticket_id: 'TKT-1001', author_email: who, author_name: who, body, created_at: at(id), phase: null });
+      const note = (id, body, who = 'pm@example.test') => ({ comment_id: id, ticket_id: '1001', author_email: who, author_name: who, body, created_at: at(id), phase: null });
       window.__notes = [
         note(1, 'Status changed from Open to In Progress'),
         note(2, 'Assignee changed from Unassigned to staff2@example.test'),
@@ -44,7 +44,7 @@ const { chromium } = require('playwright-core');
       state.matters = [{ name: 'Northwind', matter_code: '101', client: 'Northwind Group' }];
       state.jobLabels = [{ name: 'Partner review', color: '#6d28d9' }];
       paintLabelMenus();
-      const job = (n, extra) => ({ ticket_id: 'TKT-' + n, matter_code: '101', title: 'Job ' + n, status: 'Open', priority: 'Standard', tag: '', assignee_email: '', category: 'Ingestion', due_date: '', requester_email: 'pm@example.test', created_at: at(0), ...extra });
+      const job = (n, extra) => ({ ticket_id: '' + n, matter_code: '101', title: 'Job ' + n, status: 'Open', priority: 'Standard', tag: '', assignee_email: '', category: 'Ingestion', due_date: '', requester_email: 'pm@example.test', created_at: at(0), ...extra });
       state.tickets = [job(1001, { assignee_email: 'staff1@example.test' }), job(1002)];
       switchTab('requests');
       renderQueue();
@@ -52,7 +52,7 @@ const { chromium } = require('playwright-core');
 
     // History from the right-click menu: badges for the values, an icon for the kind of change.
     const row = id => page.locator('#queue-tbody tr[data-open-tkt="' + id + '"]');
-    await row('TKT-1001').click({ button: 'right' });
+    await row('1001').click({ button: 'right' });
     const menu = page.locator('#job-menu');
     await menu.waitFor();
     await menu.getByRole('button', { name: 'History', exact: true }).click();
@@ -115,11 +115,11 @@ const { chromium } = require('playwright-core');
       return { assignable, people, unassign };
     };
     await page.evaluate(() => { state.user.scopes = ['tickets:write']; state.abilities = ['coord']; });
-    const coordinator = await assignRows('TKT-1001');
+    const coordinator = await assignRows('1001');
     assert.deepEqual(coordinator, { assignable: true, people: 5, unassign: 1 }, 'a coordinator sees me, the three others, and Unassign');
     await page.evaluate(() => { state.abilities = []; });
-    assert.deepEqual(await assignRows('TKT-1001'), { assignable: false, people: 0, unassign: 0 }, 'without the role an assigned job cannot be given away');
-    const free = await assignRows('TKT-1002');
+    assert.deepEqual(await assignRows('1001'), { assignable: false, people: 0, unassign: 0 }, 'without the role an assigned job cannot be given away');
+    const free = await assignRows('1002');
     assert.deepEqual(free, { assignable: true, people: 1, unassign: 0 }, 'but a free job can be taken');
     await page.evaluate(() => { state.user.scopes = ['tickets:write', 'admin:all']; });
 

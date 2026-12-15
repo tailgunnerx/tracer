@@ -714,7 +714,7 @@
           <div class="coding-group">
             <label>
               <span>Authorized Desk Ticket ID</span>
-              <input id="code-ticket" type="text" value="TKT-1002" />
+              <input id="code-ticket" type="text" value="" />
             </label>
             <div style="display:flex;flex-direction:column;gap:5px;margin:8px 0;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:11.5px;">
               <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
@@ -981,7 +981,7 @@
             </label>
             <label style="margin:0;">
               <span style="font-size:12px;">Authorized Desk Ticket ID *</span>
-              <input id="cc-job-ticket" type="text" placeholder="e.g., TKT-1005" style="font-size:12.5px;" />
+              <input id="cc-job-ticket" type="text" placeholder="e.g., 1005" style="font-size:12.5px;" />
             </label>
             <label style="grid-column:1/-1;margin:0;">
               <span style="font-size:12px;">Custodian Emails or Slack Channels (comma-separated) *</span>
@@ -1369,7 +1369,7 @@
           <form id="overlay-form" class="ingest-grid">
             <label>
               <span>Open Desk Ticket ID</span>
-              <input id="ov-ticket" type="text" value="TKT-1002" required />
+              <input id="ov-ticket" type="text" value="" required />
             </label>
             <label>
               <span>Document ID</span>
@@ -1417,7 +1417,7 @@
             <div class="ingest-grid" style="grid-template-columns:1fr 1fr;gap:10px;">
               <label>
                 <span>Open Production Ticket ID *</span>
-                <input id="prod-ticket" type="text" placeholder="e.g., TKT-1005" required />
+                <input id="prod-ticket" type="text" placeholder="e.g., 1005" required />
               </label>
               <label>
                 <span>Production Set Name *</span>
@@ -1628,7 +1628,7 @@
             </fieldset>
             <label>
               <span>Desk ticket *</span>
-              <input id="mem-ticket" type="text" placeholder="TKT-1009" required autocomplete="off" />
+              <input id="mem-ticket" type="text" placeholder="1009" required autocomplete="off" />
               <small class="muted">An open ticket for this change.</small>
             </label>
             <div class="admin-form-actions">
@@ -1828,7 +1828,7 @@
             </label>
             <label>
               <span>Desk ticket *</span>
-              <input id="admin-purge-ticket-input" type="text" placeholder="TKT-1004" autocomplete="off" />
+              <input id="admin-purge-ticket-input" type="text" placeholder="1004" autocomplete="off" />
             </label>
             <label>
               <span>Reason *</span>
@@ -2471,7 +2471,7 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
         <div id="ovl-config-pane" style="overflow:auto;flex:1;display:flex;flex-direction:column;gap:12px;">
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;">
             <label style="margin:0;"><span>Job Prefix</span><input id="ovl-job-prefix" type="text" value="OVL" style="font-size:12px;padding:5px 8px;" /></label>
-            <label style="margin:0;"><span>Desk Ticket ID</span><input id="ovl-ticket-id" type="text" value="TKT-1002" placeholder="e.g., TKT-1002" style="font-size:12px;padding:5px 8px;" /></label>
+            <label style="margin:0;"><span>Desk Ticket ID</span><input id="ovl-ticket-id" type="text" value="" placeholder="e.g., 1002" style="font-size:12px;padding:5px 8px;" /></label>
             <label style="margin:0;"><span>Match Key Field</span>
               <select id="ovl-match-key" style="font-size:12px;padding:5px 8px;">
                 <option value="control_number" selected>Control Number</option>

@@ -24,7 +24,7 @@ const { chromium } = require('playwright-core');
       state.matters = [{ name: 'Northwind', matter_code: '101', client: 'Northwind Group' }];
       state.jobLabels = [{ name: 'Waiting on client', color: '#1e40af' }, { name: 'Partner review', color: '#6d28d9' }];
       paintLabelMenus();
-      const job = (n, tag) => ({ ticket_id: 'TKT-' + n, matter_code: '101', title: 'Job ' + n, status: 'Open', priority: 'Standard', tag, assignee_email: '', category: 'Ingestion', due_date: '' });
+      const job = (n, tag) => ({ ticket_id: '' + n, matter_code: '101', title: 'Job ' + n, status: 'Open', priority: 'Standard', tag, assignee_email: '', category: 'Ingestion', due_date: '' });
       state.tickets = [job(1001, 'Partner review'), job(1002, ''), job(1003, 'Waiting on client')];
       switchTab('requests');
       renderQueue();
@@ -43,7 +43,7 @@ const { chromium } = require('playwright-core');
     assert.equal(await shown('__none'), 1);
     assert.equal(await shown(''), 3);
     // The right-click menu offers every tag, marks the current one and can clear it.
-    await page.locator('#queue-tbody tr[data-open-tkt="TKT-1001"]').click({ button: 'right' });
+    await page.locator('#queue-tbody tr[data-open-tkt="1001"]').click({ button: 'right' });
     const menu = page.locator('#job-menu');
     await menu.waitFor();
     // Assigning lives in the right-click menu only: no button on the rows, and the list can be searched.
@@ -66,14 +66,14 @@ const { chromium } = require('playwright-core');
     const badge = () => page.locator('[data-wtab="requests"] .wtab-new').allTextContents();
     await page.evaluate(() => { jobsBadge.reset(); jobsBadge.update(state.tickets); switchTab('time'); });
     assert.deepEqual(await badge(), []);
-    await page.evaluate(() => jobsBadge.update([...state.tickets, { ticket_id: 'TKT-1004' }, { ticket_id: 'TKT-1005' }]));
+    await page.evaluate(() => jobsBadge.update([...state.tickets, { ticket_id: '1004' }, { ticket_id: '1005' }]));
     assert.deepEqual(await badge(), ['2']);
     assert.match(await page.locator('[data-wtab="requests"]').getAttribute('aria-label'), /2 new/);
     await page.evaluate(() => switchTab('requests'));
     assert.deepEqual(await badge(), []);
     // Workload panel: who has how many open jobs, flagged heavy or free, and choosing a name filters the list.
     await page.evaluate(() => {
-      const extra = Array.from({ length: 5 }, (_, i) => ({ ticket_id: 'TKT-20' + i, matter_code: '101', title: 'Extra ' + i, status: 'In Progress', priority: 'Standard', tag: '', assignee_email: 'staff1@example.test', category: 'Ingestion', due_date: '' }));
+      const extra = Array.from({ length: 5 }, (_, i) => ({ ticket_id: '20' + i, matter_code: '101', title: 'Extra ' + i, status: 'In Progress', priority: 'Standard', tag: '', assignee_email: 'staff1@example.test', category: 'Ingestion', due_date: '' }));
       state.tickets = [...state.tickets, ...extra];
       switchTab('requests');
       renderQueue();

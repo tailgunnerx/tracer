@@ -1374,7 +1374,7 @@ function renderDocumentPreview() {
       ['Issue Tags', d.issue_tags || '—'],
       ['Reviewer Notes', d.reviewer_notes || '—'],
       ['Ingest Batch ID', `<code>${d.batch_id || '—'}</code>`],
-      ['Desk Task ID', `<code>${String(d.ticket_id || '—').replace(/^TKT-/i, '')}</code>`],
+      ['Desk Task ID', `<code>${shownJobId(d.ticket_id) || '—'}</code>`],
       ['Published to Review', d.published_to_review === false ? 'No' : 'Yes'],
       ['Rendered Production Image', state.selectedDocHasImage ? 'Yes (300 DPI TIFF)' : 'No'],
       ['Ingested At', d.ingested_at || d.created_at || '—'],
@@ -1894,7 +1894,7 @@ function renderBatches() {
   listEl.innerHTML = state.batches
     .map((b) => {
       const isSelected = b.batch_id === state.selectedBatchId;
-      const taskNum = String(b.ticket_id || '').replace(/^TKT-/i, '');
+      const taskNum = shownJobId(b.ticket_id);
       const runBy = b.submitted_by || b.created_by || b.published_by || state.user?.email || 'staff';
       return `
         <div class="ingest-job-card ${isSelected ? 'active' : ''}" data-select-batch="${b.batch_id}">
@@ -1922,7 +1922,7 @@ function renderBatches() {
 
   const sel = state.batches.find((b) => b.batch_id === state.selectedBatchId);
   if (summaryEl && sel) {
-    const taskNum = String(sel.ticket_id || '').replace(/^TKT-/i, '');
+    const taskNum = shownJobId(sel.ticket_id);
     summaryEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
         <div>
@@ -2019,7 +2019,7 @@ function renderOverlays() {
 
   el.querySelectorAll('button[data-rollback]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const remTicket = await tracerInAppPrompt('Enter open Remediation Ticket ID from Tracer Desk:', 'TKT-1003');
+      const remTicket = await tracerInAppPrompt('Enter open Remediation Ticket ID from Tracer Desk:', '');
       if (!remTicket) return;
       const banner = $('overlay-status');
       banner.classList.remove('hidden', 'err');
@@ -5481,12 +5481,12 @@ $('clear-filters').addEventListener('click', () => {
   });
 });
 
-// Desk shows "Job #1058" but stores TKT-1058; accept either form, any case, stray spaces.
+// Job IDs are plain numbers (1058). Tolerate a "#" or the word "job" and stray spaces.
+function shownJobId(id) { return String(id || ''); }
+
 function normalizeJobId(raw) {
-  const v = String(raw || '').trim().replace(/\s+/g, '').toUpperCase();
-  if (/^\d+$/.test(v)) return `TKT-${v}`;
-  const m = v.match(/^(?:TKT|JOB)[-#]?(\d+)$/);
-  return m ? `TKT-${m[1]}` : v;
+  const m = String(raw || '').trim().match(/^(?:job\s*)?#?\s*(\d+)$/i);
+  return m ? m[1] : String(raw || '').trim();
 }
 
 $('ing-ticket')?.addEventListener('blur', (e) => {
@@ -7736,7 +7736,7 @@ $('apply-mass-edit-btn')?.addEventListener('click', async () => {
   if (btn) btn.disabled = true;
   if (prog) { prog.textContent = `Updating 0 / ${docs.length} documents...`; prog.classList.remove('hidden'); }
 
-  const ticketId = $('code-ticket')?.value.trim() || 'TKT-1002';
+  const ticketId = $('code-ticket')?.value.trim() || '';
   let done = 0;
   for (const d of docs) {
     const existingTags = typeof d.issue_tags === 'string'
@@ -10667,7 +10667,7 @@ $('apply-uc-btn')?.addEventListener('click', async () => {
   const pool = state.allDocs?.length ? state.allDocs : (state.docs || []);
   const docs = pool.filter((d) => d.batch_id === _ucTargetBatchId);
   const batchObj = (state.batches || []).find((b) => b.batch_id === _ucTargetBatchId);
-  const ticketId = batchObj?.ticket_id || $('ov-ticket')?.value?.trim() || 'TKT-1002';
+  const ticketId = batchObj?.ticket_id || $('ov-ticket')?.value?.trim() || '';
   if (st) { st.textContent = `Updating custodian to "${newCust}" across ${docs.length} document(s)...`; st.classList.remove('hidden'); }
   try {
     if (docs.length) {
@@ -12326,7 +12326,7 @@ $('ovl-check-btn')?.addEventListener('click', () => {
 $('ovl-run-job-btn')?.addEventListener('click', async () => {
   if (!_ovlRows.length) return;
   const prefix = ($('ovl-job-prefix')?.value || 'OVL').trim().toUpperCase();
-  const ticketId = ($('ovl-ticket-id')?.value || $('ov-ticket')?.value || 'TKT-1002').trim();
+  const ticketId = ($('ovl-ticket-id')?.value || $('ov-ticket')?.value || '').trim();
   const hist = loadOvlHistory();
   const jobId = `${prefix}-${String(hist.length + 1).padStart(4, '0')}`;
   const matchKey = $('ovl-match-key')?.value || 'control_number';

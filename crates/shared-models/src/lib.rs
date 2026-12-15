@@ -558,7 +558,7 @@ mod tests {
         let bad_json = r#"{
             "receipt_id": "BAT-123",
             "kind": "INGESTION_BATCH",
-            "ticket_id": "TKT-1001",
+            "ticket_id": "1001",
             "reference_ticket_id": null,
             "reference_operation_id": null,
             "matter_code": "MTR-2026-001",
