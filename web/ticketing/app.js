@@ -103,10 +103,19 @@ function formatUtc(iso) {
   return iso.replace('T', ' ').replace(/\.\d+(\+00:00|Z)$/, ' UTC').replace(/Z$/, ' UTC');
 }
 
+// Inactive jobs are kept out of state.tickets so every count, workload figure and queue ignores them;
+// the Inactive view reads them from state.inactiveTickets.
+function splitInactive(list) {
+  state.inactiveTickets = (list || []).filter((t) => t.status === 'Inactive');
+  return (list || []).filter((t) => t.status !== 'Inactive');
+}
+const findTicket = (id) => state.tickets.find((x) => x.ticket_id === id) || (state.inactiveTickets || []).find((x) => x.ticket_id === id);
+
 function statusClass(s) {
   if (s === 'Closed') return 'badge-closed';
   if (s === 'In Progress') return 'badge-progress';
   if (s === 'On Hold') return 'badge-hold';
+  if (s === 'Inactive') return 'badge-inactive';
   return 'badge-open';
 }
 
@@ -905,6 +914,7 @@ function assignment(t) {
 }
 
 function getFilteredTickets() {
+  $('q-pill-inactive')?.classList.toggle('hidden', !canMakeInactive());
   const q = ($('filter-search')?.value || '').trim().toLowerCase();
   const matter = $('filter-matter').value;
   const st = $('filter-status')?.value || '';
@@ -912,7 +922,7 @@ function getFilteredTickets() {
   const pri = $('filter-priority')?.value || '';
   const tagF = $('filter-tag')?.value || '';
   const asg = $('filter-assignee')?.value || '';
-  const rows = state.tickets.filter((t) => {
+  const rows = (state.activeQuickView === 'inactive' ? (state.inactiveTickets || []) : state.tickets).filter((t) => {
     if (matter && t.matter_code !== matter) return false;
     if (state.activeQuickView === 'active' && t.status === 'Closed') return false;
     if (state.activeQuickView === 'closed' && t.status !== 'Closed') return false;
@@ -3196,8 +3206,8 @@ async function refreshData() {
   if (jobTagReply?.tags) { state.jobTags = jobTagReply.tags; state.tagPalette = jobTagReply.palette; paintTagMenus(); }
   if (jobLabelReply?.tags) { state.jobLabels = jobLabelReply.tags; paintLabelMenus(); }
   state.matters = matters;
-  state.tickets = tickets;
-  jobsBadge.update(tickets);
+  state.tickets = splitInactive(tickets);
+  jobsBadge.update(state.tickets);
   openTicketTabs = openTicketTabs.filter(id => tickets.some(t => t.ticket_id === id));
   renderOpenTicketTabs(state.selectedTicketId);
   state.billing = billing;
@@ -4449,7 +4459,7 @@ $('queue-quick-pills')?.querySelectorAll('.q-pill').forEach((btn) => {
       const tickets = await api('/api/tickets');
       if (state.activeQuickView !== selectedView) return;
       if (state.tickets === previous) {
-        state.tickets = tickets;
+        state.tickets = splitInactive(tickets);
         renderQueue();
       }
       notice.textContent = '';
@@ -4761,7 +4771,7 @@ function drawDrops(){
     b.onclick=async()=>{
       if(d.linked_ticket_id){
         try {
-          state.tickets=await api('/api/tickets');
+          state.tickets=splitInactive(await api('/api/tickets'));
           if(!state.tickets.some(t=>t.ticket_id===d.linked_ticket_id)) throw Error('Linked ticket unavailable.');
           $('ticket-modal').classList.add('hidden');
           await openTicketIssue(d.linked_ticket_id);
@@ -7674,7 +7684,7 @@ const deskAlerts=(()=>{
   inbox.querySelector('button').onclick=()=>mark({through}).catch(e=>alert(e.message));
   async function visit(row){
     try {
-      state.tickets=await api('/api/tickets');
+      state.tickets=splitInactive(await api('/api/tickets'));
       const ticket=state.tickets.find(t=>t.ticket_id===row.ticket);
       if(!ticket) throw Error('Ticket unavailable.');
       $('desk-workspace').value='client';
@@ -7857,7 +7867,7 @@ function historyEntry(n){
 }
 const historyCreated=t=>`<li class="hist-item">${histIcon('created')}<div class="hist-main"><div class="hist-head"><strong>${escapeHtml(personName(t.requester_email))}</strong><time>${escapeHtml(formatUtc(t.created_at))}</time></div><p class="hist-text">Created this job</p></div></li>`;
 async function showJobHistory(id){
-  const t=state.tickets.find(x=>x.ticket_id===id);
+  const t=findTicket(id);
   // The header (label and X) and the footer stay put; only the list between them scrolls.
   historyPop.innerHTML=`<header><div><strong id="job-history-pop-title">History · Job #${escapeHtml(formatJobId(id))}</strong>${t?`<p class="history-job">${escapeHtml(t.title||'')}</p>`:''}</div>
     <form method="dialog"><button class="x-close" aria-label="Close history">&times;</button></form></header>
@@ -7877,8 +7887,9 @@ async function showJobHistory(id){
 // Job status from the right-click menu. Closing follows the same rules as the job page.
 const JOB_STATUSES=[['Open','Open'],['In Progress','In Progress'],['On Hold','On Hold'],['Closed','Completed']];
 function jobStatusItems(id){
-  const t=state.tickets.find(x=>x.ticket_id===id);
+  const t=findTicket(id);
   if(!t) return '';
+  if(t.status==='Inactive') return canMakeInactive()?`<hr><button type="button" role="menuitem" data-reactivate-job="${escapeHtml(id)}">Reactivate job</button>`:'';
   const canWrite=state.user?.scopes?.some(s=>s==='tickets:write'||s==='admin:all');
   if(!canWrite) return '';
   const items=JOB_STATUSES.map(([value,label])=>{
@@ -7887,7 +7898,8 @@ function jobStatusItems(id){
     return `<button type="button" role="menuitem" data-set-status="${value}" ${current||blocked?'disabled':''}
       title="${blocked?'Finish Intake, Ingest and QC first. Coordinators, managers and admins can close.':''}"><i class="status-dot ${statusClass(value)}"></i>${label}${current?' <small>(current)</small>':''}</button>`;
   }).join('');
-  return jobSubmenu('Status',displayStatus(t.status),items);
+  const del=canMakeInactive()?`<hr><button type="button" role="menuitem" data-inactive-job="${escapeHtml(id)}">Make job inactive</button>`:'';
+  return jobSubmenu('Status',displayStatus(t.status),items)+del;
 }
 // A row in the job menu that only opens a list. Nothing changes until an item inside it is chosen,
 // so a stray click on "Status" cannot change a job.
@@ -7921,7 +7933,8 @@ function wireJobSubmenus(){
 }
 // Assign: everyone can take an unassigned job for themselves; administrators and coordinators can give a job to anyone.
 function jobAssignItems(id){
-  const t=state.tickets.find(x=>x.ticket_id===id);
+  if(findTicket(id)?.status==='Inactive') return '';
+  const t=findTicket(id);
   if(!t||t.status==='Closed') return '';
   const scopes=state.user?.scopes||[];
   if(!scopes.some(s=>s==='tickets:write'||s==='admin:all')) return '';
@@ -7939,7 +7952,7 @@ function jobAssignItems(id){
   return jobSubmenu('Assign',t.assignee_email?personName(t.assignee_email):'Nobody',rows);
 }
 async function setJobAssignee(id,email){
-  const t=state.tickets.find(x=>x.ticket_id===id);
+  const t=findTicket(id);
   try{
     // Taking a free job uses the claim call, which stops two people taking the same one.
     const body=(!t?.assignee_email&&email===state.user.email)?{claim:true}:{assignee_email:email};
@@ -7949,7 +7962,8 @@ async function setJobAssignee(id,email){
   }catch(err){alert(err.message||'Unable to assign the job.');await refreshData().catch(()=>{});}
 }
 function jobTagItems(id){
-  const t=state.tickets.find(x=>x.ticket_id===id);
+  if(findTicket(id)?.status==='Inactive') return '';
+  const t=findTicket(id);
   if(!t) return '';
   const canWrite=state.user?.scopes?.some(s=>s==='tickets:write'||s==='admin:all');
   if(!canWrite) return '';
@@ -7963,6 +7977,16 @@ async function setJobTag(id,tag){
     await refreshData();
     if(state.selectedTicketId===id) renderTicketDetail?.();
   }catch(err){alert(err.message||'Unable to change the tag.');}
+}
+// Everyone who can edit jobs can set one inactive and bring it back.
+function canMakeInactive(){ const sc=state.user?.scopes||[]; return sc.includes('tickets:write')||sc.includes('admin:all'); }
+async function setJobInactive(id,reactivate){
+  if(!reactivate&&!confirm('Make job #'+formatJobId(id)+' inactive? It leaves the queue and can be reactivated from the Inactive view.')) return;
+  try{
+    await api('/api/tickets/'+encodeURIComponent(id)+(reactivate?'/reactivate':'/inactive'),{method:'POST',body:'{}'});
+    await refreshData();
+    if(state.selectedTicketId===id) { state.selectedTicketId=null; render?.(); }
+  }catch(err){alert(err.message||'Could not change the job.');}
 }
 async function setJobStatus(id,status){
   try{
@@ -7989,6 +8013,8 @@ function showJobMenu(id,x,y,trigger){
   wireJobSubmenus();
   jobMenu.querySelectorAll('[data-assign]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobAssignee(id,b.dataset.assign);});
   jobMenu.querySelectorAll('[data-set-tag]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobTag(id,b.dataset.setTag);});
+  jobMenu.querySelectorAll('[data-inactive-job]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobInactive(id,false);});
+  jobMenu.querySelectorAll('[data-reactivate-job]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobInactive(id,true);});
   jobMenu.querySelectorAll('[data-set-status]').forEach(b=>b.onclick=()=>{jobMenu.hidden=true;setJobStatus(id,b.dataset.setStatus);});
   if(trigger?.closest('[data-tab-tid]')){
     const index=openTicketTabs.indexOf(id);
