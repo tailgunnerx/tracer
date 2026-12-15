@@ -1,0 +1,2365 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tracer Discovery — Matter directory (+10%)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #F3F6F5;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F7FAF9;
+      --bg-selected: #E6F0EC;
+      --bg-hover: #F5F8F7;
+
+      --accent: #14594D;
+      --accent-hover: #10493F;
+      --accent-active: #0D3B33;
+      --accent-tint: rgba(20, 89, 77, 0.12);
+
+      --text-primary: #1C2127;
+      --text-secondary: #5F6B7C;
+      --text-muted: #738091;
+
+      --border-hairline: rgba(17, 20, 24, 0.08);
+      --border-divider: rgba(17, 20, 24, 0.12);
+      --border-control: rgba(17, 20, 24, 0.2);
+
+      --radius-control: 3px;
+      --radius-card: 4px;
+
+      --shadow-section: 0 0 0 1px rgba(17, 20, 24, 0.12), 0 1px 3px rgba(17, 20, 24, 0.06);
+      --shadow-card: 0 0 0 1px rgba(17, 20, 24, 0.12);
+      --shadow-btn: inset 0 0 0 1px rgba(17, 20, 24, 0.2), 0 1px 2px rgba(17, 20, 24, 0.08);
+      --shadow-btn-active: inset 0 1px 2px rgba(17, 20, 24, 0.16), inset 0 0 0 1px rgba(17, 20, 24, 0.24);
+      --shadow-btn-primary: inset 0 0 0 1px rgba(17, 20, 24, 0.2), 0 1px 2px rgba(17, 20, 24, 0.14);
+      --shadow-input: inset 0 0 0 1px rgba(17, 20, 24, 0.18), inset 0 1px 1px rgba(17, 20, 24, 0.08);
+      --shadow-dialog: 0 0 0 1px rgba(17, 20, 24, 0.14), 0 8px 24px rgba(17, 20, 24, 0.14), 0 2px 6px rgba(17, 20, 24, 0.08);
+      --focus-ring: 0 0 0 2px rgba(20, 89, 77, 0.28);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    button, input, select {
+      font-family: inherit;
+    }
+
+    /* Real Tracer Discovery Topbar (from D:\tracer\web\ediscovery) */
+    .home-topbar {
+      background: #ffffff;
+      border-bottom: 1px solid #e5e7eb;
+      padding: 14px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      position: relative;
+      z-index: 40;
+      flex-shrink: 0;
+      overflow: visible;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: transparent;
+      border: none;
+      padding: 2px 0;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .brand-btn:hover {
+      opacity: 0.85;
+    }
+
+    .topbar-sep {
+      color: #d1d5db;
+      font-weight: 500;
+    }
+
+    .topbar-crumb {
+      font-weight: 600;
+      color: #374151;
+      font-size: 13.5px;
+      white-space: nowrap;
+    }
+
+    .home-user-bar {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      flex-shrink: 0;
+    }
+
+    .btn-secondary-real {
+      background: #ffffff;
+      color: #111827;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 5px 11px;
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1.4;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-secondary-real:hover {
+      background: #f9fafb;
+    }
+
+    .user-menu-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      margin: 0;
+      flex-shrink: 0;
+    }
+
+    .user-trigger-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      margin: 0;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 999px;
+      padding: 3px 12px 3px 4px;
+      cursor: pointer;
+      font: inherit;
+      line-height: 1;
+      color: #0f172a;
+      white-space: nowrap;
+      flex-shrink: 0;
+      box-sizing: border-box;
+      transition: border-color 0.14s, box-shadow 0.14s, background 0.14s;
+    }
+
+    .user-trigger-btn:hover {
+      border-color: #cbd5e1;
+      background: #f8fafc;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+    }
+
+    .user-avatar-circle {
+      position: relative;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #047857, #10b981);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+
+    .user-status-dot {
+      position: absolute;
+      right: -1px;
+      bottom: -1px;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #10b981;
+      border: 1.5px solid #ffffff;
+    }
+
+    .user-trigger-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #1e293b;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .user-caret {
+      font-size: 10px;
+      color: #64748b;
+      margin-left: 1px;
+    }
+
+    .user-popover {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      width: 248px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+      z-index: 9000;
+      padding: 6px;
+    }
+
+    .user-popover[hidden] {
+      display: none;
+    }
+
+    .user-pop-head {
+      padding: 8px 10px 10px;
+      border-bottom: 1px solid #f1f5f9;
+      margin-bottom: 4px;
+    }
+
+    .user-pop-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .user-pop-email {
+      font-size: 11.5px;
+      color: #64748b;
+      margin-top: 1px;
+      word-break: break-all;
+    }
+
+    .user-pop-role {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #ecfdf5;
+      color: #047857;
+    }
+
+    .user-pop-item {
+      width: 100%;
+      border: none;
+      background: transparent;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 7px;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #334155;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .user-pop-item:hover {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+
+    .user-pop-sep {
+      height: 1px;
+      background: #f1f5f9;
+      margin: 4px 6px;
+    }
+
+    .user-pop-danger {
+      color: #b91c1c;
+    }
+
+    .user-pop-danger:hover {
+      background: #fef2f2;
+      color: #991b1b;
+    }
+
+    /* Page Header below Navbar */
+    .directory-page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 14px;
+      flex-shrink: 0;
+    }
+
+    .bp-navbar-brand {
+      min-width: 0;
+    }
+
+    .bp-navbar-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+    }
+
+    .bp-navbar-subtitle {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      line-height: 1.35;
+      color: var(--text-secondary);
+    }
+
+    .bp-navbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* Blueprint Buttons */
+    .bp-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: var(--radius-control);
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      color: var(--text-primary);
+      background: linear-gradient(to bottom, #ffffff, #f6f7f9);
+      box-shadow: var(--shadow-btn);
+      transition: background 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
+    }
+
+    .bp-btn:hover {
+      background: linear-gradient(to bottom, #fafbfc, #eef1f3);
+    }
+
+    .bp-btn:active {
+      background: #e6eaed;
+      box-shadow: var(--shadow-btn-active);
+    }
+
+    .bp-btn:focus-visible {
+      outline: none;
+      box-shadow: var(--shadow-btn), var(--focus-ring);
+    }
+
+    .bp-btn-primary {
+      color: #ffffff;
+      background: linear-gradient(to bottom, #176658, var(--accent));
+      box-shadow: var(--shadow-btn-primary);
+    }
+
+    .bp-btn-primary:hover {
+      background: linear-gradient(to bottom, #14594D, var(--accent-hover));
+    }
+
+    .bp-btn-primary:active {
+      background: var(--accent-active);
+      box-shadow: inset 0 1px 2px rgba(17, 20, 24, 0.3), inset 0 0 0 1px rgba(17, 20, 24, 0.25);
+    }
+
+    .bp-btn-primary:focus-visible {
+      outline: none;
+      box-shadow: var(--shadow-btn-primary), var(--focus-ring);
+    }
+
+    .bp-btn-minimal {
+      color: var(--text-secondary);
+      background: transparent;
+      box-shadow: inset 0 0 0 1px transparent;
+    }
+
+    .bp-btn-minimal:hover {
+      color: var(--text-primary);
+      background: #EFF3F2;
+      box-shadow: inset 0 0 0 1px var(--border-divider);
+    }
+
+    .bp-btn-minimal:active {
+      background: #E4ECEA;
+      box-shadow: inset 0 1px 2px rgba(17, 20, 24, 0.12), inset 0 0 0 1px rgba(17, 20, 24, 0.18);
+    }
+
+    .bp-btn-minimal:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring);
+    }
+
+    /* Blueprint ButtonGroup */
+    .bp-btn-group {
+      display: inline-flex;
+      align-items: stretch;
+    }
+
+    .bp-btn-group .bp-btn {
+      border-radius: 0;
+      margin-left: -1px;
+      position: relative;
+    }
+
+    .bp-btn-group .bp-btn:first-child {
+      margin-left: 0;
+      border-top-left-radius: var(--radius-control);
+      border-bottom-left-radius: var(--radius-control);
+    }
+
+    .bp-btn-group .bp-btn:last-child {
+      border-top-right-radius: var(--radius-control);
+      border-bottom-right-radius: var(--radius-control);
+    }
+
+    .bp-btn-group .bp-btn:hover,
+    .bp-btn-group .bp-btn:focus-visible,
+    .bp-btn-group .bp-btn.is-active {
+      z-index: 1;
+    }
+
+    .bp-btn-group.bp-btn-group-fill {
+      display: flex;
+      width: 100%;
+    }
+
+    .bp-btn-group.bp-btn-group-fill .bp-btn {
+      flex: 1 1 0;
+      padding: 0 8px;
+      font-size: 12px;
+    }
+
+    .bp-btn.is-active {
+      color: var(--accent);
+      font-weight: 600;
+      background: var(--bg-selected);
+      box-shadow: inset 0 0 0 1px rgba(20, 89, 77, 0.36);
+    }
+
+    .bp-btn.is-active:hover {
+      background: #DCEAE4;
+    }
+
+    /* Blueprint ControlGroup Search */
+    .bp-control-group {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 100%;
+    }
+
+    .bp-input-icon {
+      position: absolute;
+      left: 9px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 14px;
+      height: 14px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .bp-input {
+      width: 100%;
+      height: 30px;
+      padding: 0 28px 0 29px;
+      border: 0;
+      border-radius: var(--radius-control);
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 13px;
+      box-shadow: var(--shadow-input);
+      transition: box-shadow 0.12s ease;
+    }
+
+    .bp-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .bp-input:focus {
+      outline: none;
+      box-shadow: inset 0 0 0 1px var(--accent), var(--focus-ring);
+    }
+
+    .bp-input-plain {
+      padding: 0 10px;
+    }
+
+    .bp-input-clear {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 2px;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .bp-input-clear:hover {
+      color: var(--text-primary);
+      background: rgba(17, 20, 24, 0.06);
+    }
+
+    .bp-input-clear[hidden] {
+      display: none;
+    }
+
+    /* Main Workspace Container */
+    .workspace-shell {
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      max-width: 1020px;
+      margin: 16px auto;
+      padding: 0 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      zoom: 1.10;
+    }
+
+    /* Outer Blueprint Section */
+    .directory-section {
+      display: grid;
+      grid-template-columns: 275px minmax(0, 1fr);
+      background-color: var(--bg-surface);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-section);
+      overflow: hidden;
+      flex: 0 1 auto;
+      min-height: 0;
+      height: min(730px, calc((100vh - 155px) / 1.10));
+    }
+
+    /* Left Pane */
+    .list-pane {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border-divider);
+      background-color: var(--bg-surface);
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .list-pane-controls {
+      padding: 12px;
+      background-color: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-divider);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .list-counter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+      padding: 0 1px;
+    }
+
+    .tab-count {
+      margin-left: 4px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bp-btn.is-active .tab-count {
+      color: var(--accent);
+    }
+
+    /* Blueprint Menu List */
+    .matter-menu {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      scrollbar-width: auto;
+      scrollbar-color: rgba(17, 20, 24, 0.28) rgba(17, 20, 24, 0.04);
+    }
+
+    .matter-menu::-webkit-scrollbar,
+    .detail-pane::-webkit-scrollbar {
+      width: 10px;
+    }
+
+    .matter-menu::-webkit-scrollbar-track,
+    .detail-pane::-webkit-scrollbar-track {
+      background: rgba(17, 20, 24, 0.04);
+      border-left: 1px solid var(--border-hairline);
+    }
+
+    .matter-menu::-webkit-scrollbar-thumb,
+    .detail-pane::-webkit-scrollbar-thumb {
+      background: rgba(17, 20, 24, 0.24);
+      border-radius: 5px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+
+    .matter-menu::-webkit-scrollbar-thumb:hover,
+    .detail-pane::-webkit-scrollbar-thumb:hover {
+      background: rgba(17, 20, 24, 0.42);
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+
+    .matter-item + .matter-item {
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .matter-item-btn {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      padding: 10px 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      color: var(--text-primary);
+      transition: background-color 0.1s ease;
+    }
+
+    .matter-item-btn:hover {
+      background-color: var(--bg-hover);
+    }
+
+    .matter-item-btn:focus-visible {
+      outline: none;
+      box-shadow: inset 0 0 0 2px rgba(20, 89, 77, 0.35);
+    }
+
+    .matter-item-btn.is-selected {
+      background-color: var(--bg-selected);
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+
+    .matter-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      line-height: 1.3;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .matter-item-id {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .matter-item-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      font-weight: 500;
+      color: var(--accent);
+    }
+
+    .matter-item-status.is-archived {
+      color: var(--text-muted);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .status-dot.is-archived {
+      background-color: var(--text-muted);
+    }
+
+    .matter-item-title {
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.35;
+      color: var(--text-primary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .matter-item-btn.is-selected .matter-item-title {
+      font-weight: 600;
+    }
+
+    .matter-item-bottom {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .matter-item-sub {
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .matter-item-docs {
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .list-empty {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+    }
+
+    /* Right Detail Pane */
+    .detail-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow-y: auto;
+      scrollbar-width: auto;
+      scrollbar-color: rgba(17, 20, 24, 0.28) rgba(17, 20, 24, 0.04);
+      background-color: var(--bg-surface);
+    }
+
+    /* EntityTitle Header */
+    .entity-header {
+      padding: 16px 20px 14px;
+      background-color: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-divider);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .entity-header-main {
+      min-width: 0;
+    }
+
+    .entity-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 4px;
+    }
+
+    .entity-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+    }
+
+    .entity-subtitle {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .entity-header-actions {
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+
+    /* Action Row */
+    .action-row {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border-divider);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background-color: var(--bg-surface);
+    }
+
+    /* Detail Content Area */
+    .detail-body {
+      padding: 16px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Blueprint SectionCard */
+    .bp-section-card {
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      background-color: var(--bg-surface);
+      overflow: hidden;
+    }
+
+    .bp-section-card-header {
+      padding: 8px 14px;
+      background-color: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-divider);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: -0.005em;
+    }
+
+    /* Evidence Summary 5-column Strip */
+    .evidence-card {
+      box-shadow: 0 0 0 1px #CDDBD9;
+    }
+
+    .evidence-card .bp-section-card-header {
+      background-color: #FFFFFF;
+      border-bottom: 1px solid #CDDBD9;
+    }
+
+    .evidence-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      background-color: #F6F9F8;
+    }
+
+    .evidence-cell {
+      padding: 12px 14px;
+      min-width: 0;
+      background-color: #F6F9F8;
+    }
+
+    .evidence-cell + .evidence-cell {
+      border-left: 1px solid #CDDBD9;
+    }
+
+    .evidence-label {
+      font-size: 11.5px;
+      line-height: 1.3;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .evidence-value {
+      font-size: 19px;
+      font-weight: 600;
+      line-height: 1.2;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.015em;
+    }
+
+    /* Matter Details HTMLTable-style 2-column Grid */
+    .details-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .details-table td {
+      padding: 9px 14px;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .details-table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .details-table td + td {
+      border-left: 1px solid var(--border-hairline);
+    }
+
+    .detail-field {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .detail-label {
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      flex-shrink: 0;
+    }
+
+    .detail-value {
+      color: var(--text-primary);
+      font-weight: 500;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      word-break: break-word;
+    }
+
+    /* Empty Detail State */
+    .detail-empty {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 48px 24px;
+      color: var(--text-secondary);
+    }
+
+    .detail-empty-title {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .detail-empty-desc {
+      margin: 0 0 14px;
+      font-size: 13px;
+      max-width: 340px;
+    }
+
+    /* Blueprint Dialog */
+    .bp-dialog-backdrop {
+      position: fixed;
+      inset: 0;
+      background-color: rgba(17, 20, 24, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .bp-dialog-backdrop[hidden] {
+      display: none;
+    }
+
+    .bp-dialog {
+      width: 100%;
+      max-width: 480px;
+      background-color: var(--bg-surface);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-dialog);
+      overflow: hidden;
+    }
+
+    .bp-dialog-header {
+      padding: 11px 16px;
+      background-color: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-divider);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .bp-dialog-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .bp-dialog-close {
+      width: 26px;
+      height: 26px;
+      border: 0;
+      border-radius: var(--radius-control);
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .bp-dialog-close:hover {
+      background: rgba(17, 20, 24, 0.06);
+      color: var(--text-primary);
+    }
+
+    .bp-dialog-body {
+      padding: 16px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .bp-form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .bp-form-group.is-full {
+      grid-column: 1 / -1;
+    }
+
+    .bp-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .bp-select {
+      width: 100%;
+      height: 30px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: var(--radius-control);
+      background: linear-gradient(to bottom, #ffffff, #f6f7f9);
+      color: var(--text-primary);
+      font-size: 13px;
+      box-shadow: var(--shadow-btn);
+      cursor: pointer;
+    }
+
+    .bp-select:focus {
+      outline: none;
+      box-shadow: inset 0 0 0 1px var(--accent), var(--focus-ring);
+    }
+
+    .bp-dialog-footer {
+      padding: 11px 16px;
+      background-color: var(--bg-subtle);
+      border-top: 1px solid var(--border-divider);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    /* Blueprint Toast */
+    .bp-toast-container {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      z-index: 200;
+      pointer-events: none;
+    }
+
+    .bp-toast {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      max-width: 380px;
+      min-height: 38px;
+      padding: 8px 12px;
+      border-radius: var(--radius-card);
+      background-color: #1C2127;
+      color: #FFFFFF;
+      font-size: 13px;
+      box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.2), 0 6px 18px rgba(17, 20, 24, 0.22);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .bp-toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .bp-toast-undo {
+      height: 24px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: var(--radius-control);
+      background: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .bp-toast-undo:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    /* Responsive */
+    @media (max-width: 900px) {
+      html, body {
+        height: auto;
+        overflow: auto;
+        display: block;
+      }
+
+      .workspace-shell {
+        overflow: visible;
+      }
+
+      .directory-page-header {
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .directory-section {
+        grid-template-columns: 1fr;
+        height: auto;
+        min-height: auto;
+      }
+
+      .detail-pane {
+        overflow-y: visible;
+      }
+
+      .list-pane {
+        border-right: 0;
+        border-bottom: 1px solid var(--border-divider);
+        max-height: 320px;
+      }
+
+      .evidence-grid {
+        grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      }
+
+      .evidence-cell {
+        border-left: 0 !important;
+        border-bottom: 1px solid var(--border-hairline);
+      }
+    }
+
+    @media (max-width: 600px) {
+      .workspace-shell {
+        margin-top: 12px;
+        padding: 0 10px;
+      }
+
+      .home-topbar {
+        flex-wrap: wrap;
+        padding: 10px 12px;
+        gap: 8px;
+      }
+
+      .topbar-sep,
+      .topbar-crumb {
+        display: none;
+      }
+
+      .bp-navbar-actions {
+        width: 100%;
+        flex-wrap: wrap;
+      }
+
+      .entity-header {
+        flex-direction: column;
+        padding: 14px;
+      }
+
+      .action-row {
+        padding: 12px 14px;
+      }
+
+      .action-row .bp-btn-group {
+        flex-wrap: wrap;
+        width: 100%;
+      }
+
+      .action-row .bp-btn-group .bp-btn {
+        flex: 1 1 45%;
+        margin-left: 0;
+        border-radius: var(--radius-control);
+        margin-bottom: 6px;
+      }
+
+      .action-row .bp-btn-group {
+        gap: 6px;
+      }
+
+      .detail-body {
+        padding: 12px 14px 16px;
+      }
+
+      .details-table,
+      .details-table tbody,
+      .details-table tr,
+      .details-table td {
+        display: block;
+        width: 100%;
+      }
+
+      .details-table td + td {
+        border-left: 0;
+      }
+
+      .details-table tr:last-child td:not(:last-child) {
+        border-bottom: 1px solid var(--border-hairline);
+      }
+
+      .bp-dialog-body {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Real Tracer Discovery Top Navigation Bar (from D:\tracer\web\ediscovery) -->
+  <header class="home-topbar">
+    <div class="brand-row">
+      <button type="button" id="matters-brand-btn" class="brand-btn" title="Back to Tracer Home" data-toast="Back to Tracer Home">
+        <img src="./logo-tracer-discovery.png" alt="tracer Discovery" style="height:28px;width:auto;mix-blend-mode:multiply;object-fit:contain;" />
+      </button>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-crumb">Matters Directory</span>
+    </div>
+    <div class="home-user-bar">
+      <button type="button" id="matters-back-btn" class="btn-secondary-real" data-toast="Back to Workspace Hub">← Back</button>
+      <div class="user-menu-wrap">
+        <button type="button" id="userTriggerBtn" class="user-trigger-btn" aria-haspopup="true" aria-expanded="false">
+          <span class="user-avatar-circle">DP<span class="user-status-dot"></span></span>
+          <span class="user-trigger-name">Devon Park (@IT)</span>
+          <span class="user-caret">&#9662;</span>
+        </button>
+        <div id="userPopover" class="user-popover" role="menu" hidden>
+          <div class="user-pop-head">
+            <div class="user-pop-name">Devon Park (@IT)</div>
+            <div class="user-pop-email">devon.park@tracer.local</div>
+            <span class="user-pop-role">Super Admin</span>
+          </div>
+          <button type="button" class="user-pop-item" role="menuitem" data-upop="Workspace Hub">Workspace Hub</button>
+          <button type="button" class="user-pop-item" role="menuitem" data-upop="Matters Directory">Matters Directory</button>
+          <button type="button" class="user-pop-item" role="menuitem" data-upop="Open tracer Drop">Open tracer Drop</button>
+          <div class="user-pop-sep"></div>
+          <button type="button" class="user-pop-item user-pop-danger" role="menuitem" data-upop="Signed out">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Centered 1020px Blueprint Section Container -->
+  <main class="workspace-shell">
+    <div class="directory-page-header">
+      <div class="bp-navbar-brand">
+        <h1 class="bp-navbar-title">Matter directory</h1>
+        <p class="bp-navbar-subtitle">Choose a matter to review evidence, manage productions, or configure its vault.</p>
+      </div>
+      <nav class="bp-navbar-actions" aria-label="Global actions">
+        <button type="button" class="bp-btn" data-toast="Opening Login &amp; Session History">Login &amp; Session History</button>
+        <button type="button" class="bp-btn" data-toast="Opening Super Admin Panel">Super Admin Panel</button>
+        <button type="button" class="bp-btn bp-btn-primary" id="newMatterBtn">+ New matter</button>
+      </nav>
+    </div>
+
+    <section class="directory-section" aria-label="Matter directory workspace">
+      <!-- Left Pane: 275px Menu-style Matter List -->
+      <aside class="list-pane" aria-label="Matters list">
+        <div class="list-pane-controls">
+          <div class="bp-control-group">
+            <svg class="bp-input-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.75" stroke="currentColor" stroke-width="1.5" />
+              <path d="M10.5 10.5L13.75 13.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+            <input
+              type="text"
+              id="searchInput"
+              class="bp-input"
+              placeholder="Find a matter..."
+              aria-label="Find a matter"
+              autocomplete="off"
+            />
+            <button type="button" id="clearSearchBtn" class="bp-input-clear" aria-label="Clear search" hidden>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="list-counter-row">
+            <span id="countLabel">7 of 7 active</span>
+          </div>
+
+          <div class="bp-btn-group bp-btn-group-fill" role="tablist" aria-label="Matter status filter">
+            <button type="button" class="bp-btn is-active" id="tabActive" role="tab" aria-selected="true">
+              Active Matters <span class="tab-count" id="activeCount">7</span>
+            </button>
+            <button type="button" class="bp-btn" id="tabArchived" role="tab" aria-selected="false">
+              Archived Matters <span class="tab-count" id="archivedCount">0</span>
+            </button>
+          </div>
+        </div>
+
+        <ul class="matter-menu" id="matterList" role="listbox" aria-label="Matters"></ul>
+      </aside>
+
+      <!-- Right Pane: 745px Detail Pane -->
+      <div class="detail-pane" id="detailPane" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <!-- Blueprint Dialog: + New matter -->
+  <div class="bp-dialog-backdrop" id="newMatterBackdrop" hidden>
+    <div class="bp-dialog" role="dialog" aria-modal="true" aria-labelledby="newMatterDialogTitle">
+      <div class="bp-dialog-header">
+        <h2 class="bp-dialog-title" id="newMatterDialogTitle">New matter</h2>
+        <button type="button" class="bp-dialog-close" id="closeDialogBtn" aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="newMatterForm">
+        <div class="bp-dialog-body">
+          <div class="bp-form-group is-full">
+            <label class="bp-label" for="fieldTitle">Matter title</label>
+            <input type="text" id="fieldTitle" class="bp-input bp-input-plain" required placeholder="e.g. Acme Corp — Internal Investigation" />
+          </div>
+          <div class="bp-form-group">
+            <label class="bp-label" for="fieldClient">Client</label>
+            <input type="text" id="fieldClient" class="bp-input bp-input-plain" required placeholder="e.g. Acme Corporation" />
+          </div>
+          <div class="bp-form-group">
+            <label class="bp-label" for="fieldType">Matter Type</label>
+            <select id="fieldType" class="bp-select">
+              <option value="Litigation">Litigation</option>
+              <option value="Compliance">Compliance</option>
+              <option value="Regulatory">Regulatory</option>
+              <option value="Antitrust">Antitrust</option>
+              <option value="Investigation">Investigation</option>
+            </select>
+          </div>
+          <div class="bp-form-group">
+            <label class="bp-label" for="fieldCounsel">Lead Counsel</label>
+            <input type="text" id="fieldCounsel" class="bp-input bp-input-plain" required placeholder="e.g. J. Miller" />
+          </div>
+          <div class="bp-form-group">
+            <label class="bp-label" for="fieldCustodians">Custodians</label>
+            <input type="number" id="fieldCustodians" class="bp-input bp-input-plain" min="0" value="1" required />
+          </div>
+          <div class="bp-form-group">
+            <label class="bp-label" for="fieldBates">Bates Prefix</label>
+            <input type="text" id="fieldBates" class="bp-input bp-input-plain" maxlength="8" required placeholder="e.g. ACME" />
+          </div>
+          <div class="bp-form-group">
+            <label class="bp-label" for="fieldDedupe">Dedupe Scope</label>
+            <select id="fieldDedupe" class="bp-select">
+              <option value="GLOBAL">GLOBAL</option>
+              <option value="CUSTODIAN">CUSTODIAN</option>
+              <option value="NONE">NONE</option>
+            </select>
+          </div>
+          <div class="bp-form-group">
+            <label class="bp-label" for="fieldOcr">OCR Policy</label>
+            <select id="fieldOcr" class="bp-select">
+              <option value="Standard">Standard</option>
+              <option value="High Accuracy">High Accuracy</option>
+              <option value="Disabled">Disabled</option>
+            </select>
+          </div>
+          <div class="bp-form-group">
+            <label class="bp-label" for="fieldRetention">Retention</label>
+            <select id="fieldRetention" class="bp-select">
+              <option value="Standard">Standard</option>
+              <option value="7 Years">7 Years</option>
+              <option value="Legal Hold">Legal Hold</option>
+            </select>
+          </div>
+          <div class="bp-form-group is-full">
+            <label class="bp-label" for="fieldEca">ECA Add-on</label>
+            <select id="fieldEca" class="bp-select">
+              <option value="Enabled">Enabled</option>
+              <option value="Disabled">Disabled</option>
+            </select>
+          </div>
+        </div>
+        <div class="bp-dialog-footer">
+          <button type="button" class="bp-btn" id="cancelDialogBtn">Cancel</button>
+          <button type="submit" class="bp-btn bp-btn-primary">Create matter</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="bp-toast-container" aria-live="polite" aria-atomic="true">
+    <div class="bp-toast" id="toast" role="status" hidden>
+      <span id="toastMessage"></span>
+      <button type="button" class="bp-toast-undo" id="toastUndoBtn" hidden>Undo</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const initialMatters = [
+        {
+          id: "1007",
+          status: "Running",
+          name: "ECA Test - public Enron sample (safe to delete)",
+          client: "Test Client",
+          type: "Litigation",
+          docsSummary: "1,000 docs",
+          totalDocs: "1,000",
+          emails: "996",
+          textOffice: "4",
+          images: "0",
+          vaultSize: "2.0 MB",
+          created: "Created 2026-12-15 (today)",
+          leadCounsel: "Test",
+          custodians: "1",
+          batesPrefix: "ENRT",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "1006",
+          status: "Running",
+          name: "Gibson Dunn — Internal Compliance Audit",
+          client: "Gibson, Dunn & Crutcher LLP",
+          type: "Compliance",
+          docsSummary: "0 docs",
+          totalDocs: "0",
+          emails: "0",
+          textOffice: "0",
+          images: "0",
+          vaultSize: "0 MB",
+          created: "Created 2026-12-14",
+          leadCounsel: "M. Vance",
+          custodians: "4",
+          batesPrefix: "GDCA",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "1005",
+          status: "Running",
+          name: "Cravath — SEC Enforcement Response",
+          client: "Cravath, Swaine & Moore LLP",
+          type: "Regulatory",
+          docsSummary: "0 docs",
+          totalDocs: "0",
+          emails: "0",
+          textOffice: "0",
+          images: "0",
+          vaultSize: "0 MB",
+          created: "Created 2026-12-12",
+          leadCounsel: "R. Chen",
+          custodians: "6",
+          batesPrefix: "CSMR",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "1004",
+          status: "Running",
+          name: "Kirkland & Ellis — Patent Infringement Defense",
+          client: "Kirkland & Ellis LLP",
+          type: "Litigation",
+          docsSummary: "0 docs",
+          totalDocs: "0",
+          emails: "0",
+          textOffice: "0",
+          images: "0",
+          vaultSize: "0 MB",
+          created: "Created 2026-12-10",
+          leadCounsel: "D. Brooks",
+          custodians: "3",
+          batesPrefix: "KEPI",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "1003",
+          status: "Running",
+          name: "Latham & Watkins — Securities Class Action",
+          client: "Latham & Watkins LLP",
+          type: "Litigation",
+          docsSummary: "0 docs",
+          totalDocs: "0",
+          emails: "0",
+          textOffice: "0",
+          images: "0",
+          vaultSize: "0 MB",
+          created: "Created 2026-12-08",
+          leadCounsel: "S. Patel",
+          custodians: "12",
+          batesPrefix: "LWSC",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "1002",
+          status: "Running",
+          name: "Skadden — Antitrust Merger Inquiry",
+          client: "Skadden, Arps, Slate, Meagher & Flom LLP",
+          type: "Antitrust",
+          docsSummary: "0 docs",
+          totalDocs: "0",
+          emails: "0",
+          textOffice: "0",
+          images: "0",
+          vaultSize: "0 MB",
+          created: "Created 2026-12-05",
+          leadCounsel: "E. Sterling",
+          custodians: "8",
+          batesPrefix: "SKAM",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "1001",
+          status: "Running",
+          name: "Wachtell — Cross-Border M&A Second Request",
+          client: "Wachtell, Lipton, Rosen & Katz",
+          type: "Antitrust",
+          docsSummary: "0 docs",
+          totalDocs: "0",
+          emails: "0",
+          textOffice: "0",
+          images: "0",
+          vaultSize: "0 MB",
+          created: "Created 2026-12-02",
+          leadCounsel: "A. Morales",
+          custodians: "5",
+          batesPrefix: "WLRK",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "1000",
+          status: "Running",
+          name: "Davis Polk — Cross-Border FCPA Inquiry",
+          client: "Davis Polk & Wardwell LLP",
+          type: "Investigation",
+          docsSummary: "14,820 docs",
+          totalDocs: "14,820",
+          emails: "12,410",
+          textOffice: "2,185",
+          images: "225",
+          vaultSize: "1.4 GB",
+          created: "Created 2026-11-29",
+          leadCounsel: "H. Takahashi",
+          custodians: "18",
+          batesPrefix: "DPWF",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "High Accuracy",
+          retention: "Legal Hold",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "999",
+          status: "Running",
+          name: "Sullivan & Cromwell — Bank Liquidity Investigation",
+          client: "Sullivan & Cromwell LLP",
+          type: "Regulatory",
+          docsSummary: "3,412 docs",
+          totalDocs: "3,412",
+          emails: "2,890",
+          textOffice: "480",
+          images: "42",
+          vaultSize: "410 MB",
+          created: "Created 2026-11-24",
+          leadCounsel: "J. Mercer",
+          custodians: "7",
+          batesPrefix: "SCBL",
+          dedupeScope: "CUSTODIAN",
+          ocrPolicy: "Standard",
+          retention: "7 Years",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "998",
+          status: "Running",
+          name: "Sidley Austin — Pharma Trade Secret Dispute",
+          client: "Sidley Austin LLP",
+          type: "Litigation",
+          docsSummary: "52,190 docs",
+          totalDocs: "52,190",
+          emails: "41,200",
+          textOffice: "9,840",
+          images: "1,150",
+          vaultSize: "6.8 GB",
+          created: "Created 2026-11-19",
+          leadCounsel: "C. Alvarez",
+          custodians: "24",
+          batesPrefix: "SAPH",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "High Accuracy",
+          retention: "Legal Hold",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "997",
+          status: "Running",
+          name: "Quinn Emanuel — Semiconductor Licensing Arbitration",
+          client: "Quinn Emanuel Urquhart & Sullivan",
+          type: "Litigation",
+          docsSummary: "840 docs",
+          totalDocs: "840",
+          emails: "612",
+          textOffice: "218",
+          images: "10",
+          vaultSize: "94 MB",
+          created: "Created 2026-11-15",
+          leadCounsel: "T. Lindqvist",
+          custodians: "4",
+          batesPrefix: "QESL",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "996",
+          status: "Running",
+          name: "Cleary Gottlieb — Sovereign Debt Restructuring",
+          client: "Cleary Gottlieb Steen & Hamilton",
+          type: "Regulatory",
+          docsSummary: "6,105 docs",
+          totalDocs: "6,105",
+          emails: "4,980",
+          textOffice: "1,090",
+          images: "35",
+          vaultSize: "820 MB",
+          created: "Created 2026-11-11",
+          leadCounsel: "N. Rossi",
+          custodians: "9",
+          batesPrefix: "CGSD",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "7 Years",
+          ecaAddon: "Disabled",
+          archived: false
+        },
+        {
+          id: "995",
+          status: "Running",
+          name: "Simpson Thacher — Private Equity Continuation Audit",
+          client: "Simpson Thacher & Bartlett LLP",
+          type: "Compliance",
+          docsSummary: "2,150 docs",
+          totalDocs: "2,150",
+          emails: "1,740",
+          textOffice: "390",
+          images: "20",
+          vaultSize: "265 MB",
+          created: "Created 2026-11-08",
+          leadCounsel: "L. Nguyen",
+          custodians: "6",
+          batesPrefix: "STPE",
+          dedupeScope: "CUSTODIAN",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "994",
+          status: "Running",
+          name: "Paul, Weiss — Derivative Shareholder Suit",
+          client: "Paul, Weiss, Rifkind, Wharton & Garrison",
+          type: "Litigation",
+          docsSummary: "19,440 docs",
+          totalDocs: "19,440",
+          emails: "16,800",
+          textOffice: "2,490",
+          images: "150",
+          vaultSize: "2.3 GB",
+          created: "Created 2026-11-03",
+          leadCounsel: "K. O'Connor",
+          custodians: "14",
+          batesPrefix: "PWDS",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "High Accuracy",
+          retention: "Legal Hold",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "993",
+          status: "Running",
+          name: "Weil Gotshal — Chapter 11 Creditor Discovery",
+          client: "Weil, Gotshal & Manges LLP",
+          type: "Litigation",
+          docsSummary: "4,780 docs",
+          totalDocs: "4,780",
+          emails: "3,920",
+          textOffice: "830",
+          images: "30",
+          vaultSize: "510 MB",
+          created: "Created 2026-10-29",
+          leadCounsel: "B. Freeman",
+          custodians: "11",
+          batesPrefix: "WGMX",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "7 Years",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "992",
+          status: "Running",
+          name: "Covington — Healthcare Reimbursement Review",
+          client: "Covington & Burling LLP",
+          type: "Compliance",
+          docsSummary: "0 docs",
+          totalDocs: "0",
+          emails: "0",
+          textOffice: "0",
+          images: "0",
+          vaultSize: "0 MB",
+          created: "Created 2026-10-24",
+          leadCounsel: "P. Kapoor",
+          custodians: "3",
+          batesPrefix: "CBHR",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Disabled",
+          archived: false
+        },
+        {
+          id: "991",
+          status: "Running",
+          name: "Freshfields — EU Digital Markets Probe",
+          client: "Freshfields Bruckhaus Deringer",
+          type: "Antitrust",
+          docsSummary: "8,920 docs",
+          totalDocs: "8,920",
+          emails: "7,450",
+          textOffice: "1,380",
+          images: "90",
+          vaultSize: "1.1 GB",
+          created: "Created 2026-10-19",
+          leadCounsel: "F. Laurent",
+          custodians: "15",
+          batesPrefix: "FBDM",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "High Accuracy",
+          retention: "Legal Hold",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "990",
+          status: "Running",
+          name: "WilmerHale — Export Controls Subpoena",
+          client: "Wilmer Cutler Pickering Hale and Dorr",
+          type: "Regulatory",
+          docsSummary: "1,320 docs",
+          totalDocs: "1,320",
+          emails: "1,080",
+          textOffice: "225",
+          images: "15",
+          vaultSize: "145 MB",
+          created: "Created 2026-10-14",
+          leadCounsel: "G. Whitman",
+          custodians: "5",
+          batesPrefix: "WHEC",
+          dedupeScope: "CUSTODIAN",
+          ocrPolicy: "Standard",
+          retention: "7 Years",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "989",
+          status: "Running",
+          name: "Debevoise — Insurance Coverage Arbitration",
+          client: "Debevoise & Plimpton LLP",
+          type: "Litigation",
+          docsSummary: "27,650 docs",
+          totalDocs: "27,650",
+          emails: "22,900",
+          textOffice: "4,410",
+          images: "340",
+          vaultSize: "3.2 GB",
+          created: "Created 2026-10-09",
+          leadCounsel: "M. Becker",
+          custodians: "16",
+          batesPrefix: "DPIC",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "High Accuracy",
+          retention: "Legal Hold",
+          ecaAddon: "Enabled",
+          archived: false
+        },
+        {
+          id: "988",
+          status: "Running",
+          name: "Morrison Foerster — Privacy Class Action Defense",
+          client: "Morrison & Foerster LLP",
+          type: "Litigation",
+          docsSummary: "560 docs",
+          totalDocs: "560",
+          emails: "410",
+          textOffice: "145",
+          images: "5",
+          vaultSize: "62 MB",
+          created: "Created 2026-10-04",
+          leadCounsel: "S. Cho",
+          custodians: "2",
+          batesPrefix: "MFPC",
+          dedupeScope: "GLOBAL",
+          ocrPolicy: "Standard",
+          retention: "Standard",
+          ecaAddon: "Enabled",
+          archived: false
+        }
+      ];
+
+      let matters = initialMatters.slice();
+      let currentTab = "active";
+      let searchQuery = "";
+      let selectedId = "1007";
+      let toastTimer = null;
+      let undoCallback = null;
+
+      const matterListEl = document.getElementById("matterList");
+      const detailPaneEl = document.getElementById("detailPane");
+      const searchInputEl = document.getElementById("searchInput");
+      const clearSearchBtnEl = document.getElementById("clearSearchBtn");
+      const countLabelEl = document.getElementById("countLabel");
+      const activeCountEl = document.getElementById("activeCount");
+      const archivedCountEl = document.getElementById("archivedCount");
+      const tabActiveEl = document.getElementById("tabActive");
+      const tabArchivedEl = document.getElementById("tabArchived");
+
+      const newMatterBtnEl = document.getElementById("newMatterBtn");
+      const newMatterBackdropEl = document.getElementById("newMatterBackdrop");
+      const closeDialogBtnEl = document.getElementById("closeDialogBtn");
+      const cancelDialogBtnEl = document.getElementById("cancelDialogBtn");
+      const newMatterFormEl = document.getElementById("newMatterForm");
+
+      const toastEl = document.getElementById("toast");
+      const toastMessageEl = document.getElementById("toastMessage");
+      const toastUndoBtnEl = document.getElementById("toastUndoBtn");
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function getFilteredMatters() {
+        const isArchivedTab = currentTab === "archived";
+        const q = searchQuery.trim().toLowerCase();
+        const inTab = matters.filter(function (m) {
+          return m.archived === isArchivedTab;
+        });
+        const filtered = q
+          ? inTab.filter(function (m) {
+              return (
+                m.id.toLowerCase().includes(q) ||
+                m.name.toLowerCase().includes(q) ||
+                m.client.toLowerCase().includes(q) ||
+                m.type.toLowerCase().includes(q) ||
+                m.leadCounsel.toLowerCase().includes(q) ||
+                m.batesPrefix.toLowerCase().includes(q)
+              );
+            })
+          : inTab;
+
+        return { inTab: inTab, filtered: filtered };
+      }
+
+      function showToast(message, onUndo) {
+        if (toastTimer) {
+          clearTimeout(toastTimer);
+          toastTimer = null;
+        }
+        undoCallback = typeof onUndo === "function" ? onUndo : null;
+        toastMessageEl.textContent = message;
+        toastUndoBtnEl.hidden = !undoCallback;
+        toastEl.hidden = false;
+
+        requestAnimationFrame(function () {
+          toastEl.classList.add("is-visible");
+        });
+
+        toastTimer = setTimeout(hideToast, undoCallback ? 4800 : 2800);
+      }
+
+      function hideToast() {
+        toastEl.classList.remove("is-visible");
+        undoCallback = null;
+        setTimeout(function () {
+          if (!toastEl.classList.contains("is-visible")) {
+            toastEl.hidden = true;
+          }
+        }, 160);
+      }
+
+      toastUndoBtnEl.addEventListener("click", function () {
+        if (undoCallback) {
+          const fn = undoCallback;
+          hideToast();
+          fn();
+        }
+      });
+
+      function renderCounts(inTabCount, filteredCount) {
+        const totalActive = matters.filter(function (m) { return !m.archived; }).length;
+        const totalArchived = matters.length - totalActive;
+
+        activeCountEl.textContent = String(totalActive);
+        archivedCountEl.textContent = String(totalArchived);
+
+        const tabWord = currentTab === "active" ? "active" : "archived";
+        countLabelEl.textContent = filteredCount + " of " + inTabCount + " " + tabWord;
+
+        tabActiveEl.classList.toggle("is-active", currentTab === "active");
+        tabActiveEl.setAttribute("aria-selected", String(currentTab === "active"));
+        tabArchivedEl.classList.toggle("is-active", currentTab === "archived");
+        tabArchivedEl.setAttribute("aria-selected", String(currentTab === "archived"));
+      }
+
+      function renderList(filtered) {
+        if (filtered.length === 0) {
+          const emptyMsg = searchQuery.trim()
+            ? "No matters match your search."
+            : currentTab === "archived"
+              ? "No archived matters."
+              : "No active matters.";
+          matterListEl.innerHTML = '<li class="list-empty">' + escapeHtml(emptyMsg) + "</li>";
+          return;
+        }
+
+        matterListEl.innerHTML = filtered
+          .map(function (m) {
+            const isSelected = m.id === selectedId;
+            return (
+              '<li class="matter-item" role="option" aria-selected="' + String(isSelected) + '">' +
+                '<button type="button" class="matter-item-btn' + (isSelected ? " is-selected" : "") + '" data-id="' + escapeHtml(m.id) + '">' +
+                  '<div class="matter-item-top">' +
+                    '<span class="matter-item-id">' + escapeHtml(m.id) + "</span>" +
+                    '<span class="matter-item-status' + (m.archived ? " is-archived" : "") + '">' +
+                      '<span class="status-dot' + (m.archived ? " is-archived" : "") + '" aria-hidden="true"></span>' +
+                      '<span>' + escapeHtml(m.archived ? "Archived" : m.status) + "</span>" +
+                    "</span>" +
+                  "</div>" +
+                  '<div class="matter-item-title">' + escapeHtml(m.name) + "</div>" +
+                  '<div class="matter-item-bottom">' +
+                    '<span class="matter-item-sub">' + escapeHtml(m.client) + "</span>" +
+                    '<span class="matter-item-docs">' + escapeHtml(m.docsSummary) + "</span>" +
+                  "</div>" +
+                "</button>" +
+              "</li>"
+            );
+          })
+          .join("");
+      }
+
+      function renderDetail(filtered) {
+        let matter = filtered.find(function (m) { return m.id === selectedId; });
+        if (!matter && filtered.length > 0) {
+          matter = filtered[0];
+          selectedId = matter.id;
+        }
+
+        if (!matter) {
+          const title = currentTab === "archived" ? "No archived matters" : "No matter selected";
+          const desc = searchQuery.trim()
+            ? "Clear or adjust the search filter to view matching matters."
+            : currentTab === "archived"
+              ? "Archived matters will appear here when moved out of the active directory."
+              : "Select a matter from the directory or create a new matter to begin.";
+
+          detailPaneEl.innerHTML =
+            '<div class="detail-empty">' +
+              '<h2 class="detail-empty-title">' + escapeHtml(title) + "</h2>" +
+              '<p class="detail-empty-desc">' + escapeHtml(desc) + "</p>" +
+              (searchQuery.trim()
+                ? '<button type="button" class="bp-btn" id="emptyClearBtn">Clear search</button>'
+                : currentTab === "archived"
+                  ? '<button type="button" class="bp-btn" id="emptySwitchActiveBtn">View active matters</button>'
+                  : "") +
+            "</div>";
+
+          const emptyClearBtn = document.getElementById("emptyClearBtn");
+          if (emptyClearBtn) {
+            emptyClearBtn.addEventListener("click", clearSearch);
+          }
+          const emptySwitchActiveBtn = document.getElementById("emptySwitchActiveBtn");
+          if (emptySwitchActiveBtn) {
+            emptySwitchActiveBtn.addEventListener("click", function () {
+              switchTab("active");
+            });
+          }
+          return;
+        }
+
+        const archiveActionLabel = matter.archived ? "Restore matter" : "Archive matter";
+        const statusText = matter.archived ? "Archived" : matter.status;
+
+        detailPaneEl.innerHTML =
+          '<div class="entity-header">' +
+            '<div class="entity-header-main">' +
+              '<div class="entity-eyebrow">' +
+                '<span class="status-dot' + (matter.archived ? " is-archived" : "") + '" aria-hidden="true"></span>' +
+                '<span>' + escapeHtml(matter.id) + " &middot; " + escapeHtml(statusText) + "</span>" +
+              "</div>" +
+              '<h2 class="entity-title">' + escapeHtml(matter.name) + "</h2>" +
+              '<p class="entity-subtitle">' + escapeHtml(matter.client) + " &middot; " + escapeHtml(matter.type) + " &middot; " + escapeHtml(matter.created) + "</p>" +
+            "</div>" +
+            '<div class="entity-header-actions">' +
+              '<button type="button" class="bp-btn bp-btn-minimal" id="archiveToggleBtn">' + escapeHtml(archiveActionLabel) + "</button>" +
+            "</div>" +
+          "</div>" +
+
+          '<div class="action-row">' +
+            '<button type="button" class="bp-btn bp-btn-primary" data-module="Document Review">Document Review &rarr;</button>' +
+            '<div class="bp-btn-group" role="group" aria-label="Matter modules">' +
+              '<button type="button" class="bp-btn" data-module="Ingest Holding">Ingest Holding</button>' +
+              '<button type="button" class="bp-btn" data-module="ECA Analytics">ECA Analytics</button>' +
+              '<button type="button" class="bp-btn" data-module="Productions">Productions</button>' +
+              '<button type="button" class="bp-btn" data-module="Matter Admin">Matter Admin</button>' +
+            "</div>" +
+          "</div>" +
+
+          '<div class="detail-body">' +
+            '<section class="bp-section-card evidence-card" aria-label="Evidence summary">' +
+              '<div class="bp-section-card-header">Evidence summary</div>' +
+              '<div class="evidence-grid">' +
+                '<div class="evidence-cell">' +
+                  '<div class="evidence-label">Total Documents</div>' +
+                  '<div class="evidence-value">' + escapeHtml(matter.totalDocs) + "</div>" +
+                "</div>" +
+                '<div class="evidence-cell">' +
+                  '<div class="evidence-label">Emails (.eml/.msg)</div>' +
+                  '<div class="evidence-value">' + escapeHtml(matter.emails) + "</div>" +
+                "</div>" +
+                '<div class="evidence-cell">' +
+                  '<div class="evidence-label">Text &amp; Office Docs</div>' +
+                  '<div class="evidence-value">' + escapeHtml(matter.textOffice) + "</div>" +
+                "</div>" +
+                '<div class="evidence-cell">' +
+                  '<div class="evidence-label">Image Files</div>' +
+                  '<div class="evidence-value">' + escapeHtml(matter.images) + "</div>" +
+                "</div>" +
+                '<div class="evidence-cell">' +
+                  '<div class="evidence-label">Native Vault Size</div>' +
+                  '<div class="evidence-value">' + escapeHtml(matter.vaultSize) + "</div>" +
+                "</div>" +
+              "</div>" +
+            "</section>" +
+
+            '<section class="bp-section-card" aria-label="Matter details">' +
+              '<div class="bp-section-card-header">Matter details</div>' +
+              '<table class="details-table">' +
+                "<tbody>" +
+                  renderDetailRow("Matter ID", matter.id, "Matter Type", matter.type) +
+                  renderDetailRow("Lead Counsel", matter.leadCounsel, "Custodians", matter.custodians) +
+                  renderDetailRow("Bates Prefix", matter.batesPrefix, "Dedupe Scope", matter.dedupeScope) +
+                  renderDetailRow("OCR Policy", matter.ocrPolicy, "Retention", matter.retention) +
+                  '<tr>' +
+                    '<td><div class="detail-field"><span class="detail-label">ECA Add-on</span><span class="detail-value">' + escapeHtml(matter.ecaAddon) + "</span></div></td>" +
+                    "<td></td>" +
+                  "</tr>" +
+                "</tbody>" +
+              "</table>" +
+            "</section>" +
+          "</div>";
+
+        const archiveBtn = document.getElementById("archiveToggleBtn");
+        archiveBtn.addEventListener("click", function () {
+          toggleArchiveMatter(matter.id);
+        });
+
+        detailPaneEl.querySelectorAll("[data-module]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const mod = btn.getAttribute("data-module");
+            showToast("Opening " + mod + " for Matter " + matter.id);
+          });
+        });
+      }
+
+      function renderDetailRow(labelA, valA, labelB, valB) {
+        return (
+          "<tr>" +
+            '<td><div class="detail-field"><span class="detail-label">' + escapeHtml(labelA) + '</span><span class="detail-value">' + escapeHtml(valA) + "</span></div></td>" +
+            '<td><div class="detail-field"><span class="detail-label">' + escapeHtml(labelB) + '</span><span class="detail-value">' + escapeHtml(valB) + "</span></div></td>" +
+          "</tr>"
+        );
+      }
+
+      function render() {
+        const result = getFilteredMatters();
+        if (!result.filtered.some(function (m) { return m.id === selectedId; })) {
+          selectedId = result.filtered.length > 0 ? result.filtered[0].id : null;
+        }
+        renderCounts(result.inTab.length, result.filtered.length);
+        renderList(result.filtered);
+        renderDetail(result.filtered);
+      }
+
+      function switchTab(tab) {
+        if (currentTab === tab) return;
+        currentTab = tab;
+        const result = getFilteredMatters();
+        selectedId = result.filtered.length > 0 ? result.filtered[0].id : null;
+        render();
+      }
+
+      function clearSearch() {
+        searchQuery = "";
+        searchInputEl.value = "";
+        clearSearchBtnEl.hidden = true;
+        render();
+        searchInputEl.focus();
+      }
+
+      function toggleArchiveMatter(id) {
+        const target = matters.find(function (m) { return m.id === id; });
+        if (!target) return;
+
+        const wasArchived = target.archived;
+        const previousTab = currentTab;
+        target.archived = !wasArchived;
+
+        const nextInTab = getFilteredMatters().filtered;
+        selectedId = nextInTab.length > 0 ? nextInTab[0].id : null;
+        render();
+
+        const actionVerb = wasArchived ? "Restored" : "Archived";
+        showToast(actionVerb + " Matter " + target.id, function () {
+          target.archived = wasArchived;
+          currentTab = previousTab;
+          selectedId = target.id;
+          render();
+        });
+      }
+
+      /* Event Wiring */
+      matterListEl.addEventListener("click", function (e) {
+        const btn = e.target.closest(".matter-item-btn");
+        if (!btn) return;
+        const id = btn.getAttribute("data-id");
+        if (id && id !== selectedId) {
+          selectedId = id;
+          render();
+        }
+      });
+
+      matterListEl.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        const filtered = getFilteredMatters().filtered;
+        if (filtered.length === 0) return;
+        e.preventDefault();
+        const idx = filtered.findIndex(function (m) { return m.id === selectedId; });
+        const nextIdx = e.key === "ArrowDown"
+          ? Math.min(filtered.length - 1, idx + 1)
+          : Math.max(0, idx - 1);
+        selectedId = filtered[nextIdx].id;
+        render();
+        const nextBtn = matterListEl.querySelector('[data-id="' + selectedId + '"]');
+        if (nextBtn) nextBtn.focus();
+      });
+
+      searchInputEl.addEventListener("input", function () {
+        searchQuery = searchInputEl.value;
+        clearSearchBtnEl.hidden = searchQuery.length === 0;
+        render();
+      });
+
+      clearSearchBtnEl.addEventListener("click", clearSearch);
+
+      tabActiveEl.addEventListener("click", function () {
+        switchTab("active");
+      });
+
+      tabArchivedEl.addEventListener("click", function () {
+        switchTab("archived");
+      });
+
+      document.querySelectorAll("[data-toast]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          showToast(btn.getAttribute("data-toast"));
+        });
+      });
+
+      /* Real Topbar User Menu Popover (from D:\tracer\web\ediscovery\app.js) */
+      const userTriggerBtnEl = document.getElementById("userTriggerBtn");
+      const userPopoverEl = document.getElementById("userPopover");
+
+      function closeUserPopover() {
+        if (!userPopoverEl || userPopoverEl.hidden) return;
+        userPopoverEl.hidden = true;
+        userTriggerBtnEl.setAttribute("aria-expanded", "false");
+      }
+
+      if (userTriggerBtnEl && userPopoverEl) {
+        userTriggerBtnEl.addEventListener("click", function (e) {
+          e.stopPropagation();
+          const willOpen = userPopoverEl.hidden;
+          userPopoverEl.hidden = !willOpen;
+          userTriggerBtnEl.setAttribute("aria-expanded", String(willOpen));
+        });
+
+        userPopoverEl.querySelectorAll("[data-upop]").forEach(function (item) {
+          item.addEventListener("click", function () {
+            const label = item.getAttribute("data-upop");
+            closeUserPopover();
+            showToast(label);
+          });
+        });
+
+        document.addEventListener("click", function (e) {
+          if (!e.target.closest(".home-user-bar")) {
+            closeUserPopover();
+          }
+        });
+      }
+
+      /* Dialog Logic */
+      function openDialog() {
+        newMatterFormEl.reset();
+        newMatterBackdropEl.hidden = false;
+        document.getElementById("fieldTitle").focus();
+      }
+
+      function closeDialog() {
+        newMatterBackdropEl.hidden = true;
+        newMatterBtnEl.focus();
+      }
+
+      newMatterBtnEl.addEventListener("click", openDialog);
+      closeDialogBtnEl.addEventListener("click", closeDialog);
+      cancelDialogBtnEl.addEventListener("click", closeDialog);
+
+      newMatterBackdropEl.addEventListener("click", function (e) {
+        if (e.target === newMatterBackdropEl) {
+          closeDialog();
+        }
+      });
+
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          if (!newMatterBackdropEl.hidden) {
+            closeDialog();
+          }
+          closeUserPopover();
+        }
+      });
+
+      newMatterFormEl.addEventListener("submit", function (e) {
+        e.preventDefault();
+        const maxId = matters.reduce(function (max, m) {
+          const num = parseInt(m.id, 10);
+          return Number.isFinite(num) && num > max ? num : max;
+        }, 1007);
+        const nextId = String(maxId + 1);
+
+        const newMatter = {
+          id: nextId,
+          status: "Running",
+          name: document.getElementById("fieldTitle").value.trim(),
+          client: document.getElementById("fieldClient").value.trim(),
+          type: document.getElementById("fieldType").value,
+          docsSummary: "0 docs",
+          totalDocs: "0",
+          emails: "0",
+          textOffice: "0",
+          images: "0",
+          vaultSize: "0 MB",
+          created: "Created 2026-12-15 (today)",
+          leadCounsel: document.getElementById("fieldCounsel").value.trim(),
+          custodians: String(document.getElementById("fieldCustodians").value || "0"),
+          batesPrefix: document.getElementById("fieldBates").value.trim().toUpperCase(),
+          dedupeScope: document.getElementById("fieldDedupe").value,
+          ocrPolicy: document.getElementById("fieldOcr").value,
+          retention: document.getElementById("fieldRetention").value,
+          ecaAddon: document.getElementById("fieldEca").value,
+          archived: false
+        };
+
+        matters.unshift(newMatter);
+        currentTab = "active";
+        searchQuery = "";
+        searchInputEl.value = "";
+        clearSearchBtnEl.hidden = true;
+        selectedId = nextId;
+        closeDialog();
+        render();
+        showToast("Created Matter " + nextId);
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
