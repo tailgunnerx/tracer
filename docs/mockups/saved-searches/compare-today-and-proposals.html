@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saved searches - Blueprint-style mockup (reference only)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg-canvas:#F3F6F5; --bg-surface:#fff; --bg-subtle:#F7FAF9; --bg-selected:#E6F0EC; --bg-hover:#F5F8F7;
+    --accent:#14594D; --accent-hover:#10493F; --accent-tint:rgba(20,89,77,.12);
+    --text:#1C2127; --text-2:#5F6B7C; --text-3:#738091;
+    --hair:rgba(17,20,24,.08); --divider:rgba(17,20,24,.12); --control:rgba(17,20,24,.2);
+    --r-control:3px; --r-card:4px;
+    --shadow-card:0 0 0 1px rgba(17,20,24,.12);
+    --shadow-btn:inset 0 0 0 1px rgba(17,20,24,.2),0 1px 2px rgba(17,20,24,.08);
+    --shadow-input:inset 0 0 0 1px rgba(17,20,24,.18),inset 0 1px 1px rgba(17,20,24,.08);
+    --focus:0 0 0 2px rgba(20,89,77,.28);
+    --mono:ui-monospace,Consolas,"SF Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg-canvas);color:var(--text);font:13px/1.4 -apple-system,"Segoe UI",Roboto,Inter,sans-serif}
+  h1{font-size:18px;font-weight:600;letter-spacing:-.015em;margin:0}
+  .page{width:max-content;min-width:100%;padding:22px 20px 40px}
+  body{overflow-x:scroll}
+  .lede{color:var(--text-2);margin:4px 0 18px;max-width:760px;position:sticky;left:20px}
+  h1{position:sticky;left:20px}
+  .boards{display:flex;gap:28px;align-items:flex-start;width:max-content}
+  .boards>div{flex:0 0 300px;width:300px}
+  .board-label{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);margin:0 0 8px}
+  .notes{background:var(--bg-surface);box-shadow:var(--shadow-card);border-radius:var(--r-card);padding:14px 16px}
+  .notes h2{font-size:13px;margin:0 0 8px}
+  .notes ul{margin:0;padding-left:18px;color:var(--text-2)}
+  .notes li{margin:4px 0}
+
+  /* ---------- CURRENT (as it is today, for comparison) ---------- */
+  .cur{background:#fff;border:1px solid #dbe3ea;border-radius:8px;padding:8px;font-size:12px}
+  .cur .fold{background:#eef2f7;border-radius:6px;padding:6px 8px;font-weight:700;margin:2px 0}
+  .cur .fold small{font-weight:400;color:#64748b;margin-left:4px}
+  .cur .card{border:1px solid #dbe3ea;border-radius:8px;padding:8px 10px;margin:6px 0 6px 14px}
+  .cur .card b{display:block;font-size:12.5px}
+  .cur .card code{display:block;font-size:10.5px;color:#64748b;margin:1px 0}
+  .cur .card em{font-style:normal;font-size:11px;color:#64748b}
+  .cur .tag{display:inline-block;margin-top:4px;background:#eef2f7;border:1px solid #d2dae4;border-radius:5px;padding:1px 6px;font-size:10.5px}
+
+  /* ---------- PROPOSED ---------- */
+  .panel{background:var(--bg-surface);box-shadow:var(--shadow-card);border-radius:var(--r-card);display:flex;flex-direction:column;height:640px;overflow:hidden}
+  .p-head{display:flex;align-items:center;gap:8px;padding:10px 12px 8px}
+  .p-head h3{margin:0;font-size:13px;font-weight:600;flex:1}
+  .count{font-size:11px;font-weight:600;color:var(--text-2);background:rgba(17,20,24,.07);border-radius:10px;padding:0 7px;line-height:18px}
+  .btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border:0;border-radius:var(--r-control);background:#fff;box-shadow:var(--shadow-btn);color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+  .btn:hover{background:var(--bg-hover)}
+  .btn.primary{background:var(--accent);color:#fff;box-shadow:inset 0 0 0 1px rgba(17,20,24,.2),0 1px 2px rgba(17,20,24,.14)}
+  .btn.primary:hover{background:var(--accent-hover)}
+  .btn.ghost{box-shadow:none;background:transparent;padding:0 6px;color:var(--text-2)}
+  .btn.ghost:hover{background:rgba(17,20,24,.06)}
+  .btn:focus-visible,.row:focus-visible,input:focus-visible{outline:0;box-shadow:var(--focus)}
+  .p-tools{padding:0 12px 8px;display:grid;gap:8px}
+  .field{position:relative}
+  .field svg{position:absolute;left:8px;top:7px;color:var(--text-3)}
+  .field input{width:100%;height:28px;border:0;border-radius:var(--r-control);box-shadow:var(--shadow-input);padding:0 8px 0 28px;font:inherit;font-size:12.5px;background:#fff}
+  .seg{display:flex;background:rgba(17,20,24,.06);border-radius:var(--r-control);padding:2px;gap:2px}
+  .seg button{flex:1;height:22px;border:0;background:transparent;border-radius:2px;font:inherit;font-size:11.5px;color:var(--text-2);cursor:pointer}
+  .seg button[aria-pressed="true"]{background:#fff;color:var(--text);box-shadow:0 0 0 1px var(--hair),0 1px 1px rgba(17,20,24,.08);font-weight:600}
+  .crumb{font:11px var(--mono);color:var(--text-3);padding:0 12px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tree{flex:1;overflow:auto;border-top:1px solid var(--divider);padding:4px 0}
+  .grp{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;color:var(--text-2);font-size:11.5px;font-weight:600;cursor:pointer;user-select:none}
+  .grp:hover{background:var(--bg-hover)}
+  .grp .caret{width:10px;transition:transform .12s;color:var(--text-3)}
+  .grp[aria-expanded="false"] .caret{transform:rotate(-90deg)}
+  .grp .path{font:400 10.5px var(--mono);color:var(--text-3)}
+  .grp .count{margin-left:auto}
+  .kids{margin-left:15px;border-left:1px solid var(--divider)}
+  .kids[hidden]{display:none}
+  .row{display:grid;grid-template-columns:16px 1fr auto;align-items:center;gap:8px;padding:6px 10px 6px 10px;min-height:32px;cursor:pointer;position:relative}
+  .row:hover{background:var(--bg-hover)}
+  .row[aria-selected="true"]{background:var(--bg-selected)}
+  .row[aria-selected="true"]::before{content:"";position:absolute;left:-1px;top:0;bottom:0;width:2px;background:var(--accent)}
+  .row .ic{color:var(--text-3)}
+  .row[aria-selected="true"] .ic{color:var(--accent)}
+  .row .nm{font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .meta{display:flex;gap:4px;margin-top:2px;flex-wrap:wrap}
+  .tag{font-size:10.5px;line-height:16px;padding:0 6px;border-radius:3px;background:rgba(17,20,24,.07);color:var(--text-2);white-space:nowrap}
+  .tag.green{background:var(--accent-tint);color:var(--accent)}
+  .tag.amber{background:rgba(217,130,43,.16);color:#935610}
+  .hits{font:11px var(--mono);color:var(--text-3);text-align:right}
+  .acts{display:none;gap:2px}
+  .row:hover .acts,.row:focus-within .acts{display:flex}
+  .row:hover .hits,.row:focus-within .hits{display:none}
+  .acts .btn{height:22px;width:22px;padding:0;justify-content:center}
+  .detail{border-top:1px solid var(--divider);background:var(--bg-subtle);padding:10px 12px;display:grid;gap:6px}
+  .detail .t{display:flex;align-items:center;gap:6px}
+  .detail .t b{font-size:12.5px;flex:1}
+  .detail dl{margin:0;display:grid;grid-template-columns:78px 1fr;gap:3px 8px;font-size:11.5px}
+  .detail dt{color:var(--text-3)} .detail dd{margin:0;color:var(--text-2)}
+  .detail .btns{display:flex;gap:6px;margin-top:2px}
+  .empty{padding:18px 12px;color:var(--text-3);text-align:center;font-size:12px}
+  .menu{position:fixed;background:#fff;border-radius:var(--r-card);box-shadow:0 0 0 1px rgba(17,20,24,.14),0 8px 24px rgba(17,20,24,.14);min-width:190px;padding:4px;display:none;z-index:9}
+  .menu button{display:flex;width:100%;gap:8px;align-items:center;height:28px;border:0;background:transparent;border-radius:2px;padding:0 8px;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+  .menu button:hover{background:var(--bg-hover)}
+  .menu hr{border:0;border-top:1px solid var(--divider);margin:4px 0}
+  
+
+  /* ---------- PROPOSED B: built to Blueprint v6 numbers (read from palantir/blueprint, develop branch) ----------
+     spacing unit 4px | body 14px / small 12px | line-height 1.28581 | radius 4px | tree row 30px, indent 22px/level
+     button + input 30px (small 24px) | tag min-height 20px, 12px text, padding 2px 6px | menu item 22px line, 4px 8px padding
+     selected tree row = soft green tint with a thin left bar (matches the Matter directory) | hover = gray-3 at 15% | focus ring 2px, offset 2px | transition 100ms
+     Palette values are Blueprint's. Primary is mapped to Tracer green instead of Blueprint blue. */
+  .bp{--sp:4px;--black:#111418;--dg1:#1c2127;--g1:#5f6b7c;--g2:#738091;--g3:#8f99a8;--lg5:#f6f7f9;--lg4:#edeff2;--lg2:#dce0e5;
+      --primary:#14594D;--primary-hover:#10493F;--primary-active:#0D3B33;
+      --ease:cubic-bezier(.4,1,.75,.9);--hover:color-mix(in srgb,var(--g3) 15%,transparent);--active:color-mix(in srgb,var(--g3) 30%,transparent);
+      font:14px/1.28581 -apple-system,"BlinkMacSystemFont","Segoe UI","Roboto","Oxygen","Ubuntu","Cantarell","Open Sans","Helvetica Neue",sans-serif;color:var(--dg1)}
+  .bp-card{background:#fff;border-radius:4px;box-shadow:0 0 0 1px rgba(17,20,24,.15),0 0 5px 0 rgba(0,0,0,.02);height:640px;display:flex;flex-direction:column;overflow:hidden}
+  .bp-head{display:flex;align-items:center;gap:8px;padding:8px 8px 0 12px;min-height:40px}
+  .bp-head h4{margin:0;font-size:16px;font-weight:600;flex:1;line-height:1.28581}
+  .bp-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:30px;min-width:30px;padding:4px 8px;border:0;border-radius:4px;background:var(--lg5);color:var(--dg1);font:inherit;cursor:pointer;
+          box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--black) 20%,transparent),inset 0 -1px 0 color-mix(in srgb,var(--black) 10%,transparent);transition:background-color 100ms var(--ease)}
+  .bp-btn:hover{background:var(--lg4)} .bp-btn:active{background:var(--lg2)}
+  .bp-btn.small{min-height:24px;min-width:24px;padding:0 8px;font-size:14px}
+  .bp-btn.primary{background:var(--primary);color:#fff;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--black) 20%,transparent),inset 0 -1px 0 color-mix(in srgb,var(--black) 20%,transparent)}
+  .bp-btn.primary:hover{background:var(--primary-hover)} .bp-btn.primary:active{background:var(--primary-active)}
+  .bp-btn.minimal{background:none;box-shadow:none}
+  .bp-btn.minimal:hover{background:var(--hover)} .bp-btn.minimal:active{background:var(--active)}
+  .bp-btn:focus-visible,.bp-seg button:focus-visible,.bp-input:focus-visible,.bp-node:focus-visible,.bp-mi:focus-visible{outline:2px solid var(--primary);outline-offset:2px;-moz-outline-radius:6px}
+  .bp-tools{padding:8px 8px 0;display:grid;gap:8px}
+  .bp-ig{position:relative}
+  .bp-ig svg{position:absolute;left:7px;top:7px;color:var(--g1)}
+  .bp-input{width:100%;height:30px;border:0;border-radius:4px;background:#fff;padding:0 10px 0 30px;font:inherit;color:var(--dg1);box-shadow:inset 0 0 0 1px rgba(17,20,24,.2),inset 0 1px 1px rgba(17,20,24,.3);transition:box-shadow 100ms var(--ease)}
+  .bp-input::placeholder{color:var(--g1)}
+  .bp-input:focus{outline:0;box-shadow:inset 0 0 0 1px var(--primary),0 0 0 1px var(--primary),0 0 0 3px rgba(20,89,77,.3)}
+  .bp-seg{display:flex;gap:2px;padding:2px;background:var(--lg5);border-radius:4px}
+  .bp-seg button{flex:1;min-height:24px;border:0;border-radius:3px;background:none;color:var(--g1);font:inherit;font-size:14px;cursor:pointer;padding:0 8px;transition:background-color 100ms var(--ease)}
+  .bp-seg button:hover{background:var(--hover)}
+  .bp-seg button[aria-pressed="true"]{background:#fff;color:var(--dg1);box-shadow:0 0 0 1px rgba(17,20,24,.1),0 1px 1px rgba(17,20,24,.1)}
+  .bp-div{border:0;border-top:1px solid rgba(17,20,24,.15);margin:8px 0 0}
+  .bp-tree{flex:1;overflow:auto;padding:4px 0;list-style:none;margin:0}
+  .bp-nodes{list-style:none;margin:0;padding:0}
+  .bp-nodes[hidden]{display:none}
+  .bp-node{display:flex;align-items:center;height:30px;padding-right:4px;cursor:default;user-select:none;position:relative}
+  .bp-node:hover{background:var(--hover)} .bp-node:active{background:var(--active)}
+  .bp-caret{width:30px;min-width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:var(--g1);cursor:pointer;transition:transform 200ms var(--ease)}
+  .bp-caret:hover{color:var(--dg1)}
+  .bp-caret.open{transform:rotate(90deg)}
+  .bp-caret-none{min-width:30px}
+  .bp-ico{margin-right:8px;color:var(--g1);display:flex}
+  .bp-label{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bp-sec{padding:0 4px;color:var(--g1);font-size:12px;display:flex;align-items:center;gap:4px}
+  /* Selected row: the same soft green tint and thin left bar the Matter directory uses, not a solid fill. */
+  .bp-node.sel,.bp-node.sel:hover{background:#E6F0EC;color:var(--dg1)}
+  .bp-node.sel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--primary)}
+  .bp-node.sel .bp-ico{color:var(--primary)}
+  .bp-node.sel .bp-sec{color:var(--g1)}
+  .bp-tag{display:inline-flex;align-items:center;min-height:20px;min-width:20px;padding:2px 6px;border-radius:4px;font-size:12px;line-height:16px;background:color-mix(in srgb,var(--g3) 15%,transparent);color:var(--dg1)}
+  .bp-tag.success{background:rgba(35,133,81,.15);color:#1c6e42}
+  .bp-tag.round{border-radius:30px;padding:2px 8px}
+  .bp-node.sel .bp-tag{background:rgba(20,89,77,.12);color:var(--primary)}
+  .bp-detail{padding:12px;display:grid;gap:8px}
+  .bp-detail .row1{display:flex;align-items:center;gap:8px}
+  .bp-detail .row1 b{flex:1;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bp-kv{display:grid;grid-template-columns:72px 1fr;gap:4px 8px;margin:0;font-size:12px}
+  .bp-kv dt{color:var(--g1)} .bp-kv dd{margin:0}
+  .bp-kv code{font-family:monospace;font-size:12px}
+  .bp-tags{display:flex;gap:4px;flex-wrap:wrap}
+  .bp-btns{display:flex;gap:8px}
+  .bp-menu{position:fixed;display:none;min-width:180px;padding:4px;background:#fff;border-radius:4px;z-index:9;
+           box-shadow:0 0 0 1px rgba(17,20,24,.1),0 20px 25px -5px rgba(0,0,0,.1),0 10px 15px -3px rgba(0,0,0,.1);font:14px/1.28581 -apple-system,"Segoe UI",Roboto,sans-serif;color:#1c2127}
+  .bp-mi{display:flex;align-items:center;gap:8px;width:100%;padding:4px 8px;border:0;border-radius:4px;background:none;font:inherit;line-height:22px;text-align:left;cursor:pointer;color:inherit}
+  .bp-mi:hover{background:color-mix(in srgb,#8f99a8 15%,transparent)} .bp-mi:active{background:color-mix(in srgb,#8f99a8 30%,transparent)}
+  .bp-mi svg{color:#5f6b7c;flex:none} .bp-mi .k{margin-left:auto;color:#5f6b7c;font-size:12px}
+  .bp-mi.danger{color:#ac2f33} .bp-mi.danger svg{color:#cd4246}
+  .bp-mdiv{border:0;border-top:1px solid rgba(17,20,24,.15);margin:4px 0}
+  .bp-empty{padding:16px;color:var(--g1);text-align:center}
+
+  .bp-node.two{height:auto;min-height:52px;padding-top:6px;padding-bottom:6px;align-items:flex-start}
+  .bp-node.two .bp-ico{margin-top:3px} .bp-node.two .bp-sec{margin-top:3px}
+  .bp-main{flex:1 1 auto;min-width:0}
+  .bp-main .bp-label{display:block}
+  .bp-rowtags{display:flex;gap:4px;margin-top:4px;overflow:hidden;flex-wrap:nowrap}
+  .bp-rowtags .bp-tag{white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis;display:inline-block;line-height:16px}
+  .bp-rowtags .bp-tag.more{flex:none}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Saved searches: a Blueprint-style take</h1>
+  <p class="lede">Reference mockup only. Not wired to anything. All four panels are the same 300px sidebar width. Scroll sideways (bar at the bottom) to see them all. Left is today (from your screenshot). The middle one is my first take, drawn from memory of Blueprint's look. Proposed B is built to Blueprint's real published numbers (read from its source): 30px tree rows, 14px text, 4px radius, its tag, button, input, segmented control and menu sizes. Proposed C is B plus each search's criteria shown as tags under its name (first two, then a +N), so nobody has to type criteria into names. Click folders, rows and the scope buttons, type in the filter, or right-click a row.</p>
+
+  <div class="boards">
+    <div>
+      <p class="board-label">Today</p>
+      <div class="cur" aria-label="Current layout">
+        <div class="fold">Shared <small>/Shared</small></div>
+        <div class="fold" style="margin-left:12px">Team <small>/Shared / Team</small></div>
+        <div class="card"><b>Emails Only (.eml)</b><code>/Shared / Team</code><em>.eml</em><br><span class="tag">Shared / Team &middot; Shared</span></div>
+        <div class="card"><b>Unreviewed Documents</b><code>/Shared / Team</code><em>Unreviewed</em><br><span class="tag">Shared / Team &middot; Shared</span></div>
+      </div>
+      <div class="notes" style="margin-top:14px">
+        <h2>What changes</h2>
+        <ul>
+          <li>One row per search, not a card: about 3x more fit on screen.</li>
+          <li>The path appears once, in the folder heading, not three times per search.</li>
+          <li>Criteria become small tags; the hit count sits on the right.</li>
+          <li>Run, pin and more actions appear on hover instead of a right-click only.</li>
+          <li>Filter box, Mine/Shared scope, and a detail strip for the selected search.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div>
+      <p class="board-label">Proposed</p>
+      <section class="panel" aria-label="Saved searches">
+        <div class="p-head">
+          <h3>Saved searches</h3><span class="count" id="total">7</span>
+          <button class="btn primary" type="button" id="saveBtn"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1v10M1 6h10"/></svg>Save current</button>
+        </div>
+        <div class="p-tools">
+          <label class="field"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="4.2"/><path d="M9.3 9.3L13 13"/></svg><input id="q" type="search" placeholder="Filter saved searches" aria-label="Filter saved searches"></label>
+          <div class="seg" role="group" aria-label="Scope">
+            <button type="button" aria-pressed="true" data-scope="all">All</button>
+            <button type="button" aria-pressed="false" data-scope="mine">Mine</button>
+            <button type="button" aria-pressed="false" data-scope="shared">Shared</button>
+          </div>
+        </div>
+        <div class="crumb" id="crumb">/Shared/Team/Emails Only (.eml)</div>
+        <div class="tree" id="tree" role="tree"></div>
+        <div class="detail" id="detail"></div>
+      </section>
+    </div>
+
+    <div>
+      <p class="board-label">Proposed B (Blueprint spec)</p>
+      <section class="bp bp-card" aria-label="Saved searches, Blueprint spec">
+        <div class="bp-head">
+          <h4>Saved searches</h4>
+          <span class="bp-tag round" id="bpTotal">7</span>
+          <button class="bp-btn primary small" type="button" id="bpSave"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M13 7H9V3a1 1 0 00-2 0v4H3a1 1 0 000 2h4v4a1 1 0 002 0V9h4a1 1 0 000-2z"/></svg>Save current</button>
+        </div>
+        <div class="bp-tools">
+          <label class="bp-ig"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M15.55 13.43l-2.67-2.68a6.94 6.94 0 00.98-3.6c0-3.86-3.14-7-7-7s-7 3.14-7 7 3.14 7 7 7c1.31 0 2.52-.37 3.57-.99l2.67 2.67a1.5 1.5 0 002.12-2.12zm-8.69-2.28a4 4 0 110-8 4 4 0 010 8z"/></svg><input class="bp-input" id="bpQ" type="search" placeholder="Filter saved searches" aria-label="Filter saved searches"></label>
+          <div class="bp-seg" role="group" aria-label="Scope">
+            <button type="button" aria-pressed="true" data-s="all">All</button>
+            <button type="button" aria-pressed="false" data-s="mine">Mine</button>
+            <button type="button" aria-pressed="false" data-s="shared">Shared</button>
+          </div>
+        </div>
+        <hr class="bp-div">
+        <ul class="bp-tree" id="bpTree" role="tree"></ul>
+        <hr class="bp-div" style="margin:0">
+        <div class="bp-detail" id="bpDetail"></div>
+      </section>
+    </div>
+
+    <div>
+      <p class="board-label">Proposed C (Blueprint + criteria on each row)</p>
+      <section class="bp bp-card" aria-label="Saved searches, Blueprint spec with criteria tags">
+        <div class="bp-head">
+          <h4>Saved searches</h4>
+          <span class="bp-tag round" id="cpTotal">7</span>
+          <button class="bp-btn primary small" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M13 7H9V3a1 1 0 00-2 0v4H3a1 1 0 000 2h4v4a1 1 0 002 0V9h4a1 1 0 000-2z"/></svg>Save current</button>
+        </div>
+        <div class="bp-tools">
+          <label class="bp-ig"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M15.55 13.43l-2.67-2.68a6.94 6.94 0 00.98-3.6c0-3.86-3.14-7-7-7s-7 3.14-7 7 3.14 7 7 7c1.31 0 2.52-.37 3.57-.99l2.67 2.67a1.5 1.5 0 002.12-2.12zm-8.69-2.28a4 4 0 110-8 4 4 0 010 8z"/></svg><input class="bp-input" id="cpQ" type="search" placeholder="Filter saved searches" aria-label="Filter saved searches"></label>
+          <div class="bp-seg" id="cpSeg" role="group" aria-label="Scope">
+            <button type="button" aria-pressed="true" data-s="all">All</button>
+            <button type="button" aria-pressed="false" data-s="mine">Mine</button>
+            <button type="button" aria-pressed="false" data-s="shared">Shared</button>
+          </div>
+        </div>
+        <hr class="bp-div">
+        <ul class="bp-tree" id="cpTree" role="tree"></ul>
+        <hr class="bp-div" style="margin:0">
+        <div class="bp-detail" id="cpDetail"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="menu" id="menu" role="menu">
+  <button type="button" data-a="run">Run search</button>
+  <button type="button" data-a="edit">Edit criteria</button>
+  <button type="button" data-a="move">Move to folder...</button>
+  <button type="button" data-a="dyn">Make dynamic folder</button>
+  <hr>
+  <button type="button" data-a="share">Copy share link</button>
+  <button type="button" data-a="del" style="color:#a82a2a">Delete</button>
+</div>
+
+<div class="bp-menu" id="bpMenu" role="menu">
+  <button class="bp-mi" type="button" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2l9 6-9 6z"/></svg>Run search<span class="k">R</span></button>
+  <button class="bp-mi" type="button" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1 12.5V15h2.5l7.4-7.4-2.5-2.5L1 12.5zm11.8-6.8a.7.7 0 000-1l-1.5-1.5a.7.7 0 00-1 0L9 4.4l2.5 2.5 1.3-1.2z"/></svg>Edit criteria<span class="k">E</span></button>
+  <button class="bp-mi" type="button" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M7 3H2a1 1 0 00-1 1v8a1 1 0 001 1h12a1 1 0 001-1V5a1 1 0 00-1-1H9L7 3z"/></svg>Move to folder</button>
+  <button class="bp-mi" type="button" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l2 4.5 4.5.5-3.3 3 1 4.5L8 11l-4.2 2.5 1-4.5L1.5 6 6 5.5z"/></svg>Make dynamic folder</button>
+  <hr class="bp-mdiv">
+  <button class="bp-mi" type="button" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M10 1v2h2.6L8 7.6 9.4 9 14 4.4V7h2V1h-6zM2 3a1 1 0 00-1 1v10a1 1 0 001 1h10a1 1 0 001-1V9h-2v4H3V5h4V3H2z"/></svg>Copy share link</button>
+  <button class="bp-mi danger" type="button" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M6 1v1H2v2h12V2h-4V1H6zM3 5l1 10h8l1-10H3z"/></svg>Delete<span class="k" style="color:#cd4246">Del</span></button>
+</div>
+
+<script>
+  // Generic sample data only.
+  const DATA = [
+    { id:1, name:'Emails Only (.eml)', path:'Shared/Team', scope:'shared', tags:[['.eml']], hits:996, owner:'Sam Patel', ran:'Today 09:14', desc:'Every email in the matter, attachments excluded.' },
+    { id:2, name:'Unreviewed Documents', path:'Shared/Team', scope:'shared', tags:[['Unreviewed','amber']], hits:412, owner:'Sam Patel', ran:'Today 08:52', desc:'Work queue for first-pass review.' },
+    { id:3, name:'Privilege screen', path:'Shared/Team/Privilege QC', scope:'shared', tags:[['"attorney" OR "counsel"'],['Dynamic','green'],['Last 90 days']], hits:87, owner:'Dana Lee', ran:'Yesterday', desc:'Terms that may signal privileged content.', dyn:true },
+    { id:4, name:'Hot documents, last 30 days', path:'Shared/Team/Privilege QC', scope:'shared', tags:[['Hot'],['Last 30 days']], hits:23, owner:'Dana Lee', ran:'Mon', desc:'Coded Hot by any reviewer in the last month.' },
+    { id:5, name:'Final production candidates', path:'Shared/Team/Production Sets', scope:'shared', tags:[['Responsive','green'],['Not privileged']], hits:1204, owner:'Sam Patel', ran:'Fri', desc:'Responsive and not privileged.' },
+    { id:6, name:'Custodian: Allen', path:'Private', scope:'mine', tags:[['Custodian: Allen']], hits:1000, owner:'You', ran:'Today 07:40', desc:'My working set.' },
+    { id:7, name:'FERC filings', path:'Private', scope:'mine', tags:[['"FERC"']], hits:36, owner:'You', ran:'Last week', desc:'Regulatory filings mentioned in email.' },
+  ];
+  let sel = 1, scope = 'all', q = '';
+  const open = new Set(['Shared','Shared/Team','Shared/Team/Privilege QC','Shared/Team/Production Sets','Private']);
+  const tree = document.getElementById('tree'), detail = document.getElementById('detail'), crumb = document.getElementById('crumb');
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const svgSearch = '<svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="4.2"/><path d="M9.3 9.3L13 13"/></svg>';
+  const caret = '<svg class="caret" width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><path d="M2 3l3 4 3-4z"/></svg>';
+  const dots = '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="2" cy="6" r="1.1"/><circle cx="6" cy="6" r="1.1"/><circle cx="10" cy="6" r="1.1"/></svg>';
+  const play = '<svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor"><path d="M2 1l8 4.5L2 10z"/></svg>';
+
+  function visible() {
+    return DATA.filter(d => (scope === 'all' || d.scope === scope) && (!q || (d.name + ' ' + d.path + ' ' + d.tags.map(t => t[0]).join(' ')).toLowerCase().includes(q)));
+  }
+  function build(items) {
+    const root = { kids:{}, items:[] };
+    items.forEach(d => { let n = root, acc = []; d.path.split('/').forEach(seg => { acc.push(seg); n.kids[seg] = n.kids[seg] || { name:seg, full:acc.join('/'), kids:{}, items:[] }; n = n.kids[seg]; }); n.items.push(d); });
+    return root;
+  }
+  function count(n) { return n.items.length + Object.values(n.kids).reduce((a, k) => a + count(k), 0); }
+  function render() {
+    const items = visible(), root = build(items);
+    document.getElementById('total').textContent = items.length;
+    function node(n) {
+      let h = '';
+      Object.values(n.kids).forEach(k => {
+        const isOpen = open.has(k.full) || q;
+        h += `<div class="grp" role="treeitem" aria-expanded="${!!isOpen}" data-p="${esc(k.full)}" tabindex="0">${caret}<span>${esc(k.name)}</span><span class="count">${count(k)}</span></div>`;
+        h += `<div class="kids" ${isOpen ? '' : 'hidden'}>${node(k)}</div>`;
+      });
+      n.items.forEach(d => {
+        h += `<div class="row" role="treeitem" tabindex="0" aria-selected="${d.id === sel}" data-id="${d.id}">${svgSearch}
+          <div><div class="nm">${esc(d.name)}</div><div class="meta">${d.tags.map(t => `<span class="tag ${t[1] || ''}">${esc(t[0])}</span>`).join('')}</div></div>
+          <div><span class="hits">${d.hits.toLocaleString()}</span><span class="acts"><button class="btn ghost" type="button" title="Run" data-a="run">${play}</button><button class="btn ghost" type="button" title="More" data-a="more">${dots}</button></span></div></div>`;
+      });
+      return h;
+    }
+    tree.innerHTML = items.length ? node(root) : '<div class="empty">No saved searches match.</div>';
+    const d = DATA.find(x => x.id === sel);
+    if (!d || !items.includes(d)) { detail.innerHTML = '<div class="empty" style="padding:6px">Select a saved search to see its details.</div>'; crumb.textContent = ''; return; }
+    crumb.textContent = '/' + d.path + '/' + d.name;
+    detail.innerHTML = `<div class="t"><b>${esc(d.name)}</b><span class="tag ${d.scope === 'shared' ? 'green' : ''}">${d.scope === 'shared' ? 'Shared' : 'Private'}</span></div>
+      <dl><dt>Folder</dt><dd style="font-family:var(--mono)">/${esc(d.path)}</dd><dt>Hits</dt><dd>${d.hits.toLocaleString()} documents</dd><dt>Owner</dt><dd>${esc(d.owner)}</dd><dt>Last run</dt><dd>${esc(d.ran)}</dd><dt>About</dt><dd>${esc(d.desc)}</dd></dl>
+      <div class="btns"><button class="btn primary" type="button">Run search</button><button class="btn" type="button">Edit</button><button class="btn" type="button">Share</button></div>`;
+  }
+  tree.addEventListener('click', e => {
+    const g = e.target.closest('.grp'), r = e.target.closest('.row');
+    if (g) { const p = g.dataset.p; open.has(p) ? open.delete(p) : open.add(p); render(); }
+    else if (r) { sel = +r.dataset.id; if (e.target.closest('[data-a="more"]')) { showMenu(e, r); return; } render(); }
+  });
+  tree.addEventListener('contextmenu', e => { const r = e.target.closest('.row'); if (r) { e.preventDefault(); sel = +r.dataset.id; render(); showMenu(e, tree.querySelector(`[data-id="${sel}"]`)); } });
+  tree.addEventListener('keydown', e => {
+    const all = [...tree.querySelectorAll('.row,.grp')].filter(x => x.offsetParent), i = all.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' && i < all.length - 1) { all[i + 1].focus(); e.preventDefault(); }
+    if (e.key === 'ArrowUp' && i > 0) { all[i - 1].focus(); e.preventDefault(); }
+    if (e.key === 'Enter' || e.key === ' ') { document.activeElement.click(); e.preventDefault(); }
+  });
+  const menu = document.getElementById('menu');
+  function showMenu(e, row) { menu.style.display = 'block'; menu.style.left = Math.min(e.clientX, innerWidth - 210) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - 230) + 'px'; }
+  document.addEventListener('click', e => { if (!e.target.closest('#menu') && !e.target.closest('[data-a="more"]')) menu.style.display = 'none'; });
+  menu.addEventListener('click', () => menu.style.display = 'none');
+  document.getElementById('q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
+  document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => { scope = b.dataset.scope; document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); }));
+  render();
+
+  // ===== Proposed B =====
+  (function () {
+    const tree = document.getElementById('bpTree'), det = document.getElementById('bpDetail'), menu = document.getElementById('bpMenu');
+    let bsel = 1, bscope = 'all', bq = '';
+    const bopen = new Set(['Shared', 'Shared/Team', 'Shared/Team/Privilege QC', 'Shared/Team/Production Sets', 'Private']);
+    const folder = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M7 3H2a1 1 0 00-1 1v8a1 1 0 001 1h12a1 1 0 001-1V5a1 1 0 00-1-1H9L7 3z"/></svg>';
+    const folderOpen = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 14h11l2-6H4zM2 13V4a1 1 0 011-1h3l2 2h5a1 1 0 011 1v1H4z"/></svg>';
+    const doc = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M10 1H4a1 1 0 00-1 1v12a1 1 0 001 1h8a1 1 0 001-1V4l-3-3zm0 1.5L11.5 4H10V2.5zM5 8h6v1H5V8zm0 2h6v1H5v-1zm0 2h4v1H5v-1z"/></svg>';
+    const chev = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M10.7 7.3l-3-3a1 1 0 00-1.4 1.4L8.6 8l-2.3 2.3a1 1 0 101.4 1.4l3-3a1 1 0 000-1.4z"/></svg>';
+    function vis() { return DATA.filter(d => (bscope === 'all' || d.scope === bscope) && (!bq || (d.name + ' ' + d.path + ' ' + d.tags.map(t => t[0]).join(' ')).toLowerCase().includes(bq))); }
+    function bbuild(items) { const root = { kids: {}, items: [] }; items.forEach(d => { let n = root, acc = []; d.path.split('/').forEach(seg => { acc.push(seg); n.kids[seg] = n.kids[seg] || { name: seg, full: acc.join('/'), kids: {}, items: [] }; n = n.kids[seg]; }); n.items.push(d); }); return root; }
+    function bcount(n) { return n.items.length + Object.values(n.kids).reduce((a, k) => a + bcount(k), 0); }
+    function nodes(n, depth) {
+      let h = '';
+      const pad = 22 * depth; // Blueprint: (row 30 - icon spacing 8) x depth
+      Object.values(n.kids).forEach(k => {
+        const o = bopen.has(k.full) || bq;
+        h += `<li role="none"><div class="bp-node" role="treeitem" aria-expanded="${!!o}" tabindex="0" data-f="${esc(k.full)}" style="padding-left:${pad}px"><span class="bp-caret ${o ? 'open' : ''}">${chev}</span><span class="bp-ico">${o ? folderOpen : folder}</span><span class="bp-label">${esc(k.name)}</span><span class="bp-sec">${bcount(k)}</span></div>`;
+        h += `<ul class="bp-nodes" role="group" ${o ? '' : 'hidden'}>${nodes(k, depth + 1)}</ul></li>`;
+      });
+      n.items.forEach(d => {
+        h += `<li role="none"><div class="bp-node ${d.id === bsel ? 'sel' : ''}" role="treeitem" aria-selected="${d.id === bsel}" tabindex="0" data-id="${d.id}" style="padding-left:${pad}px"><span class="bp-caret-none"></span><span class="bp-ico">${doc}</span><span class="bp-label">${esc(d.name)}</span><span class="bp-sec">${d.hits.toLocaleString()}</span></div></li>`;
+      });
+      return h;
+    }
+    function render() {
+      const items = vis(), root = bbuild(items);
+      document.getElementById('bpTotal').textContent = items.length;
+      tree.innerHTML = items.length ? nodes(root, 0) : '<li class="bp-empty">No saved searches match.</li>';
+      const d = DATA.find(x => x.id === bsel);
+      if (!d || !items.includes(d)) { det.innerHTML = '<div class="bp-empty" style="padding:4px">Select a saved search to see its details.</div>'; return; }
+      det.innerHTML = `<div class="row1"><b>${esc(d.name)}</b><span class="bp-tag ${d.scope === 'shared' ? 'success' : ''}">${d.scope === 'shared' ? 'Shared' : 'Private'}</span></div>
+        <div class="bp-tags">${d.tags.map(t => `<span class="bp-tag">${esc(t[0])}</span>`).join('')}</div>
+        <dl class="bp-kv"><dt>Folder</dt><dd><code>/${esc(d.path)}</code></dd><dt>Hits</dt><dd>${d.hits.toLocaleString()} documents</dd><dt>Owner</dt><dd>${esc(d.owner)}</dd><dt>Last run</dt><dd>${esc(d.ran)}</dd></dl>
+        <div class="bp-btns"><button class="bp-btn primary small" type="button">Run search</button><button class="bp-btn small" type="button">Edit</button><button class="bp-btn small minimal" type="button">Share</button></div>`;
+    }
+    tree.addEventListener('click', e => {
+      const n = e.target.closest('.bp-node'); if (!n) return;
+      if (n.dataset.f) { const f = n.dataset.f; bopen.has(f) ? bopen.delete(f) : bopen.add(f); render(); }
+      else { bsel = +n.dataset.id; render(); }
+    });
+    tree.addEventListener('contextmenu', e => { const n = e.target.closest('.bp-node[data-id]'); if (!n) return; e.preventDefault(); bsel = +n.dataset.id; render(); menu.style.display = 'block'; menu.style.left = Math.min(e.clientX, innerWidth - 200) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - 250) + 'px'; });
+    document.addEventListener('click', () => { menu.style.display = 'none'; });
+    tree.addEventListener('keydown', e => {
+      const all = [...tree.querySelectorAll('.bp-node')].filter(x => x.offsetParent), i = all.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' && i < all.length - 1) { all[i + 1].focus(); e.preventDefault(); }
+      if (e.key === 'ArrowUp' && i > 0) { all[i - 1].focus(); e.preventDefault(); }
+      if (e.key === 'Enter' || e.key === ' ') { document.activeElement.click(); e.preventDefault(); }
+    });
+    document.getElementById('bpQ').addEventListener('input', e => { bq = e.target.value.trim().toLowerCase(); render(); });
+    document.querySelectorAll('.bp-seg button').forEach(b => b.addEventListener('click', () => { bscope = b.dataset.s; document.querySelectorAll('.bp-seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); }));
+    render();
+  })();
+
+  // ===== Proposed C =====
+  (function () {
+    const tree = document.getElementById('cpTree'), det = document.getElementById('cpDetail'), menu = document.getElementById('bpMenu');
+    let bsel = 1, bscope = 'all', bq = '';
+    const bopen = new Set(['Shared', 'Shared/Team', 'Shared/Team/Privilege QC', 'Shared/Team/Production Sets', 'Private']);
+    const folder = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M7 3H2a1 1 0 00-1 1v8a1 1 0 001 1h12a1 1 0 001-1V5a1 1 0 00-1-1H9L7 3z"/></svg>';
+    const folderOpen = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 14h11l2-6H4zM2 13V4a1 1 0 011-1h3l2 2h5a1 1 0 011 1v1H4z"/></svg>';
+    const doc = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M10 1H4a1 1 0 00-1 1v12a1 1 0 001 1h8a1 1 0 001-1V4l-3-3zm0 1.5L11.5 4H10V2.5zM5 8h6v1H5V8zm0 2h6v1H5v-1zm0 2h4v1H5v-1z"/></svg>';
+    const chev = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M10.7 7.3l-3-3a1 1 0 00-1.4 1.4L8.6 8l-2.3 2.3a1 1 0 101.4 1.4l3-3a1 1 0 000-1.4z"/></svg>';
+    function vis() { return DATA.filter(d => (bscope === 'all' || d.scope === bscope) && (!bq || (d.name + ' ' + d.path + ' ' + d.tags.map(t => t[0]).join(' ')).toLowerCase().includes(bq))); }
+    function bbuild(items) { const root = { kids: {}, items: [] }; items.forEach(d => { let n = root, acc = []; d.path.split('/').forEach(seg => { acc.push(seg); n.kids[seg] = n.kids[seg] || { name: seg, full: acc.join('/'), kids: {}, items: [] }; n = n.kids[seg]; }); n.items.push(d); }); return root; }
+    function bcount(n) { return n.items.length + Object.values(n.kids).reduce((a, k) => a + bcount(k), 0); }
+    function nodes(n, depth) {
+      let h = '';
+      const pad = 22 * depth; // Blueprint: (row 30 - icon spacing 8) x depth
+      Object.values(n.kids).forEach(k => {
+        const o = bopen.has(k.full) || bq;
+        h += `<li role="none"><div class="bp-node" role="treeitem" aria-expanded="${!!o}" tabindex="0" data-f="${esc(k.full)}" style="padding-left:${pad}px"><span class="bp-caret ${o ? 'open' : ''}">${chev}</span><span class="bp-ico">${o ? folderOpen : folder}</span><span class="bp-label">${esc(k.name)}</span><span class="bp-sec">${bcount(k)}</span></div>`;
+        h += `<ul class="bp-nodes" role="group" ${o ? '' : 'hidden'}>${nodes(k, depth + 1)}</ul></li>`;
+      });
+      n.items.forEach(d => {
+        const shown = d.tags.slice(0, 2), extra = d.tags.length - shown.length;
+        const tg = shown.map(t => `<span class="bp-tag">${esc(t[0])}</span>`).join('') + (extra > 0 ? `<span class="bp-tag more" title="${esc(d.tags.slice(2).map(t => t[0]).join(', '))}">+${extra}</span>` : '');
+        h += `<li role="none"><div class="bp-node two ${d.id === bsel ? 'sel' : ''}" role="treeitem" aria-selected="${d.id === bsel}" tabindex="0" data-id="${d.id}" style="padding-left:${pad}px"><span class="bp-caret-none"></span><span class="bp-ico">${doc}</span><span class="bp-main"><span class="bp-label">${esc(d.name)}</span><span class="bp-rowtags">${tg}</span></span><span class="bp-sec">${d.hits.toLocaleString()}</span></div></li>`;
+      });
+      return h;
+    }
+    function render() {
+      const items = vis(), root = bbuild(items);
+      document.getElementById('cpTotal').textContent = items.length;
+      tree.innerHTML = items.length ? nodes(root, 0) : '<li class="bp-empty">No saved searches match.</li>';
+      const d = DATA.find(x => x.id === bsel);
+      if (!d || !items.includes(d)) { det.innerHTML = '<div class="bp-empty" style="padding:4px">Select a saved search to see its details.</div>'; return; }
+      det.innerHTML = `<div class="row1"><b>${esc(d.name)}</b><span class="bp-tag ${d.scope === 'shared' ? 'success' : ''}">${d.scope === 'shared' ? 'Shared' : 'Private'}</span></div>
+        <dl class="bp-kv"><dt>Folder</dt><dd><code>/${esc(d.path)}</code></dd><dt>Hits</dt><dd>${d.hits.toLocaleString()} documents</dd><dt>Owner</dt><dd>${esc(d.owner)}</dd><dt>Last run</dt><dd>${esc(d.ran)}</dd></dl>
+        <div class="bp-btns"><button class="bp-btn primary small" type="button">Run search</button><button class="bp-btn small" type="button">Edit</button><button class="bp-btn small minimal" type="button">Share</button></div>`;
+    }
+    tree.addEventListener('click', e => {
+      const n = e.target.closest('.bp-node'); if (!n) return;
+      if (n.dataset.f) { const f = n.dataset.f; bopen.has(f) ? bopen.delete(f) : bopen.add(f); render(); }
+      else { bsel = +n.dataset.id; render(); }
+    });
+    tree.addEventListener('contextmenu', e => { const n = e.target.closest('.bp-node[data-id]'); if (!n) return; e.preventDefault(); bsel = +n.dataset.id; render(); menu.style.display = 'block'; menu.style.left = Math.min(e.clientX, innerWidth - 200) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - 250) + 'px'; });
+    document.addEventListener('click', () => { menu.style.display = 'none'; });
+    tree.addEventListener('keydown', e => {
+      const all = [...tree.querySelectorAll('.bp-node')].filter(x => x.offsetParent), i = all.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' && i < all.length - 1) { all[i + 1].focus(); e.preventDefault(); }
+      if (e.key === 'ArrowUp' && i > 0) { all[i - 1].focus(); e.preventDefault(); }
+      if (e.key === 'Enter' || e.key === ' ') { document.activeElement.click(); e.preventDefault(); }
+    });
+    document.getElementById('cpQ').addEventListener('input', e => { bq = e.target.value.trim().toLowerCase(); render(); });
+    document.querySelectorAll('#cpSeg button').forEach(b => b.addEventListener('click', () => { bscope = b.dataset.s; document.querySelectorAll('#cpSeg button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); }));
+    render();
+  })();
+</script>
+</body>
+</html>

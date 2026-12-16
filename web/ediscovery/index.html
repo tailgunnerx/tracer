@@ -459,13 +459,13 @@
             <div style="display:flex;gap:4px;margin-bottom:6px;">
               <select id="saved-folder-filter" style="flex:1;padding:3px 6px;font-size:11.5px;">
                 <option value="all">All Folders</option>
-                <option value="Shared / Team">Shared / Team</option>
+                <option value="Shared/Team">Shared/Team</option>
                 <option value="Private (Only Me)">Private (Only Me)</option>
                 <option value="Privilege & QC">Privilege &amp; QC</option>
                 <option value="Production Sets">Production Sets</option>
               </select>
             </div>
-            <button type="button" id="save-current-from-saved" class="btn-discovery btn-sm full-width">+ Save Current Search</button>
+            <div class="ss-actions"><button type="button" id="save-current-from-saved" class="btn-discovery btn-sm">+ Save Current Search</button><button type="button" id="saved-crit-toggle" class="ss-eye" aria-pressed="true" title="Hide criteria" aria-label="Hide criteria"></button></div>
           </div>
           <div id="virtual-folders-tree" style="padding:6px 10px 8px;border-bottom:1px solid #e2e8f0;max-height:210px;overflow:auto;"></div>
           <div id="saved-searches-list" class="saved-scroll"></div>
@@ -2129,11 +2129,11 @@
           </div>
           <div>
             <label for="save-search-path-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Folder Path (use <code>/</code> for nested folders)</label>
-            <input id="save-search-path-input" type="text" list="save-search-path-presets" value="Shared / Team" placeholder="e.g., Shared / Team / Privilege QC" autocomplete="off" />
+            <input id="save-search-path-input" type="text" list="save-search-path-presets" value="Shared/Team" placeholder="e.g., Shared/Team/Privilege QC" autocomplete="off" />
             <datalist id="save-search-path-presets">
-              <option value="Shared / Team"></option>
-              <option value="Shared / Team / Privilege QC"></option>
-              <option value="Shared / Team / Production Sets"></option>
+              <option value="Shared/Team"></option>
+              <option value="Shared/Team/Privilege QC"></option>
+              <option value="Shared/Team/Production Sets"></option>
               <option value="Private (Only Me)"></option>
               <option value="Privilege & QC"></option>
               <option value="Production Sets"></option>
