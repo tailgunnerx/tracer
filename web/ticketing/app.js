@@ -4105,6 +4105,7 @@ function renderRoles(status = '') {
   $('rl-view-list').setAttribute('aria-pressed', String(roleView === 'list'));
   $('rl-view-chart').setAttribute('aria-pressed', String(roleView === 'chart'));
   box.classList.toggle('hidden', roleView !== 'list');
+  $('rl-settings')?.classList.toggle('rl-wide', roleView === 'chart');
   $('org-chart').classList.toggle('hidden', roleView !== 'chart');
   renderOrgChart();
   $('org-chart').classList.toggle('org-readonly', roleReadOnly());
@@ -4113,13 +4114,15 @@ function renderRoles(status = '') {
     const locked = roleLocked(r);
     const why = locked ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
     return `<li data-i="${i}">
-      <div class="role-name">${r.saved && locked
-        ? `<strong>${escapeHtml(r.name)}</strong>`
-        : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
+      <div class="role-head">
+        <div class="role-name">${r.saved && locked
+          ? `<strong>${escapeHtml(r.name)}</strong>`
+          : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
+        <span class="role-count" title="People in this role">${people} ${people === 1 ? 'person' : 'people'}</span>
+        <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${locked ? 'disabled' : ''}>&times;</button>
+      </div>
       <label class="role-field"><span>Reports to</span><select class="role-parent" aria-label="${escapeHtml(r.name || 'New role')} reports to">${options}</select></label>
-      <input type="text" class="role-about" maxlength="120" value="${escapeHtml(r.description)}" placeholder="What this role does (optional)" aria-label="What ${escapeHtml(r.name || 'this role')} does" />
-      <span class="role-count" title="People in this role">${people} ${people === 1 ? 'person' : 'people'}</span>
-      <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${locked ? 'disabled' : ''}>&times;</button>
+      <label class="role-field"><span>What this role does</span><input type="text" class="role-about" maxlength="120" value="${escapeHtml(r.description)}" placeholder="Optional" aria-label="What ${escapeHtml(r.name || 'this role')} does" /></label>
       <details class="role-can" data-k="${escapeHtml(roleKey(r.name))}" ${roleCanOpen.has(roleKey(r.name)) ? 'open' : ''}>
         <summary>What this role can do <b>${abilitySummary(r)}</b></summary>
         <div class="role-ability-grid">${abilityBoxes(r, 'data-ability')}</div>
