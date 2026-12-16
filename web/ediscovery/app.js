@@ -1329,8 +1329,42 @@ function renderSavedSearches() {
   });
 })();
 
+function defaultSavedSearches() {
+  return [
+    { name: 'Emails Only (.eml)', folderPath: 'Shared/Team', scope: 'shared', q: '', custodian: '', ext: 'eml', priv: '', status: '' },
+    { name: 'Unreviewed Documents', folderPath: 'Shared/Team', scope: 'shared', q: '', custodian: '', ext: '', priv: '', status: 'Unreviewed' },
+  ];
+}
+
+function syncSavedSearchesForMatter(code) {
+  const mCode = String(code || state.activeMatterCode || '').trim();
+  const serverList = matterSettingGet('saved_searches', null);
+  if (Array.isArray(serverList)) {
+    state.savedSearches = serverList;
+    if (mCode) {
+      try { localStorage.setItem(`tracer_saved_searches_${mCode}`, JSON.stringify(serverList)); } catch {}
+    }
+  } else if (mCode) {
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(`tracer_saved_searches_${mCode}`) || 'null'); } catch {}
+    state.savedSearches = Array.isArray(local) && local.length ? local : defaultSavedSearches();
+  }
+  state.savedOpenFolders = new Set();
+  state.selectedSavedIdx = 0;
+}
+
 function persistSavedSearches() {
-  localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+  const mCode = String(state.activeMatterCode || '').trim();
+  try {
+    if (mCode) {
+      localStorage.setItem(`tracer_saved_searches_${mCode}`, JSON.stringify(state.savedSearches));
+    } else {
+      localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+    }
+  } catch {}
+  if (mCode && typeof putMatterSetting === 'function') {
+    putMatterSetting(mCode, 'saved_searches', state.savedSearches, { quiet: true });
+  }
 }
 
 function savedFolderPaths(extra) {
@@ -4001,6 +4035,7 @@ async function loadMatterSettings(code) {
   if (cache.values.modules) {
     state.matterModulesByCode = { ...(state.matterModulesByCode || {}), [cache.code]: cloneJson(cache.values.modules) };
   }
+  syncSavedSearchesForMatter(cache.code);
 }
 
 function matterSettingGet(key, fallback) {
