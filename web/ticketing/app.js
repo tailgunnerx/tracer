@@ -3663,6 +3663,7 @@ function renderLabelEditor(status = '') {
 // Roles and the org chart (Admin, Roles). Roles are job titles with a place in the company and a list of abilities.
 let roleDraft = [], roleView = 'list';
 const roleCanOpen = new Set();
+const rolePeopleOpen = new Set();
 function abilityBoxes(r, attr) {
   return (state.roleCatalog || []).map(x => `<label class="role-ability" title="${escapeHtml(x.hint)}"><input type="checkbox" ${attr}="${escapeHtml(x.key)}" ${(r.abilities || []).includes(x.key) ? 'checked' : ''} /><span><b>${escapeHtml(x.label)}</b><small>${escapeHtml(x.hint)}</small></span></label>`).join('');
 }
@@ -4109,7 +4110,7 @@ function renderRoles(status = '') {
   $('org-chart').classList.toggle('hidden', roleView !== 'chart');
   renderOrgChart();
   $('org-chart').classList.toggle('org-readonly', roleReadOnly());
-  box.innerHTML = `<fieldset class="role-fs" ${roleReadOnly() ? 'disabled' : ''}><ul class="role-rows">${roleDraft.map((r, i) => {
+  box.innerHTML = `<fieldset class="role-fs" ${roleReadOnly() ? 'disabled' : ''}><div class="role-colhead" aria-hidden="true"><span>Role</span><span></span><span>Reports to</span><span>What this role does</span><span></span></div><ul class="role-rows">${roleDraft.map((r, i) => {
     const people = r.people.length, options = roleParentOptions(r);
     const locked = roleLocked(r);
     const why = locked ? `${people} ${people === 1 ? 'person is' : 'people are'} in this role. Move them first.` : 'Remove role';
@@ -4118,11 +4119,12 @@ function renderRoles(status = '') {
         <div class="role-name">${r.saved && locked
           ? `<strong>${escapeHtml(r.name)}</strong>`
           : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
-        <span class="role-count" title="People in this role">${people} ${people === 1 ? 'person' : 'people'}</span>
+        <button type="button" class="role-count" ${people ? '' : 'disabled'} aria-expanded="${people && rolePeopleOpen.has(roleKey(r.name)) ? 'true' : 'false'}" title="${people ? 'Show who is in this role' : 'Nobody holds this role yet'}">${people} ${people === 1 ? 'person' : 'people'}</button>
         <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${locked ? 'disabled' : ''}>&times;</button>
       </div>
       <label class="role-field"><span>Reports to</span><select class="role-parent" aria-label="${escapeHtml(r.name || 'New role')} reports to">${options}</select></label>
       <label class="role-field"><span>What this role does</span><input type="text" class="role-about" maxlength="120" value="${escapeHtml(r.description)}" placeholder="Optional" aria-label="What ${escapeHtml(r.name || 'this role')} does" /></label>
+      ${people && rolePeopleOpen.has(roleKey(r.name)) ? `<ul class="role-people">${r.people.map(p => `<li><i>${escapeHtml(initialsOfName(p.name))}</i><span><b>${escapeHtml(plainName(p.name))}</b><small>${escapeHtml(p.email)}</small></span></li>`).join('')}</ul>` : ''}
       <details class="role-can" data-k="${escapeHtml(roleKey(r.name))}" ${roleCanOpen.has(roleKey(r.name)) ? 'open' : ''}>
         <summary>What this role can do <b>${abilitySummary(r)}</b></summary>
         <div class="role-ability-grid">${abilityBoxes(r, 'data-ability')}</div>
@@ -4136,19 +4138,25 @@ function renderRoles(status = '') {
     </div>
     <p class="settings-hint" data-role-gaps ${abilityGapNote() ? '' : 'hidden'}>${escapeHtml(abilityGapNote())}</p>
     <p class="settings-hint">${roleReadOnly() ? 'This chart is archived, so it cannot be changed. Copy it to a new draft to work from it.' : (roleChart.status === 'draft' ? 'This is a draft, so you can rename or remove any role. People are moved to a role on this chart when you make it the chart in use.' : 'Roles are job titles. Tick what each one is allowed to do in Desk; administrators can always do everything. A role with people in it cannot be renamed or removed: move them to another role first.')}</p>`;
-  box.querySelectorAll('.role-rows li').forEach(row => {
+  box.querySelectorAll('.role-rows > li').forEach(row => {
     const index = +row.dataset.i, role = roleDraft[index], title = row.querySelector('.role-title');
     if (title) {
       title.oninput = e => { const old = role.name; role.name = e.target.value; roleDraft.forEach(o => { if (o.reports_to && o.reports_to === old) o.reports_to = role.name; }); };
       // Update the other rows' choices in place: redrawing here would replace the Save button under the pointer.
-      title.onchange = () => box.querySelectorAll('.role-rows li').forEach(li => { li.querySelector('.role-parent').innerHTML = roleParentOptions(roleDraft[+li.dataset.i]); });
+      title.onchange = () => box.querySelectorAll('.role-rows > li').forEach(li => { li.querySelector('.role-parent').innerHTML = roleParentOptions(roleDraft[+li.dataset.i]); });
     }
     row.querySelector('.role-parent').onchange = e => {
       role.reports_to = e.target.value;
       renderRoles();
-      box.querySelector(`.role-rows li[data-i="${index}"] .role-parent`)?.focus();
+      box.querySelector(`.role-rows > li[data-i="${index}"] .role-parent`)?.focus();
     };
     row.querySelector('.role-about').oninput = e => { role.description = e.target.value; };
+    row.querySelector('.role-count').onclick = () => {
+      const k = roleKey(role.name);
+      rolePeopleOpen.has(k) ? rolePeopleOpen.delete(k) : rolePeopleOpen.add(k);
+      renderRoles();
+      box.querySelector(`.role-rows > li[data-i="${index}"] .role-count`)?.focus();
+    };
     const can = row.querySelector('.role-can');
     can.ontoggle = () => { can.open ? roleCanOpen.add(can.dataset.k) : roleCanOpen.delete(can.dataset.k); };
     can.querySelectorAll('[data-ability]').forEach(box_ => {
@@ -4168,7 +4176,7 @@ function renderRoles(status = '') {
   $('role-add').onclick = () => {
     roleDraft.push({ name: '', reports_to: '', description: '', abilities: [], people: [], saved: false });
     renderRoles();
-    box.querySelector('.role-rows li:last-child .role-title').focus();
+    box.querySelector('.role-rows > li:last-child .role-title').focus();
   };
   $('role-save').onclick = () => { $('role-save').disabled = true; saveRoles(); };
 }

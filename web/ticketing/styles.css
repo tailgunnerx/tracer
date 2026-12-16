@@ -2499,26 +2499,42 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 #rl-settings .btn-secondary, #rl-settings .btn-primary { white-space:nowrap; }
 .role-fs { border:0; margin:0; padding:0; min-width:0; }
 .role-rows { list-style:none; margin:0; padding:0; }
-.role-rows li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); align-items:end; gap:12px 14px; padding:14px 16px; border-top:1px solid var(--tracer-rl-line); background:#fff; }
-.role-rows li:first-child { border-top:0; }
-.role-rows li:hover { background:#fbfcfe; }
-.role-head { grid-column:1 / -1; display:flex; align-items:center; gap:10px; min-width:0; }
-.role-name { flex:1 1 auto; min-width:0; display:flex; align-items:center; }
+.role-colhead, .role-rows > li { display:grid; grid-template-columns:minmax(130px,1.1fr) 84px minmax(150px,1fr) minmax(160px,1.5fr) 28px; column-gap:12px; }
+.role-colhead { padding:8px 16px; border-bottom:1px solid var(--tracer-rl-line); background:#f7f9fc; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--tracer-rl-sub); }
+.role-rows > li { align-items:center; row-gap:6px; padding:10px 16px; border-top:1px solid var(--tracer-rl-line); background:#fff; }
+.role-rows > li:first-child { border-top:0; }
+.role-rows > li:hover { background:#fbfcfe; }
+.role-head { display:contents; }
+.role-name { grid-column:1; min-width:0; display:flex; align-items:center; }
 .role-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14.5px; font-weight:700; color:var(--tracer-rl-ink); }
 .role-title { max-width:300px; font-weight:600; }
 .role-field { display:grid; gap:4px; margin:0; min-width:0; }
-.role-field span { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--tracer-rl-sub); }
-.role-count { flex:none; padding:1px 9px; border-radius:999px; background:#eef1f5; color:#46566a; font-size:11.5px; font-weight:600; white-space:nowrap; }
-.role-remove { flex:none; }
+.role-field span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.role-rows > li > .role-field:nth-of-type(1) { grid-column:3; }
+.role-rows > li > .role-field:nth-of-type(2) { grid-column:4; }
+.role-count { grid-column:2; justify-self:start; padding:1px 9px; border-radius:999px; background:#eef1f5; color:#46566a; font-size:11.5px; font-weight:600; white-space:nowrap; }
+.role-count { border:0; cursor:pointer; font:inherit; font-size:11.5px; font-weight:600; }
+.role-count:not(:disabled):hover { background:#dde4ee; color:#1c2733; }
+.role-count:focus-visible { outline:2px solid var(--indigo); outline-offset:2px; }
+.role-count:disabled { cursor:default; opacity:.75; }
+.role-count[aria-expanded="true"] { background:#dbe5fb; color:var(--indigo); }
+.role-people { grid-column:1 / -1; list-style:none; margin:0; padding:8px 10px; display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:8px 14px; border:1px solid var(--tracer-rl-line); border-radius:6px; background:#f7f9fc; }
+.role-people li { display:flex; align-items:center; gap:8px; min-width:0; }
+.role-people i { flex:none; width:24px; height:24px; border-radius:50%; background:#e0e7ff; color:#3730a3; font:700 10px/24px inherit; font-style:normal; text-align:center; }
+.role-people span { display:grid; min-width:0; }
+.role-people b { font-size:12.5px; color:var(--tracer-rl-ink); }
+.role-people small { font-size:11.5px; color:var(--tracer-rl-sub); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.role-remove { grid-column:5; grid-row:1; justify-self:end; }
+.role-name, .role-count, .role-rows > li > .role-field { grid-row:1; }
 .role-remove:disabled { opacity:.3; cursor:not-allowed; }
-.role-rows li > .role-can { grid-column:1 / -1; padding-top:10px; border-top:1px solid #eef1f5; }
+.role-rows > li > .role-can { grid-column:1 / -1; padding-top:6px; }
 .role-can > summary { display:flex; align-items:center; gap:8px; cursor:pointer; list-style:none; font-size:12.5px; font-weight:600; color:var(--tracer-rl-sub); }
 .role-can > summary::-webkit-details-marker { display:none; }
 .role-can > summary::before { content:""; width:6px; height:6px; border-right:1.6px solid currentColor; border-bottom:1.6px solid currentColor; transform:rotate(-45deg); transition:transform .12s; }
 .role-can[open] > summary::before { transform:rotate(45deg); }
 .role-can > summary:hover { color:var(--tracer-rl-ink); }
 .role-can > summary b { margin-left:0; padding:1px 9px; border-radius:999px; background:#eef1f5; color:#46566a; font-weight:600; font-size:11.5px; }
-.role-ability-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px 22px; margin-top:12px; }
+.role-ability-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px 22px; margin:10px 0 4px; }
 #roles-editor .tag-actions { margin:0; padding:12px 16px; border-top:1px solid var(--tracer-rl-line); background:#f7f9fc; }
 #roles-editor #role-add { order:0; }
 #roles-editor .tag-status { order:1; margin-left:auto; }
@@ -2550,7 +2566,12 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 .org-person i { flex:none; width:20px; height:20px; border-radius:50%; background:#e0e7ff; color:#3730a3; font:700 9px/20px inherit; font-style:normal; text-align:center; }
 .org-vacant, .org-more { font-size:12px; color:var(--muted); font-style:italic; }
 @media (max-width:760px) {
-  .role-rows li { grid-template-columns:1fr; }
+  .role-colhead { display:none; }
+  .role-rows > li { grid-template-columns:1fr; row-gap:10px; }
+  .role-head { display:flex; align-items:center; gap:10px; }
+  .role-name { flex:1 1 auto; }
+  .role-name, .role-count, .role-remove, .role-rows > li > .role-field { grid-column:auto !important; grid-row:auto !important; }
+  .role-field span { position:static; width:auto; height:auto; clip:auto; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--tracer-rl-sub); }
   .role-ability-grid { grid-template-columns:1fr; }
   .role-title { max-width:none; }
   .org-sizer { width:auto !important; height:auto !important; }
