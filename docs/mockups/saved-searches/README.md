@@ -1,4 +1,4 @@
-# Saved searches redesign (work in progress)
+# Saved searches redesign (mockups)
 
 Status: reference mockups, ready to merge as docs. They are not the finished design. Nothing here is wired to the app, and the real Document Review saved-searches panel has not been changed.
 
