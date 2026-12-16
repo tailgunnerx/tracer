@@ -269,7 +269,10 @@ body{overflow-x:scroll}
   .bp-lrow label{margin:0!important}
   .bp-sug{gap:4px}
   .bp-sugbar{display:flex;align-items:center;gap:6px}
-  .bp-undo{width:24px;min-width:24px;padding:0;justify-content:center}
+  .bp-undo{width:24px;min-width:24px;height:24px;min-height:24px;padding:0;justify-content:center;color:#1c2127}
+  .bp-undo svg{flex:none;width:20px;height:20px}
+  .bp-undo:not([disabled]){color:#14594D}
+  .bp-undo[disabled]{opacity:.6}
   .bp-sug svg{flex:none;color:#14594D}
   .bp-sumbox{background:#fff;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(17,20,24,.15);padding:8px 10px;margin:0 0 16px;max-height:150px;overflow:auto;font-size:12px;line-height:16px;display:grid;gap:3px}
   .bp-sumbox code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
