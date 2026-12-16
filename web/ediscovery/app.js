@@ -2505,7 +2505,9 @@ function renderMattersDirectory() {
   if ($('count-archived-matters')) $('count-archived-matters').textContent = archivedList.length;
 
   document.querySelectorAll('.matters-tab').forEach((tab) => {
-    tab.setAttribute('aria-pressed', String(tab.dataset.view === state.mattersViewMode));
+    const on = tab.dataset.view === state.mattersViewMode;
+    tab.classList.toggle('is-active', on);
+    tab.setAttribute('aria-selected', String(on));
   });
 
   const baseList = state.mattersViewMode === 'archived' ? archivedList : activeList;
@@ -2544,19 +2546,25 @@ function renderMattersDirectory() {
 
   const list = $('matters-grid');
   const detailPane = $('matter-detail-pane');
+  const clearBtn = $('matters-filter-clear');
+  if (clearBtn) clearBtn.hidden = !filterText;
   if (!matters.length) {
-    list.innerHTML = '<div class="directory-empty-list"></div>';
-    list.firstElementChild.textContent = filterText
-      ? 'No matching matters'
-      : state.mattersViewMode === 'archived' ? 'No archived matters' : 'No active matters';
+    const emptyMsg = filterText
+      ? 'No matters match your search.'
+      : state.mattersViewMode === 'archived' ? 'No archived matters.' : 'No active matters.';
+    list.innerHTML = '<li class="list-empty"></li>';
+    list.firstElementChild.textContent = emptyMsg;
     state.selectedMatterCode = null;
     if (detailPane) {
       detailPane.classList.remove('mobile-expanded');
-      detailPane.innerHTML = '<div class="directory-empty-detail"><h2>No matter selected</h2><p></p></div>';
+      detailPane.innerHTML = `<div class="detail-empty"><h2 class="detail-empty-title"></h2><p class="detail-empty-desc"></p></div>`;
+      detailPane.querySelector('h2').textContent = filterText
+        ? 'No matching matters'
+        : state.mattersViewMode === 'archived' ? 'No archived matters' : 'No matter selected';
       detailPane.querySelector('p').textContent = filterText
-        ? 'Try another matter ID, name, client, or type.'
+        ? 'Clear or adjust the search filter to view matching matters.'
         : state.mattersViewMode === 'archived'
-        ? 'Archived matters will appear here.'
+        ? 'Archived matters will appear here when moved out of the active directory.'
         : 'Choose New matter to set up your first vault.';
     }
     return;
@@ -2572,21 +2580,24 @@ function renderMattersDirectory() {
       const isArchived = Boolean(m.archived);
       const totalDocs = m.doc_count || 0;
       return `
-        <button type="button" class="matter-rail-item ${isSelected ? 'active' : ''}" data-select-matter="${directoryText(m.matter_code)}" aria-pressed="${isSelected}" aria-controls="matter-detail-pane">
-          <span class="directory-row-top"><span class="directory-code">${directoryText(m.matter_code)}</span>
-            <span class="directory-status ${isArchived ? 'archived' : ''}">${directoryText(isArchived ? 'Archived' : m.status)}</span>
-          </span>
-          <strong class="directory-row-name">${directoryText(m.name)}</strong>
-          <span class="directory-row-bottom"><span>${directoryText(m.client || '—')}</span><span>${totalDocs.toLocaleString()} docs</span></span>
-        </button>`;
+        <li class="matter-item" role="option" aria-selected="${isSelected}">
+          <button type="button" class="matter-item-btn${isSelected ? ' is-selected' : ''}" data-select-matter="${directoryText(m.matter_code)}" aria-controls="matter-detail-pane">
+            <div class="matter-item-top">
+              <span class="matter-item-id">${directoryText(m.matter_code)}</span>
+              <span class="matter-item-status${isArchived ? ' is-archived' : ''}"><span class="status-dot${isArchived ? ' is-archived' : ''}" aria-hidden="true"></span><span>${directoryText(isArchived ? 'Archived' : m.status)}</span></span>
+            </div>
+            <div class="matter-item-title">${directoryText(m.name)}</div>
+            <div class="matter-item-bottom"><span class="matter-item-sub">${directoryText(m.client || '-')}</span><span class="matter-item-docs">${totalDocs.toLocaleString()} docs</span></div>
+          </button>
+        </li>`;
     })
     .join('');
 
-  list.querySelectorAll('.matter-rail-item').forEach((item) => {
+  list.querySelectorAll('.matter-item-btn').forEach((item) => {
     item.addEventListener('click', () => {
       state.selectedMatterCode = item.dataset.selectMatter;
       renderMattersDirectory();
-      list.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      list.querySelector('.is-selected')?.focus({ preventScroll: true });
       if (detailPane && matchMedia('(max-width: 760px), (hover: none) and (pointer: coarse)').matches) {
         detailPane.classList.add('mobile-expanded');
         detailPane.querySelector('h2')?.focus({ preventScroll: true });
@@ -2599,85 +2610,97 @@ function renderMattersDirectory() {
   if (detailPane && m) {
     const isArchived = Boolean(m.archived);
     const totalDocs = m.doc_count || 0;
-    const emails = m.email_count || 0;
-    const texts = m.text_count || 0;
-    const images = m.image_count || 0;
     const sizeStr = formatBytesSize(m.total_bytes);
     const ageSuffix = formatAgeSuffix(m.created_at);
+    const row = (la, va, lb, vb) => `
+      <tr>
+        <td><div class="detail-field"><span class="detail-label">${la}</span><span class="detail-value">${va}</span></div></td>
+        <td>${lb ? `<div class="detail-field"><span class="detail-label">${lb}</span><span class="detail-value">${vb}</span></div>` : ''}</td>
+      </tr>`;
+    const ecaOn = isMatterEcaEnabled(m.matter_code);
 
     detailPane.innerHTML = `
-      <header class="directory-detail-heading">
-        <button type="button" class="directory-back-to-list">← Matter list</button>
-        <div class="directory-detail-top"><span class="directory-code">${directoryText(m.matter_code)}</span>
-          <span class="directory-status ${isArchived ? 'archived' : ''}">${directoryText(isArchived ? 'Archived' : m.status)}</span>
+      <button type="button" class="bp-btn directory-back-to-list mobile-only-btn">&larr; Matter list</button>
+      <div class="entity-header">
+        <div class="entity-header-main">
+          <div class="entity-eyebrow"><span class="status-dot${isArchived ? ' is-archived' : ''}" aria-hidden="true"></span><span>${directoryText(m.matter_code)} &middot; ${directoryText(isArchived ? 'Archived' : m.status)}</span></div>
+          <h2 class="entity-title" tabindex="-1">${directoryText(m.name)}</h2>
+          <p class="entity-subtitle">${directoryText(m.client || '-')} &middot; ${directoryText(m.matter_type || 'Litigation')} &middot; Created ${directoryText(m.created_at)} ${directoryText(ageSuffix)}</p>
         </div>
-        <h2 tabindex="-1">${directoryText(m.name)}</h2>
-        <p>${directoryText(m.client || '—')} <span>·</span> ${directoryText(m.matter_type || 'Litigation')}</p>
-        <div class="directory-detail-footer"><span>Created ${directoryText(m.created_at)} ${directoryText(ageSuffix)}</span>
-          <button type="button" class="btn-secondary btn-sm btn-archive-toggle" data-archive-id="${directoryText(m.matter_id)}" data-archived="${isArchived}">
-            ${isArchived ? 'Restore to active' : 'Archive matter'}
-          </button>
+        <div class="entity-header-actions">
+          <button type="button" class="bp-btn bp-btn-minimal btn-archive-toggle" data-archive-id="${directoryText(m.matter_id)}" data-archived="${isArchived}">${isArchived ? 'Restore matter' : 'Archive matter'}</button>
         </div>
-      </header>
-      <div class="matter-launch-bar">
-        <button type="button" class="btn-open-ingest" data-open-code="${directoryText(m.matter_code)}" data-open-name="${directoryText(m.name)}" data-open-prefix="${directoryText(m.bates_prefix || 'TRCR')}">Ingest Holding</button>
-        ${isMatterEcaEnabled(m.matter_code) ? `<button type="button" class="btn-secondary btn-open-eca" data-open-code="${directoryText(m.matter_code)}" data-open-name="${directoryText(m.name)}" data-open-prefix="${directoryText(m.bates_prefix || 'TRCR')}">ECA Analytics</button>` : ''}
-        <button type="button" class="btn-open-vault" data-open-code="${directoryText(m.matter_code)}" data-open-name="${directoryText(m.name)}" data-open-prefix="${directoryText(m.bates_prefix || 'TRCR')}">Document Review →</button>
-        <button type="button" class="btn-secondary btn-open-prods" data-open-code="${directoryText(m.matter_code)}" data-open-name="${directoryText(m.name)}" data-open-prefix="${directoryText(m.bates_prefix || 'TRCR')}">Productions</button>
-        <button type="button" class="btn-secondary btn-open-admin" data-open-code="${directoryText(m.matter_code)}" data-open-name="${directoryText(m.name)}" data-open-prefix="${directoryText(m.bates_prefix || 'TRCR')}">Matter Admin</button>
       </div>
-
-      <h3 class="directory-section-title">Evidence summary</h3>
-      <div class="matter-metrics">
-        <div class="metric-box"><div class="metric-val">${totalDocs.toLocaleString()}</div><div class="metric-lbl">Total Documents</div></div>
-        <div class="metric-box"><div class="metric-val">${emails.toLocaleString()}</div><div class="metric-lbl">Emails (.eml/.msg)</div></div>
-        <div class="metric-box"><div class="metric-val">${texts.toLocaleString()}</div><div class="metric-lbl">Text &amp; Office Docs</div></div>
-        <div class="metric-box"><div class="metric-val">${images.toLocaleString()}</div><div class="metric-lbl">Image Files</div></div>
-        <div class="metric-box"><div class="metric-val">${sizeStr}</div><div class="metric-lbl">Native Vault Size</div></div>
+      <div class="action-row">
+        <button type="button" class="bp-btn bp-btn-primary" data-module="search">Document Review &rarr;</button>
+        <div class="bp-btn-group" role="group" aria-label="Matter modules">
+          <button type="button" class="bp-btn" data-module="ingest">Ingest Holding</button>
+          ${ecaOn ? '<button type="button" class="bp-btn" data-module="eca">ECA Analytics</button>' : ''}
+          <button type="button" class="bp-btn" data-module="productions">Productions</button>
+          <button type="button" class="bp-btn" data-module="members">Matter Admin</button>
+        </div>
       </div>
-
-      <h3 class="directory-section-title">Matter details</h3>
-      <dl class="matter-meta-grid">
-        <div><dt>Matter ID</dt><dd><code>${directoryText(m.matter_id)}</code></dd></div>
-        <div><dt>Matter Type</dt><dd>${directoryText(m.matter_type || '—')}</dd></div>
-        <div><dt>Lead Counsel</dt><dd>${directoryText(m.lead_counsel || '—')}</dd></div>
-        <div><dt>Custodians</dt><dd>${directoryText(m.custodian_count || 0)}</dd></div>
-        <div><dt>Bates Prefix</dt><dd><code>${directoryText(m.bates_prefix || 'CUST01')}</code></dd></div>
-        <div><dt>Dedupe Scope</dt><dd>${directoryText(m.dedupe_scope || 'GLOBAL')}</dd></div>
-        <div><dt>OCR Policy</dt><dd>${directoryText(m.ocr_mode || 'Auto-OCR')}</dd></div>
-        <div><dt>Retention</dt><dd>${directoryText(m.retention_policy || 'Active Until Manual Archive')}</dd></div>
-        <div><dt>ECA Add-on</dt><dd>${isMatterEcaEnabled(m.matter_code) ? 'Enabled' : 'Disabled'}</dd></div>
-      </dl>`;
+      <div class="detail-body">
+        <section class="bp-section-card evidence-card" aria-label="Evidence summary">
+          <div class="bp-section-card-header">Evidence summary</div>
+          <div class="evidence-grid">
+            <div class="evidence-cell"><div class="evidence-label">Total Documents</div><div class="evidence-value">${totalDocs.toLocaleString()}</div></div>
+            <div class="evidence-cell"><div class="evidence-label">Emails (.eml/.msg)</div><div class="evidence-value">${(m.email_count || 0).toLocaleString()}</div></div>
+            <div class="evidence-cell"><div class="evidence-label">Text &amp; Office Docs</div><div class="evidence-value">${(m.text_count || 0).toLocaleString()}</div></div>
+            <div class="evidence-cell"><div class="evidence-label">Image Files</div><div class="evidence-value">${(m.image_count || 0).toLocaleString()}</div></div>
+            <div class="evidence-cell"><div class="evidence-label">Native Vault Size</div><div class="evidence-value">${directoryText(sizeStr)}</div></div>
+          </div>
+        </section>
+        <section class="bp-section-card" aria-label="Matter details">
+          <div class="bp-section-card-header">Matter details</div>
+          <table class="details-table"><tbody>
+            ${row('Matter ID', directoryText(m.matter_id), 'Matter Type', directoryText(m.matter_type || '-'))}
+            ${row('Lead Counsel', directoryText(m.lead_counsel || '-'), 'Custodians', directoryText(m.custodian_count || 0))}
+            ${row('Bates Prefix', directoryText(m.bates_prefix || 'CUST01'), 'Dedupe Scope', directoryText(m.dedupe_scope || 'GLOBAL'))}
+            ${row('OCR Policy', directoryText(m.ocr_mode || 'Auto-OCR'), 'Retention', directoryText(m.retention_policy || 'Active Until Manual Archive'))}
+            ${row('ECA Add-on', ecaOn ? 'Enabled' : 'Disabled', '', '')}
+          </tbody></table>
+        </section>
+      </div>`;
 
     detailPane.querySelector('.directory-back-to-list').addEventListener('click', () => {
       detailPane.classList.remove('mobile-expanded');
-      list.querySelector('[aria-pressed="true"]')?.focus();
+      list.querySelector('.is-selected')?.focus();
     });
-    detailPane.querySelector('.btn-open-ingest')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget;
-      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'ingest');
+    detailPane.querySelectorAll('[data-module]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openMatterWorkspace(m.matter_code, m.name, m.bates_prefix || 'TRC', btn.dataset.module);
+      });
     });
-    detailPane.querySelector('.btn-open-eca')?.addEventListener('click', (e) => {
+    detailPane.querySelector('.btn-archive-toggle')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
-      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'eca');
-    });
-    detailPane.querySelector('.btn-open-vault')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget;
-      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'search');
-    });
-    detailPane.querySelector('.btn-open-prods')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget;
-      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'productions');
-    });
-    detailPane.querySelector('.btn-open-admin')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget;
-      openMatterWorkspace(btn.dataset.openCode, btn.dataset.openName, btn.dataset.openPrefix, 'members');
-    });
-    detailPane.querySelector('.btn-archive-toggle')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget;
-      toggleArchiveMatter(btn.dataset.archiveId, btn.dataset.archived === 'true');
+      const wasArchived = btn.dataset.archived === 'true';
+      await toggleArchiveMatter(btn.dataset.archiveId, wasArchived);
+      showMattersToast(`${wasArchived ? 'Restored' : 'Archived'} matter ${m.matter_code}`, () =>
+        toggleArchiveMatter(btn.dataset.archiveId, !wasArchived)
+      );
     });
   }
+}
+
+let mattersToastTimer = null;
+function showMattersToast(message, onUndo) {
+  const toast = $('matters-toast');
+  if (!toast) return;
+  $('matters-toast-msg').textContent = message;
+  const undo = $('matters-toast-undo');
+  undo.hidden = !onUndo;
+  undo.onclick = onUndo ? () => { hideMattersToast(); onUndo(); } : null;
+  toast.hidden = false;
+  requestAnimationFrame(() => toast.classList.add('is-visible'));
+  clearTimeout(mattersToastTimer);
+  mattersToastTimer = setTimeout(hideMattersToast, 5000);
+}
+function hideMattersToast() {
+  const toast = $('matters-toast');
+  if (!toast) return;
+  toast.classList.remove('is-visible');
+  setTimeout(() => { toast.hidden = true; }, 160);
 }
 
 // ===== PER-MATTER SETTINGS (stored on the server, shared by everyone on the matter) =====
@@ -5361,10 +5384,28 @@ $('adv-save-search-btn')?.addEventListener('click', () => {
 });
 
 $('matters-filter')?.addEventListener('input', renderMattersDirectory);
+$('matters-filter-clear')?.addEventListener('click', () => {
+  $('matters-filter').value = '';
+  renderMattersDirectory();
+  $('matters-filter').focus();
+});
+$('matters-grid')?.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const items = [...document.querySelectorAll('#matters-grid .matter-item-btn')];
+  const i = items.findIndex((b) => b === document.activeElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const next = items[Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+  next?.click();
+});
 document.querySelectorAll('.matters-tab').forEach((tab) => {
   tab.addEventListener('click', () => {
-    document.querySelectorAll('.matters-tab').forEach((t) => t.classList.remove('active'));
-    tab.classList.add('active');
+    document.querySelectorAll('.matters-tab').forEach((t) => {
+      t.classList.remove('is-active');
+      t.setAttribute('aria-selected', 'false');
+    });
+    tab.classList.add('is-active');
+    tab.setAttribute('aria-selected', 'true');
     state.mattersViewMode = tab.dataset.view;
     renderMattersDirectory();
   });
@@ -10619,7 +10660,7 @@ $('close-super-admin-modal')?.addEventListener('click', () => $('super-admin-mod
 
 // Friendly introductory empty-state card when Matters Directory has 0 matters
 function renderEmptyMattersWelcome() {
-  const detail = $('matters-detail-pane') || document.querySelector('.matters-right-detail');
+  const detail = $('matters-detail-pane') || $('matter-detail-pane');
   if (!detail) return;
   const lc = getMatterLifecycleMap();
   const active = (state.matters || []).filter((m) => lc[m.matter_code]?.state !== 'Deleted');
