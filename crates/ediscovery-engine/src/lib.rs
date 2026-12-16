@@ -12,7 +12,7 @@ pub mod tools;
 mod tiff_render;
 
 pub use matter_admin::{
-    setting_writer, MatterSetting, PurgeAuditEntry, PurgeResult, PurgeScope, SettingWriter,
+    setting_writer, MatterAccessAudit, MatterSetting, PurgeAuditEntry, PurgeResult, PurgeScope, SettingWriter,
     MAX_PURGE_DOCS,
 };
 
@@ -3640,6 +3640,30 @@ impl VaultEngine {
     ) -> Result<MatterMember> {
         let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let now = Utc::now().to_rfc3339();
+        // What this person could do before this save, so the audit trail can show before and after.
+        let before: Option<String> = conn
+            .query_row(
+                "SELECT can_view, can_code, can_redact, can_export_pdf, can_manage_users
+                 FROM matter_members WHERE matter_code = ?1 AND email = ?2",
+                params![matter_code, input.email.trim()],
+                |r| {
+                    Ok(matter_admin::access_summary(
+                        r.get::<_, i64>(0)? != 0,
+                        r.get::<_, i64>(1)? != 0,
+                        r.get::<_, i64>(2)? != 0,
+                        r.get::<_, i64>(3)? != 0,
+                        r.get::<_, i64>(4)? != 0,
+                    ))
+                },
+            )
+            .optional()?;
+        let after = matter_admin::access_summary(
+            input.can_view,
+            input.can_code,
+            input.can_redact,
+            input.can_export_pdf,
+            input.can_manage_users,
+        );
         conn.execute(
             r#"INSERT INTO matter_members
                (matter_code, email, display_name, organization, role_label,
@@ -3674,6 +3698,17 @@ impl VaultEngine {
                 now
             ],
         )?;
+        match &before {
+            None => matter_admin::record_access_change(
+                &conn, matter_code, input.email.trim(), input.display_name.trim(),
+                "ADDED", "no access", &after, input.ticket_id.trim(), operator_email,
+            )?,
+            Some(b) if *b != after => matter_admin::record_access_change(
+                &conn, matter_code, input.email.trim(), input.display_name.trim(),
+                "CHANGED", b, &after, input.ticket_id.trim(), operator_email,
+            )?,
+            _ => {}
+        }
         let member = conn.query_row(
             r#"SELECT member_id, matter_code, email, display_name, organization, role_label,
                       can_view, can_code, can_redact, can_export_pdf, can_manage_users,
@@ -3702,13 +3737,51 @@ impl VaultEngine {
         Ok(member)
     }
 
-    pub fn delete_matter_member(&self, matter_code: &str, member_id: i64) -> Result<bool> {
+    pub fn delete_matter_member(&self, matter_code: &str, member_id: i64, operator_email: &str) -> Result<bool> {
         let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let gone: Option<(String, String, String)> = conn
+            .query_row(
+                "SELECT email, display_name, can_view || ',' || can_code || ',' || can_redact || ',' || can_export_pdf || ',' || can_manage_users
+                 FROM matter_members WHERE matter_code = ?1 AND member_id = ?2",
+                params![matter_code, member_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
         let n = conn.execute(
             "DELETE FROM matter_members WHERE matter_code = ?1 AND member_id = ?2",
             params![matter_code, member_id],
         )?;
+        if let (true, Some((email, name, flags))) = (n > 0, gone) {
+            let f: Vec<bool> = flags.split(',').map(|v| v == "1").collect();
+            let flag = |i: usize| f.get(i).copied().unwrap_or(false);
+            let before = matter_admin::access_summary(flag(0), flag(1), flag(2), flag(3), flag(4));
+            matter_admin::record_access_change(&conn, matter_code, &email, &name, "REMOVED", &before, "no access", "", operator_email)?;
+        }
         Ok(n > 0)
+    }
+
+    /// The access history for one matter, newest first.
+    pub fn matter_access_audit(&self, matter_code: &str, limit: usize) -> Result<Vec<MatterAccessAudit>> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(
+            "SELECT audit_id, matter_code, email, display_name, action, before_access, after_access, job_id, changed_by, changed_at
+             FROM matter_access_audit WHERE matter_code = ?1 ORDER BY audit_id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![matter_code, limit as i64], |r| {
+            Ok(MatterAccessAudit {
+                audit_id: r.get(0)?,
+                matter_code: r.get(1)?,
+                email: r.get(2)?,
+                display_name: r.get(3)?,
+                action: r.get(4)?,
+                before_access: r.get(5)?,
+                after_access: r.get(6)?,
+                job_id: r.get(7)?,
+                changed_by: r.get(8)?,
+                changed_at: r.get(9)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
     fn reindex_documents(&self, doc_ids: &HashSet<String>) -> Result<()> {
@@ -5664,6 +5737,43 @@ mod tests {
 
         engine.eca_promote("MTR-E", &EcaFilter::default(), "lawyer@example.com").unwrap();
         assert!(engine.list_batches(Some("MTR-E")).unwrap().iter().all(|b| b.published_to_review));
+    }
+
+    fn member_input(email: &str, view: bool, code: bool, manage: bool) -> UpsertMatterMemberInput {
+        UpsertMatterMemberInput {
+            email: email.into(), display_name: "Pat Example".into(), organization: "Firm".into(),
+            role_label: "Reviewer".into(), can_view: view, can_code: code, can_redact: false,
+            can_export_pdf: false, can_manage_users: manage, ticket_id: "1058".into(),
+        }
+    }
+
+    #[test]
+    fn matter_access_changes_leave_an_append_only_trail() {
+        let engine = temp_engine();
+        // Added, then saved again with nothing changed (no entry), then changed, then removed.
+        let m = engine.upsert_matter_member("MTR-X", "admin@example.com", member_input("pat@example.com", true, false, false)).unwrap();
+        engine.upsert_matter_member("MTR-X", "admin@example.com", member_input("pat@example.com", true, false, false)).unwrap();
+        engine.upsert_matter_member("MTR-X", "boss@example.com", member_input("pat@example.com", true, true, true)).unwrap();
+        assert!(engine.delete_matter_member("MTR-X", m.member_id, "boss@example.com").unwrap());
+        // Another matter's history stays apart.
+        engine.upsert_matter_member("MTR-Y", "admin@example.com", member_input("pat@example.com", true, false, false)).unwrap();
+
+        let trail = engine.matter_access_audit("MTR-X", 50).unwrap();
+        let actions: Vec<&str> = trail.iter().rev().map(|e| e.action.as_str()).collect();
+        assert_eq!(actions, ["ADDED", "CHANGED", "REMOVED"]);
+        let changed = trail.iter().find(|e| e.action == "CHANGED").unwrap();
+        assert_eq!(changed.before_access, "view");
+        assert_eq!(changed.after_access, "view, code, manage users");
+        assert_eq!(changed.changed_by, "boss@example.com");
+        let removed = trail.iter().find(|e| e.action == "REMOVED").unwrap();
+        assert_eq!(removed.before_access, "view, code, manage users");
+        assert_eq!(removed.after_access, "no access");
+        assert_eq!(engine.matter_access_audit("MTR-Y", 50).unwrap().len(), 1);
+
+        // The database itself refuses edits and deletes.
+        let conn = engine.db.lock().unwrap();
+        assert!(conn.execute("UPDATE matter_access_audit SET changed_by = 'x'", []).is_err());
+        assert!(conn.execute("DELETE FROM matter_access_audit", []).is_err());
     }
 
     fn temp_engine() -> VaultEngine {

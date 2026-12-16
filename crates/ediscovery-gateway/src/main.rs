@@ -137,6 +137,7 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
             "/api/matters/:matter_code/members/:member_id",
             delete(delete_matter_member),
         )
+        .route("/api/matters/:matter_code/access-history", get(matter_access_history))
         .route("/api/matter-modules", get(list_matter_modules))
         .route("/api/matters/:matter_code/settings", get(get_matter_settings))
         .route("/api/matters/:matter_code/settings/:key", put(put_matter_setting))
@@ -1354,6 +1355,24 @@ async fn list_matter_members(
     }
 }
 
+async fn matter_access_history(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::ManageUsers) {
+        return resp;
+    }
+    match state.engine.matter_access_audit(&matter_code, 500) {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
 async fn upsert_matter_member(
     State(state): State<DiscoveryState>,
     headers: HeaderMap,
@@ -1397,7 +1416,7 @@ async fn delete_matter_member(
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to remove matter members.");
     }
-    match state.engine.delete_matter_member(&matter_code, member_id) {
+    match state.engine.delete_matter_member(&matter_code, member_id, &claims.email) {
         Ok(true) => Json(serde_json::json!({ "deleted": true })).into_response(),
         Ok(false) => json_error(StatusCode::NOT_FOUND, "Matter member not found"),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
