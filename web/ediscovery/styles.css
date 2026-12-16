@@ -3240,3 +3240,52 @@ kbd {
 .eca-promo strong { font-weight: 700; }
 .eca-pick .bar-track { display: block; }
 .eca-fstep.is-off .eca-ffill { background: #e5e7eb; }
+
+/* Saved searches panel (Document Review) */
+.ss-actions { display: flex; gap: 6px; align-items: stretch; }
+.ss-actions .btn-discovery { flex: 1; min-width: 0; }
+.ss-eye { width: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--muted); cursor: pointer; }
+.ss-eye[aria-pressed="true"] { color: var(--emerald); background: var(--emerald-soft); border-color: var(--emerald-border); }
+.ss-eye:hover { border-color: var(--emerald); }
+.ss-folder { margin: 0 0 2px; }
+.ss-folder-sum { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; font-weight: 600; color: #334155; padding: 4px 6px; border-radius: 4px; user-select: none; list-style: none; }
+.ss-folder-sum::-webkit-details-marker { display: none; }
+.ss-folder-sum::before { content: ""; width: 0; height: 0; border-left: 5px solid #64748b; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform 100ms; }
+.ss-folder[open] > .ss-folder-sum::before { transform: rotate(90deg); }
+.ss-folder-sum:hover { background: #f1f5f9; }
+.ss-folder-body { margin: 2px 0 4px 5px; padding-left: 5px; border-left: 1px solid #e2e8f0; }
+.ss-count { font-weight: 400; font-size: 11px; color: var(--muted); }
+.ss-row { margin-bottom: 4px; }
+.ss-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ss-dyn { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; line-height: 1; color: var(--emerald); background: var(--emerald-soft); border: 1px solid var(--emerald-border); border-radius: 3px; }
+.ss-crit { display: flex; flex-direction: column; gap: 1px; margin-top: 3px; }
+.ss-crit-line { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-more { align-self: flex-start; padding: 0; border: 0; background: none; font-size: 11px; color: var(--indigo); cursor: pointer; }
+.ss-more:hover { text-decoration: underline; }
+
+/* Saved search Properties window */
+.ssp-dlg { width: min(640px, 94vw); max-height: 90vh; display: flex; flex-direction: column; background: #fff; border-radius: 10px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); color: var(--text); }
+.ssp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.ssp-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ssp-tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.ssp-tabs button { padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: 13px; color: var(--muted); cursor: pointer; }
+.ssp-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--emerald); font-weight: 600; }
+.ssp-body { padding: 14px 16px; overflow-y: auto; }
+.ssp-lbl { display: block; margin: 10px 0 4px; font-size: 12px; color: #334155; }
+.ssp-lbl:first-child { margin-top: 0; }
+.ssp-body input[type="text"], .ssp-body select, .ssp-body textarea { width: 100%; font-size: 13px; }
+.ssp-expr { font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; }
+.ssp-help { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.ssp-row { display: flex; gap: 6px; }
+.ssp-row input { flex: 1; min-width: 0; }
+.ssp-picker { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: #f8fafc; }
+.ssp-tree { max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; }
+.ssp-node { text-align: left; padding: 4px 8px; border: 0; border-radius: 4px; background: none; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.ssp-node:hover { background: #eef2f7; }
+.ssp-node.sel { background: var(--emerald-soft); color: var(--emerald); font-weight: 600; }
+.ssp-newrow { display: flex; gap: 6px; margin-top: 6px; }
+.ssp-newrow input { flex: 1; min-width: 0; font-size: 12.5px; }
+.ssp-switch { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; font-size: 13px; cursor: pointer; }
+.ssp-switch input { width: auto; margin-top: 2px; }
+.ssp-switch small { display: block; font-size: 11px; color: var(--muted); }
+.ssp-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
