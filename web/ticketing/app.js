@@ -37,7 +37,7 @@ const STAGE_PALETTE = [
 ];
 
 const $ = (id) => document.getElementById(id);
-const formatJobId = (id) => String(id || '').replace(/^TKT-/i, '');
+const formatJobId = (id) => String(id || '');
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({

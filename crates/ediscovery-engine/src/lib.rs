@@ -5619,14 +5619,14 @@ mod tests {
     fn eca_funnel_filters_and_promote_are_logged() {
         let engine = temp_engine();
         engine
-            .ingest_files("TKT-1", "MTR-E", "ops@example.com", "Alice",
+            .ingest_files("1", "MTR-E", "ops@example.com", "Alice",
                 vec![
                     ("old.eml".into(), eml("old", "Sun, 05 Jan 2020 10:00:00 +0000")),
                     ("new.eml".into(), eml("new", "Thu, 10 Jun 2021 10:00:00 +0000")),
                 ])
             .unwrap();
         engine
-            .ingest_files("TKT-1", "MTR-E", "ops@example.com", "Bob",
+            .ingest_files("1", "MTR-E", "ops@example.com", "Bob",
                 vec![("bob.eml".into(), eml("bob", "Fri, 11 Jun 2021 10:00:00 +0000"))])
             .unwrap();
 
@@ -5676,7 +5676,7 @@ mod tests {
     fn mixed_pdf_indexes_scan_after_page_25() {
         let engine = temp_engine();
         let pdf = include_bytes!("../tests/mixed-27-pages.pdf");
-        engine.ingest_files("TKT-1", "MTR-A", "ops@example.com", "Test",
+        engine.ingest_files("1", "MTR-A", "ops@example.com", "Test",
             vec![("mixed.pdf".into(), pdf.to_vec())]).unwrap();
         let query = SearchQuery {
             q: Some("lighthouse AND embedded".into()), matter_code: Some("MTR-A".into()),
@@ -5694,7 +5694,7 @@ mod tests {
     fn processing_facts_survive_review_and_clear_on_reprocessing() {
         let engine = temp_engine();
         let docx = zip_with(&[("word/document.xml", b"<p>hello again</p>")], zip::CompressionMethod::Deflated);
-        engine.ingest_files("TKT-1", "MTR-A", "ops@example.com", "Test",
+        engine.ingest_files("1", "MTR-A", "ops@example.com", "Test",
             vec![("example.docx".into(), docx)]).unwrap();
         let mut query = SearchQuery {
             q: None, matter_code: Some("MTR-A".into()), custodian: None, file_ext: None,
@@ -5759,7 +5759,7 @@ mod tests {
         for (matter, file) in [("MTR-A", "a.txt"), ("MTR-B", "b.txt")] {
             engine
                 .ingest_files(
-                    "TKT-1",
+                    "1",
                     matter,
                     "ops@example.com",
                     "Custodian",
@@ -5820,7 +5820,7 @@ mod tests {
             can_redact: false,
             can_export_pdf: false,
             can_manage_users: false,
-            ticket_id: "TKT-1".into(),
+            ticket_id: "1".into(),
         };
         engine.upsert_matter_member("MTR-A", "admin@example.com", member("a@example.com")).unwrap();
         engine.upsert_matter_member("MTR-A", "admin@example.com", member("b@example.com")).unwrap();
@@ -5845,7 +5845,7 @@ mod tests {
     fn purge_preserves_control_boundaries_and_rejects_ambiguous_matches() {
         let engine = temp_engine();
         engine.ingest_files(
-            "TKT-1", "MTR-A", "ops@example.com", "Custodian",
+            "1", "MTR-A", "ops@example.com", "Custodian",
             vec![
                 ("first.txt".into(), b"first letter".to_vec()),
                 ("second.txt".into(), b"second letter".to_vec()),
@@ -5857,7 +5857,7 @@ mod tests {
                 params![control, file]).unwrap(), 1);
         };
         let purge = |control: &str| engine.purge_documents(
-            "MTR-A", &[control.into()], false, PurgeScope::Text, "TKT-1", "Re-OCR", "ops@example.com",
+            "MTR-A", &[control.into()], false, PurgeScope::Text, "1", "Re-OCR", "ops@example.com",
         );
         set_control("first.txt", "ACME_00000001");
         set_control("second.txt", "acme_00000001");
@@ -5875,7 +5875,7 @@ mod tests {
         let engine = temp_engine();
         engine
             .ingest_files(
-                "TKT-1",
+                "1",
                 "MTR-A",
                 "ops@example.com",
                 "Custodian",
@@ -5925,7 +5925,7 @@ mod tests {
 
         // Another matter cannot purge this matter's documents.
         let other = engine
-            .purge_documents("MTR-B", &[drop_doc.control_number.clone()], false, PurgeScope::All, "TKT-1", "test", "x@example.com")
+            .purge_documents("MTR-B", &[drop_doc.control_number.clone()], false, PurgeScope::All, "1", "test", "x@example.com")
             .unwrap();
         assert!(other.purged.is_empty());
         assert_eq!(other.not_found.len(), 1);
@@ -5936,7 +5936,7 @@ mod tests {
                 &[drop_doc.control_number.clone(), "NO-SUCH-DOC".into()],
                 false,
                 PurgeScope::All,
-                "TKT-1",
+                "1",
                 "Clawback",
                 "admin@example.com",
             )
@@ -5946,7 +5946,7 @@ mod tests {
         assert!(blob.exists());
         assert!(engine.purge_audit("MTR-A", 100).unwrap().is_empty());
         let res = engine.purge_documents("MTR-A", &[drop_doc.doc_id.clone()], true,
-            PurgeScope::All, "TKT-1", "Clawback", "admin@example.com").unwrap();
+            PurgeScope::All, "1", "Clawback", "admin@example.com").unwrap();
         assert_eq!(res.purged.len(), 1);
         assert!(res.purged[0].outcome.contains("native file deleted"));
         assert!(engine.get_document(&drop_doc.doc_id).unwrap().is_none());
@@ -5954,7 +5954,7 @@ mod tests {
         assert_eq!(search("pricing").len(), 0);
 
         engine
-            .purge_documents("MTR-A", &[text_doc.doc_id.clone()], true, PurgeScope::Text, "TKT-1", "Re-OCR", "admin@example.com")
+            .purge_documents("MTR-A", &[text_doc.doc_id.clone()], true, PurgeScope::Text, "1", "Re-OCR", "admin@example.com")
             .unwrap();
         let (_, text) = engine.get_document(&text_doc.doc_id).unwrap().unwrap();
         assert!(text.is_empty());
@@ -5969,7 +5969,7 @@ mod tests {
         let blocked = engine.blobs_dir.parent().unwrap().join("rendered_images").join(format!("{}.png", text_doc.doc_id));
         std::fs::create_dir_all(&blocked).unwrap();
         let partial = engine.purge_documents("MTR-A", &[text_doc.doc_id.clone()], true,
-            PurgeScope::Image, "TKT-1", "Re-render", "admin@example.com").unwrap();
+            PurgeScope::Image, "1", "Re-render", "admin@example.com").unwrap();
         assert_eq!(partial.failed_cleanup, vec![text_doc.control_number.clone()]);
         assert_eq!(engine.purge_audit("MTR-A", 1).unwrap()[0].scope, "image:file-error");
         assert_eq!(audit[1].reason, "Clawback");
@@ -5994,7 +5994,7 @@ mod tests {
         };
         let out = engine
             .ingest_files(
-                "TKT-1",
+                "1",
                 "MTR-C",
                 "ops@example.com",
                 "Custodian",
@@ -6030,7 +6030,7 @@ mod tests {
 
         // Other matters are not affected by MTR-C's rules.
         let other = engine
-            .ingest_files("TKT-1", "MTR-D", "ops@example.com", "Custodian", vec![("scratch2.tmp".into(), b"temp2".to_vec())])
+            .ingest_files("1", "MTR-D", "ops@example.com", "Custodian", vec![("scratch2.tmp".into(), b"temp2".to_vec())])
             .unwrap();
         assert_eq!(other.batch.documents_processed, 1);
     }
@@ -6052,7 +6052,7 @@ mod tests {
         ];
 
         let opts = IngestionOptions {
-            ticket_id: "TKT-2001".into(),
+            ticket_id: "2001".into(),
             matter_code: "MTR-TEST".into(),
             operator_email: "litsupport@tracerlegal.com".into(),
             custodian: "Alice".into(),
@@ -6095,7 +6095,7 @@ mod tests {
         let doc_id = found[0].doc_id.clone();
         let ov = engine
             .apply_overlay(
-                "TKT-2002",
+                "2002",
                 "MTR-TEST",
                 "litsupport@tracerlegal.com",
                 "Accidental custodian rename",
@@ -6107,9 +6107,9 @@ mod tests {
             )
             .unwrap();
         let rbk = engine
-            .rollback_overlay(&ov.overlay.overlay_id, "TKT-2003", "admin@tracerlegal.com")
+            .rollback_overlay(&ov.overlay.overlay_id, "2003", "admin@tracerlegal.com")
             .unwrap();
-        assert_eq!(rbk.original_ticket_id, "TKT-2002");
+        assert_eq!(rbk.original_ticket_id, "2002");
         assert_eq!(engine.get_document(&doc_id).unwrap().unwrap().0.custodian, "Alice");
     }
 
@@ -6129,7 +6129,7 @@ mod tests {
         mov.extend_from_slice(&[0u8; 8]);
 
         let opts_a = IngestionOptions {
-            ticket_id: "TKT-3001".into(),
+            ticket_id: "3001".into(),
             matter_code: "1004".into(),
             operator_email: "admin@tracer.local".into(),
             custodian: "Media QA".into(),

@@ -1354,7 +1354,7 @@ async fn create_ticket(
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
         .unwrap_or(0);
-    let ticket_id = format!("TKT-{}", 1001 + count);
+    let ticket_id = format!("{}", 1001 + count);
     let now = Utc::now().to_rfc3339();
     let priority = req
         .priority
@@ -3180,7 +3180,7 @@ async fn internal_drop_ticket(
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
         .unwrap_or(0);
-    let ticket_id = format!("TKT-{}", 1001 + count);
+    let ticket_id = format!("{}", 1001 + count);
     let res = conn.execute(
         r#"INSERT INTO tickets
            (ticket_id, matter_code, title, category, description, status, priority, due_date,
@@ -3247,7 +3247,7 @@ async fn internal_sync_matter(
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM tickets", [], |r| r.get(0))
         .unwrap_or(0);
-    let ticket_id = format!("TKT-{}", 1001 + count);
+    let ticket_id = format!("{}", 1001 + count);
     let _ = conn.execute(
         r#"INSERT INTO tickets
            (ticket_id, matter_code, title, category, description, status, priority, due_date,
