@@ -237,6 +237,30 @@ body{overflow-x:scroll}
   .bp-selw select:focus-visible{outline:2px solid #14594D;outline-offset:2px}
   .bp-crit-bar{display:flex;align-items:center;gap:8px;margin:0 0 12px}
   .bp-crit-bar .sp{flex:1}
+  #cbCrit[aria-pressed="true"]{background:#E6F0EC;color:#14594D;box-shadow:inset 0 0 0 1px rgba(20,89,77,.35)}
+  #cbCrit[aria-pressed="false"]{color:#5f6b7c}
+  #cbCrit{width:24px;min-width:24px;max-width:24px;height:24px;min-height:24px;padding:0;justify-content:center}
+  #cbTree.crit-off .bp-node.two{height:30px;min-height:30px;padding-top:0;padding-bottom:0;align-items:center}
+  #cbTree.crit-off .bp-node.two .bp-ico,#cbTree.crit-off .bp-node.two .bp-sec{margin-top:0}
+  .bp-syncrow{display:flex;align-items:center;gap:10px;margin:-6px 0 16px 36px}
+  .bp-syncrow .bp-help{margin:0}
+  .bp-btn[disabled]{opacity:.5;cursor:not-allowed}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .bp-btn.busy .syncico{animation:spin 700ms linear infinite}
+  @media (prefers-reduced-motion:reduce){.bp-btn.busy .syncico{animation:none}}
+  .bp-dyn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;margin-left:6px;vertical-align:1px;border:1px solid #14594D;border-radius:3px;color:#14594D;background:#E6F0EC;font-size:9px;font-weight:700;line-height:1;letter-spacing:0;cursor:help}
+  .bp-node.sel .bp-dyn{background:#fff}
+  #cbCrit svg{flex:none;transform-origin:50% 50%}
+  @keyframes eyeBlink{0%{transform:scaleY(1)}45%{transform:scaleY(.1)}100%{transform:scaleY(1)}}
+  #cbCrit.blink svg{animation:eyeBlink 220ms cubic-bezier(.4,1,.75,.9)}
+  @media (prefers-reduced-motion:reduce){#cbCrit.blink svg{animation:none}}
+  .bp-lrow{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;min-height:24px}
+  .bp-lrow label{margin:0!important}
+  .bp-sug{gap:4px}
+  .bp-sug svg{flex:none;color:#14594D}
+  .bp-sumbox{background:#fff;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(17,20,24,.15);padding:8px 10px;margin:0 0 16px;max-height:150px;overflow:auto;font-size:12px;line-height:16px;display:grid;gap:3px}
+  .bp-sumbox code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  .bp-note{font-size:12px;color:#5f6b7c;margin-top:4px;display:block}
 </style>
 </head><body><div class="page">
 <h1>Proposed E: resizable panel</h1>
@@ -244,7 +268,7 @@ body{overflow-x:scroll}
 <div class="boards">
 <div id="cbWrap" style="flex:0 0 440px;width:440px"><p class="board-label" id="cbLabel">Proposed E, 440px wide (drag the right edge to resize)</p><div class="bp-rw">
       <section class="bp bp-card" style="height:720px" aria-label="Saved searches">
-        <div class="bp-head"><h4>Saved searches</h4><span class="bp-tag round" id="cbTotal">0</span><button class="bp-btn primary small" type="button">Save current</button></div>
+        <div class="bp-head"><h4>Saved searches</h4><span class="bp-tag round" id="cbTotal">0</span><button class="bp-btn small" type="button" id="cbCrit" aria-pressed="true" aria-label="Hide criteria" title="Hide the search criteria under each saved search"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" id="cbCritIco"><path d="M8 3C4.5 3 1.7 5.2 0.5 8c1.2 2.8 4 5 7.5 5s6.3-2.2 7.5-5C14.3 5.2 11.5 3 8 3zm0 8.2A3.2 3.2 0 118 4.8a3.2 3.2 0 010 6.4zm0-5a1.8 1.8 0 100 3.6 1.8 1.8 0 000-3.6z"/></svg></button><button class="bp-btn primary small" type="button" id="cbSave">Save current</button></div>
         <div class="bp-tools"><label class="bp-ig"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M15.55 13.43l-2.67-2.68a6.94 6.94 0 00.98-3.6c0-3.86-3.14-7-7-7s-7 3.14-7 7 3.14 7 7 7c1.31 0 2.52-.37 3.57-.99l2.67 2.67a1.5 1.5 0 002.12-2.12zm-8.69-2.28a4 4 0 110-8 4 4 0 010 8z"/></svg><input class="bp-input" id="cbQ" type="search" placeholder="Filter saved searches"></label>
           <div class="bp-seg" id="cbSeg"><button type="button" aria-pressed="true" data-s="all">All</button><button type="button" aria-pressed="false" data-s="mine">Mine</button><button type="button" aria-pressed="false" data-s="shared">Shared</button></div></div>
         <hr class="bp-div"><ul class="bp-tree" id="cbTree" role="tree"></ul><hr class="bp-div" style="margin:0"><div class="bp-detail" id="cbDetail"></div>
@@ -337,19 +361,22 @@ body{overflow-x:scroll}
     function vis() { return DATA.filter(d => (bscope === 'all' || d.scope === bscope) && (!bq || (d.name + ' ' + d.path + ' ' + d.tags.map(t => t[0]).join(' ')).toLowerCase().includes(bq))); }
     function bbuild(items) { const root = { kids: {}, items: [] }; items.forEach(d => { let n = root, acc = []; d.path.split('/').forEach(seg => { acc.push(seg); n.kids[seg] = n.kids[seg] || { name: seg, full: acc.join('/'), kids: {}, items: [] }; n = n.kids[seg]; }); n.items.push(d); }); return root; }
     function bcount(n) { return n.items.length + Object.values(n.kids).reduce((a, k) => a + bcount(k), 0); }
+    DATA.forEach(d => { if (d.dyn === undefined) d.dyn = d.id % 3 === 0; }); // invented: every third search is dynamic
+    const DYN = d => d.dyn ? '<span class="bp-dyn" title="Dynamic folder: updates automatically as new documents arrive" aria-label="Dynamic">D</span>' : '';
+    let showCrit = true;
     function nodes(n, depth) {
       let h = '';
       const pad = 22 * depth; // Blueprint: (row 30 - icon spacing 8) x depth
       Object.values(n.kids).forEach(k => {
         const o = bopen.has(k.full) || bq;
-        h += `<li role="none"><div class="bp-node" role="treeitem" aria-expanded="${!!o}" tabindex="0" data-f="${esc(k.full)}" style="padding-left:${pad}px"><span class="bp-caret ${o ? 'open' : ''}">${chev}</span><span class="bp-ico">${o ? folderOpen : folder}</span><span class="bp-label">${esc(k.name)}</span><span class="bp-sec">${bcount(k)}</span></div>`;
+        h += `<li role="none"><div class="bp-node" role="treeitem" aria-expanded="${!!o}" tabindex="0" data-f="${esc(k.full)}" style="padding-left:${pad}px"><span class="bp-caret ${o ? 'open' : ''}">${chev}</span><span class="bp-ico">${o ? folderOpen : folder}</span><span class="bp-label">${esc(k.name)}</span><span class="bp-sec">(${bcount(k)})</span></div>`;
         h += `<ul class="bp-nodes" role="group" ${o ? '' : 'hidden'}>${nodes(k, depth + 1)}</ul></li>`;
       });
       n.items.forEach(d => {
         const shown = d.tags.slice(0, 3), extra = d.tags.length - shown.length;
-        const lines = shown.map(t => `<span class="bp-cl" title="${esc(t[0])}">${esc(t[0])}</span>`).join('');
-        const more = extra > 0 ? `<button type="button" class="bp-more" data-id="${d.id}">+${extra} more</button>` : '';
-        h += `<li role="none"><div class="bp-node two ${d.id === bsel ? 'sel' : ''}" role="treeitem" aria-selected="${d.id === bsel}" tabindex="0" data-id="${d.id}" style="padding-left:${pad}px"><span class="bp-caret-none"></span><span class="bp-ico">${doc}</span><span class="bp-main"><span class="bp-label">${esc(d.name)}</span><span class="bp-clines">${lines}</span>${more}</span><span class="bp-sec">${d.hits.toLocaleString()}</span></div></li>`;
+        const lines = !showCrit ? '' : shown.map(t => `<span class="bp-cl" title="${esc(t[0])}">${esc(t[0])}</span>`).join('');
+        const more = (showCrit && extra > 0) ? `<button type="button" class="bp-more" data-id="${d.id}">+${extra} more</button>` : '';
+        h += `<li role="none"><div class="bp-node two ${d.id === bsel ? 'sel' : ''}" role="treeitem" aria-selected="${d.id === bsel}" tabindex="0" data-id="${d.id}" style="padding-left:${pad}px"><span class="bp-caret-none"></span><span class="bp-ico">${doc}</span><span class="bp-main"><span class="bp-label">${esc(d.name)}${DYN(d)}</span><span class="bp-clines">${lines}</span>${more}</span><span class="bp-sec">(${d.hits.toLocaleString()})</span></div></li>`;
       });
       return h;
     }
@@ -359,7 +386,7 @@ body{overflow-x:scroll}
       tree.innerHTML = items.length ? nodes(root, 0) : '<li class="bp-empty">No saved searches match.</li>';
       const d = DATA.find(x => x.id === bsel);
       if (!d || !items.includes(d)) { det.innerHTML = '<div class="bp-empty" style="padding:4px">Select a saved search to see its details.</div>'; return; }
-      det.innerHTML = `<div class="row1"><b>${esc(d.name)}</b><span class="bp-tag ${d.scope === 'shared' ? 'success' : ''}">${d.scope === 'shared' ? 'Shared' : 'Private'}</span></div>
+      det.innerHTML = `<div class="row1"><b>${esc(d.name)}${DYN(d)}</b><span class="bp-tag ${d.scope === 'shared' ? 'success' : ''}">${d.scope === 'shared' ? 'Shared' : 'Private'}</span></div>
         <dl class="bp-kv"><dt>Folder</dt><dd><code>/${esc(d.path)}</code></dd><dt>Hits</dt><dd>${d.hits.toLocaleString()} documents</dd><dt>Owner</dt><dd>${esc(d.owner)}</dd><dt>Last run</dt><dd>${esc(d.ran)}</dd></dl>
         <div class="bp-btns"><button class="bp-btn primary small" type="button">Run search</button><button class="bp-btn small" type="button" data-open="general">Edit</button><button class="bp-btn small" type="button" data-open="criteria">Criteria</button><button class="bp-btn small minimal" type="button">Share</button></div>`;
     }
@@ -379,6 +406,18 @@ body{overflow-x:scroll}
       if (e.key === 'Enter' || e.key === ' ') { document.activeElement.click(); e.preventDefault(); }
     });
     document.getElementById('cbQ').addEventListener('input', e => { bq = e.target.value.trim().toLowerCase(); render(); });
+    const EYE_ON = '<path d="M8 3C4.5 3 1.7 5.2 0.5 8c1.2 2.8 4 5 7.5 5s6.3-2.2 7.5-5C14.3 5.2 11.5 3 8 3zm0 8.2A3.2 3.2 0 118 4.8a3.2 3.2 0 010 6.4zm0-5a1.8 1.8 0 100 3.6 1.8 1.8 0 000-3.6z"/>', EYE_OFF = '<path d="M1 7.2C2.6 9.8 5.2 11.2 8 11.2s5.4-1.4 7-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/><path d="M3.2 10l-1.4 1.8M8 11.4V13.6M12.8 10l1.4 1.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>';
+    const critBtn = document.getElementById('cbCrit');
+    critBtn.addEventListener('click', () => {
+      showCrit = !showCrit;
+      tree.classList.toggle('crit-off', !showCrit);
+      critBtn.setAttribute('aria-pressed', showCrit);
+      critBtn.classList.remove('blink'); void critBtn.offsetWidth; critBtn.classList.add('blink');
+      critBtn.setAttribute('aria-label', showCrit ? 'Hide criteria' : 'Show criteria');
+      critBtn.title = showCrit ? 'Hide the search criteria under each saved search' : 'Show the search criteria under each saved search';
+      document.getElementById('cbCritIco').innerHTML = showCrit ? EYE_ON : EYE_OFF;
+      render();
+    });
     document.querySelectorAll('#cbSeg button').forEach(b => b.addEventListener('click', () => { bscope = b.dataset.s; document.querySelectorAll('#cbSeg button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); }));
     render();
   })();
@@ -399,7 +438,7 @@ body{overflow-x:scroll}
   // ===== right-click menu actions (mock: only Run and View criteria do anything visible) =====
   (function () {
     const m = document.getElementById('bpMenu'), toast = document.getElementById('bpToast');
-    let tt; const say = t => { toast.textContent = t; toast.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => toast.style.display = 'none', 2200); };
+    let tt; window.mockSay = t => say(t); const say = t => { toast.textContent = t; toast.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => toast.style.display = 'none', 2200); };
     m.addEventListener('click', e => {
       const b = e.target.closest('.bp-mi'); if (!b) return;
       const row = document.querySelector('#cbTree .bp-node.sel'); const id = row ? +row.dataset.id : 0; const d = DATA.find(x => x.id === id);
@@ -409,6 +448,113 @@ body{overflow-x:scroll}
       const msg = { run: 'Mock: would run "' + (d ? d.name : '') + '"', dynamic: 'Mock: would turn on the auto-updating dynamic folder', share: 'Mock: internal share link copied', move: 'Mock: would ask for a new folder path', delete: 'Mock: would delete this saved search (asks first in the app)' }[act];
       say(msg);
     });
+  })();
+
+  // ===== Suggest name (mock): builds a readable name from the criteria only =====
+  (function () {
+    const SPARK = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1l1.6 4.4L14 7l-4.4 1.6L8 13l-1.6-4.4L2 7l4.4-1.6zM13 11l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>';
+    const FIELD = ['keywords','from','to','cc','date','custodian','file type','reviewed','tag','language','size','exclude','other'];
+    function clean(v) {
+      return v.replace(/\*@/g, '').replace(/[()"]/g, ' ').replace(/\bNEAR\/\d+\b/gi, ' near ')
+        .replace(/\s+OR\s+/g, ' or ').replace(/\s+AND\s+/g, ' and ').replace(/\bNOT\b/g, 'not').replace(/\s+/g, ' ').trim();
+    }
+    // Search words get quotes, operators get full caps: "merger" OR "acquisition" NOT "draft"
+    function words(v, quote) {
+      const lead = /^\s*NOT\s+/i.test(v) ? 'NOT ' : ''; if (lead) v = v.replace(/^\s*NOT\s+/i, '');
+      const bits = v.replace(/[()]/g, ' ').replace(/\*@/g, '').split(/\s+(OR|AND|NOT|NEAR\/\d+)\s+/i);
+      return bits.map((b, i) => {
+        if (i % 2) return /^NEAR/i.test(b) ? 'NEAR' : b.toUpperCase();
+        const t = b.replace(/"/g, '').replace(/\s+/g, ' ').trim();
+        return !t ? '' : (quote ? '"' + t + '"' : t);
+      }).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().replace(/^/, lead);
+    }
+    function plain(v) { return v.replace(/"/g, '').replace(/\s+/g, ' ').trim(); }
+    function trunc(x, n) {
+      if (x.length <= n) return x;
+      const cut = x.slice(0, n - 3), sp = cut.lastIndexOf(' ');
+      let t = (sp > 12 ? cut.slice(0, sp) : cut).trimEnd();
+      if ((t.match(/"/g) || []).length % 2) t += '"';
+      return t + '...';
+    }
+    // "a or b or c or d" -> "a or b +2"  (keeps the first two terms and counts the rest)
+    function brief(x) {
+      const bits = x.split(/ (OR|AND|NOT|NEAR) /);
+      const n = (bits.length + 1) / 2;
+      if (n <= 2) return x;
+      let out = bits[0] + ' ' + bits[1] + ' ' + bits[2], hidden = 0;
+      for (let i = 3; i < bits.length; i += 2) {
+        if (bits[i] === 'NOT') out += ' NOT ' + bits[i + 1]; else hidden++;
+      }
+      return out + (hidden ? ' +' + hidden : '');
+    }
+    function suggestName(list) {
+      const kw = [], who = [], misc = [], dates = [], excl = [];
+      list.forEach(raw => {
+        const m = /^([A-Za-z][A-Za-z\/ ]{0,20}?):\s*(.*)$/.exec(raw); let f = '', v = raw;
+        if (m && FIELD.includes(m[1].trim().toLowerCase())) { f = m[1].trim().toLowerCase(); v = m[2]; }
+        if (/^dynamic$/i.test(v) || !v.trim()) return;
+        if (f === 'exclude') excl.push('NOT ' + brief(words(v.replace(/^\s*NOT\s+/i, ''), true)));
+        else if (f === 'from' || f === 'to' || f === 'cc') who.push(f + ' ' + brief(words(v, false)));
+        else if (f === 'date') dates.push(v.replace(/-\d\d(?=\s|$)/g, '').replace(/\s+to\s+/, ' to '));
+        else if (f === 'tag') misc.push(plain(v));
+        else if (f === 'reviewed') misc.push(/^no$/i.test(v.trim()) ? 'unreviewed' : 'reviewed');
+        else if (f === 'custodian' || f === 'file type' || f === 'language' || f === 'size') misc.push(plain(v));
+        else kw.push(brief(words(v, true)));
+      });
+      const head = [].concat(kw, who, misc, dates).filter(Boolean).map(x => trunc(x, 42));
+      const tail = excl.filter(Boolean).map(x => trunc(x, 46)).join(', ');
+      if (!head.length && !tail) return 'All documents';
+      const room = Math.max(34, 92 - (tail ? tail.length + 2 : 0));
+      let out = '', used = 0;
+      for (const p of head) {
+        const next = out ? out + ', ' + p : p;
+        if (used > 0 && next.length > room) break;
+        out = next; used++;
+      }
+      const left = head.length - used;
+      if (left > 0) out += (out ? ', ' : '') + '+' + left + ' more';
+      return tail ? (out ? out + ', ' : '') + tail : out;
+    }
+    window.suggestName = suggestName; window.SUGGEST_ICON = SPARK;
+
+    // ---- "Save current" dialog (mock of the real Save Current Search dialog) ----
+    const back = document.createElement('div'); back.className = 'bp-dlg-back';
+    back.innerHTML = '<div class="bp bp-dlg" style="width:min(560px,94vw)" role="dialog" aria-modal="true" aria-label="Save current search" id="saveDlg"></div>';
+    document.body.appendChild(back); const dlg = back.firstChild;
+    const X = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M9.4 8l3.3-3.3a1 1 0 00-1.4-1.4L8 6.6 4.7 3.3a1 1 0 00-1.4 1.4L6.6 8l-3.3 3.3a1 1 0 101.4 1.4L8 9.4l3.3 3.3a1 1 0 001.4-1.4L9.4 8z"/></svg>';
+    const SAMPLES = {
+      simple: ['Tag: Hot Document'],
+      excl: ['"merger" OR "acquisition" OR "takeover"', 'Custodian: Phillip Allen', 'Exclude: newsletter OR "out of office" OR "unsubscribe"'],
+      complex: null
+    };
+    let which = 'excl';
+    const list = () => which === 'complex' ? DATA[0].tags.map(t => t[0]) : SAMPLES[which];
+    function paint() {
+      dlg.querySelectorAll('#svSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === which));
+      dlg.querySelector('#svSum').innerHTML = list().map(t => '<code>' + esc(t) + '</code>').join('');
+      dlg.querySelector('#svCnt').textContent = list().length;
+    }
+    function close() { back.style.display = 'none'; }
+    function open() {
+      dlg.innerHTML = `<div class="bp-dlg-h"><b>Save current search</b><button class="bp-btn minimal small" type="button" id="svX" aria-label="Close">${X}</button></div>
+        <div class="bp-dlg-b" style="min-height:0">
+          <div class="bp-fld"><span class="lab">The search as it is now <span class="bp-tag round" id="svCnt" style="margin-left:4px">0</span></span><span class="bp-help">Pretend the review screen currently has one of these searches loaded.</span>
+            <div class="bp-seg" id="svSeg" style="align-self:flex-start"><button type="button" data-k="simple" aria-pressed="false">Simple</button><button type="button" data-k="excl" aria-pressed="true">With exclusions</button><button type="button" data-k="complex" aria-pressed="false">Complex</button></div></div>
+          <div class="bp-sumbox" id="svSum"></div>
+          <div class="bp-fld"><div class="bp-lrow"><label for="svName">Name</label><button class="bp-btn small bp-sug" type="button" id="svSug">${SPARK}Suggest name</button></div>
+            <input class="bp-input plain" id="svName" placeholder="Name this search"><span class="bp-note" id="svNote" hidden></span></div>
+        </div>
+        <div class="bp-dlg-f"><button class="bp-btn" type="button" id="svCancel">Cancel</button><button class="bp-btn primary" type="button" id="svSave">Save search</button></div>`;
+      back.style.display = 'flex'; paint();
+      dlg.querySelector('#svSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; which = b.dataset.k; paint(); dlg.querySelector('#svNote').hidden = true; });
+      dlg.querySelector('#svSug').onclick = () => { const n = suggestName(list()); const i = dlg.querySelector('#svName'); i.value = n; const note = dlg.querySelector('#svNote'); note.textContent = 'Suggested from ' + list().length + ' criteria. Edit it if you like. The full criteria stay saved with the search.'; note.hidden = false; i.focus(); i.select(); };
+      dlg.querySelector('#svX').onclick = close; dlg.querySelector('#svCancel').onclick = close;
+      dlg.querySelector('#svSave').onclick = () => { const n = dlg.querySelector('#svName').value.trim() || 'Custom Review Search'; close(); window.mockSay('Mock: saved as "' + n + '"'); };
+      dlg.querySelector('#svName').focus();
+    }
+    back.addEventListener('mousedown', e => { if (e.target === back) close(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && back.style.display === 'flex') close(); });
+    document.getElementById('cbSave').addEventListener('click', open);
   })();
 
   // ===== Properties dialog (mock): General tab + Criteria builder tab =====
@@ -446,12 +592,13 @@ body{overflow-x:scroll}
         <div class="bp-tabs" role="tablist"><button class="bp-tab" role="tab" data-tab="general" type="button">General</button><button class="bp-tab" role="tab" data-tab="criteria" type="button">Criteria <span class="bp-tag round" id="prCnt">${d.tags.length}</span></button></div>
         <div class="bp-dlg-b">
           <div id="prGen">
-            <div class="bp-fld"><label for="prName">Name</label><input class="bp-input plain" id="prName" value="${esc(d.name)}"></div>
+            <div class="bp-fld"><div class="bp-lrow"><label for="prName">Name</label><button class="bp-btn small bp-sug" type="button" id="prSug">${window.SUGGEST_ICON}Suggest name</button></div><input class="bp-input plain" id="prName" value="${esc(d.name)}"><span class="bp-note" id="prSugNote" hidden></span></div>
             <div class="bp-two">
               <div class="bp-fld"><label for="prPath">Folder path</label><input class="bp-input plain" id="prPath" value="${esc(d.path)}"><span class="bp-help" style="margin-top:4px">Use / between folders, for example Shared/Team/Privilege QC.</span></div>
               <div class="bp-fld"><span class="lab">Who can see it</span><div class="bp-seg" id="prScope"><button type="button" data-s="shared" aria-pressed="${d.scope === 'shared'}">Shared</button><button type="button" data-s="mine" aria-pressed="${d.scope !== 'shared'}">Private</button></div></div>
             </div>
             <label class="bp-switch"><input type="checkbox" id="prDyn" ${d.dyn ? 'checked' : ''}><span class="trk"></span><span>Dynamic folder<small>Auto-update as new documents arrive.</small></span></label>
+            <div class="bp-syncrow"><button class="bp-btn small" type="button" id="prSync" ${d.dyn ? '' : 'disabled'}><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" class="syncico"><path d="M13.5 8a5.5 5.5 0 01-9.4 3.9l1.1-.2a.75.75 0 100-1.5l-3-.2a.75.75 0 00-.8.7l-.2 3a.75.75 0 101.5.1l.1-1.1A7 7 0 0015 8a.75.75 0 10-1.5 0zM2.5 8a5.5 5.5 0 019.4-3.9l-1.1.2a.75.75 0 100 1.5l3 .2a.75.75 0 00.8-.7l.2-3a.75.75 0 10-1.5-.1l-.1 1.1A7 7 0 001 8a.75.75 0 101.5 0z"/></svg>Sync now</button><span class="bp-help" id="prSyncNote">${d.dyn ? 'Last synced ' + esc(d.ran) + '. Use this if new documents have not shown up.' : 'Turn on Dynamic folder to sync.'}</span></div>
             <div class="bp-fld"><span class="lab">Criteria</span><span class="bp-help"><span id="prCnt2">${d.tags.length}</span> criteria saved with this search.</span><div><button class="bp-btn small" type="button" id="prGoCrit">Edit criteria</button></div></div>
           </div>
           <div id="prCri" hidden>
@@ -478,6 +625,22 @@ body{overflow-x:scroll}
       };
       dlg.querySelector('#prRaw').addEventListener('input', count);
       dlg.querySelector('#prScope').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; dlg.querySelectorAll('#prScope button').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+      const syncBtn = dlg.querySelector('#prSync'), syncNote = dlg.querySelector('#prSyncNote');
+      dlg.querySelector('#prDyn').addEventListener('change', e => {
+        syncBtn.disabled = !e.target.checked;
+        syncNote.textContent = e.target.checked ? 'Last synced ' + cur.ran + '. Use this if new documents have not shown up.' : 'Turn on Dynamic folder to sync.';
+      });
+      syncBtn.onclick = () => {
+        if (syncBtn.disabled) return;
+        syncBtn.disabled = true; syncBtn.classList.add('busy'); syncNote.textContent = 'Syncing...';
+        setTimeout(() => {
+          const add = 3; cur.hits += add; cur.ran = 'Just now';
+          syncBtn.classList.remove('busy'); syncBtn.disabled = !dlg.querySelector('#prDyn').checked;
+          syncNote.textContent = 'Synced just now. ' + cur.hits.toLocaleString() + ' documents (+' + add + ' new).';
+          document.getElementById('cbQ').dispatchEvent(new Event('input'));
+        }, 900);
+      };
+      dlg.querySelector('#prSug').onclick = () => { const l = readCriteria(); const n = window.suggestName(l); const i = dlg.querySelector('#prName'); i.value = n; const note = dlg.querySelector('#prSugNote'); note.textContent = 'Suggested from ' + l.length + ' criteria (including any edits not saved yet). Edit it if you like.'; note.hidden = false; i.focus(); i.select(); };
       dlg.querySelector('#prSave').onclick = () => {
         const nm = dlg.querySelector('#prName').value.trim(); if (nm) cur.name = nm;
         const p = dlg.querySelector('#prPath').value.split('/').map(x => x.trim()).filter(Boolean).join('/'); if (p) cur.path = p;

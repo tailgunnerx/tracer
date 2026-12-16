@@ -7,8 +7,12 @@ Status: STILL WORKING ON IT. These are reference mockups only. Nothing here is w
 - `compare-today-and-proposals.html`: the panel as it is today next to three proposals. "Proposed" is a first take, "Proposed B" follows Blueprint's published sizes, "Proposed C" is B with criteria shown on each row.
 - `proposed-e.html`: the current favourite. One resizable panel (drag the right edge), all folders collapsed to start, 41 invented searches with folders up to five levels deep.
   - Each search shows up to three criteria, one line each, then a "+N more" link that opens a window with every criterion and a fixed X.
+  - An eye button (left of "Save current") hides or shows the criteria. When hidden, search rows shrink to the same height as folder rows.
+  - Counts have parentheses, for example (27) for a folder and (212) for a search's documents.
+  - A boxed "D" badge marks dynamic searches (invented: every third one).
   - Right-click menu: Run Search, View criteria (new), Copy Internal Share Link, Properties (new), Delete Saved Search. Dynamic Folder and Change Folder Path moved into Properties.
-  - Properties is a Blueprint-style dialog with General and Criteria tabs. The Criteria tab is a builder (pick a field, type a value) with an "Edit as text" switch. The details strip has a Criteria button that jumps straight to that tab.
+  - Properties is a Blueprint-style dialog with General and Criteria tabs. General has name, folder path, who can see it, the Dynamic folder switch and a "Sync now" button (greyed out when the switch is off). The Criteria tab is a builder (pick a field, type a value) with an "Edit as text" switch. The details strip has a Criteria button that jumps straight to that tab.
+  - "Suggest name" button (Save current dialog and Properties): writes a name from the criteria only, never the folder path. OR, AND, NOT and NEAR are in full caps, search words are in quotes, exclusions are always kept, and long OR lists show the first two terms plus "+N". Names are capped at roughly 90 characters.
 
 All data is invented. Open the HTML files directly in a browser; no server is needed.
 
