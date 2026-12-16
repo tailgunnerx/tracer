@@ -1,6 +1,6 @@
 # Saved searches redesign (work in progress)
 
-Status: STILL WORKING ON IT. These are reference mockups only. Nothing here is wired to the app, and the real Document Review saved-searches panel has not been changed.
+Status: reference mockups, ready to merge as docs. They are not the finished design. Nothing here is wired to the app, and the real Document Review saved-searches panel has not been changed.
 
 ## Files
 
@@ -12,7 +12,7 @@ Status: STILL WORKING ON IT. These are reference mockups only. Nothing here is w
   - A boxed "D" badge marks dynamic searches (invented: every third one).
   - Right-click menu: Run Search, View criteria (new), Copy Internal Share Link, Properties (new), Delete Saved Search. Dynamic Folder and Change Folder Path moved into Properties.
   - Properties is a Blueprint-style dialog with General and Criteria tabs. General has name, folder path, the Dynamic folder switch and a "Sync now" button (greyed out when the switch is off). The Criteria tab is a builder (pick a field, type a value) with an "Edit as text" switch. The Permissions tab holds "who can see it": Private or Shared, and for Shared an access list (fixed owner row, plus people and roles set to View, Edit or Manage; the level meanings are a first guess). The details strip has a Criteria button that jumps straight to that tab.
-  - "Suggest name" button (Save current dialog and Properties): writes a name from the criteria only, never the folder path. OR, AND, NOT and NEAR are in full caps, search words are in quotes, exclusions are always kept, and long OR lists show the first two terms plus "+N". Names are capped at roughly 90 characters. A small curved-arrow Undo button next to it puts the previous name back. Each criterion type has a rule: plain names and types stay bare (Phillip Allen, docx), while vague values and attributes keep their label (Date: any, Custodian: all, Tag: not hot, Size: under 50 KB, To: empty).
+  - "Suggest name" button (Save current dialog and Properties): writes a name from the criteria only, never the folder path. OR, AND, NOT and NEAR are in full caps, search words are in quotes, exclusions are always kept, and long OR lists show the first two terms plus "+N". Names are capped at roughly 90 characters. A small curved-arrow Undo button next to it puts the previous name back. The Save current and Properties windows can be dragged wider or narrower from either side edge. Each criterion type has a rule: plain names and types stay bare (Phillip Allen, docx), while vague values and attributes keep their label (Date: any, Custodian: all, Tag: not hot, Size: under 50 KB, To: empty).
 
 All data is invented. Open the HTML files directly in a browser; no server is needed.
 
