@@ -698,40 +698,36 @@ function renderSavedSearches() {
     node.items.push(entry);
   });
 
-  function renderTreeNode(node, depth = 0) {
+  const openSet = (state.savedOpenFolders = state.savedOpenFolders || new Set());
+  const showCrit = localStorage.getItem('tracer_saved_criteria_visible') !== '0';
+  const countNode = (n) => n.items.length + Object.values(n.children).reduce((sum, c) => sum + countNode(c), 0);
+
+  function renderTreeNode(node) {
     const childHtml = Object.values(node.children)
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((child) => `
-        <details open style="margin-left:${depth * 8}px;margin-bottom:4px;">
-          <summary style="cursor:pointer;font-size:11.5px;font-weight:600;color:#334155;padding:3px 4px;border-radius:4px;background:#f1f5f9;user-select:none;">
-            <span>${child.name.replace(/</g, '&lt;')}</span>
-            <span class="muted" style="font-weight:400;font-size:10.5px;margin-left:4px;">/${child.fullPath.replace(/</g, '&lt;')}</span>
-          </summary>
-          <div style="margin-top:4px;padding-left:6px;border-left:1px solid #e2e8f0;">
-            ${renderTreeNode(child, depth + 1)}
-          </div>
-        </details>
-      `)
+        <details class="ss-folder" data-folder="${directoryText(child.fullPath)}" ${openSet.has(child.fullPath) ? 'open' : ''}>
+          <summary class="ss-folder-sum"><span>${directoryText(child.name)}</span><span class="ss-count">(${countNode(child)})</span></summary>
+          <div class="ss-folder-body">${renderTreeNode(child)}</div>
+        </details>`)
       .join('');
 
     const itemsHtml = node.items
-      .map(({ s, idx, path }) => {
-        const parts = [
-          s.q ? `"${s.q}"` : '',
-          s.custodian ? `Custodian: ${s.custodian}` : '',
-          s.ext ? `.${s.ext}` : '',
-          s.status ? s.status : '',
-          s.priv ? s.priv : '',
-        ].filter(Boolean);
+      .map(({ s, idx }) => {
+        const lines = savedCriteriaLines(s);
+        const shown = lines.slice(0, 3);
+        const more = lines.length - shown.length;
+        const critHtml = showCrit
+          ? `<div class="ss-crit">${(shown.length ? shown : ['All documents']).map((l) => `<div class="ss-crit-line">${directoryText(l)}</div>`).join('')}${more > 0 ? `<button type="button" class="ss-more" data-more-idx="${idx}">+${more} more</button>` : ''}</div>`
+          : '';
         return `
-          <div class="saved-item" data-saved-idx="${idx}" style="margin-bottom:4px;" title="Click to run · Right-click for Dynamic Folder &amp; options">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-              <div class="saved-item-name">${s.name.replace(/</g, '&lt;')}</div>
-              ${s.dynamicFolder ? '<span class="badge badge-ok" style="font-size:9.5px;padding:1px 5px;">Dynamic</span>' : ''}
+          <div class="saved-item ss-row" data-saved-idx="${idx}" title="Click to run. Right-click for options">
+            <div class="ss-row-top">
+              <div class="saved-item-name">${directoryText(s.name)}</div>
+              ${s.dynamicFolder ? '<span class="ss-dyn" title="Dynamic folder: updates automatically as new documents arrive">D</span>' : ''}
             </div>
-            <div style="font-size:10.5px;font-family:ui-monospace,Consolas,monospace;color:#64748b;margin-top:1px;">/${path.replace(/</g, '&lt;')}</div>
-            ${s.desc ? `<div class="saved-item-meta" style="color:#475569;">${s.desc.replace(/</g, '&lt;')}</div>` : ''}
-            <div class="saved-item-meta">${directoryText(parts.join(' · ') || 'All documents')}</div>
+            ${s.desc ? `<div class="saved-item-meta">${directoryText(s.desc)}</div>` : ''}
+            ${critHtml}
           </div>`;
       })
       .join('');
@@ -739,7 +735,20 @@ function renderSavedSearches() {
     return childHtml + itemsHtml;
   }
 
-  el.innerHTML = renderTreeNode(root, 0);
+  el.innerHTML = renderTreeNode(root);
+
+  el.querySelectorAll('details.ss-folder').forEach((d) => {
+    d.addEventListener('toggle', () => {
+      if (d.open) openSet.add(d.dataset.folder);
+      else openSet.delete(d.dataset.folder);
+    });
+  });
+  el.querySelectorAll('.ss-more').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      openSavedSearchDialog(Number(btn.dataset.moreIdx), 'criteria');
+    });
+  });
 
   el.querySelectorAll('.saved-item').forEach((item) => {
     item.addEventListener('click', () => {
@@ -773,9 +782,9 @@ function renderSavedSearches() {
       menu.style.cssText = `position:fixed;left:${Math.min(e.clientX, window.innerWidth - 220)}px;top:${Math.min(e.clientY, window.innerHeight - 170)}px;width:210px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,0.18);padding:5px;z-index:9999;display:flex;flex-direction:column;gap:2px;font-size:12px;`;
       menu.innerHTML = `
         <button type="button" class="ctx-item" data-act="run" style="width:100%;text-align:left;">Run Search</button>
-        <button type="button" class="ctx-item" data-act="dynamic" style="width:100%;text-align:left;">${s.dynamicFolder ? 'Disable Dynamic Folder' : 'Enable Dynamic Folder (Auto-Update)'}</button>
+        <button type="button" class="ctx-item" data-act="view" style="width:100%;text-align:left;">View criteria</button>
         <button type="button" class="ctx-item" data-act="share" style="width:100%;text-align:left;">Copy Internal Share Link</button>
-        <button type="button" class="ctx-item" data-act="move" style="width:100%;text-align:left;">Change Folder Path...</button>
+        <button type="button" class="ctx-item" data-act="props" style="width:100%;text-align:left;">Properties</button>
         <div class="ctx-sep"></div>
         <button type="button" class="ctx-item" data-act="delete" style="width:100%;text-align:left;color:#b91c1c;">Delete Saved Search</button>
       `;
@@ -788,10 +797,10 @@ function renderSavedSearches() {
           closeMenu();
           if (act === 'run') {
             item.click();
-          } else if (act === 'dynamic') {
-            s.dynamicFolder = !s.dynamicFolder;
-            localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
-            renderSavedSearches();
+          } else if (act === 'view') {
+            openSavedSearchDialog(idx, 'criteria');
+          } else if (act === 'props') {
+            openSavedSearchDialog(idx, 'general');
           } else if (act === 'share') {
             const params = new URLSearchParams();
             if (state.activeMatterCode) params.set('matter', state.activeMatterCode);
@@ -807,14 +816,6 @@ function renderSavedSearches() {
             toast.style.cssText = 'position:fixed;bottom:18px;right:18px;background:#0f172a;color:#f8fafc;padding:8px 14px;border-radius:8px;font-size:12px;z-index:99999;box-shadow:0 8px 20px rgba(0,0,0,0.22);';
             document.body.appendChild(toast);
             setTimeout(() => toast.remove(), 2600);
-          } else if (act === 'move') {
-            tracerInAppPrompt('Enter folder path (use / for nested folders):', normalizeSavedPath(s.folderPath)).then((next) => {
-              if (next !== null) {
-                s.folderPath = normalizeSavedPath(next);
-                localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
-                renderSavedSearches();
-              }
-            });
           } else if (act === 'delete') {
             state.savedSearches.splice(idx, 1);
             localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
@@ -824,6 +825,153 @@ function renderSavedSearches() {
       });
     });
   });
+}
+
+function savedCriteriaLines(s) {
+  const out = [];
+  if (s.q) out.push(s.advTree ? `Advanced: ${s.q}` : `Query: ${s.q}`);
+  if (s.custodian) out.push(`Custodian: ${s.custodian}`);
+  if (s.ext) out.push(`File type: .${s.ext}`);
+  if (s.status) out.push(`Review status: ${s.status}`);
+  if (s.processing) out.push(`Processing: ${s.processing}`);
+  if (s.priv) out.push(`Privilege: ${s.priv}`);
+  return out;
+}
+
+function persistSavedSearches() {
+  localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+}
+
+function savedFolderPaths(extra) {
+  const set = new Set(['Shared/Team', 'Private (Only Me)']);
+  (extra || []).forEach((p) => set.add(p));
+  state.savedSearches.forEach((x) => {
+    const segs = normalizeSavedPath(x.folderPath).split('/');
+    for (let i = 1; i <= segs.length; i++) set.add(segs.slice(0, i).join('/'));
+  });
+  [...set].forEach((p) => {
+    const segs = p.split('/');
+    for (let i = 1; i < segs.length; i++) set.add(segs.slice(0, i).join('/'));
+  });
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+// Properties window for one saved search: General (name, description, folder path with a folder
+// browser, dynamic folder) and Criteria (the saved filters, editable).
+function openSavedSearchDialog(idx, tab) {
+  const s = state.savedSearches[idx];
+  if (!s) return;
+  document.getElementById('ssp-backdrop')?.remove();
+  const back = document.createElement('div');
+  back.id = 'ssp-backdrop';
+  back.className = 'cols-modal-backdrop';
+  back.style.zIndex = '99997';
+  const procOptions = ['', ...Object.keys(PROCESSING_TAGS)]
+    .map((k) => `<option value="${directoryText(k)}" ${k === (s.processing || '') ? 'selected' : ''}>${directoryText(k || 'Any')}</option>`)
+    .join('');
+  const queryField = s.advTree
+    ? `<label class="ssp-lbl">Advanced search expression</label>
+       <textarea class="ssp-expr" readonly rows="3">${directoryText(s.q || '')}</textarea>
+       <div class="ssp-help">Built in Advanced Search. To change it, load the search, edit it there and save again.</div>`
+    : `<label class="ssp-lbl" for="ssp-q">Search query</label>
+       <input id="ssp-q" type="text" value="${directoryText(s.q || '')}" />`;
+  back.innerHTML = `
+    <div class="ssp-dlg" role="dialog" aria-modal="true" aria-label="Saved search properties">
+      <div class="ssp-head"><b>Properties: ${directoryText(s.name)}</b><button type="button" class="btn-modal-x" data-ssp="close" aria-label="Close">&times;</button></div>
+      <div class="ssp-tabs" role="tablist">
+        <button type="button" role="tab" data-ssp-tab="general">General</button>
+        <button type="button" role="tab" data-ssp-tab="criteria">Criteria <span class="ss-count">(${savedCriteriaLines(s).length})</span></button>
+      </div>
+      <div class="ssp-body">
+        <div data-ssp-pane="general">
+          <label class="ssp-lbl" for="ssp-name">Name</label>
+          <input id="ssp-name" type="text" value="${directoryText(s.name)}" />
+          <label class="ssp-lbl" for="ssp-desc">Description</label>
+          <input id="ssp-desc" type="text" value="${directoryText(s.desc || '')}" />
+          <label class="ssp-lbl" for="ssp-path">Folder path</label>
+          <div class="ssp-row"><input id="ssp-path" type="text" value="${directoryText(normalizeSavedPath(s.folderPath))}" /><button type="button" class="btn-secondary btn-sm" id="ssp-browse">Browse...</button></div>
+          <div id="ssp-picker" class="ssp-picker hidden"></div>
+          <label class="ssp-switch"><input id="ssp-dyn" type="checkbox" ${s.dynamicFolder ? 'checked' : ''} /><span>Dynamic folder <small>Auto-update as new documents arrive</small></span></label>
+        </div>
+        <div data-ssp-pane="criteria" class="hidden">
+          ${queryField}
+          <label class="ssp-lbl" for="ssp-cust">Custodian</label>
+          <input id="ssp-cust" type="text" value="${directoryText(s.custodian || '')}" />
+          <label class="ssp-lbl" for="ssp-ext">File type (without the dot)</label>
+          <input id="ssp-ext" type="text" value="${directoryText(s.ext || '')}" />
+          <label class="ssp-lbl" for="ssp-status">Review status</label>
+          <input id="ssp-status" type="text" value="${directoryText(s.status || '')}" />
+          <label class="ssp-lbl" for="ssp-proc">Processing</label>
+          <select id="ssp-proc">${procOptions}</select>
+          <label class="ssp-lbl" for="ssp-priv">Privilege</label>
+          <input id="ssp-priv" type="text" value="${directoryText(s.priv || '')}" />
+        </div>
+      </div>
+      <div class="ssp-foot"><button type="button" class="btn-secondary btn-sm" data-ssp="close">Cancel</button><button type="button" class="btn-discovery btn-sm" data-ssp="save">Save</button></div>
+    </div>`;
+  document.body.appendChild(back);
+  const q = (sel) => back.querySelector(sel);
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
+  back.querySelectorAll('[data-ssp="close"]').forEach((b) => b.addEventListener('click', close));
+
+  const setTab = (name) => {
+    back.querySelectorAll('[data-ssp-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sspTab === name)));
+    back.querySelectorAll('[data-ssp-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.sspPane !== name));
+  };
+  back.querySelectorAll('[data-ssp-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.sspTab)));
+  setTab(tab === 'criteria' ? 'criteria' : 'general');
+
+  // Folder browser: click a folder to use it, or add a new folder under the selected one.
+  const picker = q('#ssp-picker');
+  const added = [];
+  const paintPicker = () => {
+    const cur = normalizeSavedPath(q('#ssp-path').value);
+    picker.innerHTML = `
+      <div class="ssp-tree">${savedFolderPaths(added).map((p) => {
+        const depth = p.split('/').length - 1;
+        return `<button type="button" class="ssp-node ${p === cur ? 'sel' : ''}" data-path="${directoryText(p)}" style="padding-left:${8 + depth * 16}px">${directoryText(p.split('/').pop())}</button>`;
+      }).join('')}</div>
+      <div class="ssp-newrow"><input id="ssp-newf" type="text" placeholder="New folder name" /><button type="button" class="btn-secondary btn-sm" id="ssp-addf">Add folder here</button></div>`;
+    picker.querySelectorAll('.ssp-node').forEach((n) => n.addEventListener('click', () => { q('#ssp-path').value = n.dataset.path; paintPicker(); }));
+    const add = () => {
+      const name = picker.querySelector('#ssp-newf').value.replace(/\//g, ' ').trim();
+      if (!name) return;
+      const path = normalizeSavedPath(`${normalizeSavedPath(q('#ssp-path').value)}/${name}`);
+      added.push(path);
+      q('#ssp-path').value = path;
+      paintPicker();
+    };
+    picker.querySelector('#ssp-addf').addEventListener('click', add);
+    picker.querySelector('#ssp-newf').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  };
+  q('#ssp-browse').addEventListener('click', () => {
+    picker.classList.toggle('hidden');
+    if (!picker.classList.contains('hidden')) paintPicker();
+  });
+  q('#ssp-path').addEventListener('input', () => { if (!picker.classList.contains('hidden')) paintPicker(); });
+
+  q('[data-ssp="save"]').addEventListener('click', () => {
+    s.name = q('#ssp-name').value.trim() || s.name;
+    s.desc = q('#ssp-desc').value.trim();
+    s.folderPath = normalizeSavedPath(q('#ssp-path').value);
+    s.dynamicFolder = q('#ssp-dyn').checked;
+    if (!s.advTree) s.q = q('#ssp-q').value.trim();
+    s.custodian = q('#ssp-cust').value.trim();
+    s.ext = q('#ssp-ext').value.trim().replace(/^\./, '');
+    s.status = q('#ssp-status').value.trim();
+    s.processing = q('#ssp-proc').value;
+    s.priv = q('#ssp-priv').value.trim();
+    persistSavedSearches();
+    (state.savedOpenFolders = state.savedOpenFolders || new Set());
+    const segs = s.folderPath.split('/');
+    for (let i = 1; i <= segs.length; i++) state.savedOpenFolders.add(segs.slice(0, i).join('/'));
+    close();
+    renderSavedSearches();
+  });
+  setTimeout(() => (tab === 'criteria' ? q('#ssp-q, #ssp-cust') : q('#ssp-name'))?.focus(), 30);
 }
 
 let pendingSaveSearchPayload = null;
@@ -4305,6 +4453,26 @@ $('export-concordance-btn')?.addEventListener('click', async () => {
 $('meta-narrow-input').addEventListener('input', renderSmartFilters);
 $('save-search-btn').addEventListener('click', saveCurrentSearch);
 $('save-current-from-saved').addEventListener('click', saveCurrentSearch);
+(function bindSavedCriteriaToggle() {
+  const btn = $('saved-crit-toggle');
+  if (!btn) return;
+  const EYE_OPEN = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z"/><circle cx="8" cy="8" r="2"/></svg>';
+  const EYE_SHUT = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 7.5s2.6 4 7 4 7-4 7-4"/><path d="M3.4 10l-1.3 1.6M8 11.6v1.8M12.6 10l1.3 1.6"/></svg>';
+  const paint = () => {
+    const on = localStorage.getItem('tracer_saved_criteria_visible') !== '0';
+    btn.setAttribute('aria-pressed', String(on));
+    btn.title = on ? 'Hide criteria' : 'Show criteria';
+    btn.setAttribute('aria-label', btn.title);
+    btn.innerHTML = on ? EYE_OPEN : EYE_SHUT;
+  };
+  paint();
+  btn.addEventListener('click', () => {
+    const on = localStorage.getItem('tracer_saved_criteria_visible') !== '0';
+    localStorage.setItem('tracer_saved_criteria_visible', on ? '0' : '1');
+    paint();
+    renderSavedSearches();
+  });
+})();
 
 // Drag resizer between Top Center (Doc List) and Bottom Center (Doc Preview)
 (() => {
@@ -10242,7 +10410,9 @@ function decorateSavedSearchFolders() {
   if (!list) return;
   const activeFolder = $('saved-folder-filter')?.value || 'all';
   const meta = getSavedSearchFoldersMeta();
-  list.querySelectorAll('.saved-item, button, div[data-saved-id]').forEach((item) => {
+  // The folder tree rows (.ss-row) already show their folder and are filtered by renderSavedSearches,
+  // so only legacy rows are decorated here.
+  list.querySelectorAll('.saved-item:not(.ss-row), div[data-saved-id]').forEach((item) => {
     const label = (item.textContent || '').trim().slice(0, 60);
     if (!label) return;
     const info = meta[label] || {
