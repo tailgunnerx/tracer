@@ -23,6 +23,8 @@ Tracer runs as **three strictly isolated Rust gateways** serving **five unified 
 ### 1. tracer Discovery — Document Review Workbench
 Four-pane review workspace with smart facet filters, saved searches, customizable metadata grid views, multi-tab viewer (`Native`, `Image`, `Text`, `Production`, `Metadata`, `History`), pop-out second-monitor viewer, and hotkey-driven review coding.
 
+![tracer Discovery — Matter Directory](docs/screenshots/discovery-matters.png)
+
 ![tracer Discovery — Document Review Workbench](docs/screenshots/discovery-review.png)
 
 ### 2. tracer Discovery — 9-Stage Ingest Holding & Overlays
