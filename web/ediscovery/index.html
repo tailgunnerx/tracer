@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="/favicon-discovery.svg?v=1" />
   <link rel="stylesheet" href="/styles.css?v=20261212-processing-facets" />
   <link rel="stylesheet" href="/external-load.css?v=20261212" />
-  <link rel="stylesheet" href="/matter-directory.css?v=20261211a" />
+  <link rel="stylesheet" href="/matter-directory.css?v=20261215a" />
   <link rel="stylesheet" href="/pdf-viewer.css?v=20261211-pdf1" />
 </head>
 <body>
@@ -167,37 +167,53 @@
       </div>
     </header>
 
-    <div class="matters-container">
-      <div class="directory-heading">
-        <div>
-          <h1>Matter directory</h1>
-          <p class="muted">Choose a matter to review evidence, manage productions, or configure its vault.</p>
+    <main class="matters-container workspace-shell">
+      <div class="directory-page-header">
+        <div class="bp-navbar-brand">
+          <h1 class="bp-navbar-title">Matter directory</h1>
+          <p class="bp-navbar-subtitle">Choose a matter to review evidence, manage productions, or configure its vault.</p>
         </div>
-        <div class="directory-actions">
-          <button type="button" id="open-login-audit-btn" class="btn-secondary hidden" style="font-weight:600;">Login &amp; Session History</button>
-          <button type="button" id="open-super-admin-btn" class="btn-secondary" style="font-weight:600;">Super Admin Panel</button>
-          <button type="button" id="open-new-matter" class="btn-discovery">+ New matter</button>
-        </div>
+        <nav class="bp-navbar-actions directory-actions" aria-label="Global actions">
+          <button type="button" id="open-login-audit-btn" class="bp-btn hidden">Login &amp; Session History</button>
+          <button type="button" id="open-super-admin-btn" class="bp-btn">Super Admin Panel</button>
+          <button type="button" id="open-new-matter" class="bp-btn bp-btn-primary">+ New matter</button>
+        </nav>
       </div>
 
-      <div class="card matters-list-card">
-        <div class="matters-toolbar">
-          <div class="matters-toolbar-right">
-            <input id="matters-filter" type="search" aria-label="Find a matter by ID, name, client, or type" placeholder="Find a matter…" autocomplete="off" />
-            <span id="matters-count-label" class="muted" aria-live="polite"></span>
+      <section class="directory-section" aria-label="Matter directory workspace">
+        <aside class="list-pane" aria-label="Matters list">
+          <div class="list-pane-controls">
+            <div class="bp-control-group">
+              <svg class="bp-input-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.75" stroke="currentColor" stroke-width="1.5" />
+                <path d="M10.5 10.5L13.75 13.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <input id="matters-filter" type="search" class="bp-input" aria-label="Find a matter by ID, name, client, or type" placeholder="Find a matter..." autocomplete="off" />
+              <button type="button" id="matters-filter-clear" class="bp-input-clear" aria-label="Clear search" hidden>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+              </button>
+            </div>
+            <div class="list-counter-row"><span id="matters-count-label" aria-live="polite"></span></div>
+            <div class="bp-btn-group bp-btn-group-fill" role="tablist" aria-label="Matter status filter">
+              <button type="button" id="tab-active-matters" class="bp-btn matters-tab is-active" role="tab" aria-selected="true" data-view="active">
+                Active Matters <span id="count-active-matters" class="tab-count">0</span>
+              </button>
+              <button type="button" id="tab-archived-matters" class="bp-btn matters-tab" role="tab" aria-selected="false" data-view="archived">
+                Archived Matters <span id="count-archived-matters" class="tab-count">0</span>
+              </button>
+            </div>
           </div>
-          <div class="matters-tabs" role="group" aria-label="Matter status">
-            <button type="button" id="tab-active-matters" class="matters-tab active" data-view="active">
-              Active Matters <span id="count-active-matters" class="tab-pill">0</span>
-            </button>
-            <button type="button" id="tab-archived-matters" class="matters-tab" data-view="archived">
-              Archived Matters <span id="count-archived-matters" class="tab-pill">0</span>
-            </button>
-          </div>
-        </div>
-        <div class="matters-split-layout">
-          <div id="matters-grid" class="matters-left-rail"></div>
-          <div role="region" aria-label="Selected matter" id="matter-detail-pane" class="matters-right-detail"></div>
+          <ul id="matters-grid" class="matter-menu" role="listbox" aria-label="Matters"></ul>
+        </aside>
+        <div role="region" aria-label="Selected matter" id="matter-detail-pane" class="detail-pane" aria-live="polite"></div>
+      </section>
+
+      <div class="bp-toast-container" aria-live="polite" aria-atomic="true">
+        <div class="bp-toast" id="matters-toast" role="status" hidden>
+          <span id="matters-toast-msg"></span>
+          <button type="button" class="bp-toast-undo" id="matters-toast-undo" hidden>Undo</button>
         </div>
       </div>
 
@@ -225,7 +241,7 @@
           <div id="admin-login-audit-table" style="flex:1;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;"></div>
         </div>
       </div>
-    </div>
+    </main>
   </div>
 
   <!-- Full-Page New Matter Setup (Mockup) -->
