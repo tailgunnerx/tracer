@@ -2682,5 +2682,32 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 /* Screens opened from the rail or the Admin panels sit in the same strip as the open jobs. */
 .chrome-panel-tab .chrome-tab-label { font-variant-numeric:normal; max-width:200px; }
 
+/* Team workload: fixed top bar, clickable boxes, right-click menu */
+#workload-panel { padding-top:0; }
+#workload-panel .wl-top { position:sticky; top:0; z-index:2; background:#fff; padding:14px 0 8px; margin-bottom:6px; border-bottom:1px solid #e3eaf2; }
+#workload-panel .wl-top header { margin-bottom:8px; }
+button.wl-tile { font:inherit; text-align:left; cursor:pointer; color:inherit; }
+button.wl-tile:hover { border-color:#a9bdd6; background:#f1f6fc; }
+button.wl-tile[aria-pressed="true"] { border-color:var(--accent,#1d4ed8); box-shadow:0 0 0 2px color-mix(in srgb, var(--accent,#1d4ed8) 25%, #fff); background:#eef4ff; }
+#wl-menu { position:fixed; z-index:1200; min-width:230px; background:#fff; border:1px solid #dbe2ed; border-radius:10px; padding:6px; box-shadow:0 14px 34px rgba(15,23,42,.22); display:flex; flex-direction:column; gap:2px; }
+#wl-menu[hidden] { display:none; }
+#wl-menu .wl-menu-title { padding:4px 8px 6px; font-size:12px; color:#475569; border-bottom:1px solid #eef2f7; margin-bottom:2px; }
+#wl-menu button { font:inherit; font-size:13px; text-align:left; border:0; background:transparent; padding:7px 8px; border-radius:7px; cursor:pointer; display:flex; justify-content:space-between; gap:12px; }
+#wl-menu button:hover:not(:disabled) { background:#f1f5f9; }
+#wl-menu button:disabled { color:#94a3b8; cursor:default; }
+#wl-menu button.is-danger:not(:disabled) { color:#b91c1c; }
+#wl-menu small { color:#64748b; }
+.wl-flash { position:fixed; z-index:1300; left:50%; bottom:22px; transform:translateX(-50%); max-width:min(520px,calc(100vw - 24px)); background:#0f172a; color:#fff; padding:10px 14px; border-radius:10px; font-size:13px; box-shadow:0 10px 28px rgba(15,23,42,.35); }
+
+/* Several tags on a job: the cell stays one fixed size, extra tags open in a small window */
+.tag-cell { display:inline-flex; align-items:center; gap:4px; flex-wrap:nowrap; max-width:190px; white-space:nowrap; overflow:hidden; vertical-align:middle; }
+.tag-cell .badge { max-width:84px; overflow:hidden; text-overflow:ellipsis; flex:0 1 auto; }
+.tag-more { flex:none; font:inherit; font-size:11px; font-weight:700; line-height:1; padding:3px 7px; border-radius:999px; border:1px solid #cbd5e1; background:#f1f5f9; color:#334155; cursor:pointer; }
+.tag-more:hover { background:#e2e8f0; }
+#tag-pop { position:fixed; z-index:1250; width:min(280px,calc(100vw - 12px)); max-height:60vh; overflow:auto; background:#fff; border:1px solid #dbe2ed; border-radius:10px; padding:10px 12px; box-shadow:0 14px 34px rgba(15,23,42,.22); }
+#tag-pop[hidden] { display:none; }
+#tag-pop strong { display:block; font-size:12px; color:#475569; margin-bottom:8px; }
+.tag-pop-list { display:flex; flex-wrap:wrap; gap:6px; }
+
 /* Inactive jobs read as grey */
 .badge-inactive { background: #f3f4f6; color: #6b7280; border-color: #d1d5db; }
