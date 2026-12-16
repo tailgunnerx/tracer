@@ -3663,7 +3663,6 @@ function renderLabelEditor(status = '') {
 // Roles and the org chart (Admin, Roles). Roles are job titles with a place in the company and a list of abilities.
 let roleDraft = [], roleView = 'list';
 const roleCanOpen = new Set();
-const rolePeopleOpen = new Set();
 function abilityBoxes(r, attr) {
   return (state.roleCatalog || []).map(x => `<label class="role-ability" title="${escapeHtml(x.hint)}"><input type="checkbox" ${attr}="${escapeHtml(x.key)}" ${(r.abilities || []).includes(x.key) ? 'checked' : ''} /><span><b>${escapeHtml(x.label)}</b><small>${escapeHtml(x.hint)}</small></span></label>`).join('');
 }
@@ -4100,6 +4099,25 @@ function roleParentOptions(role) {
     .filter(o => o !== role && o.name.trim() && !below.has(o.name))
     .map(o => `<option value="${escapeHtml(o.name)}"${roleKey(o.name) === roleKey(role.reports_to) ? ' selected' : ''}>${escapeHtml(o.name)}</option>`)).join('');
 }
+// Who is in a role, shown as a small pop-out with a fixed title bar and an X. Esc, the X or a click outside closes it.
+function showRolePeople(role, opener) {
+  let dlg = $('role-people-dialog');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'role-people-dialog';
+    dlg.className = 'role-people-dialog';
+    dlg.setAttribute('aria-labelledby', 'role-people-title');
+    dlg.innerHTML = '<div class="rpd-bar"><h3 id="role-people-title"></h3><button type="button" class="x-close rpd-close" aria-label="Close">&times;</button></div><ul class="rpd-list"></ul>';
+    document.body.appendChild(dlg);
+    dlg.querySelector('.rpd-close').onclick = () => dlg.close();
+    dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
+  }
+  const n = role.people.length;
+  dlg.querySelector('#role-people-title').textContent = `${role.name || 'This role'} (${n} ${n === 1 ? 'person' : 'people'})`;
+  dlg.querySelector('.rpd-list').innerHTML = role.people.map(p => `<li><i>${escapeHtml(initialsOfName(p.name))}</i><span><b>${escapeHtml(plainName(p.name))}</b><small>${escapeHtml(p.email)}</small></span></li>`).join('');
+  dlg.onclose = () => opener?.focus();
+  dlg.showModal();
+}
 function renderRoles(status = '') {
   const box = $('roles-editor');
   if (!box) return;
@@ -4119,12 +4137,11 @@ function renderRoles(status = '') {
         <div class="role-name">${r.saved && locked
           ? `<strong>${escapeHtml(r.name)}</strong>`
           : `<input type="text" class="role-title" maxlength="40" value="${escapeHtml(r.name)}" placeholder="Role title" aria-label="Role title" />`}</div>
-        <button type="button" class="role-count" ${people ? '' : 'disabled'} aria-expanded="${people && rolePeopleOpen.has(roleKey(r.name)) ? 'true' : 'false'}" title="${people ? 'Show who is in this role' : 'Nobody holds this role yet'}">${people} ${people === 1 ? 'person' : 'people'}</button>
+        <button type="button" class="role-count" ${people ? '' : 'disabled'} aria-haspopup="dialog" title="${people ? 'Show who is in this role' : 'Nobody holds this role yet'}">${people} ${people === 1 ? 'person' : 'people'}</button>
         <button type="button" class="role-remove x-close" aria-label="Remove ${escapeHtml(r.name || 'role')}" title="${why}" ${locked ? 'disabled' : ''}>&times;</button>
       </div>
       <label class="role-field"><span>Reports to</span><select class="role-parent" aria-label="${escapeHtml(r.name || 'New role')} reports to">${options}</select></label>
       <label class="role-field"><span>What this role does</span><input type="text" class="role-about" maxlength="120" value="${escapeHtml(r.description)}" placeholder="Optional" aria-label="What ${escapeHtml(r.name || 'this role')} does" /></label>
-      ${people && rolePeopleOpen.has(roleKey(r.name)) ? `<ul class="role-people">${r.people.map(p => `<li><i>${escapeHtml(initialsOfName(p.name))}</i><span><b>${escapeHtml(plainName(p.name))}</b><small>${escapeHtml(p.email)}</small></span></li>`).join('')}</ul>` : ''}
       <details class="role-can" data-k="${escapeHtml(roleKey(r.name))}" ${roleCanOpen.has(roleKey(r.name)) ? 'open' : ''}>
         <summary>What this role can do <b>${abilitySummary(r)}</b></summary>
         <div class="role-ability-grid">${abilityBoxes(r, 'data-ability')}</div>
@@ -4151,12 +4168,7 @@ function renderRoles(status = '') {
       box.querySelector(`.role-rows > li[data-i="${index}"] .role-parent`)?.focus();
     };
     row.querySelector('.role-about').oninput = e => { role.description = e.target.value; };
-    row.querySelector('.role-count').onclick = () => {
-      const k = roleKey(role.name);
-      rolePeopleOpen.has(k) ? rolePeopleOpen.delete(k) : rolePeopleOpen.add(k);
-      renderRoles();
-      box.querySelector(`.role-rows > li[data-i="${index}"] .role-count`)?.focus();
-    };
+    row.querySelector('.role-count').onclick = e => showRolePeople(role, e.currentTarget);
     const can = row.querySelector('.role-can');
     can.ontoggle = () => { can.open ? roleCanOpen.add(can.dataset.k) : roleCanOpen.delete(can.dataset.k); };
     can.querySelectorAll('[data-ability]').forEach(box_ => {
