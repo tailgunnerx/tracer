@@ -676,8 +676,8 @@ function renderSavedSearches() {
   }
   const folderFilter = ($('saved-folder-filter')?.value || 'all').trim();
   const entries = state.savedSearches
-    .map((s, idx) => ({ s, idx, path: (s.folderPath || 'Shared / Team').trim() }))
-    .filter(({ path }) => folderFilter === 'all' || path.toLowerCase().startsWith(folderFilter.toLowerCase()));
+    .map((s, idx) => ({ s, idx, path: normalizeSavedPath(s.folderPath) }))
+    .filter(({ path }) => folderFilter === 'all' || path.toLowerCase().startsWith(normalizeSavedPath(folderFilter).toLowerCase()));
 
   if (!entries.length) {
     el.innerHTML = `<div class="muted" style="font-size:12px;">No saved searches in "${folderFilter.replace(/</g, '&lt;')}".</div>`;
@@ -692,7 +692,7 @@ function renderSavedSearches() {
     let accum = [];
     segs.forEach((seg) => {
       accum.push(seg);
-      if (!node.children[seg]) node.children[seg] = { name: seg, fullPath: accum.join(' / '), children: {}, items: [] };
+      if (!node.children[seg]) node.children[seg] = { name: seg, fullPath: accum.join('/'), children: {}, items: [] };
       node = node.children[seg];
     });
     node.items.push(entry);
@@ -808,9 +808,9 @@ function renderSavedSearches() {
             document.body.appendChild(toast);
             setTimeout(() => toast.remove(), 2600);
           } else if (act === 'move') {
-            tracerInAppPrompt('Enter folder path (use / for nested folders):', s.folderPath || 'Shared / Team').then((next) => {
+            tracerInAppPrompt('Enter folder path (use / for nested folders):', normalizeSavedPath(s.folderPath)).then((next) => {
               if (next !== null) {
-                s.folderPath = next.split('/').map((x) => x.trim()).filter(Boolean).join(' / ') || 'Shared / Team';
+                s.folderPath = normalizeSavedPath(next);
                 localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
                 renderSavedSearches();
               }
@@ -5322,8 +5322,8 @@ $('save-search-form')?.addEventListener('submit', (e) => {
   const name = ($('save-search-name-input')?.value || '').trim();
   if (!name || !pendingSaveSearchPayload) return;
   const desc = ($('save-search-desc-input')?.value || '').trim();
-  const rawPath = ($('save-search-path-input')?.value || 'Shared / Team').trim();
-  const folderPath = rawPath.split('/').map((x) => x.trim()).filter(Boolean).join(' / ') || 'Shared / Team';
+  const rawPath = ($('save-search-path-input')?.value || 'Shared/Team').trim();
+  const folderPath = normalizeSavedPath(rawPath);
   state.savedSearches.unshift({
     name,
     desc,
@@ -5683,6 +5683,12 @@ function saveMatterTagFolders(folders) {
   try {
     matterSettingStoreRaw('tag_folders', JSON.stringify(folders));
   } catch {}
+}
+
+// Saved-search folder paths read like file paths: no spaces around the slashes ("Shared/Team").
+// Older saved searches may still hold "Shared / Team", so this is applied when reading as well.
+function normalizeSavedPath(raw) {
+  return String(raw || '').split('/').map((x) => x.trim()).filter(Boolean).join('/') || 'Shared/Team';
 }
 
 function getFolderPathLabel(folder, folders) {
@@ -10240,7 +10246,7 @@ function decorateSavedSearchFolders() {
     const label = (item.textContent || '').trim().slice(0, 60);
     if (!label) return;
     const info = meta[label] || {
-      folder: /priv|qc/i.test(label) ? 'Privilege & QC' : /prod/i.test(label) ? 'Production Sets' : 'Shared / Team',
+      folder: /priv|qc/i.test(label) ? 'Privilege & QC' : /prod/i.test(label) ? 'Production Sets' : 'Shared/Team',
       scope: 'Shared',
     };
     if (!item.querySelector('.ss-folder-pill')) {
