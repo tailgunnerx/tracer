@@ -3289,3 +3289,21 @@ kbd {
 .ssp-switch input { width: auto; margin-top: 2px; }
 .ssp-switch small { display: block; font-size: 11px; color: var(--muted); }
 .ssp-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+
+/* Saved searches: Suggest name, Undo, resizable windows, criteria window */
+.ssp-dlg { position: relative; }
+.ss-suggest { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
+.ss-undo { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: #334155; cursor: pointer; }
+.ss-undo:hover:not(:disabled) { background: #f1f5f9; }
+.ss-undo:disabled { opacity: 0.4; cursor: default; }
+.ss-undo:focus-visible, .ss-suggest:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; }
+.ss-dgrip { position: absolute; top: 0; bottom: 0; width: 10px; cursor: ew-resize; z-index: 3; touch-action: none; }
+.ss-dgrip.r { right: 0; }
+.ss-dgrip.l { left: 0; }
+.ss-dgrip::after { content: ""; position: absolute; top: 50%; left: 3px; width: 4px; height: 40px; margin-top: -20px; border-radius: 2px; background: #8f99a8; opacity: 0.55; transition: opacity 100ms, background-color 100ms; }
+.ss-dgrip:hover::after, .ss-dgrip:focus-visible::after, .ss-dgrip.drag::after { opacity: 1; background: var(--emerald); }
+.ss-dgrip:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
+.ssc-line { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.ssc-k { flex: none; width: 110px; color: var(--muted); }
+.ssc-v { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.ssc-meta { margin-top: 10px; font-size: 12px; color: var(--muted); }

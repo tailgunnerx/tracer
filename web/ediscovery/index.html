@@ -2125,7 +2125,7 @@
         <form id="save-search-form" style="display:flex;flex-direction:column;gap:12px;margin-top:8px;">
           <div>
             <label for="save-search-name-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Search Name *</label>
-            <input id="save-search-name-input" type="text" placeholder="e.g., Enron Gas Trading — Privileged" autocomplete="off" required />
+            <div class="ssp-row"><input id="save-search-name-input" type="text" placeholder="e.g., Enron Gas Trading — Privileged" autocomplete="off" required /><button type="button" class="ss-undo" id="save-search-undo" title="Undo the suggested name" aria-label="Undo the suggested name" disabled></button><button type="button" class="btn-secondary btn-sm ss-suggest" id="save-search-suggest" title="Build a name from the criteria"><span>Suggest name</span></button></div>
           </div>
           <div>
             <label for="save-search-path-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Folder Path (use <code>/</code> for nested folders)</label>

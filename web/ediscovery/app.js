@@ -746,7 +746,7 @@ function renderSavedSearches() {
   el.querySelectorAll('.ss-more').forEach((btn) => {
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      openSavedSearchDialog(Number(btn.dataset.moreIdx), 'criteria');
+      openSavedCriteriaWindow(Number(btn.dataset.moreIdx));
     });
   });
 
@@ -798,7 +798,7 @@ function renderSavedSearches() {
           if (act === 'run') {
             item.click();
           } else if (act === 'view') {
-            openSavedSearchDialog(idx, 'criteria');
+            openSavedCriteriaWindow(idx);
           } else if (act === 'props') {
             openSavedSearchDialog(idx, 'general');
           } else if (act === 'share') {
@@ -856,6 +856,162 @@ function savedFolderPaths(extra) {
   return [...set].sort((a, b) => a.localeCompare(b));
 }
 
+// ---- Suggest name, Undo, resizable windows and the full criteria window (saved searches) ----
+const SS_ICON_SPARK = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1l1.6 4.4L14 7l-4.4 1.6L8 13l-1.6-4.4L2 7l4.4-1.6zM13 11l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>';
+const SS_ICON_UNDO = '<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8L1.5 5.8l3 3V6.8H9a2.4 2.4 0 010 4.8H5v1.6h4a4 4 0 000-8H4.5V2.8z"/></svg>';
+
+// Builds a readable name from the criteria only. Search words get quotes and operators are
+// full caps, for example: "merger" OR "acquisition" NOT "draft", Phillip Allen, .eml, unreviewed
+function suggestSavedName(c) {
+  const words = (v) => {
+    let t = String(v || '');
+    const lead = /^\s*NOT\s+/i.test(t) ? 'NOT ' : '';
+    if (lead) t = t.replace(/^\s*NOT\s+/i, '');
+    const bits = t.replace(/[()]/g, ' ').split(/\s+(OR|AND|NOT|NEAR\/\d+)\s+/i);
+    return lead + bits.map((b, i) => {
+      if (i % 2) return /^NEAR/i.test(b) ? 'NEAR' : b.toUpperCase();
+      const w = b.replace(/"/g, '').replace(/\s+/g, ' ').trim();
+      return w ? `"${w}"` : '';
+    }).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  };
+  // "a OR b OR c OR d" becomes "a OR b +2": keep the first two terms and count the rest
+  const brief = (x) => {
+    const bits = x.split(/ (OR|AND|NOT|NEAR) /);
+    if ((bits.length + 1) / 2 <= 2) return x;
+    let out = `${bits[0]} ${bits[1]} ${bits[2]}`;
+    let hidden = 0;
+    for (let i = 3; i < bits.length; i += 2) {
+      if (bits[i] === 'NOT') out += ` NOT ${bits[i + 1]}`; else hidden++;
+    }
+    return out + (hidden ? ` +${hidden}` : '');
+  };
+  const trunc = (x, n) => {
+    if (x.length <= n) return x;
+    const cut = x.slice(0, n - 3);
+    const sp = cut.lastIndexOf(' ');
+    let t = (sp > 12 ? cut.slice(0, sp) : cut).trimEnd();
+    if ((t.match(/"/g) || []).length % 2) t += '"';
+    return `${t}...`;
+  };
+  const plain = (v) => String(v || '').replace(/"/g, '').replace(/\s+/g, ' ').trim();
+  const head = [];
+  if (c.q && c.q.trim()) head.push(brief(words(c.q)));
+  if (c.custodian) head.push(plain(c.custodian));
+  if (c.ext) head.push(`.${plain(c.ext).replace(/^\./, '')}`);
+  if (c.processing) head.push(plain(c.processing));
+  if (c.status) head.push(/^unreviewed$/i.test(c.status) ? 'unreviewed' : /^reviewed$/i.test(c.status) ? 'reviewed' : `Review status: ${plain(c.status)}`);
+  if (c.priv) head.push(/^privileged$/i.test(c.priv) ? 'privileged' : `Privilege: ${plain(c.priv)}`);
+  const parts = head.filter(Boolean).map((x) => trunc(x, 42));
+  if (!parts.length) return 'All documents';
+  let out = '';
+  let used = 0;
+  for (const part of parts) {
+    const next = out ? `${out}, ${part}` : part;
+    if (used > 0 && next.length > 92) break;
+    out = next;
+    used++;
+  }
+  const left = parts.length - used;
+  return left > 0 ? `${out}, +${left} more` : out;
+}
+
+// Wires a Suggest name button and a small Undo button to a name input.
+function wireSuggestName(input, suggestBtn, undoBtn, getCriteria) {
+  let prev = null;
+  suggestBtn.onclick = () => {
+    const n = suggestSavedName(getCriteria());
+    if (input.value === n) return;
+    prev = input.value;
+    input.value = n;
+    undoBtn.disabled = false;
+    input.focus();
+  };
+  undoBtn.onclick = () => {
+    if (prev === null) return;
+    input.value = prev;
+    prev = null;
+    undoBtn.disabled = true;
+    input.focus();
+  };
+  undoBtn.disabled = true;
+}
+
+// Lets a window be dragged wider or narrower from either side edge (also with the arrow keys).
+// The chosen width is kept for the page session.
+const ssKeptWidths = {};
+function ssAddResizeGrips(dlg, key) {
+  if (!dlg || dlg.querySelector('.ss-dgrip')) return;
+  if (dlg.style.maxWidth && !dlg.style.width) dlg.style.width = `min(${dlg.style.maxWidth}, 94vw)`;
+  dlg.style.maxWidth = 'none';
+  if (getComputedStyle(dlg).position === 'static') dlg.style.position = 'relative';
+  if (ssKeptWidths[key]) dlg.style.width = `${ssKeptWidths[key]}px`;
+  const clamp = (w) => Math.max(420, Math.min(window.innerWidth * 0.94, w));
+  ['l', 'r'].forEach((side) => {
+    const g = document.createElement('div');
+    g.className = `ss-dgrip ${side}`;
+    g.tabIndex = 0;
+    g.setAttribute('role', 'separator');
+    g.setAttribute('aria-orientation', 'vertical');
+    g.setAttribute('aria-label', 'Resize window (drag, or use the left and right arrow keys)');
+    dlg.appendChild(g);
+    g.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      g.classList.add('drag');
+      const x0 = e.clientX;
+      const w0 = dlg.getBoundingClientRect().width;
+      const dir = side === 'r' ? 1 : -1;
+      const mv = (ev) => { const w = clamp(w0 + 2 * dir * (ev.clientX - x0)); dlg.style.width = `${w}px`; ssKeptWidths[key] = w; };
+      const up = () => { g.classList.remove('drag'); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
+    });
+    g.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const grow = (e.key === 'ArrowRight') === (side === 'r');
+      const w = clamp(dlg.getBoundingClientRect().width + (grow ? 64 : -64));
+      dlg.style.width = `${w}px`;
+      ssKeptWidths[key] = w;
+    });
+  });
+}
+
+// Small window that lists every criterion of one saved search (opened by "+N more" and "View criteria").
+function openSavedCriteriaWindow(idx) {
+  const s = state.savedSearches[idx];
+  if (!s) return;
+  document.getElementById('ssc-backdrop')?.remove();
+  const back = document.createElement('div');
+  back.id = 'ssc-backdrop';
+  back.className = 'cols-modal-backdrop';
+  back.style.zIndex = '99997';
+  const lines = savedCriteriaLines(s);
+  back.innerHTML = `
+    <div class="ssp-dlg" style="width:min(520px,94vw)" role="dialog" aria-modal="true" aria-label="Saved search criteria">
+      <div class="ssp-head"><b>Criteria: ${directoryText(s.name)}</b><button type="button" class="btn-modal-x" data-ssc="close" aria-label="Close">&times;</button></div>
+      <div class="ssp-body">
+        ${lines.length ? lines.map((l) => {
+          const i = l.indexOf(': ');
+          return `<div class="ssc-line"><span class="ssc-k">${directoryText(i > 0 ? l.slice(0, i) : '')}</span><span class="ssc-v">${directoryText(i > 0 ? l.slice(i + 2) : l)}</span></div>`;
+        }).join('') : '<div class="muted" style="font-size:13px;">No criteria: this search shows all documents.</div>'}
+        <div class="ssc-meta">${directoryText(normalizeSavedPath(s.folderPath))}${s.dynamicFolder ? ' &middot; Dynamic folder' : ''}</div>
+      </div>
+      <div class="ssp-foot"><button type="button" class="btn-secondary btn-sm" data-ssc="close">Close</button><button type="button" class="btn-secondary btn-sm" data-ssc="edit">Edit criteria</button><button type="button" class="btn-discovery btn-sm" data-ssc="run">Run Search</button></div>
+    </div>`;
+  document.body.appendChild(back);
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
+  back.querySelectorAll('[data-ssc="close"]').forEach((b) => b.addEventListener('click', close));
+  back.querySelector('[data-ssc="edit"]').addEventListener('click', () => { close(); openSavedSearchDialog(idx, 'criteria'); });
+  back.querySelector('[data-ssc="run"]').addEventListener('click', () => {
+    close();
+    document.querySelector(`.saved-item[data-saved-idx="${idx}"]`)?.click();
+  });
+  ssAddResizeGrips(back.querySelector('.ssp-dlg'), 'ssc');
+}
+
 // Properties window for one saved search: General (name, description, folder path with a folder
 // browser, dynamic folder) and Criteria (the saved filters, editable).
 function openSavedSearchDialog(idx, tab) {
@@ -885,7 +1041,7 @@ function openSavedSearchDialog(idx, tab) {
       <div class="ssp-body">
         <div data-ssp-pane="general">
           <label class="ssp-lbl" for="ssp-name">Name</label>
-          <input id="ssp-name" type="text" value="${directoryText(s.name)}" />
+          <div class="ssp-row"><input id="ssp-name" type="text" value="${directoryText(s.name)}" /><button type="button" class="ss-undo" id="ssp-undo" title="Undo the suggested name" aria-label="Undo the suggested name" disabled>${SS_ICON_UNDO}</button><button type="button" class="btn-secondary btn-sm ss-suggest" id="ssp-suggest" title="Build a name from the criteria">${SS_ICON_SPARK}<span>Suggest name</span></button></div>
           <label class="ssp-lbl" for="ssp-desc">Description</label>
           <input id="ssp-desc" type="text" value="${directoryText(s.desc || '')}" />
           <label class="ssp-lbl" for="ssp-path">Folder path</label>
@@ -952,6 +1108,15 @@ function openSavedSearchDialog(idx, tab) {
     if (!picker.classList.contains('hidden')) paintPicker();
   });
   q('#ssp-path').addEventListener('input', () => { if (!picker.classList.contains('hidden')) paintPicker(); });
+  wireSuggestName(q('#ssp-name'), q('#ssp-suggest'), q('#ssp-undo'), () => ({
+    q: s.advTree ? (s.q || '') : (q('#ssp-q')?.value || ''),
+    custodian: q('#ssp-cust').value.trim(),
+    ext: q('#ssp-ext').value.trim(),
+    status: q('#ssp-status').value.trim(),
+    processing: q('#ssp-proc').value,
+    priv: q('#ssp-priv').value.trim(),
+  }));
+  ssAddResizeGrips(q('.ssp-dlg'), 'ssp');
 
   q('[data-ssp="save"]').addEventListener('click', () => {
     s.name = q('#ssp-name').value.trim() || s.name;
@@ -1004,6 +1169,12 @@ function openSaveSearchModal(opts = {}) {
   const descInput = $('save-search-desc-input');
   if (nameInput) nameInput.value = opts.defaultName || (q ? `Search: ${q.slice(0, 36)}` : 'Custom Review Search');
   if (descInput) descInput.value = '';
+  if (nameInput && $('save-search-suggest') && $('save-search-undo')) {
+    $('save-search-undo').innerHTML = SS_ICON_UNDO;
+    $('save-search-suggest').innerHTML = `${SS_ICON_SPARK}<span>Suggest name</span>`;
+    wireSuggestName(nameInput, $('save-search-suggest'), $('save-search-undo'), () => pendingSaveSearchPayload || {});
+  }
+  ssAddResizeGrips(modal.querySelector('.modal-card'), 'save');
   modal.classList.remove('hidden');
   setTimeout(() => {
     nameInput?.focus();
