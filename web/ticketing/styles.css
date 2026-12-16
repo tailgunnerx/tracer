@@ -2480,16 +2480,51 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 .rl-seg-btn { border:0; background:transparent; padding:6px 14px; border-radius:7px; font:inherit; font-size:13px; font-weight:600; color:#475569; cursor:pointer; }
 .rl-seg-btn:hover { color:#0f172a; background:#e8eef6; }
 .rl-seg-btn[aria-pressed="true"] { background:#fff; color:var(--indigo); box-shadow:0 1px 3px rgba(15,23,42,.14); }
-.role-rows { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
-.role-rows li { display:grid; grid-template-columns:minmax(150px,1.1fr) minmax(170px,1fr) minmax(160px,1.5fr) 74px 30px; align-items:center; gap:10px; padding:8px 10px; border:1px solid #e6ebf2; border-radius:10px; background:#fff; }
-.role-rows li:hover { border-color:#cbd5e1; }
-.role-name { display:flex; align-items:center; gap:8px; min-width:0; }
-.role-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; }
-.role-field { display:flex; align-items:center; gap:6px; margin:0; font-size:12px; color:var(--muted); min-width:0; }
-.role-field span { flex:none; }
-.role-field select, .role-title, .role-about { width:100%; min-width:0; padding:6px 8px; border:1px solid #d4dce8; border-radius:8px; background:#fff; font:inherit; font-size:13px; }
-.role-count { font-size:12px; color:var(--muted); text-align:right; white-space:nowrap; }
-.role-remove:disabled { opacity:.35; cursor:not-allowed; }
+/* Admin > Roles panel. Plain CSS for Tracer only. The look (compact density, 1px rules, small tags,
+   a callout, stacked field labels) follows Palantir's Blueprint toolkit as a visual reference. */
+#rl-settings { --tracer-rl-line:#e3e8ef; --tracer-rl-ink:#1c2733; --tracer-rl-sub:#5f6b7c; --tracer-rl-field:#c5ced9; max-width:840px; }
+#rl-settings.rl-wide { max-width:1180px; }
+#rl-settings .admin-people-head { display:flex; flex-direction:column; align-items:stretch; gap:12px; margin:0 0 14px; }
+#rl-settings .admin-people-head p { flex:none; padding:10px 14px; border-left:3px solid var(--indigo); border-radius:0 6px 6px 0; background:#f3f6fb; color:#334155; font-size:13px; line-height:1.5; }
+#rl-settings .rl-seg { align-self:flex-start; order:-1; padding:2px; border-radius:6px; border-color:var(--tracer-rl-line); background:#f4f6f9; }
+#rl-settings .rl-seg-btn { padding:5px 14px; border-radius:4px; font-size:12.5px; }
+#rl-settings .rl-card { padding:0; margin-bottom:12px; border-color:var(--tracer-rl-line); border-radius:8px; box-shadow:0 1px 2px rgba(16,24,40,.04); overflow:hidden; }
+#rl-settings .rl-chartbar, #rl-settings #org-chart { padding:14px 16px; }
+#rl-settings .rl-pick { white-space:nowrap; font-size:12px; font-weight:600; letter-spacing:.02em; text-transform:uppercase; color:var(--tracer-rl-sub); }
+#rl-settings .rl-pick select { min-width:240px; text-transform:none; letter-spacing:0; font-weight:400; }
+#rl-settings input, #rl-settings select { height:32px; padding:4px 10px; border:1px solid var(--tracer-rl-field); border-radius:4px; font-size:13px; color:var(--tracer-rl-ink); }
+#rl-settings select { appearance:none; padding-right:28px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%235f6b7c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 10px center; }
+#rl-settings input:focus, #rl-settings select:focus { outline:0; border-color:var(--indigo); box-shadow:0 0 0 3px rgba(30,64,175,.18); }
+#rl-settings input[type=checkbox] { height:auto; }
+#rl-settings .btn-secondary, #rl-settings .btn-primary { white-space:nowrap; }
+.role-fs { border:0; margin:0; padding:0; min-width:0; }
+.role-rows { list-style:none; margin:0; padding:0; }
+.role-rows li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); align-items:end; gap:12px 14px; padding:14px 16px; border-top:1px solid var(--tracer-rl-line); background:#fff; }
+.role-rows li:first-child { border-top:0; }
+.role-rows li:hover { background:#fbfcfe; }
+.role-head { grid-column:1 / -1; display:flex; align-items:center; gap:10px; min-width:0; }
+.role-name { flex:1 1 auto; min-width:0; display:flex; align-items:center; }
+.role-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14.5px; font-weight:700; color:var(--tracer-rl-ink); }
+.role-title { max-width:300px; font-weight:600; }
+.role-field { display:grid; gap:4px; margin:0; min-width:0; }
+.role-field span { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--tracer-rl-sub); }
+.role-count { flex:none; padding:1px 9px; border-radius:999px; background:#eef1f5; color:#46566a; font-size:11.5px; font-weight:600; white-space:nowrap; }
+.role-remove { flex:none; }
+.role-remove:disabled { opacity:.3; cursor:not-allowed; }
+.role-rows li > .role-can { grid-column:1 / -1; padding-top:10px; border-top:1px solid #eef1f5; }
+.role-can > summary { display:flex; align-items:center; gap:8px; cursor:pointer; list-style:none; font-size:12.5px; font-weight:600; color:var(--tracer-rl-sub); }
+.role-can > summary::-webkit-details-marker { display:none; }
+.role-can > summary::before { content:""; width:6px; height:6px; border-right:1.6px solid currentColor; border-bottom:1.6px solid currentColor; transform:rotate(-45deg); transition:transform .12s; }
+.role-can[open] > summary::before { transform:rotate(45deg); }
+.role-can > summary:hover { color:var(--tracer-rl-ink); }
+.role-can > summary b { margin-left:0; padding:1px 9px; border-radius:999px; background:#eef1f5; color:#46566a; font-weight:600; font-size:11.5px; }
+.role-ability-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px 22px; margin-top:12px; }
+#roles-editor .tag-actions { margin:0; padding:12px 16px; border-top:1px solid var(--tracer-rl-line); background:#f7f9fc; }
+#roles-editor #role-add { order:0; }
+#roles-editor .tag-status { order:1; margin-left:auto; }
+#roles-editor #role-save { order:2; }
+#roles-editor .settings-hint { margin:0; padding:10px 16px 12px; font-size:12px; line-height:1.45; color:var(--tracer-rl-sub); }
+#roles-editor .settings-hint[data-role-gaps]:not([hidden]) { margin:0; padding:9px 16px; border-top:1px solid #fde68a; background:#fffbeb; color:#78350f; }
 .org-wrap { overflow:auto; padding:6px 4px 14px; }
 .org-tree, .org-tree ul { list-style:none; margin:0; padding:0; display:flex; justify-content:center; position:relative; }
 .org-tree ul { padding-top:24px; }
@@ -2515,9 +2550,9 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 .org-person i { flex:none; width:20px; height:20px; border-radius:50%; background:#e0e7ff; color:#3730a3; font:700 9px/20px inherit; font-style:normal; text-align:center; }
 .org-vacant, .org-more { font-size:12px; color:var(--muted); font-style:italic; }
 @media (max-width:760px) {
-  .role-rows li { grid-template-columns:1fr 30px; }
-  .role-rows li > :not(.role-name):not(.role-remove) { grid-column:1 / -1; }
-  .role-rows li .role-remove { grid-row:1; grid-column:2; }
+  .role-rows li { grid-template-columns:1fr; }
+  .role-ability-grid { grid-template-columns:1fr; }
+  .role-title { max-width:none; }
   .org-sizer { width:auto !important; height:auto !important; }
   .org-sizer > .org-tree { position:static; transform:none !important; width:auto; }
   .org-stage { flex-direction:column; }
@@ -2576,10 +2611,6 @@ select:disabled { background-color:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;
 .org-viewport.can-pan { cursor:grab; }
 .org-viewport.is-panning { cursor:grabbing; user-select:none; }
 .org-viewport.can-pan .org-node { cursor:grab; }
-.role-rows li > .role-can { grid-column:1 / -1; border-top:1px dashed #e6ebf2; padding-top:6px; }
-.role-can > summary { cursor:pointer; font-size:12.5px; color:var(--muted); list-style:revert; }
-.role-can > summary b { margin-left:6px; padding:1px 8px; border-radius:999px; background:#eef2f7; color:#334155; font-weight:600; font-size:11.5px; }
-.role-ability-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:6px 14px; margin-top:8px; }
 .role-ability { display:flex; align-items:flex-start; gap:8px; margin:0; font-size:13px; cursor:pointer; }
 .role-ability input[type=checkbox] { flex:none; width:16px; height:16px; min-width:16px; margin:2px 0 0; padding:0; }
 .role-ability span { display:grid; gap:1px; min-width:0; }
