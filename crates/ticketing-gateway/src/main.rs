@@ -873,6 +873,18 @@ fn clean_legacy_owner_handles(conn: &Connection) {
     let _ = conn.execute("UPDATE workflow_templates SET description = REPLACE(description, '@lawyer Pre-QC', 'counsel Pre-QC') WHERE description LIKE '%@lawyer%'", []);
 }
 
+/// Page files (html, js, css) must be re-checked with the server on every load.
+/// Without this a browser can keep showing an older copy of the page after a deploy
+/// (the files carry no cache headers and the page asks for them with a fixed version tag).
+/// The files still send Last-Modified, so an unchanged file is answered with a short 304.
+async fn revalidate_static_files(mut res: axum::response::Response) -> axum::response::Response {
+    res.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache"),
+    );
+    res
+}
+
 pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router {
     let api = Router::new()
         .route("/health", get(health))
@@ -953,7 +965,10 @@ pub fn build_desk_router(state: DeskState, web_root: Option<PathBuf>) -> Router 
 
     if let Some(dir) = web_root {
         if dir.exists() {
-            return api.fallback_service(ServeDir::new(dir));
+            let static_files = Router::new()
+                .fallback_service(ServeDir::new(dir))
+                .layer(axum::middleware::map_response(revalidate_static_files));
+            return api.fallback_service(static_files);
         }
     }
     api
