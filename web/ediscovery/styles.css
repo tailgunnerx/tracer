@@ -3931,6 +3931,14 @@ kbd {
 #vrail-left:hover, #vrail-left.dragging { background: var(--emerald-soft); border-color: var(--emerald); }
 #vrail-left:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
 
+/* Matter Admin: read-only access history under Members. */
+.access-history-scroll { max-height: 320px; overflow-y: auto; }
+.admin-history-table td { vertical-align: top; }
+.access-history-tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #e8eef5; color: #1c2127; }
+.access-history-tag.added { background: #d8f0e3; color: #0a6640; }
+.access-history-tag.removed { background: #fbe1df; color: #ac2f33; }
+.admin-history-table td:first-child { white-space: nowrap; }
+
 /* Properties window keeps one size on every tab (General, Criteria, Permissions). */
 .bp-dlg.ssp-fixed .bp-dlg-b {
   height: min(560px, calc(90vh - 150px));
