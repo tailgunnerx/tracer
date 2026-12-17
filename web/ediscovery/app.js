@@ -678,6 +678,9 @@ const SS_ICON_EYE_OFF = '<svg width="14" height="14" viewBox="0 0 16 16" fill="n
 const SS_ICON_SHARE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M10 1v2h2.6L8 7.6 9.4 9 14 4.4V7h2V1h-6zM2 3a1 1 0 00-1 1v10a1 1 0 001 1h10a1 1 0 001-1V9h-2v4H3V5h4V3H2z"/></svg>';
 const SS_ICON_PROPS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 3h12v2H2V3zm0 4h12v2H2V7zm0 4h8v2H2v-2z"/></svg>';
 const SS_ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 1v1H2v2h12V2h-4V1H6zM3 5l1 10h8l1-10H3z"/></svg>';
+const SS_ICON_PLUS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 2h2v5h5v2H9v5H7V9H2V7h5V2z"/></svg>';
+const SS_ICON_EDIT = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.8 1.6a1.5 1.5 0 012.1 2.1l-8.5 8.5L2 13l.8-3.4 8.5-8.5.5.5z"/></svg>';
+const SS_ICON_MOVE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 3H2a1 1 0 00-1 1v8a1 1 0 001 1h12a1 1 0 001-1V5a1 1 0 00-1-1H9L7 3zm2.3 3.3L12 9l-2.7 2.7-1.1-1.1.9-.9H5V8.3h4.1l-.9-.9 1.1-1.1z"/></svg>';
 const SS_ICON_LOCK = '<svg width="16" height="16" viewBox="0 0 16 16" fill="#5f6b7c" aria-hidden="true"><path d="M12 7V5a4 4 0 00-8 0v2a1 1 0 00-1 1v6a1 1 0 001 1h8a1 1 0 001-1V8a1 1 0 00-1-1zM6 5a2 2 0 114 0v2H6V5z"/></svg>';
 const SS_ICON_PERSON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 8a3 3 0 100-6 3 3 0 000 6zm0 1c-2.7 0-5 1.5-5 3.3V14h10v-1.7C13 10.5 10.7 9 8 9z"/></svg>';
 const SS_ICON_GROUP = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="4.5" r="2.5"/><circle cx="11" cy="5" r="2"/><path d="M5.5 8C3.3 8 1 9.2 1 10.8V13h9v-2.2C10 9.2 7.7 8 5.5 8zM11 8.5c-.5 0-1 .1-1.4.2 1 .6 1.6 1.5 1.6 2.5V13H15v-1.7c0-1.5-2-2.8-4-2.8z"/></svg>';
@@ -1050,9 +1053,19 @@ function renderSavedSearches() {
     return true;
   });
 
+  const customFolders = (Array.isArray(state.savedCustomFolders) ? state.savedCustomFolders : [])
+    .map((f) => normalizeSavedPath(f))
+    .filter(Boolean)
+    .filter((f) => {
+      const fScope = /^private(\/|$)/i.test(f) ? 'mine' : 'shared';
+      if (scopeFilter !== 'all' && fScope !== scopeFilter) return false;
+      if (queryFilter && !f.toLowerCase().includes(queryFilter)) return false;
+      return true;
+    });
+
   if (totalBadge) totalBadge.textContent = String(visibleEntries.length);
 
-  if (!visibleEntries.length) {
+  if (!visibleEntries.length && !customFolders.length) {
     tree.innerHTML = `<li class="bp-empty">${state.savedSearches.length ? 'No saved searches match.' : 'No saved searches yet.'}</li>`;
     if (det) {
       det.innerHTML = '<div class="bp-empty" style="padding:4px;">Select a saved search to see its details.</div>';
@@ -1061,15 +1074,16 @@ function renderSavedSearches() {
   }
 
   if (
-    typeof state.selectedSavedIdx !== 'number' ||
-    !visibleEntries.some((e) => e.idx === state.selectedSavedIdx)
+    visibleEntries.length &&
+    (typeof state.selectedSavedIdx !== 'number' ||
+      !visibleEntries.some((e) => e.idx === state.selectedSavedIdx))
   ) {
     state.selectedSavedIdx = visibleEntries[0].idx;
   }
 
   const root = { children: {}, items: [] };
-  visibleEntries.forEach((entry) => {
-    const segs = entry.path.split('/').map((x) => x.trim()).filter(Boolean);
+  const ensureFolderChain = (pathStr) => {
+    const segs = String(pathStr || '').split('/').map((x) => x.trim()).filter(Boolean);
     let node = root;
     const accum = [];
     segs.forEach((seg) => {
@@ -1079,7 +1093,12 @@ function renderSavedSearches() {
       }
       node = node.children[seg];
     });
-    node.items.push(entry);
+    return node;
+  };
+  customFolders.forEach((f) => ensureFolderChain(f));
+  visibleEntries.forEach((entry) => {
+    const targetNode = ensureFolderChain(entry.path);
+    targetNode.items.push(entry);
   });
 
   const openSet = (state.savedOpenFolders = state.savedOpenFolders || new Set());
@@ -1140,13 +1159,14 @@ function renderSavedSearches() {
       const { s, idx, path, scope, hits } = selEntry;
       const owner = savedSearchOwner(s);
       const lastRun = s.lastRun || 'Not run yet';
+      const folderDisplay = path ? `/${path}` : '/ (Top level)';
       det.innerHTML = `
         <div class="row1">
           <b title="${directoryText(s.name)}">${directoryText(s.name)}${savedSearchDynBadge(s)}</b>
           <span class="bp-tag ${scope === 'shared' ? 'success' : ''}">${scope === 'shared' ? 'Shared' : 'Private'}</span>
         </div>
         <dl class="bp-kv">
-          <dt>Folder</dt><dd><code title="/${directoryText(path)}">/${directoryText(path)}</code></dd>
+          <dt>Folder</dt><dd><code title="${directoryText(folderDisplay)}">${directoryText(folderDisplay)}</code></dd>
           <dt>Hits</dt><dd>${hits.toLocaleString()} document${hits === 1 ? '' : 's'}</dd>
           <dt>Owner</dt><dd title="${directoryText(owner)}">${directoryText(owner)}</dd>
           <dt>Last run</dt><dd>${directoryText(lastRun)}</dd>
@@ -1262,56 +1282,164 @@ function renderSavedSearches() {
     });
 
     tree.addEventListener('contextmenu', (e) => {
-      const node = e.target.closest('.bp-node[data-saved-idx]');
-      if (!node) return;
       e.preventDefault();
       e.stopPropagation();
-      const idx = Number(node.dataset.savedIdx);
-      const s = state.savedSearches[idx];
-      if (!s) return;
-      state.selectedSavedIdx = idx;
-      renderSavedSearches();
       closeSavedSearchPopovers();
 
-      const menu = document.createElement('div');
-      menu.id = 'saved-search-ctx-menu';
-      menu.className = 'bp bp-menu';
-      menu.setAttribute('role', 'menu');
-      menu.setAttribute('aria-label', 'Saved search actions');
-      menu.style.left = `${Math.min(e.clientX, window.innerWidth - 216)}px`;
-      menu.style.top = `${Math.min(e.clientY, window.innerHeight - 210)}px`;
-      menu.innerHTML = `
-        <button type="button" class="bp-mi" role="menuitem" data-act="run">${SS_ICON_PLAY}<span>Run Search</span></button>
-        <button type="button" class="bp-mi" role="menuitem" data-act="view">${SS_ICON_EYE_ON}<span>View criteria</span></button>
-        <hr class="bp-mdiv" />
-        <button type="button" class="bp-mi" role="menuitem" data-act="share">${SS_ICON_SHARE}<span>Copy Internal Share Link</span></button>
-        <button type="button" class="bp-mi" role="menuitem" data-act="props">${SS_ICON_PROPS}<span>Properties...</span></button>
-        <hr class="bp-mdiv" />
-        <button type="button" class="bp-mi danger" role="menuitem" data-act="delete">${SS_ICON_TRASH}<span>Delete Saved Search</span></button>`;
-      document.body.appendChild(menu);
+      const searchNode = e.target.closest('.bp-node[data-saved-idx]');
+      const folderNode = !searchNode ? e.target.closest('.bp-node[data-folder]') : null;
 
-      const closeMenu = () => menu.remove();
-      setTimeout(() => window.addEventListener('click', closeMenu, { once: true }), 0);
+      const placeMenu = (menu, estW, estH) => {
+        menu.id = 'saved-search-ctx-menu';
+        menu.className = 'bp bp-menu';
+        menu.setAttribute('role', 'menu');
+        menu.style.left = `${Math.max(6, Math.min(e.clientX, window.innerWidth - estW))}px`;
+        menu.style.top = `${Math.max(6, Math.min(e.clientY, window.innerHeight - estH))}px`;
+        document.body.appendChild(menu);
+        const closeMenu = () => menu.remove();
+        setTimeout(() => window.addEventListener('click', closeMenu, { once: true }), 0);
+        return closeMenu;
+      };
+
+      // 1. Right-click on any saved search (top-level or inside a folder)
+      if (searchNode) {
+        const idx = Number(searchNode.dataset.savedIdx);
+        const s = state.savedSearches[idx];
+        if (!s) return;
+        state.selectedSavedIdx = idx;
+        renderSavedSearches();
+
+        const menu = document.createElement('div');
+        menu.setAttribute('aria-label', 'Saved search actions');
+        menu.innerHTML = `
+          <button type="button" class="bp-mi" role="menuitem" data-act="run">${SS_ICON_PLAY}<span>Run Search</span></button>
+          <button type="button" class="bp-mi" role="menuitem" data-act="view">${SS_ICON_EYE_ON}<span>View criteria</span></button>
+          <hr class="bp-mdiv" />
+          <button type="button" class="bp-mi" role="menuitem" data-act="move">${SS_ICON_MOVE}<span>Move to folder...</span></button>
+          <button type="button" class="bp-mi" role="menuitem" data-act="share">${SS_ICON_SHARE}<span>Copy Internal Share Link</span></button>
+          <button type="button" class="bp-mi" role="menuitem" data-act="props">${SS_ICON_PROPS}<span>Properties...</span></button>
+          <hr class="bp-mdiv" />
+          <button type="button" class="bp-mi danger" role="menuitem" data-act="delete">${SS_ICON_TRASH}<span>Delete Saved Search</span></button>`;
+        const closeMenu = placeMenu(menu, 224, 240);
+
+        menu.querySelectorAll('button[data-act]').forEach((btn) => {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const act = btn.dataset.act;
+            closeMenu();
+            if (act === 'run') {
+              runSavedSearch(idx);
+            } else if (act === 'view') {
+              const anchor = tree.querySelector(`.bp-node[data-saved-idx="${idx}"]`);
+              openSavedCriteriaWindow(idx, anchor);
+            } else if (act === 'move') {
+              openMoveSavedSearchDialog(idx);
+            } else if (act === 'props') {
+              openSavedSearchDialog(idx, 'general');
+            } else if (act === 'share') {
+              copySavedSearchShareLink(idx);
+            } else if (act === 'delete') {
+              state.savedSearches.splice(idx, 1);
+              persistSavedSearches();
+              renderSavedSearches();
+              showSavedSearchToast(`Deleted saved search "${s.name}"`);
+            }
+          });
+        });
+        return;
+      }
+
+      // 2. Right-click on any folder row (top-level Shared / Private / custom root folders, or nested subfolders)
+      if (folderNode) {
+        const folderPath = folderNode.dataset.folder;
+        if (!folderPath) return;
+        const openSet = (state.savedOpenFolders = state.savedOpenFolders || new Set());
+        const isOpen = openSet.has(folderPath);
+        const allPaths = savedFolderPaths();
+        const hasChildFolders = allPaths.some((p) => p.startsWith(`${folderPath}/`));
+
+        const menu = document.createElement('div');
+        menu.setAttribute('aria-label', 'Saved search folder actions');
+        menu.innerHTML = `
+          <button type="button" class="bp-mi" role="menuitem" data-act="toggle">${isOpen ? SS_ICON_FOLDER_OPEN : SS_ICON_FOLDER}<span>${isOpen ? 'Collapse folder' : 'Expand folder'}</span></button>
+          ${hasChildFolders ? `<button type="button" class="bp-mi" role="menuitem" data-act="expand-all">${SS_ICON_FOLDER_OPEN}<span>Expand all subfolders</span></button><button type="button" class="bp-mi" role="menuitem" data-act="collapse-all">${SS_ICON_FOLDER}<span>Collapse all subfolders</span></button>` : ''}
+          <hr class="bp-mdiv" />
+          <button type="button" class="bp-mi" role="menuitem" data-act="new-sub">${SS_ICON_PLUS}<span>New subfolder...</span></button>
+          <button type="button" class="bp-mi" role="menuitem" data-act="new-root">${SS_ICON_PLUS}<span>New top-level folder...</span></button>
+          <button type="button" class="bp-mi" role="menuitem" data-act="save-here">${SS_ICON_DOC}<span>Save current search here...</span></button>
+          <hr class="bp-mdiv" />
+          <button type="button" class="bp-mi" role="menuitem" data-act="rename">${SS_ICON_EDIT}<span>Rename folder...</span></button>
+          <button type="button" class="bp-mi" role="menuitem" data-act="move">${SS_ICON_MOVE}<span>Move folder...</span></button>
+          <hr class="bp-mdiv" />
+          <button type="button" class="bp-mi danger" role="menuitem" data-act="delete">${SS_ICON_TRASH}<span>Delete folder...</span></button>`;
+        const closeMenu = placeMenu(menu, 232, 310);
+
+        menu.querySelectorAll('button[data-act]').forEach((btn) => {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const act = btn.dataset.act;
+            closeMenu();
+            if (act === 'toggle') {
+              if (openSet.has(folderPath)) openSet.delete(folderPath);
+              else openSet.add(folderPath);
+              renderSavedSearches();
+            } else if (act === 'expand-all') {
+              openSet.add(folderPath);
+              allPaths.forEach((p) => {
+                if (p.startsWith(`${folderPath}/`)) openSet.add(p);
+              });
+              renderSavedSearches();
+            } else if (act === 'collapse-all') {
+              openSet.delete(folderPath);
+              [...openSet].forEach((p) => {
+                if (p.startsWith(`${folderPath}/`)) openSet.delete(p);
+              });
+              renderSavedSearches();
+            } else if (act === 'new-sub') {
+              openCreateSavedFolderDialog(folderPath);
+            } else if (act === 'new-root') {
+              openCreateSavedFolderDialog('');
+            } else if (act === 'save-here') {
+              openSaveSearchModal({ defaultFolderPath: folderPath });
+            } else if (act === 'rename') {
+              openRenameSavedFolderDialog(folderPath);
+            } else if (act === 'move') {
+              openMoveSavedFolderDialog(folderPath);
+            } else if (act === 'delete') {
+              openDeleteSavedFolderDialog(folderPath);
+            }
+          });
+        });
+        return;
+      }
+
+      // 3. Right-click on empty background area of the Saved Searches tree
+      const menu = document.createElement('div');
+      menu.setAttribute('aria-label', 'Saved searches tree actions');
+      menu.innerHTML = `
+        <button type="button" class="bp-mi" role="menuitem" data-act="new-root">${SS_ICON_PLUS}<span>New top-level folder...</span></button>
+        <button type="button" class="bp-mi" role="menuitem" data-act="save-root">${SS_ICON_DOC}<span>Save current search at top level...</span></button>
+        <hr class="bp-mdiv" />
+        <button type="button" class="bp-mi" role="menuitem" data-act="expand-tree">${SS_ICON_FOLDER_OPEN}<span>Expand all folders</span></button>
+        <button type="button" class="bp-mi" role="menuitem" data-act="collapse-tree">${SS_ICON_FOLDER}<span>Collapse all folders</span></button>`;
+      const closeMenu = placeMenu(menu, 240, 170);
 
       menu.querySelectorAll('button[data-act]').forEach((btn) => {
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           const act = btn.dataset.act;
           closeMenu();
-          if (act === 'run') {
-            runSavedSearch(idx);
-          } else if (act === 'view') {
-            const anchor = tree.querySelector(`.bp-node[data-saved-idx="${idx}"]`);
-            openSavedCriteriaWindow(idx, anchor);
-          } else if (act === 'props') {
-            openSavedSearchDialog(idx, 'general');
-          } else if (act === 'share') {
-            copySavedSearchShareLink(idx);
-          } else if (act === 'delete') {
-            state.savedSearches.splice(idx, 1);
-            persistSavedSearches();
+          const openSet = (state.savedOpenFolders = state.savedOpenFolders || new Set());
+          if (act === 'new-root') {
+            openCreateSavedFolderDialog('');
+          } else if (act === 'save-root') {
+            openSaveSearchModal({ defaultFolderPath: '/' });
+          } else if (act === 'expand-tree') {
+            savedFolderPaths().forEach((p) => openSet.add(p));
             renderSavedSearches();
-            showSavedSearchToast(`Deleted saved search "${s.name}"`);
+          } else if (act === 'collapse-tree') {
+            openSet.clear();
+            renderSavedSearches();
           }
         });
       });
@@ -1336,18 +1464,42 @@ function defaultSavedSearches() {
   ];
 }
 
+function unpackSavedSearchesPayload(raw) {
+  if (Array.isArray(raw)) return { searches: raw, folders: [] };
+  if (raw && typeof raw === 'object' && Array.isArray(raw.searches)) {
+    return {
+      searches: raw.searches,
+      folders: Array.isArray(raw.folders) ? raw.folders.map((f) => normalizeSavedPath(f)).filter(Boolean) : [],
+    };
+  }
+  return null;
+}
+
 function syncSavedSearchesForMatter(code) {
   const mCode = String(code || state.activeMatterCode || '').trim();
-  const serverList = matterSettingGet('saved_searches', null);
-  if (Array.isArray(serverList)) {
-    state.savedSearches = serverList;
+  const unpackedServer = unpackSavedSearchesPayload(matterSettingGet('saved_searches', null));
+  if (unpackedServer) {
+    state.savedSearches = unpackedServer.searches;
+    state.savedCustomFolders = unpackedServer.folders;
     if (mCode) {
-      try { localStorage.setItem(`tracer_saved_searches_${mCode}`, JSON.stringify(serverList)); } catch {}
+      try {
+        localStorage.setItem(
+          `tracer_saved_searches_${mCode}`,
+          JSON.stringify(unpackedServer.folders.length ? unpackedServer : unpackedServer.searches)
+        );
+      } catch {}
     }
   } else if (mCode) {
-    let local = null;
-    try { local = JSON.parse(localStorage.getItem(`tracer_saved_searches_${mCode}`) || 'null'); } catch {}
-    state.savedSearches = Array.isArray(local) && local.length ? local : defaultSavedSearches();
+    let localRaw = null;
+    try { localRaw = JSON.parse(localStorage.getItem(`tracer_saved_searches_${mCode}`) || 'null'); } catch {}
+    const unpackedLocal = unpackSavedSearchesPayload(localRaw);
+    if (unpackedLocal && (unpackedLocal.searches.length || unpackedLocal.folders.length)) {
+      state.savedSearches = unpackedLocal.searches;
+      state.savedCustomFolders = unpackedLocal.folders;
+    } else {
+      state.savedSearches = defaultSavedSearches();
+      state.savedCustomFolders = [];
+    }
   }
   state.savedOpenFolders = new Set();
   state.selectedSavedIdx = 0;
@@ -1355,38 +1507,477 @@ function syncSavedSearchesForMatter(code) {
 
 function persistSavedSearches() {
   const mCode = String(state.activeMatterCode || '').trim();
+  const cleanFolders = [...new Set((Array.isArray(state.savedCustomFolders) ? state.savedCustomFolders : [])
+    .map((f) => normalizeSavedPath(f))
+    .filter(Boolean))];
+  state.savedCustomFolders = cleanFolders;
+  const payload = cleanFolders.length
+    ? { searches: state.savedSearches, folders: cleanFolders }
+    : state.savedSearches;
   try {
     if (mCode) {
-      localStorage.setItem(`tracer_saved_searches_${mCode}`, JSON.stringify(state.savedSearches));
+      localStorage.setItem(`tracer_saved_searches_${mCode}`, JSON.stringify(payload));
     } else {
-      localStorage.setItem('tracer_saved_searches', JSON.stringify(state.savedSearches));
+      localStorage.setItem('tracer_saved_searches', JSON.stringify(payload));
     }
   } catch {}
   if (mCode && typeof putMatterSetting === 'function') {
-    putMatterSetting(mCode, 'saved_searches', state.savedSearches, { quiet: true });
+    putMatterSetting(mCode, 'saved_searches', payload, { quiet: true });
   }
 }
 
 function savedFolderPaths(extra) {
-  const set = new Set([
-    'Shared/Team',
-    'Shared/Team/Privilege QC',
-    'Shared/Team/Issues',
-    'Shared/Team/QC',
-    'Shared/Team/Production Sets',
-    'Private',
-    'Private/Depositions',
-  ]);
-  (extra || []).forEach((p) => set.add(p));
+  const set = new Set();
+  (extra || []).forEach((p) => {
+    const np = normalizeSavedPath(p);
+    if (np) set.add(np);
+  });
+  (Array.isArray(state.savedCustomFolders) ? state.savedCustomFolders : []).forEach((p) => {
+    const np = normalizeSavedPath(p);
+    if (np) set.add(np);
+  });
   state.savedSearches.forEach((x) => {
-    const segs = normalizeSavedPath(x.folderPath).split('/');
+    const np = normalizeSavedPath(x.folderPath);
+    if (!np) return;
+    const segs = np.split('/');
     for (let i = 1; i <= segs.length; i++) set.add(segs.slice(0, i).join('/'));
   });
+  if (!set.size) {
+    ['Shared/Team', 'Private'].forEach((p) => set.add(p));
+  }
   [...set].forEach((p) => {
     const segs = p.split('/');
     for (let i = 1; i < segs.length; i++) set.add(segs.slice(0, i).join('/'));
   });
   return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+function isSameOrSubfolder(candidate, folderPath) {
+  const c = normalizeSavedPath(candidate);
+  const f = normalizeSavedPath(folderPath);
+  if (!f) return false;
+  return c === f || c.startsWith(`${f}/`);
+}
+
+function rewriteFolderPrefix(oldPrefix, newPrefix) {
+  const oldP = normalizeSavedPath(oldPrefix);
+  const newP = newPrefix === '' ? '' : normalizeSavedPath(newPrefix);
+  if (!oldP || oldP === newP) return 0;
+
+  let movedSearches = 0;
+  state.savedSearches.forEach((s) => {
+    const cur = normalizeSavedPath(s.folderPath);
+    if (cur === oldP || cur.startsWith(`${oldP}/`)) {
+      const rest = cur.slice(oldP.length).replace(/^\/+/, '');
+      const updated = newP ? (rest ? `${newP}/${rest}` : newP) : rest;
+      s.folderPath = updated;
+      s.scope = /^private(\/|$)/i.test(updated) ? 'mine' : 'shared';
+      s.navPath = `${state.activeMatterCode || 'Matter'} / Review / ${updated || 'Top level'}`;
+      movedSearches++;
+    }
+  });
+
+  state.savedCustomFolders = (Array.isArray(state.savedCustomFolders) ? state.savedCustomFolders : [])
+    .map((f) => {
+      const cur = normalizeSavedPath(f);
+      if (cur === oldP || cur.startsWith(`${oldP}/`)) {
+        const rest = cur.slice(oldP.length).replace(/^\/+/, '');
+        return newP ? (rest ? `${newP}/${rest}` : newP) : rest;
+      }
+      return cur;
+    })
+    .filter(Boolean);
+  if (newP) state.savedCustomFolders.push(newP);
+
+  const openSet = (state.savedOpenFolders = state.savedOpenFolders || new Set());
+  const nextOpen = new Set();
+  openSet.forEach((f) => {
+    if (f === oldP || f.startsWith(`${oldP}/`)) {
+      const rest = f.slice(oldP.length).replace(/^\/+/, '');
+      const mapped = newP ? (rest ? `${newP}/${rest}` : newP) : rest;
+      if (mapped) nextOpen.add(mapped);
+    } else {
+      nextOpen.add(f);
+    }
+  });
+  if (newP) {
+    const segs = newP.split('/');
+    for (let i = 1; i <= segs.length; i++) nextOpen.add(segs.slice(0, i).join('/'));
+  }
+  state.savedOpenFolders = nextOpen;
+  return movedSearches;
+}
+
+function openSavedFolderModalShell(title, bodyHtml, footerHtml, widthPx = 480) {
+  document.getElementById('ssf-modal-backdrop')?.remove();
+  const back = document.createElement('div');
+  back.id = 'ssf-modal-backdrop';
+  back.className = 'cols-modal-backdrop';
+  back.style.zIndex = '99998';
+  back.innerHTML = `
+    <div class="bp bp-dlg" style="width:min(${widthPx}px,94vw)" role="dialog" aria-modal="true" aria-label="${directoryText(title)}">
+      <div class="bp-dlg-h">
+        <b>${directoryText(title)}</b>
+        <button type="button" class="bp-btn minimal small" data-ssf="close" aria-label="Close">${SS_ICON_X}</button>
+      </div>
+      <div class="bp-dlg-b" style="min-height:0;">${bodyHtml}</div>
+      <div class="bp-dlg-f">${footerHtml}</div>
+    </div>`;
+  document.body.appendChild(back);
+  const close = () => {
+    back.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  document.addEventListener('keydown', onKey);
+  back.addEventListener('mousedown', (e) => {
+    if (e.target === back) close();
+  });
+  back.querySelectorAll('[data-ssf="close"]').forEach((b) => b.addEventListener('click', close));
+  ssAddResizeGrips(back.querySelector('.bp-dlg'), 'ssf');
+  return { back, close, q: (sel) => back.querySelector(sel) };
+}
+
+function openCreateSavedFolderDialog(parentPath) {
+  const parent = parentPath ? normalizeSavedPath(parentPath) : '';
+  const title = parent ? `New subfolder in /${parent}` : 'New top-level folder';
+  const { q, close } = openSavedFolderModalShell(
+    title,
+    `<div class="bp-fld" style="margin-bottom:4px;">
+      <label for="ssf-new-name">Folder name</label>
+      <input class="bp-input plain" id="ssf-new-name" type="text" placeholder="e.g., Deposition Exhibits" autocomplete="off" />
+      <span class="bp-help" style="margin-top:4px;">${parent ? `Will be created at <code>/${directoryText(parent)}/&lt;name&gt;</code>.` : 'Will be created as a top-level folder in Saved searches.'}</span>
+    </div>`,
+    `<button type="button" class="bp-btn" data-ssf="close">Cancel</button>
+     <button type="button" class="bp-btn primary" id="ssf-create-btn">Create folder</button>`
+  );
+  const input = q('#ssf-new-name');
+  const submit = () => {
+    const clean = (input?.value || '').split('/').map((x) => x.trim()).filter(Boolean).join('/');
+    if (!clean) {
+      input?.focus();
+      return;
+    }
+    const full = parent ? `${parent}/${clean}` : clean;
+    state.savedCustomFolders = Array.isArray(state.savedCustomFolders) ? state.savedCustomFolders : [];
+    state.savedCustomFolders.push(full);
+    const openSet = (state.savedOpenFolders = state.savedOpenFolders || new Set());
+    const segs = full.split('/');
+    for (let i = 1; i <= segs.length; i++) openSet.add(segs.slice(0, i).join('/'));
+    persistSavedSearches();
+    close();
+    renderSavedSearches();
+    showSavedSearchToast(`Created folder "/${full}"`);
+  };
+  q('#ssf-create-btn')?.addEventListener('click', submit);
+  input?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submit();
+    }
+  });
+  setTimeout(() => input?.focus(), 20);
+}
+
+function openRenameSavedFolderDialog(folderPath) {
+  const full = normalizeSavedPath(folderPath);
+  if (!full) return;
+  const segs = full.split('/');
+  const curLeaf = segs[segs.length - 1];
+  const parent = segs.slice(0, -1).join('/');
+  const affectedCount = state.savedSearches.filter((s) => isSameOrSubfolder(s.folderPath, full)).length;
+
+  const { q, close } = openSavedFolderModalShell(
+    `Rename folder: ${curLeaf}`,
+    `<div class="bp-fld" style="margin-bottom:4px;">
+      <label for="ssf-rename-in">New folder name</label>
+      <input class="bp-input plain" id="ssf-rename-in" type="text" value="${directoryText(curLeaf)}" autocomplete="off" />
+      <span class="bp-help" style="margin-top:4px;">Updates <code>/${directoryText(full)}</code> (${affectedCount} saved ${affectedCount === 1 ? 'search' : 'searches'}).</span>
+    </div>`,
+    `<button type="button" class="bp-btn" data-ssf="close">Cancel</button>
+     <button type="button" class="bp-btn primary" id="ssf-rename-btn">Rename folder</button>`
+  );
+  const input = q('#ssf-rename-in');
+  const submit = () => {
+    const newLeaf = (input?.value || '').replace(/\//g, ' ').trim();
+    if (!newLeaf) {
+      input?.focus();
+      return;
+    }
+    const nextPath = parent ? `${parent}/${newLeaf}` : newLeaf;
+    if (nextPath !== full) {
+      rewriteFolderPrefix(full, nextPath);
+      persistSavedSearches();
+      renderSavedSearches();
+      showSavedSearchToast(`Renamed folder to "/${nextPath}"`);
+    }
+    close();
+  };
+  q('#ssf-rename-btn')?.addEventListener('click', submit);
+  input?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submit();
+    }
+  });
+  setTimeout(() => {
+    input?.focus();
+    input?.select();
+  }, 20);
+}
+
+function openMoveSavedFolderDialog(folderPath) {
+  const full = normalizeSavedPath(folderPath);
+  if (!full) return;
+  const segs = full.split('/');
+  const leaf = segs[segs.length - 1];
+  const curParent = segs.slice(0, -1).join('/');
+  const added = [];
+
+  let chosenParent = curParent;
+  const { q, close } = openSavedFolderModalShell(
+    `Move folder: ${leaf}`,
+    `<div class="bp-fld" style="margin-bottom:4px;">
+      <span class="lab">Destination parent folder</span>
+      <span class="bp-help">Pick a folder below (or <b>(Top level)</b> to place it at the root), or create a new folder to move <b>${directoryText(leaf)}</b> into.</span>
+      <div class="ssp-picker" style="margin-top:6px;">
+        <div class="ssp-tree" id="ssf-move-tree"></div>
+        <div class="ssp-newrow">
+          <input class="bp-input plain" id="ssf-mv-newf" type="text" placeholder="New subfolder name under selection" />
+          <button type="button" class="bp-btn small" id="ssf-mv-addf">Add folder here</button>
+        </div>
+      </div>
+      <span class="bp-help" style="margin-top:6px;" id="ssf-move-preview"></span>
+    </div>`,
+    `<button type="button" class="bp-btn" data-ssf="close">Cancel</button>
+     <button type="button" class="bp-btn primary" id="ssf-move-btn">Move folder</button>`,
+    520
+  );
+
+  const treeBox = q('#ssf-move-tree');
+  const preview = q('#ssf-move-preview');
+  const paint = () => {
+    const candidates = savedFolderPaths(added).filter((p) => !isSameOrSubfolder(p, full));
+    const destFull = chosenParent ? `${chosenParent}/${leaf}` : leaf;
+    preview.innerHTML = `New path: <code>/${directoryText(destFull)}</code>`;
+    treeBox.innerHTML =
+      `<button type="button" class="ssp-node ${chosenParent === '' ? 'sel' : ''}" data-dest="" style="padding-left:8px">(Top level)</button>` +
+      candidates
+        .map((p) => {
+          const depth = p.split('/').length;
+          return `<button type="button" class="ssp-node ${p === chosenParent ? 'sel' : ''}" data-dest="${directoryText(p)}" style="padding-left:${8 + depth * 16}px">${directoryText(p.split('/').pop())} <span style="color:#5f6b7c;font-weight:400;">(/${directoryText(p)})</span></button>`;
+        })
+        .join('');
+    treeBox.querySelectorAll('.ssp-node').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenParent = btn.dataset.dest || '';
+        paint();
+      });
+    });
+  };
+  paint();
+
+  const addDestSub = () => {
+    const inp = q('#ssf-mv-newf');
+    const nm = (inp?.value || '').replace(/\//g, ' ').trim();
+    if (!nm) return;
+    const path = chosenParent ? `${chosenParent}/${nm}` : nm;
+    if (isSameOrSubfolder(path, full)) return;
+    added.push(path);
+    chosenParent = path;
+    inp.value = '';
+    paint();
+  };
+  q('#ssf-mv-addf')?.addEventListener('click', addDestSub);
+  q('#ssf-mv-newf')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addDestSub();
+    }
+  });
+
+  q('#ssf-move-btn')?.addEventListener('click', () => {
+    const nextPath = chosenParent ? `${chosenParent}/${leaf}` : leaf;
+    if (nextPath !== full) {
+      rewriteFolderPrefix(full, nextPath);
+      persistSavedSearches();
+      renderSavedSearches();
+      showSavedSearchToast(`Moved folder to "/${nextPath}"`);
+    }
+    close();
+  });
+}
+
+function openMoveSavedSearchDialog(idx) {
+  const s = state.savedSearches[idx];
+  if (!s) return;
+  let chosen = normalizeSavedPath(s.folderPath);
+  const added = [];
+  const { q, close } = openSavedFolderModalShell(
+    `Move search: ${s.name}`,
+    `<div class="bp-fld" style="margin-bottom:4px;">
+      <span class="lab">Destination folder</span>
+      <div class="ssp-picker" style="margin-top:4px;">
+        <div class="ssp-tree" id="ssf-ms-tree"></div>
+        <div class="ssp-newrow">
+          <input class="bp-input plain" id="ssf-ms-newf" type="text" placeholder="New subfolder name" />
+          <button type="button" class="bp-btn small" id="ssf-ms-addf">Add folder here</button>
+        </div>
+      </div>
+    </div>`,
+    `<button type="button" class="bp-btn" data-ssf="close">Cancel</button>
+     <button type="button" class="bp-btn primary" id="ssf-ms-save">Move search</button>`,
+    500
+  );
+  const treeBox = q('#ssf-ms-tree');
+  const paint = () => {
+    treeBox.innerHTML =
+      `<button type="button" class="ssp-node ${chosen === '' ? 'sel' : ''}" data-dest="" style="padding-left:8px">(Top level)</button>` +
+      savedFolderPaths(added)
+        .map((p) => {
+          const depth = p.split('/').length;
+          return `<button type="button" class="ssp-node ${p === chosen ? 'sel' : ''}" data-dest="${directoryText(p)}" style="padding-left:${8 + depth * 16}px">${directoryText(p.split('/').pop())}</button>`;
+        })
+        .join('');
+    treeBox.querySelectorAll('.ssp-node').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosen = btn.dataset.dest || '';
+        paint();
+      });
+    });
+  };
+  paint();
+
+  const addSub = () => {
+    const inp = q('#ssf-ms-newf');
+    const nm = (inp?.value || '').replace(/\//g, ' ').trim();
+    if (!nm) return;
+    const path = chosen ? `${chosen}/${nm}` : nm;
+    added.push(path);
+    chosen = path;
+    inp.value = '';
+    paint();
+  };
+  q('#ssf-ms-addf')?.addEventListener('click', addSub);
+  q('#ssf-ms-newf')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addSub();
+    }
+  });
+
+  q('#ssf-ms-save')?.addEventListener('click', () => {
+    s.folderPath = chosen;
+    s.scope = /^private(\/|$)/i.test(chosen) ? 'mine' : s.scope || 'shared';
+    if (chosen) {
+      const openSet = (state.savedOpenFolders = state.savedOpenFolders || new Set());
+      const segs = chosen.split('/');
+      for (let i = 1; i <= segs.length; i++) openSet.add(segs.slice(0, i).join('/'));
+    }
+    persistSavedSearches();
+    close();
+    renderSavedSearches();
+    showSavedSearchToast(`Moved "${s.name}" to ${chosen ? `"/${chosen}"` : 'Top level'}`);
+  });
+}
+
+function openDeleteSavedFolderDialog(folderPath) {
+  const full = normalizeSavedPath(folderPath);
+  if (!full) return;
+  const segs = full.split('/');
+  const leaf = segs[segs.length - 1];
+  const parent = segs.slice(0, -1).join('/');
+  const contained = state.savedSearches.filter((s) => isSameOrSubfolder(s.folderPath, full));
+  const candidates = savedFolderPaths().filter((p) => !isSameOrSubfolder(p, full));
+  const defaultDest = parent || (candidates.includes('Shared/Team') ? 'Shared/Team' : '');
+
+  if (!contained.length) {
+    const { q, close } = openSavedFolderModalShell(
+      `Delete folder: ${leaf}`,
+      `<p style="margin:0 0 8px;font-size:13px;">Remove empty folder <code>/${directoryText(full)}</code>?</p>`,
+      `<button type="button" class="bp-btn" data-ssf="close">Cancel</button>
+       <button type="button" class="bp-btn primary" style="background:#ac2f33;" id="ssf-del-confirm">Delete folder</button>`,
+      440
+    );
+    q('#ssf-del-confirm')?.addEventListener('click', () => {
+      state.savedCustomFolders = (Array.isArray(state.savedCustomFolders) ? state.savedCustomFolders : [])
+        .filter((f) => !isSameOrSubfolder(f, full));
+      state.savedOpenFolders?.delete(full);
+      persistSavedSearches();
+      close();
+      renderSavedSearches();
+      showSavedSearchToast(`Deleted folder "/${full}"`);
+    });
+    return;
+  }
+
+  let mode = 'move';
+  const { q, close } = openSavedFolderModalShell(
+    `Delete folder: ${leaf}`,
+    `<div class="bp-fld">
+      <span class="lab">Folder <code>/${directoryText(full)}</code> contains <b>${contained.length}</b> saved ${contained.length === 1 ? 'search' : 'searches'}.</span>
+      <span class="bp-help">Choose whether to relocate those searches first or delete them with the folder.</span>
+      <div class="bp-seg" id="ssf-del-mode" style="margin-top:6px;">
+        <button type="button" data-m="move" aria-pressed="true">Keep searches (move)</button>
+        <button type="button" data-m="purge" aria-pressed="false">Delete folder &amp; ${contained.length} ${contained.length === 1 ? 'search' : 'searches'}</button>
+      </div>
+    </div>
+    <div class="bp-fld" id="ssf-del-dest-wrap" style="margin-bottom:4px;">
+      <label for="ssf-del-dest">Move searches to</label>
+      <div class="bp-selw">
+        <select id="ssf-del-dest">
+          <option value="" ${defaultDest === '' ? 'selected' : ''}>(Top level)</option>
+          ${candidates.map((p) => `<option value="${directoryText(p)}" ${p === defaultDest ? 'selected' : ''}>/${directoryText(p)}</option>`).join('')}
+        </select>
+      </div>
+    </div>`,
+    `<button type="button" class="bp-btn" data-ssf="close">Cancel</button>
+     <button type="button" class="bp-btn primary" style="background:#ac2f33;" id="ssf-del-confirm">Delete folder</button>`,
+    520
+  );
+
+  q('#ssf-del-mode')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-m]');
+    if (!btn) return;
+    mode = btn.dataset.m;
+    q('#ssf-del-mode').querySelectorAll('button[data-m]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b === btn));
+    });
+    q('#ssf-del-dest-wrap').hidden = mode !== 'move';
+  });
+
+  q('#ssf-del-confirm')?.addEventListener('click', () => {
+    if (mode === 'move') {
+      const dest = q('#ssf-del-dest')?.value || '';
+      state.savedSearches.forEach((s) => {
+        if (isSameOrSubfolder(s.folderPath, full)) {
+          s.folderPath = dest;
+          s.scope = /^private(\/|$)/i.test(dest) ? 'mine' : 'shared';
+        }
+      });
+      if (dest) {
+        const openSet = (state.savedOpenFolders = state.savedOpenFolders || new Set());
+        const dSegs = dest.split('/');
+        for (let i = 1; i <= dSegs.length; i++) openSet.add(dSegs.slice(0, i).join('/'));
+      }
+      showSavedSearchToast(`Deleted "/${full}" and moved ${contained.length} ${contained.length === 1 ? 'search' : 'searches'} to ${dest ? `"/${dest}"` : 'Top level'}`);
+    } else {
+      state.savedSearches = state.savedSearches.filter((s) => !isSameOrSubfolder(s.folderPath, full));
+      showSavedSearchToast(`Deleted "/${full}" and ${contained.length} saved ${contained.length === 1 ? 'search' : 'searches'}`);
+    }
+    state.savedCustomFolders = (Array.isArray(state.savedCustomFolders) ? state.savedCustomFolders : [])
+      .filter((f) => !isSameOrSubfolder(f, full));
+    if (state.savedOpenFolders) {
+      [...state.savedOpenFolders].forEach((f) => {
+        if (isSameOrSubfolder(f, full)) state.savedOpenFolders.delete(f);
+      });
+    }
+    persistSavedSearches();
+    close();
+    renderSavedSearches();
+  });
 }
 
 // Builds a readable name from criteria lines or structured criteria (Proposed E rules).
@@ -1554,10 +2145,13 @@ function wireFolderPicker(pathInput, browseBtn, pickerEl) {
   const paint = () => {
     const cur = normalizeSavedPath(pathInput.value);
     pickerEl.innerHTML = `
-      <div class="ssp-tree">${savedFolderPaths(added).map((p) => {
-        const depth = p.split('/').length - 1;
-        return `<button type="button" class="ssp-node ${p === cur ? 'sel' : ''}" data-path="${directoryText(p)}" style="padding-left:${8 + depth * 16}px">${directoryText(p.split('/').pop())}</button>`;
-      }).join('')}</div>
+      <div class="ssp-tree">
+        <button type="button" class="ssp-node ${cur === '' ? 'sel' : ''}" data-path="/" style="padding-left:8px">(Top level)</button>
+        ${savedFolderPaths(added).map((p) => {
+          const depth = p.split('/').length;
+          return `<button type="button" class="ssp-node ${p === cur ? 'sel' : ''}" data-path="${directoryText(p)}" style="padding-left:${8 + depth * 16}px">${directoryText(p.split('/').pop())}</button>`;
+        }).join('')}
+      </div>
       <div class="ssp-newrow">
         <input class="bp-input plain" data-newf type="text" placeholder="New folder name" />
         <button type="button" class="bp-btn small" data-addf>Add folder here</button>
@@ -1573,7 +2167,8 @@ function wireFolderPicker(pathInput, browseBtn, pickerEl) {
       const nf = pickerEl.querySelector('[data-newf]');
       const name = (nf?.value || '').replace(/\//g, ' ').trim();
       if (!name) return;
-      const path = normalizeSavedPath(`${normalizeSavedPath(pathInput.value)}/${name}`);
+      const base = normalizeSavedPath(pathInput.value);
+      const path = base ? normalizeSavedPath(`${base}/${name}`) : name;
       added.push(path);
       pathInput.value = path;
       pathInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -2086,7 +2681,10 @@ function openSaveSearchModal(opts = {}) {
   if (descInput) descInput.value = '';
   if (dynInput) dynInput.checked = false;
   if (pickerEl) pickerEl.classList.add('hidden');
-  if (pathInput && !pathInput.value) pathInput.value = 'Shared/Team';
+  if (pathInput) {
+    if (opts.defaultFolderPath !== undefined) pathInput.value = opts.defaultFolderPath;
+    else if (!pathInput.value) pathInput.value = 'Shared/Team';
+  }
 
   if (scopeSeg) {
     const isPriv = /^private\b/i.test(normalizeSavedPath(pathInput?.value || 'Shared/Team'));
@@ -6615,8 +7213,8 @@ $('save-search-form')?.addEventListener('submit', (e) => {
   const name = ($('save-search-name-input')?.value || '').trim();
   if (!name || !pendingSaveSearchPayload) return;
   const desc = ($('save-search-desc-input')?.value || '').trim();
-  const rawPath = ($('save-search-path-input')?.value || 'Shared/Team').trim();
-  const folderPath = normalizeSavedPath(rawPath);
+  const rawPath = ($('save-search-path-input')?.value ?? 'Shared/Team').trim();
+  const folderPath = rawPath === '/' || rawPath === '' ? '' : normalizeSavedPath(rawPath);
   const scopeBtn = document.querySelector('#save-search-scope-seg button[aria-pressed="true"]');
   const scope = scopeBtn?.dataset.s || (/^private\b/i.test(folderPath) ? 'mine' : 'shared');
   const dynamicFolder = Boolean($('save-search-dyn-input')?.checked);
@@ -6993,9 +7591,12 @@ function saveMatterTagFolders(folders) {
 }
 
 // Saved-search folder paths read like file paths: no spaces around the slashes ("Shared/Team").
-// Older saved searches may still hold "Shared / Team", so this is applied when reading as well.
+// Undefined/null defaults to "Shared/Team" for legacy items, while "/" or "" means top-level root.
 function normalizeSavedPath(raw) {
-  return String(raw || '').split('/').map((x) => x.trim()).filter(Boolean).join('/') || 'Shared/Team';
+  if (raw === undefined || raw === null) return 'Shared/Team';
+  const trimmed = String(raw).trim();
+  if (trimmed === '' || trimmed === '/' || /^\(top level\)$/i.test(trimmed)) return '';
+  return trimmed.split('/').map((x) => x.trim()).filter(Boolean).join('/');
 }
 
 function getFolderPathLabel(folder, folders) {
