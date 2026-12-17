@@ -7,10 +7,12 @@ use std::time::Instant;
 
 mod matter_admin;
 mod pdf_text;
+mod search_term_report;
 pub mod review_workflow;
 pub mod tools;
 mod tiff_render;
 
+pub use search_term_report::{SearchTermReport, SearchTermReportAudit, StrRun, TermHit};
 pub use matter_admin::{
     setting_writer, MatterAccessAudit, MatterSetting, PurgeAuditEntry, PurgeResult, PurgeScope, SettingWriter,
     MAX_PURGE_DOCS,
@@ -854,6 +856,7 @@ impl VaultEngine {
         }
         review_workflow::init_review_workflow_schema(&conn)?;
         matter_admin::init_matter_admin_schema(&conn)?;
+        search_term_report::init_search_term_report_schema(&conn)?;
 
         let mut schema_builder = Schema::builder();
         let doc_id = schema_builder.add_text_field("doc_id", STRING | STORED);
