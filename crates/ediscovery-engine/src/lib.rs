@@ -4398,6 +4398,20 @@ impl VaultEngine {
         Ok(lines.join("\r\n") + "\r\n")
     }
 
+    /// What is still missing before this document may be tagged for production.
+    /// `None` means the document does not exist; an empty list means it is ready.
+    pub fn production_blockers(&self, doc_id: &str) -> Result<Option<Vec<String>>> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let row: Option<(String, String, String)> = conn
+            .query_row(
+                "SELECT COALESCE(review_status, ''), COALESCE(responsiveness, ''), COALESCE(privilege_tag, '') FROM documents WHERE doc_id = ?1",
+                params![doc_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(status, resp, privilege)| production_blockers_for(&status, &resp, &privilege)))
+    }
+
     pub fn set_document_production_tag(&self, doc_id: &str, production_tag: &str) -> Result<bool> {
         let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let n = conn.execute(
@@ -5618,6 +5632,24 @@ fn eca_filter_dates(f: &EcaFilter) -> Result<(Option<chrono::NaiveDate>, Option<
     Ok((parse(&f.date_from, "The start date")?, parse(&f.date_to, "The end date")?))
 }
 
+/// The rule for sending a document to the production queue: a reviewer has finished it,
+/// called it responsive, and it is not (or not yet decided to be) privileged.
+pub fn production_blockers_for(review_status: &str, responsiveness: &str, privilege_tag: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if !review_status.trim().eq_ignore_ascii_case("reviewed") {
+        out.push("Review status must be Reviewed".to_string());
+    }
+    let resp = responsiveness.trim().to_ascii_lowercase();
+    if resp != "responsive" && resp != "hot doc" {
+        out.push("Responsiveness must be Responsive or Hot Doc".to_string());
+    }
+    let privilege = privilege_tag.trim().to_ascii_lowercase();
+    if !(privilege.is_empty() || privilege == "none" || privilege == "confidential") {
+        out.push(format!("Privilege tag \"{}\" must be resolved first", privilege_tag.trim()));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5637,6 +5669,18 @@ mod tests {
             zw.finish().unwrap();
         }
         cursor.into_inner()
+    }
+
+    #[test]
+    fn production_gate_needs_reviewed_responsive_and_no_open_privilege() {
+        assert!(production_blockers_for("Reviewed", "Responsive", "None").is_empty());
+        assert!(production_blockers_for("Reviewed", "Hot Doc", "Confidential").is_empty());
+        assert_eq!(production_blockers_for("Unreviewed", "Responsive", "None").len(), 1);
+        assert_eq!(production_blockers_for("Reviewed", "Pending", "None").len(), 1);
+        assert_eq!(production_blockers_for("Reviewed", "Non-Responsive", "None").len(), 1);
+        assert_eq!(production_blockers_for("Reviewed", "Responsive", "Potentially Privileged").len(), 1);
+        assert_eq!(production_blockers_for("Reviewed", "Responsive", "Work Product").len(), 1);
+        assert_eq!(production_blockers_for("Unreviewed", "Pending", "Attorney-Client Privileged").len(), 3);
     }
 
     #[test]

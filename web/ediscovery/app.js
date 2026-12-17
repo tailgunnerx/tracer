@@ -3132,7 +3132,7 @@ $('doc-context-menu')?.addEventListener('click', async (e) => {
     if ($('code-resp')) $('code-resp').value = 'Hot Doc';
     $('save-coding-btn')?.click();
   } else if (action === 'tag-prod') {
-    await toggleProductionTag(d.doc_id, true);
+    try { await toggleProductionTag(d.doc_id, true); } catch (err) { tracerInAppAlert(err.message || String(err)); }
   } else if (action === 'pdf') {
     $('btn-export-pdf')?.click();
   } else if (action === 'copy-bates') {
@@ -5330,15 +5330,36 @@ async function toggleProductionTag(docId, forceOn = null) {
   updateProdTagButtonState();
 }
 
+// A document may go to the production queue only after review: Reviewed, Responsive or Hot Doc,
+// and no open privilege call. The server enforces the same rule.
+function productionBlockers(doc) {
+  const out = [];
+  if (!doc) return ['Select a document'];
+  if (String(doc.review_status || '').trim().toLowerCase() !== 'reviewed') out.push('Review status must be Reviewed');
+  const resp = String(doc.responsiveness || '').trim().toLowerCase();
+  if (resp !== 'responsive' && resp !== 'hot doc') out.push('Responsiveness must be Responsive or Hot Doc');
+  const priv = String(doc.privilege_tag || '').trim().toLowerCase();
+  if (!(priv === '' || priv === 'none' || priv === 'confidential')) out.push(`Privilege tag "${doc.privilege_tag}" must be resolved first`);
+  return out;
+}
+
 function updateProdTagButtonState() {
   const pill = $('prod-tag-pill');
   const btn = $('btn-tag-production');
   if (!pill || !btn) return;
-  const docId = state.selectedDoc?.doc_id;
+  const doc = state.selectedDoc;
+  const docId = doc?.doc_id;
   const isTagged = docId && (state.prodTaggedIds || new Set()).has(docId);
+  const blockers = isTagged ? [] : productionBlockers(doc);
   pill.textContent = isTagged ? 'Tagged for Production' : 'Not Tagged';
   pill.className = `badge ${isTagged ? 'badge-ok' : 'badge-warn'}`;
   btn.textContent = isTagged ? 'Remove from Production Queue' : 'Tag Document for Production';
+  btn.disabled = blockers.length > 0;
+  const why = $('prod-tag-reason');
+  if (why) {
+    why.textContent = blockers.length ? `Not ready for production: ${blockers.join('; ')}. Save coding first.` : '';
+    why.classList.toggle('hidden', !blockers.length);
+  }
 }
 
 async function refreshProductionTaggedQueue() {
@@ -5366,7 +5387,11 @@ async function refreshProductionTaggedQueue() {
 
 $('btn-tag-production')?.addEventListener('click', async () => {
   if (!state.selectedDoc) return;
-  await toggleProductionTag(state.selectedDoc.doc_id);
+  try {
+    await toggleProductionTag(state.selectedDoc.doc_id);
+  } catch (err) {
+    tracerInAppAlert(err.message || String(err));
+  }
 });
 
 const ALL_PROD_EXPORT_FIELDS = [
@@ -6673,24 +6698,7 @@ $('btn-popout').addEventListener('click', () => {
   }
 });
 
-// Right panel custom tag & atomic coding save (synced with Matter Admin Tag Tree & Conditional Logic)
-$('add-custom-tag-btn').addEventListener('click', () => {
-  const val = $('custom-tag-input').value.trim();
-  if (!val) return;
-  const tags = typeof getMatterTagObjects === 'function' ? getMatterTagObjects() : [];
-  if (!tags.some((t) => t.label.toLowerCase() === val.toLowerCase())) {
-    tags.push({ group: 'Issue Codes', label: val });
-    matterSettingStoreRaw('tags', JSON.stringify(tags));
-    if (typeof renderMatterTagTree === 'function') renderMatterTagTree();
-  }
-  if (typeof syncReviewIssueTagsForMatter === 'function') syncReviewIssueTagsForMatter();
-  document.querySelectorAll('#issue-tags-list input[type="checkbox"]').forEach((cb) => {
-    if (cb.value.toLowerCase() === val.toLowerCase()) cb.checked = true;
-  });
-  $('custom-tag-input').value = '';
-  if (typeof validateAndApplyTagLogicRules === 'function') validateAndApplyTagLogicRules();
-});
-
+// Right panel atomic coding save (tags come from the Matter Admin tag tree)
 $('save-coding-btn').addEventListener('click', async () => {
   const msg = $('coding-status-msg');
   if (!state.selectedDoc) {
@@ -6762,6 +6770,7 @@ $('save-coding-btn').addEventListener('click', async () => {
     msg.textContent = `Saved coding & ${checkedTags.length} tag(s) for ${d.control_number || d.doc_id}${propNote}.`;
     renderDocs();
     renderSmartFilters();
+    updateProdTagButtonState();
   } catch (err) {
     msg.classList.add('err');
     msg.textContent = err.message;
@@ -7425,7 +7434,6 @@ $('submit-matter-mockup').addEventListener('click', async () => {
     if (res.initial_ticket_id) {
       $('ing-ticket').value = res.initial_ticket_id;
       $('ov-ticket').value = res.initial_ticket_id;
-      $('code-ticket').value = res.initial_ticket_id;
     }
     $('nm-name').value = '';
     $('nm-client').value = '';
@@ -9636,6 +9644,69 @@ $('btn-toggle-coding-mode')?.addEventListener('click', () => {
   applyCodingReadOnlyState();
 });
 
+// ===== ONE-CLICK CODING CHOICES =====
+// Responsiveness and Privilege Tag are picked with buttons. The drop-downs stay in the page (hidden) as the
+// single place the value lives, so hotkeys, saving, mass edit and the coding rules keep working untouched.
+// Setting a drop-down from code updates the buttons, and a click on a button sets the drop-down.
+function initCodingChoices() {
+  const valueProp = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  const TONES = {
+    Responsive: 'ok', 'Non-Responsive': 'no', 'Hot Doc': 'hot',
+    'Potentially Privileged': 'warn', Confidential: 'warn', 'Attorney-Client Privileged': 'priv', 'Work Product': 'priv',
+  };
+  const RESTING = { 'code-resp': 'Pending', 'code-priv': 'None' };
+  const statusSel = $('code-status');
+  const syncStatus = () => {
+    const v = statusSel?.value || 'Unreviewed';
+    const badge = $('code-status-badge');
+    if (badge) {
+      badge.textContent = v;
+      badge.className = `code-badge ${v === 'Reviewed' ? 'ok' : v === 'Flagged' ? 'no' : v === 'Needs QC' ? 'warn' : ''}`;
+    }
+    $('code-status-note')?.classList.toggle('hidden', v !== 'Unreviewed');
+  };
+  const hook = (sel, after) => {
+    if (!sel || sel.dataset.hooked) return;
+    sel.dataset.hooked = '1';
+    Object.defineProperty(sel, 'value', {
+      configurable: true,
+      get() { return valueProp.get.call(this); },
+      set(v) { valueProp.set.call(this, v); after(); },
+    });
+  };
+  hook(statusSel, syncStatus);
+  document.querySelectorAll('.code-choices').forEach((box) => {
+    const sel = $(box.dataset.for);
+    if (!sel) return;
+    const sync = () => {
+      box.querySelectorAll('.code-choice').forEach((b) => {
+        const on = b.dataset.v === sel.value;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+        b.disabled = _codingReadOnly;
+      });
+    };
+    const render = () => {
+      box.innerHTML = [...sel.options]
+        .map((o) => `<button type="button" class="code-choice ${TONES[o.value] || ''}" role="radio" aria-checked="false" data-v="${directoryText(o.value)}">${directoryText(o.textContent)}</button>`)
+        .join('');
+      sync();
+    };
+    hook(sel, sync);
+    new MutationObserver(render).observe(sel, { childList: true });
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('.code-choice');
+      if (!b || b.disabled) return;
+      sel.value = b.dataset.v;
+      if (b.dataset.v !== RESTING[sel.id] && statusSel?.value === 'Unreviewed') statusSel.value = 'Reviewed';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    render();
+  });
+  syncStatus();
+}
+initCodingChoices();
+
 function captureCurrentCodingSnapshot() {
   const tags = Array.from(document.querySelectorAll('#issue-tags-list input[type="checkbox"]:checked')).map((c) => c.value);
   _lastSavedCodingSnapshot = {
@@ -9731,7 +9802,6 @@ $('apply-mass-edit-btn')?.addEventListener('click', async () => {
   if (btn) btn.disabled = true;
   if (prog) { prog.textContent = `Updating 0 / ${docs.length} documents...`; prog.classList.remove('hidden'); }
 
-  const ticketId = $('code-ticket')?.value.trim() || '';
   let done = 0;
   for (const d of docs) {
     const existingTags = typeof d.issue_tags === 'string'
