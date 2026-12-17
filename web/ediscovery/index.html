@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>tracer Discovery — Evidence Vault &amp; Review</title>
   <link rel="icon" type="image/svg+xml" href="/favicon-discovery.svg?v=1" />
-  <link rel="stylesheet" href="/styles.css?v=20261212-processing-facets" />
+  <link rel="stylesheet" href="/styles.css?v=20261216-folder-ctx" />
   <link rel="stylesheet" href="/external-load.css?v=20261212" />
   <link rel="stylesheet" href="/matter-directory.css?v=20261215a" />
   <link rel="stylesheet" href="/pdf-viewer.css?v=20261211-pdf1" />
@@ -454,26 +454,34 @@
           </div>
         </div>
 
-        <div id="left-pane-saved" class="left-pane hidden">
-          <div class="left-search-wrap">
-            <div style="display:flex;gap:4px;margin-bottom:6px;">
-              <select id="saved-folder-filter" style="flex:1;padding:3px 6px;font-size:11.5px;">
-                <option value="all">All Folders</option>
-                <option value="Shared/Team">Shared/Team</option>
-                <option value="Private (Only Me)">Private (Only Me)</option>
-                <option value="Privilege & QC">Privilege &amp; QC</option>
-                <option value="Production Sets">Production Sets</option>
-              </select>
-            </div>
-            <div class="ss-actions"><button type="button" id="save-current-from-saved" class="btn-discovery btn-sm">+ Save Current Search</button><button type="button" id="saved-crit-toggle" class="ss-eye" aria-pressed="true" title="Hide criteria" aria-label="Hide criteria"></button></div>
+        <div id="left-pane-saved" class="left-pane bp-saved-pane hidden" aria-label="Saved searches">
+          <div class="bp-head">
+            <h4>Saved searches</h4>
+            <span class="bp-tag round" id="saved-total-count">0</span>
+            <button class="bp-btn small bp-eye-btn" type="button" id="saved-crit-toggle" aria-pressed="true" aria-label="Hide criteria" title="Hide the search criteria under each saved search"></button>
+            <button class="bp-btn primary small" type="button" id="save-current-from-saved">Save current</button>
           </div>
-          <div id="virtual-folders-tree" style="padding:6px 10px 8px;border-bottom:1px solid #e2e8f0;max-height:210px;overflow:auto;"></div>
-          <div id="saved-searches-list" class="saved-scroll"></div>
+          <div class="bp-tools">
+            <label class="bp-ig">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M15.55 13.43l-2.67-2.68a6.94 6.94 0 00.98-3.6c0-3.86-3.14-7-7-7s-7 3.14-7 7 3.14 7 7 7c1.31 0 2.52-.37 3.57-.99l2.67 2.67a1.5 1.5 0 002.12-2.12zm-8.69-2.28a4 4 0 110-8 4 4 0 010 8z"/></svg>
+              <input class="bp-input" id="saved-filter-q" type="search" placeholder="Filter saved searches" autocomplete="off" />
+            </label>
+            <div class="bp-seg" id="saved-scope-seg" role="group" aria-label="Filter by visibility">
+              <button type="button" aria-pressed="true" data-s="all">All</button>
+              <button type="button" aria-pressed="false" data-s="mine">Mine</button>
+              <button type="button" aria-pressed="false" data-s="shared">Shared</button>
+            </div>
+          </div>
+          <hr class="bp-div" />
+          <ul class="bp-tree" id="saved-searches-list" role="tree" aria-label="Saved searches folder tree"></ul>
+          <hr class="bp-div bp-div-zero" />
+          <div class="bp-detail" id="saved-detail-strip"></div>
+          <div id="virtual-folders-tree" class="hidden" aria-hidden="true"></div>
         </div>
       </aside>
 
       <!-- Left Vertical Splitter Rail with Centered Collapse Button (Draggable to Resize) -->
-      <div class="wb-vrail" id="vrail-left" style="cursor:col-resize;" title="Drag to resize left panel">
+      <div class="wb-vrail" id="vrail-left" role="separator" aria-orientation="vertical" aria-label="Resize left panel" tabindex="0" style="cursor:col-resize;" title="Drag or use Left/Right arrows to resize panel">
         <button type="button" id="toggle-left-pane-btn" class="wb-vrail-btn" title="Collapse / Expand Left Search &amp; Metadata Panel" aria-label="Toggle Left Panel">◀</button>
       </div>
 
@@ -2112,44 +2120,71 @@
       </div>
     </div>
 
-    <!-- IN-APP SAVE SEARCH MODAL -->
-    <div id="save-search-modal" class="modal-backdrop hidden">
-      <div class="modal-card" style="max-width:460px;">
-        <div class="modal-header">
-          <div>
-            <h3>Save Search</h3>
-            <p class="muted" style="font-size:12px;margin:2px 0 0;">Store this search in the matter's Saved Searches panel for quick reuse.</p>
-          </div>
-          <button type="button" id="close-save-search-modal" class="btn-modal-x" aria-label="Close" title="Close">&times;</button>
+    <!-- IN-APP SAVE SEARCH MODAL (Blueprint Proposed E) -->
+    <div id="save-search-modal" class="modal-backdrop bp-modal-back hidden">
+      <div class="bp bp-dlg modal-card" style="width:min(560px,94vw);padding:0;" role="dialog" aria-modal="true" aria-label="Save current search">
+        <div class="bp-dlg-h">
+          <b>Save current search</b>
+          <button type="button" id="close-save-search-modal" class="bp-btn minimal small" aria-label="Close" title="Close">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.4 8l3.3-3.3a1 1 0 00-1.4-1.4L8 6.6 4.7 3.3a1 1 0 00-1.4 1.4L6.6 8l-3.3 3.3a1 1 0 101.4 1.4L8 9.4l3.3 3.3a1 1 0 001.4-1.4L9.4 8z"/></svg>
+          </button>
         </div>
-        <form id="save-search-form" style="display:flex;flex-direction:column;gap:12px;margin-top:8px;">
-          <div>
-            <label for="save-search-name-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Search Name *</label>
-            <input id="save-search-name-input" type="text" placeholder="e.g., Enron Gas Trading — Privileged" autocomplete="off" required />
+        <form id="save-search-form">
+          <div class="bp-dlg-b" style="min-height:0;">
+            <div class="bp-fld">
+              <span class="lab">Active criteria <span class="bp-tag round" id="save-search-crit-count" style="margin-left:4px;">0</span></span>
+              <span class="bp-help">Current search query and filters loaded in Document Review.</span>
+              <div id="save-search-summary" class="bp-sumbox" style="margin:4px 0 0;">All published documents</div>
+            </div>
+            <div class="bp-fld">
+              <div class="bp-lrow">
+                <label for="save-search-name-input">Name *</label>
+                <span class="bp-sugbar">
+                  <button type="button" class="bp-btn small bp-undo" id="save-search-undo" title="Undo the suggested name" aria-label="Undo the suggested name" disabled></button>
+                  <button type="button" class="bp-btn small bp-sug" id="save-search-suggest" title="Build a name from the criteria"><span>Suggest name</span></button>
+                </span>
+              </div>
+              <input class="bp-input plain" id="save-search-name-input" type="text" placeholder="Name this search" autocomplete="off" required />
+              <span class="bp-note" id="save-search-suggest-note" hidden></span>
+            </div>
+            <div class="bp-fld">
+              <label for="save-search-path-input">Folder path</label>
+              <div class="ssp-row">
+                <input class="bp-input plain" id="save-search-path-input" type="text" list="save-search-path-presets" value="Shared/Team" placeholder="e.g., Shared/Team/Privilege QC" autocomplete="off" />
+                <button type="button" class="bp-btn small" id="save-search-browse-btn">Browse...</button>
+              </div>
+              <div id="save-search-picker" class="ssp-picker hidden"></div>
+              <span class="bp-help" style="margin-top:4px;">Use / between folders, for example Shared/Team/Privilege QC.</span>
+              <datalist id="save-search-path-presets">
+                <option value="Shared/Team"></option>
+                <option value="Shared/Team/Privilege QC"></option>
+                <option value="Shared/Team/Issues"></option>
+                <option value="Shared/Team/QC"></option>
+                <option value="Shared/Team/Production Sets"></option>
+                <option value="Private"></option>
+                <option value="Private/Depositions"></option>
+              </datalist>
+            </div>
+            <div class="bp-fld">
+              <span class="lab">Visibility</span>
+              <div class="bp-seg" id="save-search-scope-seg" style="align-self:flex-start;min-width:250px;">
+                <button type="button" data-s="shared" aria-pressed="true">Shared</button>
+                <button type="button" data-s="mine" aria-pressed="false">Private (only me)</button>
+              </div>
+            </div>
+            <div class="bp-fld">
+              <label for="save-search-desc-input">Description (optional)</label>
+              <input class="bp-input plain" id="save-search-desc-input" type="text" placeholder="Optional scope or review note" autocomplete="off" />
+            </div>
+            <label class="bp-switch" style="margin-bottom:4px;">
+              <input type="checkbox" id="save-search-dyn-input" />
+              <span class="trk"></span>
+              <span>Dynamic folder<small>Auto-update as new documents arrive.</small></span>
+            </label>
           </div>
-          <div>
-            <label for="save-search-path-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Folder Path (use <code>/</code> for nested folders)</label>
-            <input id="save-search-path-input" type="text" list="save-search-path-presets" value="Shared/Team" placeholder="e.g., Shared/Team/Privilege QC" autocomplete="off" />
-            <datalist id="save-search-path-presets">
-              <option value="Shared/Team"></option>
-              <option value="Shared/Team/Privilege QC"></option>
-              <option value="Shared/Team/Production Sets"></option>
-              <option value="Private (Only Me)"></option>
-              <option value="Privilege & QC"></option>
-              <option value="Production Sets"></option>
-            </datalist>
-          </div>
-          <div>
-            <label for="save-search-desc-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Notes / Description (optional)</label>
-            <input id="save-search-desc-input" type="text" placeholder="Optional scope or review note" autocomplete="off" />
-          </div>
-          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;font-size:11.5px;color:#475569;">
-            <div style="font-weight:600;text-transform:uppercase;font-size:10.5px;letter-spacing:0.04em;margin-bottom:3px;color:#64748b;">Active Query &amp; Filters</div>
-            <div id="save-search-summary" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-word;">All documents</div>
-          </div>
-          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
-            <button type="button" id="cancel-save-search-btn" class="btn-secondary">Cancel</button>
-            <button type="submit" id="confirm-save-search-btn" class="btn-discovery">Save Search</button>
+          <div class="bp-dlg-f">
+            <button type="button" id="cancel-save-search-btn" class="bp-btn">Cancel</button>
+            <button type="submit" id="confirm-save-search-btn" class="bp-btn primary">Save search</button>
           </div>
         </form>
       </div>
@@ -2769,6 +2804,6 @@ This file was produced natively in accordance with the ESI Protocol.</textarea>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
     <script src="/pdf-viewer.js?v=20261211-pdf1"></script>
-    <script src="/app.js?v=20261212-processing-facets"></script>
+    <script src="/app.js?v=20261216-folder-ctx"></script>
 </body>
 </html>
