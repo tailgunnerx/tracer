@@ -3930,3 +3930,9 @@ kbd {
 .ss-dgrip:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
 #vrail-left:hover, #vrail-left.dragging { background: var(--emerald-soft); border-color: var(--emerald); }
 #vrail-left:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
+
+/* Properties window keeps one size on every tab (General, Criteria, Permissions). */
+.bp-dlg.ssp-fixed .bp-dlg-b {
+  height: min(560px, calc(90vh - 150px));
+  max-height: none;
+}

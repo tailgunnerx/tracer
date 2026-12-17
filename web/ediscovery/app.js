@@ -2284,7 +2284,7 @@ function openSavedSearchDialog(idx, tab) {
     </div>`;
 
   back.innerHTML = `
-    <div class="bp bp-dlg" role="dialog" aria-modal="true" aria-label="Saved search properties">
+    <div class="bp bp-dlg ssp-fixed" role="dialog" aria-modal="true" aria-label="Saved search properties">
       <div class="bp-dlg-h">
         <b>Properties: ${directoryText(s.name)}</b>
         <button type="button" class="bp-btn minimal small" data-ssp="close" aria-label="Close">${SS_ICON_X}</button>
