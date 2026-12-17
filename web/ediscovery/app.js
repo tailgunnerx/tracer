@@ -5930,6 +5930,45 @@ function renderMembersTable() {
   });
 }
 
+function renderAccessHistory(rows) {
+  const tbody = $('access-history-tbody');
+  if (!tbody) return;
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="muted">No access changes have been recorded on this matter yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((r) => {
+    const who = directoryText(r.display_name || r.email);
+    const when = directoryText(String(r.changed_at || '').replace('T', ' ').slice(0, 16));
+    const action = String(r.action || '').toUpperCase();
+    const label = action === 'ADDED' ? 'Added' : action === 'REMOVED' ? 'Removed' : 'Changed';
+    const access = action === 'ADDED'
+      ? directoryText(r.after_access)
+      : action === 'REMOVED'
+        ? directoryText(r.before_access)
+        : `${directoryText(r.before_access)} &rarr; ${directoryText(r.after_access)}`;
+    return `<tr>
+      <td>${when}</td>
+      <td>${who}<div class="muted">${directoryText(r.email)}</div></td>
+      <td><span class="access-history-tag ${action.toLowerCase()}">${label}</span></td>
+      <td>${access}</td>
+      <td>${directoryText(r.job_id || '')}</td>
+      <td>${directoryText(r.changed_by || '')}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadAccessHistory() {
+  if (!state.activeMatterCode) return;
+  const tbody = $('access-history-tbody');
+  try {
+    const rows = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/access-history`);
+    renderAccessHistory(Array.isArray(rows) ? rows : []);
+  } catch (err) {
+    if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="muted">Could not load access history: ${directoryText(err.message || err)}</td></tr>`;
+  }
+}
+
 async function loadMatterMembers() {
   if (!state.activeMatterCode) return;
   try {
@@ -5937,6 +5976,7 @@ async function loadMatterMembers() {
     state.matterMembers = Array.isArray(members) ? members : [];
     if ($('badge-members')) $('badge-members').textContent = state.matterMembers.length;
     renderMembersTable();
+    loadAccessHistory();
   } catch (err) {
     memberStatus(`Could not load members: ${err.message || err}`, true);
   }

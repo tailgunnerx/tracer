@@ -1613,6 +1613,30 @@
           </div>
         </div>
 
+        <div id="access-history-card" class="card">
+          <div class="admin-pane-head">
+            <div>
+              <h3>Access history</h3>
+              <p class="muted">Every time someone is added, changed or removed on this matter. This list is read-only and cannot be edited or deleted.</p>
+            </div>
+          </div>
+          <div class="admin-table-scroll access-history-scroll">
+            <table class="data-table admin-history-table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Member</th>
+                  <th>Change</th>
+                  <th>Access</th>
+                  <th>Job</th>
+                  <th>Changed by</th>
+                </tr>
+              </thead>
+              <tbody id="access-history-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div id="member-editor" class="card hidden">
           <h3 id="member-editor-title">Add a member</h3>
           <p id="member-editor-sub" class="muted">Give a tracer account access to this matter. Every change is recorded against an open Desk ticket.</p>
