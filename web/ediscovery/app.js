@@ -10038,7 +10038,7 @@ document.addEventListener('click', () => $('grid-actions-popover')?.classList.ad
 
 // ===== SEARCH TERM REPORTS =====
 // Saved per matter on the server and counted on the real search index (same syntax as the search bar).
-const str = { reports: [], active: null, busy: false, armDelete: 0, armId: '', cleared: false, scope: 'review' };
+const str = { reports: [], active: null, busy: false, cleared: false, scope: 'review' };
 
 const STR_ICON = {
   search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 014.4 8.8l3.4 3.4-1.4 1.4-3.4-3.4A5.5 5.5 0 116.5 1zm0 2a3.5 3.5 0 100 7 3.5 3.5 0 000-7z"/></svg>',
@@ -10046,6 +10046,7 @@ const STR_ICON = {
   reportBig: '<svg width="28" height="28" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M10 1H4a1 1 0 00-1 1v12a1 1 0 001 1h8a1 1 0 001-1V4l-3-3zm0 1.5L11.5 4H10V2.5zM5 12V9h1.5v3H5zm2.2 0V7H8.7v5H7.2zm2.2 0V8.5H11V12H9.4z"/></svg>',
   print: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 1h8v3H4V1zM2 5h12a1 1 0 011 1v5h-3V9H4v2H1V6a1 1 0 011-1zm2 5h8v5H4v-5z"/></svg>',
   download: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 1h2v7h2.5L8 12 4.5 8H7V1zM2 13h12v2H2v-2z"/></svg>',
+  more: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 6.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm5 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm5 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z"/></svg>',
   chevDown: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.3 5.3a1 1 0 011.4 0L8 8.6l3.3-3.3a1 1 0 111.4 1.4l-4 4a1 1 0 01-1.4 0l-4-4a1 1 0 010-1.4z"/></svg>',
 };
 
@@ -10097,7 +10098,6 @@ function renderStrList() {
           <span class="str-card-date" title="Last run">${directoryText(strDate(r.run_at))}</span>
         </span>
       </button>
-      <button type="button" class="str-card-del${str.armId === r.report_id ? ' armed' : ''}" data-str-del="${directoryText(r.report_id)}" aria-label="Delete report ${directoryText(r.name)}" title="Delete this saved report">${str.armId === r.report_id ? 'Delete?' : SS_ICON_TRASH}</button>
     </div>`)
     .join('');
 }
@@ -10149,9 +10149,8 @@ function renderStrResults() {
 
 function showStrReport(report) {
   str.active = report || null;
-  str.armDelete = 0;
-  str.armId = '';
   str.cleared = false;
+  if ($('str-more')) $('str-more').disabled = !report;
   if ($('str-name')) $('str-name').value = report ? report.name : '';
   if ($('str-terms-input')) $('str-terms-input').value = report ? report.terms.join('\n') : '';
   setStrScope(report && !report.published_only ? 'all' : 'review');
@@ -10175,6 +10174,7 @@ function decorateStrButtons() {
   set('run-str-btn', SS_ICON_PLAY, 'Save &amp; run');
   set('print-str-btn', STR_ICON.print, 'Print');
   set('export-str-csv-btn', STR_ICON.download, 'CSV');
+  set('str-more', STR_ICON.more, '');
   set('close-str-modal', SS_ICON_X, '');
   if ($('str-find-ic') && !$('str-find-ic').innerHTML) $('str-find-ic').innerHTML = STR_ICON.search;
   if ($('str-doc-ic') && !$('str-doc-ic').innerHTML) $('str-doc-ic').innerHTML = STR_ICON.report;
@@ -10218,17 +10218,9 @@ async function runSearchTermReport() {
   }
 }
 
-// Delete lives on each report in the list. The first click arms it, the second deletes.
 async function deleteStrReport(id) {
   const r = str.reports.find((x) => x.report_id === id);
   if (!r) return;
-  if (str.armId !== id) {
-    str.armId = id;
-    renderStrList();
-    setTimeout(() => { if (str.armId === id) { str.armId = ''; renderStrList(); } }, 4000);
-    return;
-  }
-  str.armId = '';
   try {
     await api(`${strBase()}/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (str.active?.report_id === id) str.active = null;
@@ -10236,6 +10228,58 @@ async function deleteStrReport(id) {
   } catch (err) {
     strMessage(err.message || String(err));
   }
+}
+
+// Report actions: the ... button in the header, or right-click on a report in the list.
+function openStrMenu(x, y, id) {
+  const r = str.reports.find((q) => q.report_id === id);
+  if (!r) return;
+  if (window.__strMenuClose) window.__strMenuClose();
+  const menu = document.createElement('div');
+  menu.id = 'str-menu';
+  menu.className = 'bp bp-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Report actions');
+  const close = () => { menu.remove(); window.__strMenuClose = null; window.removeEventListener('click', onAway, true); window.removeEventListener('keydown', onKey, true); };
+  window.__strMenuClose = close;
+  const onAway = (e) => { if (!menu.contains(e.target) && !e.target.closest('#str-more')) close(); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const main = () => {
+    menu.innerHTML = `
+      <button type="button" class="bp-mi" role="menuitem" data-act="rename">${SS_ICON_EDIT}<span>Rename</span></button>
+      <hr class="bp-mdiv" />
+      <button type="button" class="bp-mi danger" role="menuitem" data-act="delete">${SS_ICON_TRASH}<span>Delete report...</span></button>`;
+  };
+  const confirmDelete = () => {
+    menu.innerHTML = `
+      <div class="str-menu-q">Delete <b>${directoryText(r.name)}</b>? Its saved terms and results are removed for everyone on this matter.</div>
+      <div class="str-menu-btns"><button type="button" class="bp-btn small" data-act="cancel">Cancel</button><button type="button" class="bp-btn small danger" data-act="confirm">Delete</button></div>`;
+  };
+  main();
+  menu.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    e.stopPropagation();
+    const act = btn.dataset.act;
+    if (act === 'rename') {
+      close();
+      if (str.active?.report_id !== id) showStrReport(r);
+      const inp = $('str-name');
+      inp?.focus();
+      inp?.select();
+    } else if (act === 'delete') {
+      confirmDelete();
+    } else if (act === 'cancel') {
+      close();
+    } else if (act === 'confirm') {
+      close();
+      deleteStrReport(id);
+    }
+  });
+  document.body.appendChild(menu);
+  menu.style.left = `${Math.max(6, Math.min(x, window.innerWidth - 270))}px`;
+  menu.style.top = `${Math.max(6, Math.min(y, window.innerHeight - 140))}px`;
+  setTimeout(() => { window.addEventListener('click', onAway, true); window.addEventListener('keydown', onKey, true); }, 0);
 }
 
 // Clear empties the terms and the results so a new set can be entered. Nothing is saved until Save & run.
@@ -10332,8 +10376,6 @@ $('str-scope-seg')?.addEventListener('click', (e) => {
   if (b) setStrScope(b.dataset.scope);
 });
 $('str-list')?.addEventListener('click', (e) => {
-  const del = e.target.closest('[data-str-del]');
-  if (del) { deleteStrReport(del.dataset.strDel); return; }
   const card = e.target.closest('[data-str-id]');
   if (card) showStrReport(str.reports.find((r) => r.report_id === card.dataset.strId));
 });
@@ -10341,6 +10383,18 @@ $('run-str-btn')?.addEventListener('click', runSearchTermReport);
 $('print-str-btn')?.addEventListener('click', printStrReport);
 $('export-str-csv-btn')?.addEventListener('click', exportStrCsv);
 $('str-clear')?.addEventListener('click', clearStrReport);
+$('str-more')?.addEventListener('click', (e) => {
+  if (!str.active) return;
+  if (window.__strMenuClose) { window.__strMenuClose(); return; }
+  const b = e.currentTarget.getBoundingClientRect();
+  openStrMenu(b.right - 220, b.bottom + 4, str.active.report_id);
+});
+$('str-list')?.addEventListener('contextmenu', (e) => {
+  const card = e.target.closest('[data-str-id]');
+  if (!card) return;
+  e.preventDefault();
+  openStrMenu(e.clientX, e.clientY, card.dataset.strId);
+});
 
 // ===== SWITCHABLE CODING LAYOUTS =====
 function applyCodingLayout(layout) {
