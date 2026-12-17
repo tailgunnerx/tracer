@@ -154,7 +154,76 @@ pub(crate) fn init_matter_admin_schema(conn: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS document_purge_audit_no_delete
             BEFORE DELETE ON document_purge_audit
             BEGIN SELECT RAISE(ABORT, 'document_purge_audit is append-only'); END;
+
+        -- Who was given, changed or lost access to a matter. Append-only like the purge audit.
+        CREATE TABLE IF NOT EXISTS matter_access_audit (
+            audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            matter_code TEXT NOT NULL,
+            email TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            action TEXT NOT NULL,
+            before_access TEXT NOT NULL,
+            after_access TEXT NOT NULL,
+            job_id TEXT NOT NULL,
+            changed_by TEXT NOT NULL,
+            changed_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_access_audit_matter ON matter_access_audit(matter_code, audit_id);
+        CREATE TRIGGER IF NOT EXISTS matter_access_audit_no_update
+            BEFORE UPDATE ON matter_access_audit
+            BEGIN SELECT RAISE(ABORT, 'matter_access_audit is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS matter_access_audit_no_delete
+            BEFORE DELETE ON matter_access_audit
+            BEGIN SELECT RAISE(ABORT, 'matter_access_audit is append-only'); END;
         "#,
+    )?;
+    Ok(())
+}
+
+/// One change to who can reach a matter: added, changed or removed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatterAccessAudit {
+    pub audit_id: i64,
+    pub matter_code: String,
+    pub email: String,
+    pub display_name: String,
+    /// ADDED, CHANGED or REMOVED.
+    pub action: String,
+    pub before_access: String,
+    pub after_access: String,
+    pub job_id: String,
+    pub changed_by: String,
+    pub changed_at: String,
+}
+
+/// The access flags as one readable line, e.g. "view, code, manage users" or "no access".
+pub(crate) fn access_summary(view: bool, code: bool, redact: bool, export_pdf: bool, manage_users: bool) -> String {
+    let mut parts = Vec::new();
+    if view { parts.push("view"); }
+    if code { parts.push("code"); }
+    if redact { parts.push("redact"); }
+    if export_pdf { parts.push("export PDF"); }
+    if manage_users { parts.push("manage users"); }
+    if parts.is_empty() { "no access".to_string() } else { parts.join(", ") }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_access_change(
+    conn: &Connection,
+    matter_code: &str,
+    email: &str,
+    display_name: &str,
+    action: &str,
+    before_access: &str,
+    after_access: &str,
+    job_id: &str,
+    changed_by: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO matter_access_audit
+         (matter_code, email, display_name, action, before_access, after_access, job_id, changed_by, changed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![matter_code, email, display_name, action, before_access, after_access, job_id, changed_by, Utc::now().to_rfc3339()],
     )?;
     Ok(())
 }

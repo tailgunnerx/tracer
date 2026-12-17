@@ -276,6 +276,11 @@ pub(super) async fn save(State(state): State<DeskState>, headers: HeaderMap, Jso
         .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(fail)?;
     check_removals(&existing, &roles).map_err(|m| json_error(StatusCode::CONFLICT, m))?;
+    // What each role could do before this save, so the activity log can say what changed.
+    let before: Vec<(String, String, String, Vec<String>)> = db
+        .prepare("SELECT name,reports_to,description,abilities FROM staff_roles")
+        .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, parse(&r.get::<_, String>(3)?))))?.collect())
+        .map_err(fail)?;
     let tx = db.unchecked_transaction().map_err(fail)?;
     tx.execute("DELETE FROM staff_roles", []).map_err(fail)?;
     for (i, r) in roles.iter().enumerate() {
@@ -286,7 +291,46 @@ pub(super) async fn save(State(state): State<DeskState>, headers: HeaderMap, Jso
         .map_err(fail)?;
     }
     tx.commit().map_err(fail)?;
+    for line in describe_role_changes(&before, &roles) {
+        log_activity(&db, &c.email, &c.display_name, &c.role, "ROLE_RULES_CHANGED", None, None, &line);
+    }
     payload(&db, &WorkflowAccess::load(&db, &c))
+}
+
+fn ability_label(key: &str) -> String {
+    ABILITIES.iter().find(|(k, _, _)| *k == key).map(|(_, l, _)| (*l).to_string()).unwrap_or_else(|| key.to_string())
+}
+
+/// One readable line per role that was added, removed or changed by a save.
+/// `before` is (title, reports to, description, abilities).
+fn describe_role_changes(before: &[(String, String, String, Vec<String>)], after: &[Role]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for r in after {
+        let now = r.abilities.clone().unwrap_or_default();
+        match before.iter().find(|b| b.0.eq_ignore_ascii_case(&r.name)) {
+            None => lines.push(format!("Role \"{}\" added (reports to {}; may: {})", r.name,
+                if r.reports_to.is_empty() { "nobody" } else { &r.reports_to },
+                if now.is_empty() { "nothing extra".to_string() } else { now.iter().map(|k| ability_label(k)).collect::<Vec<_>>().join(", ") })),
+            Some((_, was_parent, was_about, was)) => {
+                let gained: Vec<String> = now.iter().filter(|k| !was.contains(k)).map(|k| ability_label(k)).collect();
+                let lost: Vec<String> = was.iter().filter(|k| !now.contains(k)).map(|k| ability_label(k)).collect();
+                let mut bits = Vec::new();
+                if !gained.is_empty() { bits.push(format!("can now: {}", gained.join(", "))); }
+                if !lost.is_empty() { bits.push(format!("can no longer: {}", lost.join(", "))); }
+                if !was_parent.eq_ignore_ascii_case(&r.reports_to) {
+                    bits.push(format!("reports to {} (was {})", if r.reports_to.is_empty() { "nobody" } else { &r.reports_to }, if was_parent.is_empty() { "nobody" } else { was_parent }));
+                }
+                if was_about != &r.description { bits.push("description changed".to_string()); }
+                if !bits.is_empty() { lines.push(format!("Role \"{}\": {}", r.name, bits.join("; "))); }
+            }
+        }
+    }
+    for b in before {
+        if !after.iter().any(|r| r.name.eq_ignore_ascii_case(&b.0)) {
+            lines.push(format!("Role \"{}\" removed", b.0));
+        }
+    }
+    lines
 }
 
 #[derive(Deserialize)]
@@ -346,6 +390,24 @@ pub(super) async fn change(State(state): State<DeskState>, headers: HeaderMap, J
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_is_described_role_by_role() {
+        let before = vec![
+            ("Admin".to_string(), String::new(), String::new(), vec!["qa".to_string()]),
+            ("Reviewer".to_string(), "Admin".to_string(), String::new(), vec!["qa".to_string(), "execution".to_string()]),
+            ("Old".to_string(), "Admin".to_string(), String::new(), vec![]),
+        ];
+        let role = |n: &str, p: &str, a: &[&str]| Role { name: n.into(), reports_to: p.into(), description: String::new(), abilities: Some(a.iter().map(|x| x.to_string()).collect()) };
+        let after = vec![role("Admin", "", &["qa"]), role("Reviewer", "Admin", &["execution", "cpuboss"]), role("New", "Admin", &[])];
+        let lines = describe_role_changes(&before, &after);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("Role \"Reviewer\"") && l.contains("can now: Verify processing tickets") && l.contains("can no longer: Do QA checks")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("Role \"New\" added")), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "Role \"Old\" removed"), "{lines:?}");
+        // Nothing changed means nothing logged.
+        assert!(describe_role_changes(&before[..2], &after[..1]).iter().all(|l| l.contains("removed")));
+    }
 
     fn input(name: &str, parent: &str) -> RoleInput {
         RoleInput { name: name.into(), reports_to: parent.into(), description: String::new(), abilities: None }
