@@ -10125,7 +10125,6 @@ function renderStrResults() {
   const bar = (n) => `style="--p:${total ? Math.min(100, (n / total) * 100).toFixed(1) : 0}%"`;
   const num = (n, term) => (n > 0 ? `<button type="button" class="str-num" data-str-term="${directoryText(term)}" title="Show these documents in the grid">${strFmt(n)}</button>` : '0');
   wrap.innerHTML = `<table class="str-table">
-    <colgroup><col><col style="width:172px"><col style="width:172px"><col style="width:212px"></colgroup>
     <thead><tr><th>Search</th><th class="c2">Documents with hits</th><th class="c3">Documents exclusive to search</th><th class="c4">Documents with hits (including family members)</th></tr></thead>
     <tbody>
       ${res.rows.map((x) => `<tr class="${x.docs_with_hits ? '' : 'zero'}">
