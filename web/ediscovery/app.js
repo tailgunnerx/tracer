@@ -10036,83 +10036,63 @@ $('grid-actions-popover')?.addEventListener('click', (e) => {
 });
 document.addEventListener('click', () => $('grid-actions-popover')?.classList.add('hidden'));
 
-// ===== SEARCH TERM REPORT (STR) =====
-let _lastStrRows = [];
-function runSearchTermReport() {
-  const raw = ($('str-terms-input')?.value || '').trim();
-  const terms = raw.split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
-  const docs = state.docs || [];
-  const wrap = $('str-results-wrap');
-  const sum = $('str-summary');
-  if (!terms.length || !wrap) {
-    if (wrap) wrap.innerHTML = `<div class="empty-box" style="margin:12px;">Enter one or more search terms above and click <strong>Run Report</strong>.</div>`;
+// ===== SEARCH TERM REPORTS =====
+// Saved per matter on the server and counted on the real search index (same syntax as the search bar).
+const str = { reports: [], active: null, busy: false, armDelete: 0 };
+
+const strBase = () => `/api/matters/${encodeURIComponent(state.activeMatterCode)}/search-term-reports`;
+const strTermsFromInput = () => ($('str-terms-input')?.value || '').split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
+const strFmt = (n) => Number(n || 0).toLocaleString('en-US');
+const strDate = (iso) => (iso ? String(iso).slice(0, 10) : 'Not run');
+
+function strMessage(text) {
+  const el = $('str-msg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('hidden', !text);
+}
+
+function renderStrList() {
+  const box = $('str-list');
+  if (!box) return;
+  const q = ($('str-filter')?.value || '').trim().toLowerCase();
+  const list = str.reports.filter((r) => !q || r.name.toLowerCase().includes(q));
+  if (!list.length) {
+    box.innerHTML = `<div class="str-empty">${str.reports.length ? 'No report matches that name.' : 'No reports yet. Click New report to make one.'}</div>`;
     return;
   }
-  const termHitsByDoc = terms.map(() => new Set());
-  const termTotalOcc = terms.map(() => 0);
-  const docMatchCounts = new Map();
+  box.innerHTML = list
+    .map((r) => `<button type="button" class="str-card${str.active?.report_id === r.report_id ? ' active' : ''}" data-str-id="${directoryText(r.report_id)}">
+      <b>${directoryText(r.name)}</b>
+      <span class="str-stats"><span title="Terms">${r.terms.length} terms</span><span title="Documents that hit at least one term">${strFmt(r.result.docs_any_hit)} docs</span><span title="Last run">${directoryText(strDate(r.run_at))}</span></span>
+    </button>`)
+    .join('');
+}
 
-  for (const d of docs) {
-    const hay = `${d.subject || ''} ${d.filename || d.file_name || ''} ${d.text_preview || d.extracted_text || ''} ${d.custodian || ''}`;
-    let matchedTermsForDoc = 0;
-    terms.forEach((term, idx) => {
-      const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-      const m = hay.match(re);
-      if (m && m.length) {
-        termHitsByDoc[idx].add(d.doc_id);
-        termTotalOcc[idx] += m.length;
-        matchedTermsForDoc++;
-      }
-    });
-    if (matchedTermsForDoc > 0) docMatchCounts.set(d.doc_id, matchedTermsForDoc);
+function renderStrResults() {
+  const wrap = $('str-results-wrap');
+  const sum = $('str-summary');
+  if (!wrap) return;
+  const r = str.active;
+  if (!r || !r.run_at) {
+    if (sum) sum.textContent = '';
+    wrap.innerHTML = '<div class="str-empty" style="padding:16px;">Enter a name and your search terms, then click Save &amp; run to count the hits.</div>';
+    return;
   }
-
-  const totalDocs = Math.max(1, docs.length);
-  _lastStrRows = terms.map((term, idx) => {
-    const hitSet = termHitsByDoc[idx];
-    let unique = 0;
-    hitSet.forEach((docId) => { if (docMatchCounts.get(docId) === 1) unique++; });
-    return {
-      term,
-      docsWithHits: hitSet.size,
-      uniqueHits: unique,
-      totalOcc: termTotalOcc[idx],
-      pct: ((hitSet.size / totalDocs) * 100).toFixed(1),
-    };
-  });
-
-  if (sum) {
-    sum.textContent = `Evaluated ${terms.length} term(s) across ${docs.length} document(s) — ${docMatchCounts.size} unique document(s) matched at least one term (${((docMatchCounts.size / totalDocs) * 100).toFixed(1)}%).`;
-  }
-  wrap.innerHTML = `
-    <table class="data-table compact-table">
-      <thead>
-        <tr>
-          <th>Search Term</th>
-          <th style="width:120px;text-align:right;">Docs w/ Hits</th>
-          <th style="width:110px;text-align:right;">Unique Hits</th>
-          <th style="width:120px;text-align:right;">Occurrences</th>
-          <th style="width:90px;text-align:right;">% Collection</th>
-          <th style="width:90px;text-align:right;">Action</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${_lastStrRows
-          .map(
-            (r) => `<tr>
-              <td><strong>${r.term.replace(/</g, '&lt;')}</strong></td>
-              <td style="text-align:right;font-weight:600;">${r.docsWithHits}</td>
-              <td style="text-align:right;">${r.uniqueHits}</td>
-              <td style="text-align:right;" class="muted">${r.totalOcc}</td>
-              <td style="text-align:right;" class="muted">${r.pct}%</td>
-              <td style="text-align:right;"><button type="button" class="btn-secondary btn-sm str-filter-btn" data-str-term="${r.term.replace(/"/g, '&quot;')}" style="padding:2px 8px;font-size:11px;">Filter</button></td>
-            </tr>`
-          )
-          .join('')}
-      </tbody>
-    </table>
-  `;
-  wrap.querySelectorAll('.str-filter-btn').forEach((btn) => {
+  const res = r.result;
+  const scope = r.published_only ? 'documents published to Review' : 'all documents in this matter';
+  if (sum) sum.textContent = `Searched ${scope}: ${strFmt(res.total_docs)} documents. ${strFmt(res.docs_any_hit)} hit at least one term (${strFmt(res.docs_any_hit_family)} with their families). Run ${strDate(r.run_at)} by ${r.created_by}.`;
+  const num = (n, term) => (n > 0 ? `<button type="button" class="str-num" data-str-term="${directoryText(term)}" title="Show these documents in the grid">${strFmt(n)}</button>` : '0');
+  wrap.innerHTML = `<table class="str-table">
+    <colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:190px"></colgroup>
+    <thead><tr><th>Search</th><th class="c2">Documents with hits</th><th class="c3">Documents exclusive to search</th><th class="c4">Documents with hits (including family members)</th></tr></thead>
+    <tbody>
+      ${res.rows.map((x) => `<tr class="${x.docs_with_hits ? '' : 'zero'}">
+        <td>${directoryText(x.term)}${x.error ? `<span class="str-err">${directoryText(x.error)}</span>` : ''}</td>
+        <td class="c2">${num(x.docs_with_hits, x.term)}</td><td class="c3">${strFmt(x.exclusive)}</td><td class="c4">${strFmt(x.with_family)}</td></tr>`).join('')}
+      <tr class="tot"><td>All terms combined</td><td class="c2">${strFmt(res.docs_any_hit)}</td><td class="c3"></td><td class="c4">${strFmt(res.docs_any_hit_family)}</td></tr>
+    </tbody></table>`;
+  wrap.querySelectorAll('[data-str-term]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const qInp = $('left-search-q');
       if (qInp) {
@@ -10124,25 +10104,164 @@ function runSearchTermReport() {
   });
 }
 
-$('open-str-modal')?.addEventListener('click', () => {
-  const inp = $('str-terms-input');
-  if (inp && !inp.value.trim()) inp.value = 'SpaceX\nStarlink\nvaluation\nprivileged\nSEC\nEnron';
-  runSearchTermReport();
-  $('str-modal')?.classList.remove('hidden');
-});
-$('close-str-modal')?.addEventListener('click', () => $('str-modal')?.classList.add('hidden'));
-$('run-str-btn')?.addEventListener('click', runSearchTermReport);
-$('export-str-csv-btn')?.addEventListener('click', () => {
-  if (!_lastStrRows.length) return;
+function showStrReport(report) {
+  str.active = report || null;
+  str.armDelete = 0;
+  const del = $('delete-str-btn');
+  if (del) { del.textContent = 'Delete'; del.disabled = !report; }
+  if ($('str-name')) $('str-name').value = report ? report.name : '';
+  if ($('str-terms-input')) $('str-terms-input').value = report ? report.terms.join('\n') : '';
+  if ($('str-scope')) $('str-scope').value = report && !report.published_only ? 'all' : 'review';
+  ['print-str-btn', 'export-str-csv-btn'].forEach((id) => { if ($(id)) $(id).disabled = !report || !report.run_at; });
+  strMessage('');
+  updateStrTermCount();
+  renderStrList();
+  renderStrResults();
+}
+
+function updateStrTermCount() {
+  const n = strTermsFromInput().length;
+  if ($('str-term-count')) $('str-term-count').textContent = n ? `${n} term${n === 1 ? '' : 's'}` : '';
+}
+
+async function loadStrReports(selectId) {
+  if (!state.activeMatterCode) return;
+  try {
+    str.reports = await api(strBase());
+  } catch (err) {
+    str.reports = [];
+    strMessage(`Could not load reports: ${err.message || err}`);
+  }
+  const keep = str.reports.find((r) => r.report_id === (selectId || str.active?.report_id));
+  showStrReport(keep || str.reports[0] || null);
+}
+
+async function runSearchTermReport() {
+  if (str.busy) return;
+  const name = ($('str-name')?.value || '').trim();
+  const terms = strTermsFromInput();
+  if (!name) { strMessage('Give the report a name.'); $('str-name')?.focus(); return; }
+  if (!terms.length) { strMessage('Enter at least one search term.'); $('str-terms-input')?.focus(); return; }
+  str.busy = true;
+  const btn = $('run-str-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Running...'; }
+  strMessage('');
+  try {
+    const body = JSON.stringify({ name, terms, published_only: ($('str-scope')?.value || 'review') === 'review' });
+    const saved = str.active
+      ? await api(`${strBase()}/${encodeURIComponent(str.active.report_id)}`, { method: 'PUT', body })
+      : await api(strBase(), { method: 'POST', body });
+    await loadStrReports(saved.report_id);
+  } catch (err) {
+    strMessage(err.message || String(err));
+  } finally {
+    str.busy = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Save & run'; }
+  }
+}
+
+async function deleteStrReport() {
+  const r = str.active;
+  if (!r) return;
+  const btn = $('delete-str-btn');
+  if (Date.now() > str.armDelete) {
+    str.armDelete = Date.now() + 4000;
+    if (btn) btn.textContent = 'Click again to delete';
+    setTimeout(() => { if (btn && Date.now() > str.armDelete) btn.textContent = 'Delete'; }, 4200);
+    return;
+  }
+  try {
+    await api(`${strBase()}/${encodeURIComponent(r.report_id)}`, { method: 'DELETE' });
+    str.active = null;
+    await loadStrReports();
+  } catch (err) {
+    strMessage(err.message || String(err));
+  }
+}
+
+// One Letter-size page layout: 0.6 in margins, 10 pt text, header row repeats on every page.
+function printStrReport() {
+  const r = str.active;
+  if (!r || !r.run_at) return;
+  const res = r.result;
+  const scope = r.published_only ? 'Documents published to Review' : 'All documents in the matter';
+  const rows = res.rows
+    .map((x) => `<tr><td class="t">${directoryText(x.term)}${x.error ? `<br><i>${directoryText(x.error)}</i>` : ''}</td><td class="n">${strFmt(x.docs_with_hits)}</td><td class="n">${strFmt(x.exclusive)}</td><td class="n">${strFmt(x.with_family)}</td></tr>`)
+    .join('');
+  const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${directoryText(r.name)}</title>
+<style>
+  @page { size: 8.5in 11in; margin: 0.6in; @bottom-center { content: "Page " counter(page) " of " counter(pages); font: 8pt Arial, sans-serif; color: #555; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 10pt/1.35 Arial, Helvetica, sans-serif; color: #111; }
+  h1 { font-size: 15pt; margin: 0 0 2pt; }
+  .meta { font-size: 9pt; color: #444; margin: 0 0 10pt; }
+  .meta b { color: #111; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead { display: table-header-group; }
+  th, td { border: 0.75pt solid #9aa3ae; padding: 4pt 6pt; vertical-align: top; }
+  th { background: #e9edf2; font-size: 9pt; text-align: right; }
+  th:first-child { text-align: left; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  td.t { overflow-wrap: anywhere; }
+  th.c1 { width: auto; } th.c2, th.c3, th.c4 { width: 1.2in; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  tr.tot td { font-weight: 700; background: #f3f5f8; }
+  .note { font-size: 8pt; color: #555; margin-top: 8pt; }
+</style></head><body>
+<h1>${directoryText(r.name)}</h1>
+<p class="meta"><b>Matter #${directoryText(state.activeMatterCode)}</b>${state.activeMatterName ? ` &mdash; ${directoryText(state.activeMatterName)}` : ''}<br>
+Run ${directoryText(strDate(r.run_at))} by ${directoryText(r.created_by)} &middot; ${directoryText(scope)} (${strFmt(res.total_docs)} documents) &middot; ${r.terms.length} term${r.terms.length === 1 ? '' : 's'}</p>
+<table><thead><tr><th class="c1">Search</th><th class="c2">Documents with hits</th><th class="c3">Documents exclusive to search</th><th class="c4">Documents with hits (incl. family members)</th></tr></thead>
+<tbody>${rows}<tr class="tot"><td class="t">All terms combined</td><td class="n">${strFmt(res.docs_any_hit)}</td><td class="n"></td><td class="n">${strFmt(res.docs_any_hit_family)}</td></tr></tbody></table>
+<p class="note">Exclusive to search: documents that hit this term and no other term in this report. Family members: every other document in the same family as a document with a hit.</p>
+</body></html>`;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(frame);
+  frame.srcdoc = doc;
+  frame.onload = () => {
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+    setTimeout(() => frame.remove(), 60000);
+  };
+}
+
+function exportStrCsv() {
+  const r = str.active;
+  if (!r || !r.run_at) return;
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['SearchTerm', 'DocsWithHits', 'UniqueHits', 'TotalOccurrences', 'PctCollection'].map(esc).join(',')];
-  _lastStrRows.forEach((r) => lines.push([r.term, r.docsWithHits, r.uniqueHits, r.totalOcc, `${r.pct}%`].map(esc).join(',')));
+  const lines = [['Search', 'DocumentsWithHits', 'DocumentsExclusiveToSearch', 'DocumentsWithHitsIncludingFamily'].map(esc).join(',')];
+  r.result.rows.forEach((x) => lines.push([x.term, x.docs_with_hits, x.exclusive, x.with_family].map(esc).join(',')));
+  lines.push(['All terms combined', r.result.docs_any_hit, '', r.result.docs_any_hit_family].map(esc).join(','));
   const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Matter_${state.activeMatterCode || 'Case'}_STR_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `Matter_${state.activeMatterCode || 'Case'}_${r.report_id}_${(r.run_at || '').slice(0, 10)}.csv`;
   a.click();
+}
+
+$('open-str-modal')?.addEventListener('click', () => {
+  $('str-modal')?.classList.remove('hidden');
+  loadStrReports();
 });
+const closeStrModal = () => $('str-modal')?.classList.add('hidden');
+$('close-str-modal')?.addEventListener('click', closeStrModal);
+$('str-modal')?.addEventListener('mousedown', (e) => { if (e.target === $('str-modal')) closeStrModal(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('str-modal')?.classList.contains('hidden')) closeStrModal();
+});
+$('str-new')?.addEventListener('click', () => { showStrReport(null); $('str-name')?.focus(); });
+$('str-filter')?.addEventListener('input', renderStrList);
+$('str-terms-input')?.addEventListener('input', updateStrTermCount);
+$('str-list')?.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-str-id]');
+  if (card) showStrReport(str.reports.find((r) => r.report_id === card.dataset.strId));
+});
+$('run-str-btn')?.addEventListener('click', runSearchTermReport);
+$('print-str-btn')?.addEventListener('click', printStrReport);
+$('export-str-csv-btn')?.addEventListener('click', exportStrCsv);
+$('delete-str-btn')?.addEventListener('click', deleteStrReport);
 
 // ===== SWITCHABLE CODING LAYOUTS =====
 function applyCodingLayout(layout) {

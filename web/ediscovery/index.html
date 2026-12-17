@@ -2358,24 +2358,42 @@
     </div>
 
     <!-- SEARCH TERM REPORT (STR) MODAL -->
-    <div id="str-modal" class="cols-modal-backdrop hidden">
-      <div class="cols-modal-card" style="max-width:860px;width:94vw;max-height:86vh;display:flex;flex-direction:column;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <div>
-            <h2 style="margin:0;font-size:17px;">Search Term Report (STR)</h2>
-            <p class="muted" style="font-size:12px;margin:2px 0 0;">Enter terms or phrases (one per line) to compute Docs with Hits, Unique Hits, and Total Occurrences across the current collection.</p>
+    <div id="str-modal" class="str-backdrop hidden">
+      <div class="str-win" role="dialog" aria-modal="true" aria-label="Search term reports">
+        <aside class="str-rail">
+          <div class="str-rail-h">
+            <h2>Search Term Reports</h2>
+            <button type="button" id="str-new" class="btn-discovery btn-sm">+ New report</button>
           </div>
-          <button type="button" id="close-str-modal" class="btn-modal-x" aria-label="Close">&times;</button>
-        </div>
-        <div style="display:flex;gap:10px;align-items:stretch;margin:8px 0 12px;">
-          <textarea id="str-terms-input" rows="4" style="flex:1;font-family:ui-monospace,Consolas,monospace;font-size:12px;" placeholder="SpaceX&#10;Starlink&#10;valuation&#10;privileged&#10;SEC&#10;Enron"></textarea>
-          <div style="display:flex;flex-direction:column;gap:6px;justify-content:flex-start;">
-            <button type="button" id="run-str-btn" class="btn-discovery">Run Report</button>
-            <button type="button" id="export-str-csv-btn" class="btn-secondary">Export CSV</button>
+          <input id="str-filter" type="text" placeholder="Filter by name" autocomplete="off" />
+          <div id="str-list" class="str-list"></div>
+        </aside>
+        <section class="str-main">
+          <header class="str-main-h">
+            <input id="str-name" class="str-name" type="text" maxlength="120" placeholder="Report name" aria-label="Report name" />
+            <div class="str-actions">
+              <button type="button" id="run-str-btn" class="btn-discovery btn-sm">Save &amp; run</button>
+              <button type="button" id="print-str-btn" class="btn-secondary btn-sm" title="Print on Letter paper (8.5 x 11 in)">Print</button>
+              <button type="button" id="export-str-csv-btn" class="btn-secondary btn-sm">CSV</button>
+              <button type="button" id="delete-str-btn" class="btn-secondary btn-sm">Delete</button>
+              <button type="button" id="close-str-modal" class="btn-modal-x" aria-label="Close">&times;</button>
+            </div>
+          </header>
+          <div class="str-edit">
+            <label for="str-terms-input" class="str-lab">Search terms <span class="str-help">One per line. Quotes, AND / OR / NOT, wildcards and field names work as in the search bar.</span></label>
+            <textarea id="str-terms-input" rows="5" spellcheck="false" placeholder="&quot;cover up&quot;&#10;&quot;write off&quot;&#10;illegal&#10;&quot;off the books&quot;"></textarea>
+            <div class="str-edit-foot">
+              <label class="str-scope">Search <select id="str-scope">
+                <option value="review">Documents published to Review</option>
+                <option value="all">All documents in this matter</option>
+              </select></label>
+              <span id="str-term-count" class="str-help"></span>
+            </div>
+            <div id="str-msg" class="str-msg hidden"></div>
           </div>
-        </div>
-        <div id="str-summary" class="muted" style="font-size:12px;margin-bottom:8px;"></div>
-        <div id="str-results-wrap" style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:8px;"></div>
+          <div id="str-summary" class="str-sum"></div>
+          <div id="str-results-wrap" class="str-table-wrap"></div>
+        </section>
       </div>
     </div>
 

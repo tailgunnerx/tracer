@@ -150,6 +150,16 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
             delete(delete_matter_member),
         )
         .route("/api/matters/:matter_code/access-history", get(matter_access_history))
+        .route(
+            "/api/matters/:matter_code/search-term-reports",
+            get(list_search_term_reports).post(create_search_term_report),
+        )
+        .route(
+            "/api/matters/:matter_code/search-term-reports/:report_id",
+            get(get_search_term_report)
+                .put(update_search_term_report)
+                .delete(delete_search_term_report),
+        )
         .route("/api/matter-modules", get(list_matter_modules))
         .route("/api/matters/:matter_code/settings", get(get_matter_settings))
         .route("/api/matters/:matter_code/settings/:key", put(put_matter_setting))
@@ -1384,6 +1394,120 @@ async fn matter_access_history(
     }
     match state.engine.matter_access_audit(&matter_code, 500) {
         Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct SearchTermReportRequest {
+    name: String,
+    terms: Vec<String>,
+    /// Default true: count only documents published to Review.
+    #[serde(default = "default_true")]
+    published_only: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+async fn list_search_term_reports(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::View) {
+        return resp;
+    }
+    match state.engine.search_term_reports(&matter_code) {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn get_search_term_report(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath((matter_code, report_id)): AxumPath<(String, String)>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::View) {
+        return resp;
+    }
+    match state.engine.search_term_report(&matter_code, &report_id) {
+        Ok(Some(r)) => Json(r).into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Report not found."),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn save_search_term_report(
+    state: DiscoveryState,
+    headers: HeaderMap,
+    matter_code: String,
+    report_id: Option<String>,
+    req: SearchTermReportRequest,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
+    match state.engine.save_search_term_report(
+        &matter_code,
+        report_id.as_deref(),
+        &req.name,
+        &req.terms,
+        req.published_only,
+        &claims.email,
+    ) {
+        Ok(r) => Json(r).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+async fn create_search_term_report(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+    Json(req): Json<SearchTermReportRequest>,
+) -> Response {
+    save_search_term_report(state, headers, matter_code, None, req).await
+}
+
+async fn update_search_term_report(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath((matter_code, report_id)): AxumPath<(String, String)>,
+    Json(req): Json<SearchTermReportRequest>,
+) -> Response {
+    save_search_term_report(state, headers, matter_code, Some(report_id), req).await
+}
+
+async fn delete_search_term_report(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath((matter_code, report_id)): AxumPath<(String, String)>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
+        return resp;
+    }
+    match state.engine.delete_search_term_report(&matter_code, &report_id) {
+        Ok(true) => Json(serde_json::json!({ "deleted": report_id })).into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Report not found."),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

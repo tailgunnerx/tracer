@@ -3944,3 +3944,48 @@ kbd {
   height: min(560px, calc(90vh - 150px));
   max-height: none;
 }
+
+/* Search term reports: report list on the left, counts table on the right. */
+.str-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 9500; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.str-backdrop.hidden { display: none; }
+.str-win { display: flex; width: min(1240px, 96vw); height: min(820px, 90vh); background: #f6f7f9; border-radius: 4px; color: #1c2127; overflow: hidden; box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.12), 0 20px 25px -5px rgba(0, 0, 0, 0.16); }
+.str-rail { width: 272px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: #fff; border-right: 1px solid #dce0e5; }
+.str-rail-h { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.str-rail-h h2 { margin: 0; font-size: 16px; line-height: 1.2; }
+.str-rail-h .btn-discovery { white-space: nowrap; }
+.str-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.str-card { text-align: left; background: #fff; border: 1px solid #dce0e5; border-radius: 4px; padding: 9px 11px; cursor: pointer; font: inherit; color: inherit; }
+.str-card:hover { border-color: var(--emerald); }
+.str-card.active { border-color: var(--emerald); background: var(--emerald-soft, #e6f4ee); box-shadow: inset 3px 0 0 var(--emerald); }
+.str-card b { display: block; font-size: 13px; margin-bottom: 6px; overflow-wrap: anywhere; }
+.str-stats { display: flex; justify-content: space-between; gap: 6px; font-size: 11.5px; color: #5f6b7c; }
+.str-empty { font-size: 12.5px; color: #5f6b7c; padding: 8px 2px; }
+.str-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 18px 16px; gap: 10px; }
+.str-main-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.str-name { flex: 1; min-width: 0; font-size: 18px; font-weight: 600; border: 1px solid transparent; background: transparent; padding: 4px 6px; border-radius: 4px; }
+.str-name:hover, .str-name:focus { border-color: #c5cbd3; background: #fff; }
+.str-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.str-edit { display: flex; flex-direction: column; gap: 6px; }
+.str-lab { font-size: 13px; font-weight: 600; }
+.str-help { font-size: 12px; font-weight: 400; color: #5f6b7c; }
+.str-edit textarea { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; resize: vertical; min-height: 76px; max-height: 220px; }
+.str-edit-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.str-scope { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; margin: 0; }
+.str-scope select { width: auto; padding: 4px 8px; font-size: 12.5px; }
+.str-msg { font-size: 12.5px; padding: 6px 10px; border-radius: 4px; background: #fbe1df; color: #ac2f33; }
+.str-msg.hidden { display: none; }
+.str-sum { font-size: 12.5px; color: #5f6b7c; min-height: 18px; }
+.str-table-wrap { flex: 1; overflow: auto; background: #fff; border: 1px solid #dce0e5; border-radius: 4px; }
+.str-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.str-table th { position: sticky; top: 0; z-index: 1; background: #f1f3f6; text-align: right; font-size: 12px; font-weight: 600; padding: 9px 12px; border-bottom: 1px solid #dce0e5; }
+.str-table th:first-child, .str-table td:first-child { text-align: left; }
+.str-table td { padding: 8px 12px; border-bottom: 1px solid #edf0f3; text-align: right; font-variant-numeric: tabular-nums; }
+.str-table td:first-child { overflow-wrap: anywhere; }
+.str-table th.c2, .str-table td.c2 { background: #f4f1fa; }
+.str-table th.c3, .str-table td.c3 { background: #fdf3ea; }
+.str-table th.c4, .str-table td.c4 { background: #eef6e8; }
+.str-table tr.zero td { color: #8f99a8; }
+.str-table tr.tot td { font-weight: 700; border-top: 2px solid #c5cbd3; }
+.str-table .str-err { display: block; font-size: 11.5px; color: #ac2f33; font-weight: 400; }
+.str-num { font: inherit; color: var(--emerald); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+@media (max-width: 900px) { .str-win { flex-direction: column; } .str-rail { width: auto; max-height: 34%; border-right: 0; border-bottom: 1px solid #dce0e5; } }
