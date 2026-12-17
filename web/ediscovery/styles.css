@@ -4068,3 +4068,27 @@ kbd {
 .str-hist-table details { margin-top: 4px; }
 .str-hist-table summary { cursor: pointer; color: var(--bp-g1); font-size: 12px; }
 .str-hist-table pre { margin: 4px 0 0; padding: 6px 8px; max-height: 160px; overflow: auto; background: #f6f7f9; border-radius: 3px; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.coding-hint { font-size: 11.5px; color: #5f6b7c; margin: 4px 0 0; line-height: 1.4; }
+.coding-hint.hidden { display: none; }
+#btn-tag-production:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* One-click coding choices (Responsiveness, Privilege Tag) and the read-only review status */
+.code-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.code-choice { font: inherit; font-size: 12.5px; line-height: 1.2; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--border); background: #fff; color: #1f2937; cursor: pointer; transition: background 80ms, border-color 80ms; }
+.code-choice:hover:not(:disabled) { background: #f3f6f8; border-color: #b6c0cc; }
+.code-choice:focus-visible { outline: 2px solid #2d72d2; outline-offset: 1px; }
+.code-choice:disabled { opacity: 0.55; cursor: default; }
+.code-choice.on { font-weight: 600; color: #fff; background: #4b5563; border-color: #4b5563; }
+.code-choice.on.ok { background: #047857; border-color: #047857; }
+.code-choice.on.no { background: #475569; border-color: #475569; }
+.code-choice.on.hot { background: #c2570c; border-color: #c2570c; }
+.code-choice.on.warn { background: #b7791f; border-color: #b7791f; }
+.code-choice.on.priv { background: #6d3fc0; border-color: #6d3fc0; }
+.code-statusline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.code-statusline > span { flex: 0 0 100%; }
+.code-badge { font-style: normal; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #e8ebef; color: #4a5565; }
+.code-badge.ok { background: #d7f0e4; color: #04633f; }
+.code-badge.no { background: #fbe1e2; color: #ac2f33; }
+.code-badge.warn { background: #fdecc8; color: #8a5a0a; }
+.code-badge-note { font-size: 11.5px; color: #5f6b7c; }
+.code-badge-note.hidden { display: none; }

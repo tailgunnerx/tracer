@@ -1800,6 +1800,18 @@ async fn set_doc_production_tag(
     if !claims.has_scope(Scope::DataWrite) {
         return json_error(StatusCode::FORBIDDEN, "Missing data:write scope to tag documents for production.");
     }
+    if !req.production_tag.trim().is_empty() {
+        match state.engine.production_blockers(&doc_id) {
+            Ok(Some(blockers)) if !blockers.is_empty() => {
+                return json_error(
+                    StatusCode::CONFLICT,
+                    format!("Not ready for production: {}.", blockers.join("; ")),
+                );
+            }
+            Ok(_) => {}
+            Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        }
+    }
     match state
         .engine
         .set_document_production_tag(&doc_id, &req.production_tag)
