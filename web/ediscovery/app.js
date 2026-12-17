@@ -1339,10 +1339,7 @@ function renderSavedSearches() {
             } else if (act === 'share') {
               copySavedSearchShareLink(idx);
             } else if (act === 'delete') {
-              state.savedSearches.splice(idx, 1);
-              persistSavedSearches();
-              renderSavedSearches();
-              showSavedSearchToast(`Deleted saved search "${s.name}"`);
+              openDeleteSavedSearchDialog(s);
             }
           });
         });
@@ -1880,6 +1877,31 @@ function openMoveSavedSearchDialog(idx) {
     close();
     renderSavedSearches();
     showSavedSearchToast(`Moved "${s.name}" to ${chosen ? `"/${chosen}"` : 'Top level'}`);
+  });
+}
+
+// Asks before a saved search is deleted. Takes the search object itself (not its list position), so the
+// right one is removed even if the list changed while the dialog was open.
+function openDeleteSavedSearchDialog(search) {
+  if (!search) return;
+  const where = search.folderPath ? `/${search.folderPath}` : 'Top level';
+  const { q, close } = openSavedFolderModalShell(
+    'Delete saved search',
+    `<p style="margin:0 0 8px;font-size:13px;">Delete the saved search <b>${directoryText(search.name)}</b>?</p>
+     <p class="bp-help" style="margin:0;">It lives in <code>${directoryText(where)}</code>. This cannot be undone.</p>`,
+    `<button type="button" class="bp-btn" data-ssf="close">Cancel</button>
+     <button type="button" class="bp-btn primary" style="background:#ac2f33;" id="ssf-delsearch-confirm">Delete saved search</button>`,
+    440
+  );
+  q('#ssf-delsearch-confirm')?.focus();
+  q('#ssf-delsearch-confirm')?.addEventListener('click', () => {
+    const at = state.savedSearches.indexOf(search);
+    close();
+    if (at < 0) return;
+    state.savedSearches.splice(at, 1);
+    persistSavedSearches();
+    renderSavedSearches();
+    showSavedSearchToast(`Deleted saved search "${search.name}"`);
   });
 }
 
