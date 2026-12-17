@@ -2764,6 +2764,20 @@ function computeRelevancePct(doc, idx, total, query) {
   return `${Math.min(100, Math.max(60, base + rankBoost))}%`;
 }
 
+// The documents in the order the grid shows them (the active sort). Anything that means "the next
+// document", "position 3 of 260" or "which page is this on" must use this, never state.docs, because
+// state.docs keeps the order the server sent them in.
+function sortedGridDocs() {
+  return [...state.docs].sort((a, b) => {
+    const k = state.docSortKey || 'control_number';
+    const mult = state.docSortDir === 'asc' ? 1 : -1;
+    if (k === 'byte_size') return ((Number(a[k]) || 0) - (Number(b[k]) || 0)) * mult;
+    const av = String(a[k] || '').toLowerCase();
+    const bv = String(b[k] || '').toLowerCase();
+    return av.localeCompare(bv, undefined, { numeric: true }) * mult;
+  });
+}
+
 function renderDocs() {
   if ($('badge-docs')) $('badge-docs').textContent = state.docs.length;
   if ($('review-hit-count')) {
@@ -2871,14 +2885,7 @@ function renderDocs() {
     });
   }
 
-  const sortedDocs = [...state.docs].sort((a, b) => {
-    const k = state.docSortKey || 'control_number';
-    const mult = state.docSortDir === 'asc' ? 1 : -1;
-    if (k === 'byte_size') return ((Number(a[k]) || 0) - (Number(b[k]) || 0)) * mult;
-    const av = String(a[k] || '').toLowerCase();
-    const bv = String(b[k] || '').toLowerCase();
-    return av.localeCompare(bv, undefined, { numeric: true }) * mult;
-  });
+  const sortedDocs = sortedGridDocs();
 
   const tbody = $('docs-tbody');
   const totalCols = cols.length + 3;
@@ -3717,16 +3724,25 @@ async function openDocument(docId) {
       !state.docs.some(x => String(x.doc_id) === String(d.doc_id))) {
     state.docs = [d, ...(state.docs || [])];
   }
-  const targetRowIdx = (state.docs || []).findIndex((x) => String(x.doc_id) === String(d.doc_id));
-  if (targetRowIdx >= 0 && typeof _gridPage !== 'undefined') {
-    const pageSize = Number($('grid-page-size')?.value) || 50;
-    _gridPage = Math.floor(targetRowIdx / pageSize) + 1;
-  }
+  // The grid pages through the rows in the order they are SHOWN (renderDocs sorts them), which is not
+  // the order of state.docs. So: a row that is already on the visible page stays where it is, and only a
+  // document opened from somewhere else (next/previous, family tree, search) moves the grid, using the
+  // row's real position on screen.
+  const rowSelector = `tr[data-id="${CSS.escape(String(d.doc_id))}"]`;
+  const clickedRow = $('docs-tbody')?.querySelector(rowSelector);
+  const alreadyOnScreen = Boolean(clickedRow) && clickedRow.style.display !== 'none';
   state.currentFamilyNodes = [];
   $('family-tree-list')?.replaceChildren();
   renderDocs();
-  if (typeof applyGridPagination === 'function' && !_inlineColFiltersEnabled) applyGridPagination();
-  const activeTr = $('docs-tbody')?.querySelector(`tr[data-id="${CSS.escape(String(d.doc_id))}"]`);
+  if (typeof applyGridPagination === 'function' && !_inlineColFiltersEnabled) {
+    if (!alreadyOnScreen && typeof _gridPage !== 'undefined') {
+      const shownRows = Array.from($('docs-tbody')?.querySelectorAll('tr[data-id]') || []);
+      const shownIdx = shownRows.findIndex((tr) => tr.dataset.id === String(d.doc_id));
+      if (shownIdx >= 0) _gridPage = Math.floor(shownIdx / (Number($('grid-page-size')?.value) || 50)) + 1;
+    }
+    applyGridPagination();
+  }
+  const activeTr = $('docs-tbody')?.querySelector(rowSelector);
   activeTr?.scrollIntoView({ block: 'nearest' });
   renderDocumentPreview();
   loadFamilyTree(d.doc_id);
@@ -6362,7 +6378,7 @@ let popoutMode = 'native';
 function renderPopoutWindow() {
   if (!popoutWin || popoutWin.closed || !state.selectedDoc) return;
   const d = state.selectedDoc;
-  const idx = state.docs.findIndex((x) => x.doc_id === d.doc_id);
+  const idx = sortedGridDocs().findIndex((x) => x.doc_id === d.doc_id);
   const total = state.docs.length;
   const bates = d.control_number || d.doc_id;
   const cleanFname = cleanDisplayFilename(d.filename) || bates;
@@ -6584,10 +6600,11 @@ function renderPopoutWindow() {
 
 async function stepPopout(delta) {
   if (!state.selectedDoc || !state.docs.length) return;
-  const idx = state.docs.findIndex((x) => x.doc_id === state.selectedDoc.doc_id);
+  const order = sortedGridDocs();
+  const idx = order.findIndex((x) => x.doc_id === state.selectedDoc.doc_id);
   const nextIdx = idx + delta;
-  if (nextIdx < 0 || nextIdx >= state.docs.length) return;
-  await openDocument(state.docs[nextIdx].doc_id);
+  if (idx < 0 || nextIdx < 0 || nextIdx >= order.length) return;
+  await openDocument(order[nextIdx].doc_id);
   renderPopoutWindow();
 }
 
@@ -9019,8 +9036,9 @@ document.addEventListener('keydown', async (e) => {
         event_type: 'SKIP',
       }),
     }).catch(() => {});
-    const idx = state.docs.findIndex((x) => x.doc_id === state.selectedDoc.doc_id);
-    if (idx >= 0 && idx + 1 < state.docs.length) openDocument(state.docs[idx + 1].doc_id);
+    const order = sortedGridDocs();
+    const idx = order.findIndex((x) => x.doc_id === state.selectedDoc.doc_id);
+    if (idx >= 0 && idx + 1 < order.length) openDocument(order[idx + 1].doc_id);
   }
 });
 
