@@ -10038,18 +10038,44 @@ document.addEventListener('click', () => $('grid-actions-popover')?.classList.ad
 
 // ===== SEARCH TERM REPORTS =====
 // Saved per matter on the server and counted on the real search index (same syntax as the search bar).
-const str = { reports: [], active: null, busy: false, armDelete: 0 };
+const str = { reports: [], active: null, busy: false, armDelete: 0, scope: 'review' };
+
+const STR_ICON = {
+  search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 014.4 8.8l3.4 3.4-1.4 1.4-3.4-3.4A5.5 5.5 0 116.5 1zm0 2a3.5 3.5 0 100 7 3.5 3.5 0 000-7z"/></svg>',
+  report: '<svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M10 1H4a1 1 0 00-1 1v12a1 1 0 001 1h8a1 1 0 001-1V4l-3-3zm0 1.5L11.5 4H10V2.5zM5 12V9h1.5v3H5zm2.2 0V7H8.7v5H7.2zm2.2 0V8.5H11V12H9.4z"/></svg>',
+  reportBig: '<svg width="28" height="28" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M10 1H4a1 1 0 00-1 1v12a1 1 0 001 1h8a1 1 0 001-1V4l-3-3zm0 1.5L11.5 4H10V2.5zM5 12V9h1.5v3H5zm2.2 0V7H8.7v5H7.2zm2.2 0V8.5H11V12H9.4z"/></svg>',
+  print: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 1h8v3H4V1zM2 5h12a1 1 0 011 1v5h-3V9H4v2H1V6a1 1 0 011-1zm2 5h8v5H4v-5z"/></svg>',
+  download: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 1h2v7h2.5L8 12 4.5 8H7V1zM2 13h12v2H2v-2z"/></svg>',
+  chevDown: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.3 5.3a1 1 0 011.4 0L8 8.6l3.3-3.3a1 1 0 111.4 1.4l-4 4a1 1 0 01-1.4 0l-4-4a1 1 0 010-1.4z"/></svg>',
+};
 
 const strBase = () => `/api/matters/${encodeURIComponent(state.activeMatterCode)}/search-term-reports`;
 const strTermsFromInput = () => ($('str-terms-input')?.value || '').split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
 const strFmt = (n) => Number(n || 0).toLocaleString('en-US');
 const strDate = (iso) => (iso ? String(iso).slice(0, 10) : 'Not run');
+const strPct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
+// Escaped term text with AND / OR / NOT set in a quieter weight so the search reads at a glance.
+const strTermHtml = (term) => directoryText(term).replace(/\b(AND|OR|NOT)\b/g, '<span class="str-op">$1</span>');
 
 function strMessage(text) {
   const el = $('str-msg');
   if (!el) return;
   el.textContent = text || '';
   el.classList.toggle('hidden', !text);
+  if (text) setStrEditor(true);
+}
+
+function setStrEditor(open) {
+  $('str-editor')?.classList.toggle('collapsed', !open);
+  $('str-edit-toggle')?.setAttribute('aria-expanded', String(open));
+  const n = strTermsFromInput().length;
+  if ($('str-edit-hint')) $('str-edit-hint').textContent = open ? '' : `Click to edit the ${n} term${n === 1 ? '' : 's'}`;
+}
+
+function setStrScope(scope) {
+  str.scope = scope === 'all' ? 'all' : 'review';
+  document.querySelectorAll('#str-scope-seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === str.scope)));
+  if ($('str-scope-tag')) $('str-scope-tag').textContent = str.scope === 'all' ? 'All documents' : 'Review set';
 }
 
 function renderStrList() {
@@ -10058,39 +10084,56 @@ function renderStrList() {
   const q = ($('str-filter')?.value || '').trim().toLowerCase();
   const list = str.reports.filter((r) => !q || r.name.toLowerCase().includes(q));
   if (!list.length) {
-    box.innerHTML = `<div class="str-empty">${str.reports.length ? 'No report matches that name.' : 'No reports yet. Click New report to make one.'}</div>`;
+    box.innerHTML = `<div class="str-empty-list">${str.reports.length ? 'No report matches that name.' : 'Saved reports appear here, with their last run date.'}</div>`;
     return;
   }
   box.innerHTML = list
     .map((r) => `<button type="button" class="str-card${str.active?.report_id === r.report_id ? ' active' : ''}" data-str-id="${directoryText(r.report_id)}">
       <b>${directoryText(r.name)}</b>
-      <span class="str-stats"><span title="Terms">${r.terms.length} terms</span><span title="Documents that hit at least one term">${strFmt(r.result.docs_any_hit)} docs</span><span title="Last run">${directoryText(strDate(r.run_at))}</span></span>
+      <span class="str-card-meta">
+        <span class="bp-tag" title="Search terms in this report">${r.terms.length} term${r.terms.length === 1 ? '' : 's'}</span>
+        <span class="bp-tag success" title="Documents that hit at least one term">${strFmt(r.result.docs_any_hit)} hit</span>
+        <span class="str-card-date" title="Last run">${directoryText(strDate(r.run_at))}</span>
+      </span>
     </button>`)
     .join('');
 }
 
 function renderStrResults() {
   const wrap = $('str-results-wrap');
-  const sum = $('str-summary');
+  const tiles = $('str-tiles');
   if (!wrap) return;
   const r = str.active;
   if (!r || !r.run_at) {
-    if (sum) sum.textContent = '';
-    wrap.innerHTML = '<div class="str-empty" style="padding:16px;">Enter a name and your search terms, then click Save &amp; run to count the hits.</div>';
+    if (tiles) tiles.innerHTML = '';
+    wrap.innerHTML = `<div class="str-blank"><div class="str-blank-ic">${STR_ICON.reportBig}</div>
+      <h3>${r ? 'Ready to run' : 'No report open'}</h3>
+      <p>${r ? 'Click Save &amp; run to count the hits for these terms.' : 'Name a report, list your search terms and click Save &amp; run. Each term is counted on the matter\'s search index.'}</p></div>`;
     return;
   }
   const res = r.result;
-  const scope = r.published_only ? 'documents published to Review' : 'all documents in this matter';
-  if (sum) sum.textContent = `Searched ${scope}: ${strFmt(res.total_docs)} documents. ${strFmt(res.docs_any_hit)} hit at least one term (${strFmt(res.docs_any_hit_family)} with their families). Run ${strDate(r.run_at)} by ${r.created_by}.`;
+  const noHits = res.rows.filter((x) => !x.docs_with_hits && !x.error).length;
+  const scopeLabel = r.published_only ? 'Documents in Review' : 'All documents in matter';
+  if (tiles) {
+    tiles.innerHTML = `
+      <div class="str-tile" style="--tile:#8f99a8"><div class="str-tile-l">${directoryText(scopeLabel)}</div><div class="str-tile-n">${strFmt(res.total_docs)}</div><div class="str-tile-s">Run ${directoryText(strDate(r.run_at))} by ${directoryText(r.created_by)}</div></div>
+      <div class="str-tile" style="--tile:#7c5cbf"><div class="str-tile-l">Hit at least one term</div><div class="str-tile-n">${strFmt(res.docs_any_hit)}</div><div class="str-tile-s">${strPct(res.docs_any_hit, res.total_docs)}% of the documents searched</div></div>
+      <div class="str-tile" style="--tile:#15803d"><div class="str-tile-l">With family members</div><div class="str-tile-n">${strFmt(res.docs_any_hit_family)}</div><div class="str-tile-s">${strFmt(Math.max(0, res.docs_any_hit_family - res.docs_any_hit))} added through families</div></div>
+      <div class="str-tile" style="--tile:#d9822b"><div class="str-tile-l">Search terms</div><div class="str-tile-n">${strFmt(res.rows.length)}</div><div class="str-tile-s">${noHits ? `${strFmt(noHits)} with no hits` : 'Every term has hits'}</div></div>`;
+  }
+  const total = res.total_docs;
+  const bar = (n) => `style="--p:${total ? Math.min(100, (n / total) * 100).toFixed(1) : 0}%"`;
   const num = (n, term) => (n > 0 ? `<button type="button" class="str-num" data-str-term="${directoryText(term)}" title="Show these documents in the grid">${strFmt(n)}</button>` : '0');
   wrap.innerHTML = `<table class="str-table">
-    <colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:190px"></colgroup>
+    <colgroup><col><col style="width:172px"><col style="width:172px"><col style="width:212px"></colgroup>
     <thead><tr><th>Search</th><th class="c2">Documents with hits</th><th class="c3">Documents exclusive to search</th><th class="c4">Documents with hits (including family members)</th></tr></thead>
     <tbody>
       ${res.rows.map((x) => `<tr class="${x.docs_with_hits ? '' : 'zero'}">
-        <td>${directoryText(x.term)}${x.error ? `<span class="str-err">${directoryText(x.error)}</span>` : ''}</td>
-        <td class="c2">${num(x.docs_with_hits, x.term)}</td><td class="c3">${strFmt(x.exclusive)}</td><td class="c4">${strFmt(x.with_family)}</td></tr>`).join('')}
-      <tr class="tot"><td>All terms combined</td><td class="c2">${strFmt(res.docs_any_hit)}</td><td class="c3"></td><td class="c4">${strFmt(res.docs_any_hit_family)}</td></tr>
+        <td><div class="str-term"><span>${strTermHtml(x.term)}</span>${x.error ? '<span class="bp-tag danger" title="' + directoryText(x.error) + '">Invalid search</span>' : (x.docs_with_hits ? '' : '<span class="bp-tag muted">No hits</span>')}</div></td>
+        <td class="bar c2" ${bar(x.docs_with_hits)}>${num(x.docs_with_hits, x.term)}</td>
+        <td class="bar c3" ${bar(x.exclusive)}>${strFmt(x.exclusive)}</td>
+        <td class="bar c4" ${bar(x.with_family)}>${strFmt(x.with_family)}</td></tr>`).join('')}
+      <tr class="tot"><td>All terms combined</td><td>${strFmt(res.docs_any_hit)}</td><td></td><td>${strFmt(res.docs_any_hit_family)}</td></tr>
     </tbody></table>`;
   wrap.querySelectorAll('[data-str-term]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -10108,20 +10151,34 @@ function showStrReport(report) {
   str.active = report || null;
   str.armDelete = 0;
   const del = $('delete-str-btn');
-  if (del) { del.textContent = 'Delete'; del.disabled = !report; }
+  if (del) { del.innerHTML = `${SS_ICON_TRASH}<span>Delete</span>`; del.disabled = !report; }
   if ($('str-name')) $('str-name').value = report ? report.name : '';
   if ($('str-terms-input')) $('str-terms-input').value = report ? report.terms.join('\n') : '';
-  if ($('str-scope')) $('str-scope').value = report && !report.published_only ? 'all' : 'review';
+  setStrScope(report && !report.published_only ? 'all' : 'review');
   ['print-str-btn', 'export-str-csv-btn'].forEach((id) => { if ($(id)) $(id).disabled = !report || !report.run_at; });
   strMessage('');
   updateStrTermCount();
+  // A finished report shows its numbers first; a new one opens the terms box.
+  setStrEditor(!report || !report.run_at);
   renderStrList();
   renderStrResults();
 }
 
 function updateStrTermCount() {
   const n = strTermsFromInput().length;
-  if ($('str-term-count')) $('str-term-count').textContent = n ? `${n} term${n === 1 ? '' : 's'}` : '';
+  if ($('str-term-count')) $('str-term-count').textContent = `${n} term${n === 1 ? '' : 's'}`;
+}
+
+function decorateStrButtons() {
+  const set = (id, icon, label) => { const el = $(id); if (el && !el.dataset.done) { el.innerHTML = `${icon}${label ? `<span>${label}</span>` : ''}`; el.dataset.done = '1'; } };
+  set('str-new', SS_ICON_PLUS, 'New report');
+  set('run-str-btn', SS_ICON_PLAY, 'Save &amp; run');
+  set('print-str-btn', STR_ICON.print, 'Print');
+  set('export-str-csv-btn', STR_ICON.download, 'CSV');
+  set('close-str-modal', SS_ICON_X, '');
+  if ($('str-find-ic') && !$('str-find-ic').innerHTML) $('str-find-ic').innerHTML = STR_ICON.search;
+  if ($('str-doc-ic') && !$('str-doc-ic').innerHTML) $('str-doc-ic').innerHTML = STR_ICON.report;
+  if ($('str-chev') && !$('str-chev').innerHTML) $('str-chev').innerHTML = STR_ICON.chevDown;
 }
 
 async function loadStrReports(selectId) {
@@ -10144,19 +10201,20 @@ async function runSearchTermReport() {
   if (!terms.length) { strMessage('Enter at least one search term.'); $('str-terms-input')?.focus(); return; }
   str.busy = true;
   const btn = $('run-str-btn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Running...'; }
+  if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Running...'; }
   strMessage('');
   try {
-    const body = JSON.stringify({ name, terms, published_only: ($('str-scope')?.value || 'review') === 'review' });
+    const body = JSON.stringify({ name, terms, published_only: str.scope === 'review' });
     const saved = str.active
       ? await api(`${strBase()}/${encodeURIComponent(str.active.report_id)}`, { method: 'PUT', body })
       : await api(strBase(), { method: 'POST', body });
     await loadStrReports(saved.report_id);
+    setStrEditor(false);
   } catch (err) {
     strMessage(err.message || String(err));
   } finally {
     str.busy = false;
-    if (btn) { btn.disabled = false; btn.textContent = 'Save & run'; }
+    if (btn) { btn.disabled = false; btn.querySelector('span').innerHTML = 'Save &amp; run'; }
   }
 }
 
@@ -10166,8 +10224,8 @@ async function deleteStrReport() {
   const btn = $('delete-str-btn');
   if (Date.now() > str.armDelete) {
     str.armDelete = Date.now() + 4000;
-    if (btn) btn.textContent = 'Click again to delete';
-    setTimeout(() => { if (btn && Date.now() > str.armDelete) btn.textContent = 'Delete'; }, 4200);
+    if (btn) btn.innerHTML = `${SS_ICON_TRASH}<span>Click again to delete</span>`;
+    setTimeout(() => { if (btn && Date.now() > str.armDelete && str.active) btn.innerHTML = `${SS_ICON_TRASH}<span>Delete</span>`; }, 4200);
     return;
   }
   try {
@@ -10242,6 +10300,7 @@ function exportStrCsv() {
 }
 
 $('open-str-modal')?.addEventListener('click', () => {
+  decorateStrButtons();
   $('str-modal')?.classList.remove('hidden');
   loadStrReports();
 });
@@ -10254,6 +10313,11 @@ document.addEventListener('keydown', (e) => {
 $('str-new')?.addEventListener('click', () => { showStrReport(null); $('str-name')?.focus(); });
 $('str-filter')?.addEventListener('input', renderStrList);
 $('str-terms-input')?.addEventListener('input', updateStrTermCount);
+$('str-edit-toggle')?.addEventListener('click', () => setStrEditor($('str-editor')?.classList.contains('collapsed')));
+$('str-scope-seg')?.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-scope]');
+  if (b) setStrScope(b.dataset.scope);
+});
 $('str-list')?.addEventListener('click', (e) => {
   const card = e.target.closest('[data-str-id]');
   if (card) showStrReport(str.reports.find((r) => r.report_id === card.dataset.strId));
