@@ -4092,3 +4092,15 @@ kbd {
 .code-badge.warn { background: #fdecc8; color: #8a5a0a; }
 .code-badge-note { font-size: 11.5px; color: #5f6b7c; }
 .code-badge-note.hidden { display: none; }
+
+/* Grid top bar: squared-off controls. Scoped to the Review grid toolbar only, so buttons elsewhere keep
+   their current corners. All controls share one height so the row lines up. */
+.center-toolbar #grid-view-select,
+.center-toolbar #open-cols-modal,
+.center-toolbar #open-tar-queue-btn,
+.center-toolbar #open-plugins-modal,
+.center-toolbar #btn-grid-actions-menu {
+  border-radius: 3px;
+  min-height: 30px;
+  box-sizing: border-box;
+}
