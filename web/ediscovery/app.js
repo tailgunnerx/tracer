@@ -10047,6 +10047,7 @@ const STR_ICON = {
   print: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 1h8v3H4V1zM2 5h12a1 1 0 011 1v5h-3V9H4v2H1V6a1 1 0 011-1zm2 5h8v5H4v-5z"/></svg>',
   download: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 1h2v7h2.5L8 12 4.5 8H7V1zM2 13h12v2H2v-2z"/></svg>',
   more: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 6.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm5 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm5 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z"/></svg>',
+  chevUp: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 5.2l4.3 4.3a.9.9 0 11-1.3 1.3L8 7.8l-3 2.8a.9.9 0 11-1.3-1.3L8 5.2z"/></svg>',
   chevDown: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.3 5.3a1 1 0 011.4 0L8 8.6l3.3-3.3a1 1 0 111.4 1.4l-4 4a1 1 0 01-1.4 0l-4-4a1 1 0 010-1.4z"/></svg>',
 };
 
@@ -10175,6 +10176,14 @@ function decorateStrButtons() {
   set('print-str-btn', STR_ICON.print, 'Print');
   set('export-str-csv-btn', STR_ICON.download, 'CSV');
   set('str-more', STR_ICON.more, '');
+  set('str-pv-print', STR_ICON.print, 'Print');
+  set('str-pv-pdf', STR_ICON.download, 'Save as PDF');
+  set('str-pv-close', SS_ICON_X, '');
+  set('str-hist-close', SS_ICON_X, '');
+  set('str-hist-all', STR_ICON.report, 'History of all reports');
+  set('str-tfind-prev', STR_ICON.chevUp, '');
+  set('str-tfind-next', STR_ICON.chevDown, '');
+  if ($('str-tfind-ic') && !$('str-tfind-ic').innerHTML) $('str-tfind-ic').innerHTML = STR_ICON.search;
   set('close-str-modal', SS_ICON_X, '');
   if ($('str-find-ic') && !$('str-find-ic').innerHTML) $('str-find-ic').innerHTML = STR_ICON.search;
   if ($('str-doc-ic') && !$('str-doc-ic').innerHTML) $('str-doc-ic').innerHTML = STR_ICON.report;
@@ -10246,6 +10255,8 @@ function openStrMenu(x, y, id) {
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   const main = () => {
     menu.innerHTML = `
+      <button type="button" class="bp-mi" role="menuitem" data-act="pdf">${STR_ICON.print}<span>Generate PDF / Print...</span></button>
+      <button type="button" class="bp-mi" role="menuitem" data-act="history">${STR_ICON.report}<span>View history</span></button>
       <button type="button" class="bp-mi" role="menuitem" data-act="rename">${SS_ICON_EDIT}<span>Rename</span></button>
       <hr class="bp-mdiv" />
       <button type="button" class="bp-mi danger" role="menuitem" data-act="delete">${SS_ICON_TRASH}<span>Delete report...</span></button>`;
@@ -10267,6 +10278,13 @@ function openStrMenu(x, y, id) {
       const inp = $('str-name');
       inp?.focus();
       inp?.select();
+    } else if (act === 'pdf') {
+      close();
+      if (str.active?.report_id !== id) showStrReport(r);
+      openStrPreview();
+    } else if (act === 'history') {
+      close();
+      openStrHistory(id);
     } else if (act === 'delete') {
       confirmDelete();
     } else if (act === 'cancel') {
@@ -10295,66 +10313,297 @@ function clearStrReport() {
 }
 
 // One Letter-size page layout: 0.6 in margins, 10 pt text, header row repeats on every page.
-function printStrReport() {
+// ----- Print preview and PDF ---------------------------------------------------------
+// The report is laid out as real Letter sheets inside the preview, so what is shown is what prints.
+// "Save as PDF" uses the browser's own print dialog (pick "Save as PDF" as the printer): no extra software.
+const STR_PRINT_CSS = String.raw`
+@page{size:8.5in 11in;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;padding:0}
+body{font:9.5pt/1.4 "Segoe UI",Arial,Helvetica,sans-serif;color:#1c2127;background:#dfe3e8}
+.sheet{position:relative;display:flex;flex-direction:column;width:8.5in;height:11in;padding:.6in;margin:0 auto 18px;background:#fff;overflow:hidden;break-after:page;page-break-after:always;box-shadow:0 0 0 1px rgba(17,20,24,.1),0 6px 18px rgba(17,20,24,.18)}
+.sheet:last-child{break-after:auto;page-break-after:auto}
+@media screen{body{padding:18px 0 2px}}
+@media print{body{background:#fff;padding:0;zoom:1!important}.sheet{margin:0;box-shadow:none}}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:9px;margin-bottom:14px;border-bottom:2px solid #047857;flex:none}
+.ph img{height:28px;width:auto;display:block}
+.ph .r{text-align:right;font-size:8pt;line-height:1.35;color:#5f6b7c;max-width:4.2in;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph .r b{color:#1c2127;font-size:9pt}
+.pb{flex:1;min-height:0;overflow:hidden}
+.pf{flex:none;display:flex;justify-content:space-between;gap:12px;padding-top:6px;margin-top:8px;border-top:1px solid #d3d8de;font-size:7.5pt;color:#6b7686}
+.intro{padding-bottom:14px}
+.kick{font-size:7.5pt;font-weight:700;letter-spacing:.09em;color:#047857;text-transform:uppercase}
+h1{font-size:19pt;line-height:1.2;margin:3px 0 4px;font-weight:700;overflow-wrap:anywhere}
+.meta{font-size:8.5pt;color:#4a5565;line-height:1.5}
+.meta b{color:#1c2127}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.tile{border:1px solid #d3d8de;border-top:3px solid var(--c,#8f99a8);border-radius:3px;padding:7px 9px}
+.tile .l{font-size:6.8pt;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5f6b7c}
+.tile .v{font-size:17pt;font-weight:700;line-height:1.15;margin-top:2px}
+.tile .s{font-size:7.5pt;color:#6b7686;margin-top:1px}
+table.rt{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
+.rt th{padding:7px 8px;text-align:right;font-size:7.5pt;font-weight:700;color:#3b4553;vertical-align:bottom;border-top:3px solid var(--c,#8f99a8);background:var(--bg,#eef0f3);border-bottom:1px solid #b9c0ca}
+.rt th.t{text-align:left}
+.rt .c2{width:1.15in}.rt .c3{width:1.3in}.rt .c4{width:1.5in}
+.rt th.c2{--c:#7c5cbf;--bg:#e7dff5}.rt th.c3{--c:#d9822b;--bg:#fbe3c8}.rt th.c4{--c:#15803d;--bg:#d9edcc}
+.rt td{padding:5px 8px;border-bottom:1px solid #e3e7ec;vertical-align:top}
+.rt td.t{overflow-wrap:anywhere}
+.rt td.n{text-align:right;font-variant-numeric:tabular-nums}
+.rt td+td,.rt th+th{border-left:1px solid rgba(17,20,24,.09)}
+.rt td.c2{background:#f6f2fb}.rt td.c3{background:#fef6ec}.rt td.c4{background:#f1f8ec}
+.rt tr.zero td{color:#8a94a3}
+.rt tr.tot td{font-weight:700;border-top:2px solid #3b4553;border-bottom:0}
+.op{font-size:7.5pt;font-weight:700;color:#5f6b7c;letter-spacing:.03em}
+.tag{display:inline-block;margin-left:5px;padding:0 5px;border-radius:9px;font-size:6.8pt;line-height:13px;font-weight:600;vertical-align:1px;background:#e8ebef;color:#4a5565}
+.tag.bad{background:#fbe1e2;color:#ac2f33}
+.notes{margin-top:10px;font-size:7.5pt;line-height:1.5;color:#5f6b7c}
+.notes b{color:#3b4553}
+`;
+
+const STR_PRINT_JS = String.raw`
+(function () {
+  var D = DATA;
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
+  function term(t) { return esc(t).replace(/\b(AND|OR|NOT)\b/g, '<span class="op">$1</span>'); }
+  var HEAD = '<div class="ph"><img src="/assets/logo-tracer-discovery.png" alt="Tracer Discovery"><div class="r"><b>Search Term Report</b><br>Matter #' + esc(D.matterCode) + (D.matterName ? ' &middot; ' + esc(D.matterName) : '') + '</div></div>';
+  var THEAD = '<thead><tr><th class="t">Search</th><th class="c2">Documents with hits</th><th class="c3">Documents exclusive to search</th><th class="c4">Documents with hits (incl. family members)</th></tr></thead>';
+  function row(x) {
+    var tag = x.error ? '<span class="tag bad">Invalid search</span>' : (!x.hits ? '<span class="tag">No hits</span>' : '');
+    return '<tr' + ((x.error || !x.hits) ? ' class="zero"' : '') + '><td class="t">' + term(x.term) + tag + '</td><td class="n c2">' + fmt(x.hits) + '</td><td class="n c3">' + fmt(x.excl) + '</td><td class="n c4">' + fmt(x.fam) + '</td></tr>';
+  }
+  var TOT = '<tr class="tot"><td class="t">All terms combined</td><td class="n c2">' + fmt(D.anyHit) + '</td><td class="n c3"></td><td class="n c4">' + fmt(D.anyFam) + '</td></tr>';
+  var pct = D.totalDocs ? Math.round(D.anyHit / D.totalDocs * 100) : 0;
+  function tile(l, v, s, c) { return '<div class="tile" style="--c:' + c + '"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>'; }
+  var INTRO = '<div class="intro"><div class="kick">Search term report</div><h1>' + esc(D.title) + '</h1><div class="meta"><b>' + esc(D.scope) + '</b> &middot; run ' + esc(D.runAt) + ' by ' + esc(D.runBy) + '</div><div class="tiles">'
+    + tile('Documents searched', fmt(D.totalDocs), esc(D.scope), '#8f99a8')
+    + tile('Hit at least one term', fmt(D.anyHit), pct + '% of documents searched', '#7c5cbf')
+    + tile('With family members', fmt(D.anyFam), fmt(Math.max(0, D.anyFam - D.anyHit)) + ' added through families', '#15803d')
+    + tile('Search terms', fmt(D.termCount), fmt(D.noHits) + ' with no hits', '#d9822b') + '</div></div>';
+  var NOTES = '<div class="notes"><b>Exclusive to search:</b> documents that hit this term and no other term in this report. <b>Family members:</b> every other document in the same family as a document with a hit. Counts come from the matter search index at the time the report was run.</div>';
+  function sheet() {
+    var s = document.createElement('section');
+    s.className = 'sheet';
+    s.innerHTML = HEAD + '<div class="pb"></div><div class="pf"><span>Printed ' + esc(D.printedAt) + (D.printedBy ? ' by ' + esc(D.printedBy) : '') + '</span><span class="pg"></span></div>';
+    document.body.appendChild(s);
+    return s;
+  }
+  var rows = D.rows.map(row);
+  rows.push(TOT);
+  // Measure everything once, then deal the rows out onto sheets.
+  var probe = sheet();
+  probe.style.visibility = 'hidden';
+  var pb = probe.querySelector('.pb');
+  pb.style.overflow = 'visible';
+  pb.innerHTML = INTRO + '<table class="rt">' + THEAD + '<tbody>' + rows.join('') + '</tbody></table>' + NOTES;
+  var avail = pb.clientHeight - 4;
+  var introH = pb.querySelector('.intro').offsetHeight;
+  var theadH = pb.querySelector('thead').offsetHeight;
+  var notesH = pb.querySelector('.notes').offsetHeight + 10;
+  var hs = [].map.call(pb.querySelectorAll('tbody tr'), function (tr) { return tr.getBoundingClientRect().height; });
+  probe.parentNode.removeChild(probe);
+  var pages = [], cur = { r: [], h: introH + theadH, intro: true, notes: false };
+  for (var i = 0; i < rows.length; i++) {
+    if (cur.h + hs[i] > avail && cur.r.length) {
+      var carry = null;
+      if (i === rows.length - 1 && cur.r.length > 1) { carry = cur.r.pop(); }
+      pages.push(cur);
+      cur = { r: [], h: theadH, intro: false, notes: false };
+      if (carry !== null) { cur.r.push(carry); cur.h += hs[carry]; }
+    }
+    cur.r.push(i);
+    cur.h += hs[i];
+  }
+  if (cur.h + notesH <= avail) { cur.notes = true; } else { pages.push(cur); cur = { r: [], h: 0, intro: false, notes: true }; }
+  pages.push(cur);
+  pages.forEach(function (p, n) {
+    var s = sheet();
+    s.querySelector('.pg').textContent = 'Page ' + (n + 1) + ' of ' + pages.length;
+    var html = p.intro ? INTRO : '';
+    if (p.r.length) html += '<table class="rt">' + THEAD + '<tbody>' + p.r.map(function (j) { return rows[j]; }).join('') + '</tbody></table>';
+    if (p.notes) html += NOTES;
+    s.querySelector('.pb').innerHTML = html;
+  });
+  window.__strPages = pages.length;
+  function fit() { document.body.style.zoom = Math.min(1.25, Math.max(0.3, (window.innerWidth - 40) / 816)); }
+  fit();
+  window.addEventListener('resize', fit);
+})();
+`;
+
+function buildStrPrintDoc(d) {
+  const data = JSON.stringify(d).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, ' ');
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + directoryText(d.title) + '</title><style>' + STR_PRINT_CSS + '</style></head><body><script>var DATA=' + data + ';' + STR_PRINT_JS + '<\/script></body></html>';
+}
+
+// Tell the audit trail that a report was printed or exported (best effort, never blocks the user).
+function logStrUse(action, reportId) {
+  if (!reportId) return;
+  api(`${strBase()}/${encodeURIComponent(reportId)}/use`, { method: 'POST', body: JSON.stringify({ action }) }).catch(() => {});
+}
+
+function openStrPreview() {
   const r = str.active;
-  if (!r || !r.run_at) return;
+  if (!r || !r.run_at || str.cleared) return;
   const res = r.result;
-  const scope = r.published_only ? 'Documents published to Review' : 'All documents in the matter';
-  const rows = res.rows
-    .map((x) => `<tr><td class="t">${directoryText(x.term)}${x.error ? `<br><i>${directoryText(x.error)}</i>` : ''}</td><td class="n">${strFmt(x.docs_with_hits)}</td><td class="n">${strFmt(x.exclusive)}</td><td class="n">${strFmt(x.with_family)}</td></tr>`)
-    .join('');
-  const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${directoryText(r.name)}</title>
-<style>
-  @page { size: 8.5in 11in; margin: 0.6in; @bottom-center { content: "Page " counter(page) " of " counter(pages); font: 8pt Arial, sans-serif; color: #555; } }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 10pt/1.35 Arial, Helvetica, sans-serif; color: #111; }
-  h1 { font-size: 15pt; margin: 0 0 2pt; }
-  .meta { font-size: 9pt; color: #444; margin: 0 0 10pt; }
-  .meta b { color: #111; }
-  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  thead { display: table-header-group; }
-  th, td { border: 0.75pt solid #9aa3ae; padding: 4pt 6pt; vertical-align: top; }
-  th { background: #e9edf2; font-size: 9pt; text-align: right; }
-  th:first-child { text-align: left; }
-  td.n { text-align: right; font-variant-numeric: tabular-nums; }
-  td.t { overflow-wrap: anywhere; }
-  th.c1 { width: auto; } th.c2, th.c3, th.c4 { width: 1.2in; }
-  tr { break-inside: avoid; page-break-inside: avoid; }
-  tr.tot td { font-weight: 700; background: #f3f5f8; }
-  .note { font-size: 8pt; color: #555; margin-top: 8pt; }
-</style></head><body>
-<h1>${directoryText(r.name)}</h1>
-<p class="meta"><b>Matter #${directoryText(state.activeMatterCode)}</b>${state.activeMatterName ? ` &mdash; ${directoryText(state.activeMatterName)}` : ''}<br>
-Run ${directoryText(strDate(r.run_at))} by ${directoryText(r.created_by)} &middot; ${directoryText(scope)} (${strFmt(res.total_docs)} documents) &middot; ${r.terms.length} term${r.terms.length === 1 ? '' : 's'}</p>
-<table><thead><tr><th class="c1">Search</th><th class="c2">Documents with hits</th><th class="c3">Documents exclusive to search</th><th class="c4">Documents with hits (incl. family members)</th></tr></thead>
-<tbody>${rows}<tr class="tot"><td class="t">All terms combined</td><td class="n">${strFmt(res.docs_any_hit)}</td><td class="n"></td><td class="n">${strFmt(res.docs_any_hit_family)}</td></tr></tbody></table>
-<p class="note">Exclusive to search: documents that hit this term and no other term in this report. Family members: every other document in the same family as a document with a hit.</p>
-</body></html>`;
-  const frame = document.createElement('iframe');
-  frame.setAttribute('aria-hidden', 'true');
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-  document.body.appendChild(frame);
-  frame.srcdoc = doc;
-  frame.onload = () => {
-    frame.contentWindow.focus();
-    frame.contentWindow.print();
-    setTimeout(() => frame.remove(), 60000);
+  const noHits = res.rows.filter((x) => !x.error && !x.docs_with_hits).length;
+  const payload = {
+    title: r.name,
+    matterCode: state.activeMatterCode || '',
+    matterName: state.activeMatterName || '',
+    scope: r.published_only ? 'Documents published to Review' : 'All documents in the matter',
+    runAt: strDate(r.run_at),
+    runBy: r.created_by || '',
+    printedAt: new Date().toLocaleString(),
+    printedBy: state.user?.display_name || state.user?.name || state.user?.email || '',
+    totalDocs: res.total_docs,
+    anyHit: res.docs_any_hit,
+    anyFam: res.docs_any_hit_family,
+    termCount: r.terms.length,
+    noHits,
+    rows: res.rows.map((x) => ({ term: x.term, hits: x.docs_with_hits, excl: x.exclusive, fam: x.with_family, error: x.error || '' })),
   };
+  decorateStrButtons();
+  $('str-preview')?.classList.remove('hidden');
+  if ($('str-pv-pages')) $('str-pv-pages').textContent = 'Preparing...';
+  const body = $('str-pv-body');
+  body.innerHTML = '';
+  const frame = document.createElement('iframe');
+  frame.title = 'Print preview';
+  frame.onload = () => {
+    const n = frame.contentWindow.__strPages;
+    if ($('str-pv-pages')) $('str-pv-pages').textContent = n ? `${n} page${n === 1 ? '' : 's'}` : '';
+  };
+  frame.srcdoc = buildStrPrintDoc(payload);
+  body.appendChild(frame);
+  str.previewId = r.report_id;
+}
+
+function closeStrPreview() {
+  $('str-preview')?.classList.add('hidden');
+  if ($('str-pv-body')) $('str-pv-body').innerHTML = '';
+}
+
+async function printStrPreview() {
+  const frame = $('str-pv-body')?.querySelector('iframe');
+  if (!frame?.contentWindow) return;
+  const doc = frame.contentDocument;
+  // Wait for the logo so it is on the page when the print window opens.
+  await Promise.all([...doc.images].map((im) => (im.decode ? im.decode().catch(() => {}) : Promise.resolve())));
+  frame.contentWindow.focus();
+  frame.contentWindow.print();
+  logStrUse('PRINTED', str.previewId);
+}
+
+// ----- CSV export --------------------------------------------------------------------
+// Cells that start with = + - or @ would run as formulas in a spreadsheet, so they are marked as text.
+function strCsvText(v) {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
 }
 
 function exportStrCsv() {
   const r = str.active;
-  if (!r || !r.run_at) return;
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['Search', 'DocumentsWithHits', 'DocumentsExclusiveToSearch', 'DocumentsWithHitsIncludingFamily'].map(esc).join(',')];
-  r.result.rows.forEach((x) => lines.push([x.term, x.docs_with_hits, x.exclusive, x.with_family].map(esc).join(',')));
-  lines.push(['All terms combined', r.result.docs_any_hit, '', r.result.docs_any_hit_family].map(esc).join(','));
-  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  if (!r || !r.run_at || str.cleared) return;
+  const lines = [['Search', 'Documents with hits', 'Documents exclusive to search', 'Documents with hits (including family members)'].map(strCsvText).join(',')];
+  r.result.rows.forEach((x) => lines.push([strCsvText(x.term), x.docs_with_hits, x.exclusive, x.with_family].join(',')));
+  lines.push([strCsvText('All terms combined'), r.result.docs_any_hit, '', r.result.docs_any_hit_family].join(','));
+  // The byte order mark lets Excel read accented characters correctly.
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Matter_${state.activeMatterCode || 'Case'}_${r.report_id}_${(r.run_at || '').slice(0, 10)}.csv`;
+  const nice = String(r.name || 'report').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'report';
+  a.download = `Matter_${state.activeMatterCode || 'Case'}_${nice}_${(r.run_at || '').slice(0, 10)}.csv`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  logStrUse('EXPORTED', r.report_id);
 }
+
+// ----- Report history (the audit trail) ---------------------------------------------
+const strHist = { all: true, id: '' };
+
+async function openStrHistory(reportId) {
+  strHist.id = reportId || '';
+  strHist.all = !reportId;
+  decorateStrButtons();
+  $('str-history')?.classList.remove('hidden');
+  await renderStrHistory();
+}
+
+async function renderStrHistory() {
+  const body = $('str-hist-body');
+  if (!body) return;
+  body.innerHTML = '<div class="str-hist-empty">Loading history...</div>';
+  const known = str.reports.find((x) => x.report_id === strHist.id);
+  if ($('str-hist-scope')) $('str-hist-scope').textContent = strHist.all ? 'All reports on this matter' : (known ? known.name : strHist.id);
+  const tog = $('str-hist-toggle');
+  if (tog) {
+    tog.classList.toggle('hidden', !strHist.id);
+    tog.textContent = strHist.all ? 'Only this report' : 'All reports';
+  }
+  const q = strHist.all ? '' : `?report_id=${encodeURIComponent(strHist.id)}`;
+  let list;
+  try {
+    list = await api(`/api/matters/${encodeURIComponent(state.activeMatterCode)}/search-term-report-audit${q}`);
+  } catch (err) {
+    body.innerHTML = `<div class="str-hist-empty">History is shown to matter managers.<br><small>${directoryText(err.message || String(err))}</small></div>`;
+    return;
+  }
+  if (!list.length) {
+    body.innerHTML = '<div class="str-hist-empty">Nothing recorded yet.</div>';
+    return;
+  }
+  const tone = { CREATED: ' success', DELETED: ' danger', EDITED: '', RERUN: ' muted', PRINTED: ' muted', EXPORTED: ' muted' };
+  const label = { CREATED: 'Created', EDITED: 'Edited', RERUN: 'Re-run', DELETED: 'Deleted', PRINTED: 'Printed', EXPORTED: 'Exported' };
+  body.innerHTML = `<table class="str-hist-table"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Report</th><th>Details</th></tr></thead><tbody>${list
+    .map((a) => `<tr>
+      <td class="when">${directoryText(new Date(a.changed_at).toLocaleString())}</td>
+      <td>${directoryText(a.changed_by)}</td>
+      <td><span class="bp-tag${tone[a.action] || ''}">${directoryText(label[a.action] || a.action)}</span></td>
+      <td>${directoryText(a.report_name)}</td>
+      <td>${directoryText(a.detail)}${a.terms.length ? `<details><summary>${a.terms.length} term${a.terms.length === 1 ? '' : 's'} searched</summary><pre>${directoryText(a.terms.join('\n'))}</pre></details>` : ''}</td>
+    </tr>`)
+    .join('')}</tbody></table>`;
+}
+
+// ----- Find inside the terms box ------------------------------------------------------
+const strFind = { idx: -1 };
+
+function strFindGo(step) {
+  const ta = $('str-terms-input');
+  const q = ($('str-tfind')?.value || '').toLowerCase();
+  const out = $('str-tfind-n');
+  if (!ta || !out) return;
+  if (!q) { out.textContent = ''; strFind.idx = -1; return; }
+  const hay = ta.value.toLowerCase();
+  const hits = [];
+  for (let i = hay.indexOf(q); i !== -1 && hits.length < 5000; i = hay.indexOf(q, i + q.length)) hits.push(i);
+  if (!hits.length) { out.textContent = 'No matches'; strFind.idx = -1; return; }
+  strFind.idx = strFind.idx < 0 ? (step < 0 ? hits.length - 1 : 0) : (strFind.idx + step + hits.length) % hits.length;
+  const at = hits[strFind.idx];
+  ta.setSelectionRange(at, at + q.length);
+  const line = ta.value.slice(0, at).split('\n').length - 1;
+  const lh = parseFloat(getComputedStyle(ta).lineHeight) || 19;
+  ta.scrollTop = Math.max(0, line * lh - ta.clientHeight / 2 + lh);
+  out.textContent = `${strFind.idx + 1} of ${hits.length}`;
+}
+
+$('str-tfind')?.addEventListener('input', () => { strFind.idx = -1; strFindGo(1); });
+$('str-tfind')?.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  strFindGo(e.shiftKey ? -1 : 1);
+});
+$('str-tfind-next')?.addEventListener('click', () => strFindGo(1));
+$('str-tfind-prev')?.addEventListener('click', () => strFindGo(-1));
+$('str-terms-input')?.addEventListener('input', () => { strFind.idx = -1; });
+$('str-pv-print')?.addEventListener('click', printStrPreview);
+$('str-pv-pdf')?.addEventListener('click', printStrPreview);
+$('str-pv-close')?.addEventListener('click', closeStrPreview);
+$('str-hist-close')?.addEventListener('click', () => $('str-history')?.classList.add('hidden'));
+$('str-hist-all')?.addEventListener('click', () => openStrHistory(''));
+$('str-hist-toggle')?.addEventListener('click', () => { strHist.all = !strHist.all; renderStrHistory(); });
 
 $('open-str-modal')?.addEventListener('click', () => {
   decorateStrButtons();
@@ -10365,7 +10614,10 @@ const closeStrModal = () => $('str-modal')?.classList.add('hidden');
 $('close-str-modal')?.addEventListener('click', closeStrModal);
 $('str-modal')?.addEventListener('mousedown', (e) => { if (e.target === $('str-modal')) closeStrModal(); });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('str-modal')?.classList.contains('hidden')) closeStrModal();
+  if (e.key !== 'Escape' || $('str-modal')?.classList.contains('hidden')) return;
+  if (!$('str-preview')?.classList.contains('hidden')) { closeStrPreview(); return; }
+  if (!$('str-history')?.classList.contains('hidden')) { $('str-history').classList.add('hidden'); return; }
+  closeStrModal();
 });
 $('str-new')?.addEventListener('click', () => { showStrReport(null); $('str-name')?.focus(); });
 $('str-filter')?.addEventListener('input', renderStrList);
@@ -10380,7 +10632,7 @@ $('str-list')?.addEventListener('click', (e) => {
   if (card) showStrReport(str.reports.find((r) => r.report_id === card.dataset.strId));
 });
 $('run-str-btn')?.addEventListener('click', runSearchTermReport);
-$('print-str-btn')?.addEventListener('click', printStrReport);
+$('print-str-btn')?.addEventListener('click', openStrPreview);
 $('export-str-csv-btn')?.addEventListener('click', exportStrCsv);
 $('str-clear')?.addEventListener('click', clearStrReport);
 $('str-more')?.addEventListener('click', (e) => {

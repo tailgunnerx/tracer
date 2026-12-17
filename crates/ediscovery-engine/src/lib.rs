@@ -12,7 +12,7 @@ pub mod review_workflow;
 pub mod tools;
 mod tiff_render;
 
-pub use search_term_report::{SearchTermReport, StrRun, TermHit};
+pub use search_term_report::{SearchTermReport, SearchTermReportAudit, StrRun, TermHit};
 pub use matter_admin::{
     setting_writer, MatterAccessAudit, MatterSetting, PurgeAuditEntry, PurgeResult, PurgeScope, SettingWriter,
     MAX_PURGE_DOCS,

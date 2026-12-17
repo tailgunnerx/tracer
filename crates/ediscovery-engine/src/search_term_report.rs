@@ -38,6 +38,28 @@ pub(crate) fn init_search_term_report_schema(conn: &Connection) -> Result<()> {
             updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_str_matter ON search_term_reports(matter_code, updated_at);
+
+        -- What was done to each report and by whom. Append-only like the other audit trails, and it
+        -- keeps the name and the terms as they were, so a deleted report can still be accounted for.
+        CREATE TABLE IF NOT EXISTS search_term_report_audit (
+            audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            matter_code TEXT NOT NULL,
+            report_id TEXT NOT NULL,
+            report_name TEXT NOT NULL,
+            action TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            terms_json TEXT NOT NULL DEFAULT '[]',
+            changed_by TEXT NOT NULL,
+            changed_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_str_audit_matter ON search_term_report_audit(matter_code, audit_id);
+        CREATE INDEX IF NOT EXISTS idx_str_audit_report ON search_term_report_audit(report_id, audit_id);
+        CREATE TRIGGER IF NOT EXISTS search_term_report_audit_no_update
+            BEFORE UPDATE ON search_term_report_audit
+            BEGIN SELECT RAISE(ABORT, 'search_term_report_audit is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS search_term_report_audit_no_delete
+            BEFORE DELETE ON search_term_report_audit
+            BEGIN SELECT RAISE(ABORT, 'search_term_report_audit is append-only'); END;
         "#,
     )?;
     Ok(())
@@ -171,6 +193,82 @@ pub fn compute_rows(
     }
 }
 
+/// One thing done to a search term report: created, edited, re-run, deleted, printed or exported.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchTermReportAudit {
+    pub audit_id: i64,
+    pub matter_code: String,
+    pub report_id: String,
+    /// The report's name at the time, kept even after the report is deleted.
+    pub report_name: String,
+    /// CREATED, EDITED, RERUN, DELETED, PRINTED or EXPORTED.
+    pub action: String,
+    pub detail: String,
+    /// The terms as they stood after this action (before it, for DELETED).
+    pub terms: Vec<String>,
+    pub changed_by: String,
+    pub changed_at: String,
+}
+
+/// Actions the browser may report on its own (printing and exporting happen on the client).
+pub const CLIENT_AUDIT_ACTIONS: [&str; 2] = ["PRINTED", "EXPORTED"];
+
+fn scope_label(published_only: bool) -> &'static str {
+    if published_only { "Review set" } else { "All documents" }
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// What changed between the saved report and the new version, or None when nothing did.
+pub(crate) fn describe_edit(old: &SearchTermReport, name: &str, terms: &[String], published_only: bool) -> Option<String> {
+    let mut parts = Vec::new();
+    if old.name != name {
+        parts.push(format!("renamed \"{}\" to \"{}\"", old.name, name));
+    }
+    let before: HashSet<&String> = old.terms.iter().collect();
+    let after: HashSet<&String> = terms.iter().collect();
+    let added = after.difference(&before).count();
+    let removed = before.difference(&after).count();
+    if added > 0 || removed > 0 {
+        parts.push(format!("terms: {} added, {} removed", added, removed));
+    } else if old.terms != terms {
+        parts.push("terms reordered".to_string());
+    }
+    if old.published_only != published_only {
+        parts.push(format!("searched {} instead of {}", scope_label(published_only), scope_label(old.published_only)));
+    }
+    if parts.is_empty() { None } else { Some(parts.join("; ")) }
+}
+
+fn record_str_audit(
+    conn: &Connection,
+    matter_code: &str,
+    report_id: &str,
+    report_name: &str,
+    action: &str,
+    detail: &str,
+    terms: &[String],
+    user: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO search_term_report_audit (matter_code, report_id, report_name, action, detail, terms_json, changed_by, changed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            matter_code.trim(),
+            report_id,
+            report_name,
+            action,
+            detail,
+            serde_json::to_string(terms)?,
+            user,
+            Utc::now().to_rfc3339()
+        ],
+    )?;
+    Ok(())
+}
+
 impl VaultEngine {
     /// Run `terms` against one matter without saving anything.
     pub fn search_term_report_run(&self, matter_code: &str, terms: &[String], published_only: bool) -> Result<StrRun> {
@@ -271,6 +369,10 @@ impl VaultEngine {
         let result_json = serde_json::to_string(&run)?;
 
         let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let previous = match report_id {
+            Some(id) => load_report(&conn, matter, id)?,
+            None => None,
+        };
         let id = match report_id {
             Some(id) => {
                 let n = conn.execute(
@@ -301,16 +403,89 @@ impl VaultEngine {
                 id
             }
         };
-        load_report(&conn, matter, &id)?.ok_or_else(|| anyhow!("Report not found."))
+        let saved = load_report(&conn, matter, &id)?.ok_or_else(|| anyhow!("Report not found."))?;
+        let hits = format!(
+            "{}, {}; {} with hits",
+            plural(saved.terms.len(), "term", "terms"),
+            scope_label(published_only),
+            plural(saved.result.docs_any_hit, "document", "documents")
+        );
+        match &previous {
+            None => record_str_audit(&conn, matter, &id, &saved.name, "CREATED", &hits, &saved.terms, user)?,
+            Some(old) => match describe_edit(old, &saved.name, &saved.terms, published_only) {
+                Some(changes) => {
+                    record_str_audit(&conn, matter, &id, &saved.name, "EDITED", &format!("{changes}. Now {hits}"), &saved.terms, user)?
+                }
+                None => record_str_audit(&conn, matter, &id, &saved.name, "RERUN", &hits, &saved.terms, user)?,
+            },
+        }
+        Ok(saved)
     }
 
-    pub fn delete_search_term_report(&self, matter_code: &str, report_id: &str) -> Result<bool> {
+    /// Delete a report. The audit trail keeps its name and the terms it held.
+    pub fn delete_search_term_report(&self, matter_code: &str, report_id: &str, user: &str) -> Result<bool> {
+        let matter = matter_code.trim();
         let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(old) = load_report(&conn, matter, report_id)? else {
+            return Ok(false);
+        };
+        let detail = format!(
+            "{}, {}; last run had {} with hits",
+            plural(old.terms.len(), "term", "terms"),
+            scope_label(old.published_only),
+            plural(old.result.docs_any_hit, "document", "documents")
+        );
+        record_str_audit(&conn, matter, report_id, &old.name, "DELETED", &detail, &old.terms, user)?;
         let n = conn.execute(
             "DELETE FROM search_term_reports WHERE report_id = ?1 AND matter_code = ?2",
-            params![report_id, matter_code.trim()],
+            params![report_id, matter],
         )?;
         Ok(n > 0)
+    }
+
+    /// Note that someone printed or exported a report (the browser does those, so it tells us).
+    pub fn record_search_term_report_use(&self, matter_code: &str, report_id: &str, action: &str, user: &str) -> Result<()> {
+        if !CLIENT_AUDIT_ACTIONS.contains(&action) {
+            return Err(anyhow!("Unknown report action."));
+        }
+        let matter = matter_code.trim();
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let r = load_report(&conn, matter, report_id)?.ok_or_else(|| anyhow!("Report not found."))?;
+        let detail = format!(
+            "{} with hits; {} in the report; run {}",
+            plural(r.result.docs_any_hit, "document", "documents"),
+            plural(r.terms.len(), "term", "terms"),
+            r.run_at.get(..10).unwrap_or("")
+        );
+        record_str_audit(&conn, matter, report_id, &r.name, action, &detail, &r.terms, user)
+    }
+
+    /// Newest first. Pass a report id to see one report's history, or None for the whole matter.
+    pub fn search_term_report_audit(&self, matter_code: &str, report_id: Option<&str>, limit: usize) -> Result<Vec<SearchTermReportAudit>> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(
+            "SELECT audit_id, matter_code, report_id, report_name, action, detail, terms_json, changed_by, changed_at
+             FROM search_term_report_audit
+             WHERE matter_code = ?1 AND (?2 IS NULL OR report_id = ?2)
+             ORDER BY audit_id DESC LIMIT ?3",
+        )?;
+        let rows = stmt
+            .query_map(params![matter_code.trim(), report_id, limit as i64], |r| {
+                let terms_json: String = r.get(6)?;
+                Ok(SearchTermReportAudit {
+                    audit_id: r.get(0)?,
+                    matter_code: r.get(1)?,
+                    report_id: r.get(2)?,
+                    report_name: r.get(3)?,
+                    action: r.get(4)?,
+                    detail: r.get(5)?,
+                    terms: serde_json::from_str(&terms_json).unwrap_or_default(),
+                    changed_by: r.get(7)?,
+                    changed_at: r.get(8)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 }
 
@@ -413,9 +588,34 @@ mod tests {
         assert_eq!(engine.search_term_reports("MTR-S").unwrap().len(), 1);
         assert!(engine.search_term_reports("MTR-OTHER").unwrap().is_empty());
         assert!(engine.search_term_report("MTR-OTHER", &saved.report_id).unwrap().is_none());
-        assert!(!engine.delete_search_term_report("MTR-OTHER", &saved.report_id).unwrap());
-        assert!(engine.delete_search_term_report("MTR-S", &saved.report_id).unwrap());
+        assert!(!engine.delete_search_term_report("MTR-OTHER", &saved.report_id, "mallory@example.com").unwrap());
+        // Run it again unchanged, then print it, then delete it: every step lands in the trail.
+        engine.save_search_term_report("MTR-S", Some(&saved.report_id), "Deal terms v2", &terms[..1], false, "lee@example.com").unwrap();
+        engine.record_search_term_report_use("MTR-S", &saved.report_id, "PRINTED", "lee@example.com").unwrap();
+        assert!(engine.record_search_term_report_use("MTR-S", &saved.report_id, "DELETED", "lee@example.com").is_err());
+        assert!(engine.delete_search_term_report("MTR-S", &saved.report_id, "pat@example.com").unwrap());
         assert!(engine.save_search_term_report("MTR-S", None, "  ", &terms, false, "x").is_err());
+
+        let trail = engine.search_term_report_audit("MTR-S", None, 50).unwrap();
+        let acts: Vec<&str> = trail.iter().rev().map(|a| a.action.as_str()).collect();
+        assert_eq!(acts, ["CREATED", "EDITED", "RERUN", "PRINTED", "DELETED"]);
+        let edited = trail.iter().find(|a| a.action == "EDITED").unwrap();
+        assert!(edited.detail.contains("renamed \"Deal terms\" to \"Deal terms v2\""), "{}", edited.detail);
+        assert!(edited.detail.contains("terms: 0 added, 1 removed"), "{}", edited.detail);
+        assert_eq!(edited.changed_by, "pat@example.com");
+        // The deleted report is still accounted for, with the terms it held and who deleted it.
+        let gone = &trail[0];
+        assert_eq!((gone.action.as_str(), gone.changed_by.as_str()), ("DELETED", "pat@example.com"));
+        assert_eq!(gone.report_name, "Deal terms v2");
+        assert_eq!(gone.terms, vec!["merger".to_string()]);
+        // One report's history, and another matter sees nothing.
+        assert_eq!(engine.search_term_report_audit("MTR-S", Some(&saved.report_id), 50).unwrap().len(), 5);
+        assert!(engine.search_term_report_audit("MTR-S", Some("STR-NOPE"), 50).unwrap().is_empty());
+        assert!(engine.search_term_report_audit("MTR-OTHER", None, 50).unwrap().is_empty());
+        // The trail cannot be edited or erased, even by code with database access.
+        let conn = engine.db.lock().unwrap();
+        assert!(conn.execute("UPDATE search_term_report_audit SET changed_by = 'x'", []).is_err());
+        assert!(conn.execute("DELETE FROM search_term_report_audit", []).is_err());
     }
 
     #[test]

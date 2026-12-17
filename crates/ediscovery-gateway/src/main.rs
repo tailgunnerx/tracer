@@ -160,6 +160,14 @@ pub fn build_discovery_router(state: DiscoveryState, web_root: Option<PathBuf>) 
                 .put(update_search_term_report)
                 .delete(delete_search_term_report),
         )
+        .route(
+            "/api/matters/:matter_code/search-term-report-audit",
+            get(list_search_term_report_audit),
+        )
+        .route(
+            "/api/matters/:matter_code/search-term-reports/:report_id/use",
+            post(record_search_term_report_use),
+        )
         .route("/api/matter-modules", get(list_matter_modules))
         .route("/api/matters/:matter_code/settings", get(get_matter_settings))
         .route("/api/matters/:matter_code/settings/:key", put(put_matter_setting))
@@ -1505,10 +1513,60 @@ async fn delete_search_term_report(
     if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::Code) {
         return resp;
     }
-    match state.engine.delete_search_term_report(&matter_code, &report_id) {
+    match state.engine.delete_search_term_report(&matter_code, &report_id, &claims.email) {
         Ok(true) => Json(serde_json::json!({ "deleted": report_id })).into_response(),
         Ok(false) => json_error(StatusCode::NOT_FOUND, "Report not found."),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct SearchTermReportAuditQuery {
+    report_id: Option<String>,
+}
+
+/// The history of search term reports on a matter (or of one report). Matter managers only.
+async fn list_search_term_report_audit(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath(matter_code): AxumPath<String>,
+    Query(q): Query<SearchTermReportAuditQuery>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::ManageUsers) {
+        return resp;
+    }
+    match state.engine.search_term_report_audit(&matter_code, q.report_id.as_deref(), 500) {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct SearchTermReportUseRequest {
+    action: String,
+}
+
+/// The browser tells us when someone prints or exports a report. Anyone who can read it can do that.
+async fn record_search_term_report_use(
+    State(state): State<DiscoveryState>,
+    headers: HeaderMap,
+    AxumPath((matter_code, report_id)): AxumPath<(String, String)>,
+    Json(req): Json<SearchTermReportUseRequest>,
+) -> Response {
+    let claims = match extract_discovery_claims(&headers, &state) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_matter(&state, &claims, &matter_code, MatterPerm::View) {
+        return resp;
+    }
+    match state.engine.record_search_term_report_use(&matter_code, &report_id, &req.action, &claims.email) {
+        Ok(()) => Json(serde_json::json!({ "recorded": req.action })).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
 

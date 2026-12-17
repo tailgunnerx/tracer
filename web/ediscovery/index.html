@@ -2367,6 +2367,7 @@
           </div>
           <div class="str-find"><span class="str-find-ic" id="str-find-ic"></span><input id="str-filter" class="bp-input" type="text" placeholder="Filter by name" autocomplete="off" /></div>
           <div id="str-list" class="str-list"></div>
+          <div class="str-rail-f"><button type="button" id="str-hist-all" class="bp-btn minimal small" title="Everything done to search term reports on this matter, including deleted ones"></button></div>
         </aside>
         <section class="str-main">
           <header class="str-main-h">
@@ -2374,7 +2375,7 @@
             <input id="str-name" class="str-name" type="text" maxlength="120" placeholder="Name this report" aria-label="Report name" />
             <div class="str-actions">
               <button type="button" id="run-str-btn" class="bp-btn primary">Save &amp; run</button>
-              <button type="button" id="print-str-btn" class="bp-btn minimal" title="Print on Letter paper (8.5 x 11 in)">Print</button>
+              <button type="button" id="print-str-btn" class="bp-btn minimal" title="Preview, print or save as PDF (Letter, 8.5 x 11 in)">Print</button>
               <button type="button" id="export-str-csv-btn" class="bp-btn minimal" title="Download as CSV">CSV</button>
               <button type="button" id="str-more" class="bp-btn minimal" aria-label="More report actions" aria-haspopup="menu" title="More actions"></button>
               <button type="button" id="close-str-modal" class="bp-btn minimal" aria-label="Close"></button>
@@ -2390,6 +2391,13 @@
                 <span class="str-panel-hint" id="str-edit-hint"></span>
               </button>
               <div class="str-panel-b" id="str-edit-body">
+                <div class="str-tfind">
+                  <span class="str-tfind-ic" id="str-tfind-ic"></span>
+                  <input id="str-tfind" class="bp-input" type="text" autocomplete="off" placeholder="Find in these terms..." aria-label="Find in search terms">
+                  <span class="str-tfind-n" id="str-tfind-n" aria-live="polite"></span>
+                  <button type="button" id="str-tfind-prev" class="bp-btn minimal small" aria-label="Previous match" title="Previous match (Shift+Enter)"></button>
+                  <button type="button" id="str-tfind-next" class="bp-btn minimal small" aria-label="Next match" title="Next match (Enter)"></button>
+                </div>
                 <textarea id="str-terms-input" class="bp-input" rows="5" spellcheck="false" placeholder="One search per line, for example:&#10;&quot;cover up&quot;&#10;illegal&#10;budget AND merger"></textarea>
                 <div class="str-edit-foot">
                   <div class="str-scope">
@@ -2412,6 +2420,28 @@
             <span class="str-help" id="str-foot-note">Reports are saved when you click Save &amp; run.</span>
           </footer>
         </section>
+        <div id="str-preview" class="str-ov hidden" role="dialog" aria-modal="true" aria-label="Print preview">
+          <header class="str-ov-h">
+            <div class="str-ov-t"><h3>Print preview</h3><span class="bp-tag" id="str-pv-pages"></span><span class="bp-tag muted">Letter, 8.5 x 11 in</span></div>
+            <div class="str-ov-a">
+              <span class="str-help">For a file, choose Save as PDF as the printer.</span>
+              <button type="button" id="str-pv-print" class="bp-btn primary"></button>
+              <button type="button" id="str-pv-pdf" class="bp-btn"></button>
+              <button type="button" id="str-pv-close" class="bp-btn minimal" aria-label="Close preview"></button>
+            </div>
+          </header>
+          <div class="str-pv-body" id="str-pv-body"></div>
+        </div>
+        <div id="str-history" class="str-ov hidden" role="dialog" aria-modal="true" aria-label="Report history">
+          <header class="str-ov-h">
+            <div class="str-ov-t"><h3>Report history</h3><span class="bp-tag" id="str-hist-scope"></span></div>
+            <div class="str-ov-a">
+              <button type="button" id="str-hist-toggle" class="bp-btn small"></button>
+              <button type="button" id="str-hist-close" class="bp-btn minimal" aria-label="Close history"></button>
+            </div>
+          </header>
+          <div class="str-hist-body" id="str-hist-body"></div>
+        </div>
       </div>
     </div>
 
