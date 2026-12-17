@@ -10038,7 +10038,7 @@ document.addEventListener('click', () => $('grid-actions-popover')?.classList.ad
 
 // ===== SEARCH TERM REPORTS =====
 // Saved per matter on the server and counted on the real search index (same syntax as the search bar).
-const str = { reports: [], active: null, busy: false, armDelete: 0, scope: 'review' };
+const str = { reports: [], active: null, busy: false, armDelete: 0, armId: '', cleared: false, scope: 'review' };
 
 const STR_ICON = {
   search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 014.4 8.8l3.4 3.4-1.4 1.4-3.4-3.4A5.5 5.5 0 116.5 1zm0 2a3.5 3.5 0 100 7 3.5 3.5 0 000-7z"/></svg>',
@@ -10088,14 +10088,17 @@ function renderStrList() {
     return;
   }
   box.innerHTML = list
-    .map((r) => `<button type="button" class="str-card${str.active?.report_id === r.report_id ? ' active' : ''}" data-str-id="${directoryText(r.report_id)}">
-      <b>${directoryText(r.name)}</b>
-      <span class="str-card-meta">
-        <span class="bp-tag" title="Search terms in this report">${r.terms.length} term${r.terms.length === 1 ? '' : 's'}</span>
-        <span class="bp-tag success" title="Documents that hit at least one term">${strFmt(r.result.docs_any_hit)} hit</span>
-        <span class="str-card-date" title="Last run">${directoryText(strDate(r.run_at))}</span>
-      </span>
-    </button>`)
+    .map((r) => `<div class="str-card-wrap${str.active?.report_id === r.report_id ? ' active' : ''}">
+      <button type="button" class="str-card" data-str-id="${directoryText(r.report_id)}">
+        <b>${directoryText(r.name)}</b>
+        <span class="str-card-meta">
+          <span class="bp-tag" title="Search terms in this report">${r.terms.length} term${r.terms.length === 1 ? '' : 's'}</span>
+          <span class="bp-tag success" title="Documents that hit at least one term">${strFmt(r.result.docs_any_hit)} hit</span>
+          <span class="str-card-date" title="Last run">${directoryText(strDate(r.run_at))}</span>
+        </span>
+      </button>
+      <button type="button" class="str-card-del${str.armId === r.report_id ? ' armed' : ''}" data-str-del="${directoryText(r.report_id)}" aria-label="Delete report ${directoryText(r.name)}" title="Delete this saved report">${str.armId === r.report_id ? 'Delete?' : SS_ICON_TRASH}</button>
+    </div>`)
     .join('');
 }
 
@@ -10104,11 +10107,11 @@ function renderStrResults() {
   const tiles = $('str-tiles');
   if (!wrap) return;
   const r = str.active;
-  if (!r || !r.run_at) {
+  if (!r || !r.run_at || str.cleared) {
     if (tiles) tiles.innerHTML = '';
     wrap.innerHTML = `<div class="str-blank"><div class="str-blank-ic">${STR_ICON.reportBig}</div>
-      <h3>${r ? 'Ready to run' : 'No report open'}</h3>
-      <p>${r ? 'Click Save &amp; run to count the hits for these terms.' : 'Name a report, list your search terms and click Save &amp; run. Each term is counted on the matter\'s search index.'}</p></div>`;
+      <h3>${str.cleared ? 'Cleared' : r ? 'Ready to run' : 'No report open'}</h3>
+      <p>${str.cleared ? 'Enter new search terms and click Save &amp; run. The saved report keeps its old results until then.' : r ? 'Click Save &amp; run to count the hits for these terms.' : 'Name a report, list your search terms and click Save &amp; run. Each term is counted on the matter\'s search index.'}</p></div>`;
     return;
   }
   const res = r.result;
@@ -10121,18 +10124,16 @@ function renderStrResults() {
       <div class="str-tile" style="--tile:#15803d"><div class="str-tile-l">With family members</div><div class="str-tile-n">${strFmt(res.docs_any_hit_family)}</div><div class="str-tile-s">${strFmt(Math.max(0, res.docs_any_hit_family - res.docs_any_hit))} added through families</div></div>
       <div class="str-tile" style="--tile:#d9822b"><div class="str-tile-l">Search terms</div><div class="str-tile-n">${strFmt(res.rows.length)}</div><div class="str-tile-s">${noHits ? `${strFmt(noHits)} with no hits` : 'Every term has hits'}</div></div>`;
   }
-  const total = res.total_docs;
-  const bar = (n) => `style="--p:${total ? Math.min(100, (n / total) * 100).toFixed(1) : 0}%"`;
   const num = (n, term) => (n > 0 ? `<button type="button" class="str-num" data-str-term="${directoryText(term)}" title="Show these documents in the grid">${strFmt(n)}</button>` : '0');
   wrap.innerHTML = `<table class="str-table">
     <thead><tr><th>Search</th><th class="c2">Documents with hits</th><th class="c3">Documents exclusive to search</th><th class="c4">Documents with hits (including family members)</th></tr></thead>
     <tbody>
       ${res.rows.map((x) => `<tr class="${x.docs_with_hits ? '' : 'zero'}">
         <td><div class="str-term"><span>${strTermHtml(x.term)}</span>${x.error ? '<span class="bp-tag danger" title="' + directoryText(x.error) + '">Invalid search</span>' : (x.docs_with_hits ? '' : '<span class="bp-tag muted">No hits</span>')}</div></td>
-        <td class="bar c2" ${bar(x.docs_with_hits)}>${num(x.docs_with_hits, x.term)}</td>
-        <td class="bar c3" ${bar(x.exclusive)}>${strFmt(x.exclusive)}</td>
-        <td class="bar c4" ${bar(x.with_family)}>${strFmt(x.with_family)}</td></tr>`).join('')}
-      <tr class="tot"><td>All terms combined</td><td>${strFmt(res.docs_any_hit)}</td><td></td><td>${strFmt(res.docs_any_hit_family)}</td></tr>
+        <td class="c2">${num(x.docs_with_hits, x.term)}</td>
+        <td class="c3">${strFmt(x.exclusive)}</td>
+        <td class="c4">${strFmt(x.with_family)}</td></tr>`).join('')}
+      <tr class="tot"><td>All terms combined</td><td class="c2">${strFmt(res.docs_any_hit)}</td><td class="c3"></td><td class="c4">${strFmt(res.docs_any_hit_family)}</td></tr>
     </tbody></table>`;
   wrap.querySelectorAll('[data-str-term]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -10149,8 +10150,8 @@ function renderStrResults() {
 function showStrReport(report) {
   str.active = report || null;
   str.armDelete = 0;
-  const del = $('delete-str-btn');
-  if (del) { del.innerHTML = `${SS_ICON_TRASH}<span>Delete</span>`; del.disabled = !report; }
+  str.armId = '';
+  str.cleared = false;
   if ($('str-name')) $('str-name').value = report ? report.name : '';
   if ($('str-terms-input')) $('str-terms-input').value = report ? report.terms.join('\n') : '';
   setStrScope(report && !report.published_only ? 'all' : 'review');
@@ -10217,23 +10218,36 @@ async function runSearchTermReport() {
   }
 }
 
-async function deleteStrReport() {
-  const r = str.active;
+// Delete lives on each report in the list. The first click arms it, the second deletes.
+async function deleteStrReport(id) {
+  const r = str.reports.find((x) => x.report_id === id);
   if (!r) return;
-  const btn = $('delete-str-btn');
-  if (Date.now() > str.armDelete) {
-    str.armDelete = Date.now() + 4000;
-    if (btn) btn.innerHTML = `${SS_ICON_TRASH}<span>Click again to delete</span>`;
-    setTimeout(() => { if (btn && Date.now() > str.armDelete && str.active) btn.innerHTML = `${SS_ICON_TRASH}<span>Delete</span>`; }, 4200);
+  if (str.armId !== id) {
+    str.armId = id;
+    renderStrList();
+    setTimeout(() => { if (str.armId === id) { str.armId = ''; renderStrList(); } }, 4000);
     return;
   }
+  str.armId = '';
   try {
-    await api(`${strBase()}/${encodeURIComponent(r.report_id)}`, { method: 'DELETE' });
-    str.active = null;
+    await api(`${strBase()}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (str.active?.report_id === id) str.active = null;
     await loadStrReports();
   } catch (err) {
     strMessage(err.message || String(err));
   }
+}
+
+// Clear empties the terms and the results so a new set can be entered. Nothing is saved until Save & run.
+function clearStrReport() {
+  str.cleared = true;
+  if ($('str-terms-input')) $('str-terms-input').value = '';
+  strMessage('');
+  updateStrTermCount();
+  setStrEditor(true);
+  ['print-str-btn', 'export-str-csv-btn'].forEach((id) => { if ($(id)) $(id).disabled = true; });
+  renderStrResults();
+  $('str-terms-input')?.focus();
 }
 
 // One Letter-size page layout: 0.6 in margins, 10 pt text, header row repeats on every page.
@@ -10318,13 +10332,15 @@ $('str-scope-seg')?.addEventListener('click', (e) => {
   if (b) setStrScope(b.dataset.scope);
 });
 $('str-list')?.addEventListener('click', (e) => {
+  const del = e.target.closest('[data-str-del]');
+  if (del) { deleteStrReport(del.dataset.strDel); return; }
   const card = e.target.closest('[data-str-id]');
   if (card) showStrReport(str.reports.find((r) => r.report_id === card.dataset.strId));
 });
 $('run-str-btn')?.addEventListener('click', runSearchTermReport);
 $('print-str-btn')?.addEventListener('click', printStrReport);
 $('export-str-csv-btn')?.addEventListener('click', exportStrCsv);
-$('delete-str-btn')?.addEventListener('click', deleteStrReport);
+$('str-clear')?.addEventListener('click', clearStrReport);
 
 // ===== SWITCHABLE CODING LAYOUTS =====
 function applyCodingLayout(layout) {
