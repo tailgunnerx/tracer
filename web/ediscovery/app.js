@@ -11689,6 +11689,8 @@ const PS_FIELD_DEFS = [
   { key: 'control_no', header: 'CONTROL_NO', sensitive: false, presets: ['standard', 'full'] },
   { key: 'custodian', header: 'CUSTODIAN', sensitive: false, presets: ['bare', 'standard', 'full'] },
   { key: 'date_created', header: 'DATE_CREATED', sensitive: false, presets: ['bare', 'standard', 'full'] },
+  { key: 'date_sent', header: 'DATE_SENT', sensitive: false, presets: ['standard', 'full'] },
+  { key: 'time_sent', header: 'TIME_SENT', sensitive: false, presets: ['standard', 'full'] },
   { key: 'redacted', header: 'REDACTED', sensitive: false, presets: ['bare', 'standard', 'full'] },
   { key: 'subject', header: 'SUBJECT', sensitive: true, presets: ['standard', 'full'] },
   { key: 'filename', header: 'FILENAME', sensitive: true, presets: ['standard', 'full'] },
@@ -11755,6 +11757,30 @@ function isDocRedacted(d) {
   );
 }
 
+// Splits a sent date into MM/DD/YYYY (North American, with slashes) and a 24-hour HH:MM:SS time.
+// The clock time is read as written, with no time-zone shift. A value that cannot be read keeps its
+// original text in the date column and leaves the time empty.
+function splitSentDateTime(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return { date: '', time: '' };
+  const two = (n) => String(n).padStart(2, '0');
+  const time = (h, m, s) => `${two(h)}:${two(m)}:${two(s || 0)}`;
+  let m = v.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return { date: `${m[2]}/${m[3]}/${m[1]}`, time: m[4] != null ? time(m[4], m[5], m[6]) : '' };
+  m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?)?/);
+  if (m) {
+    let h = m[4] != null ? Number(m[4]) : null;
+    if (h != null && m[7]) h = (h % 12) + (/p/i.test(m[7]) ? 12 : 0);
+    return { date: `${two(m[1])}/${two(m[2])}/${m[3]}`, time: h != null ? time(h, m[5], m[6]) : '' };
+  }
+  const d = new Date(v);
+  if (!Number.isNaN(d.getTime())) {
+    const hasTime = /\d{1,2}:\d{2}/.test(v);
+    return { date: `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}`, time: hasTime ? time(d.getHours(), d.getMinutes(), d.getSeconds()) : '' };
+  }
+  return { date: v, time: '' };
+}
+
 function getProdRowFieldValue(r, key, withholdRedacted) {
   const redacted = isDocRedacted(r.d);
   const def = PS_FIELD_DEFS.find((f) => f.key === key);
@@ -11768,6 +11794,8 @@ function getProdRowFieldValue(r, key, withholdRedacted) {
     case 'control_no': return r.d.control_number || r.d.doc_id || '';
     case 'custodian': return r.d.custodian || '';
     case 'date_created': return r.d.sent_date || r.d.ingested_at || '';
+    case 'date_sent': return splitSentDateTime(r.d.sent_date).date;
+    case 'time_sent': return splitSentDateTime(r.d.sent_date).time;
     case 'redacted': return redacted ? 'Yes' : 'No';
     case 'subject': return r.d.subject || '';
     case 'filename': return r.d.filename || r.d.file_name || '';
@@ -14502,6 +14530,12 @@ function updateExtSummary() {
   extPanel.querySelectorAll('.ext-map-sel').forEach(sel => {
     sel.closest('.ext-sel-wrap')?.classList.toggle('has-value', !!sel.value);
     sel.closest('tr').querySelector('.ext-cust-opts')?.classList.toggle('hidden', sel.value !== 'custodian' || extIsPdf());
+    const gear = sel.closest('tr').querySelector('.ext-path-gear');
+    if (gear) {
+      gear.classList.toggle('hidden', !EXT_PATH_KINDS.includes(sel.value) || extIsPdf());
+      gear.dataset.kind = sel.value;
+      gear.title = (EXT_PATH_LABEL[sel.value] || '') + ' path options';
+    }
     const status = sel.closest('tr').querySelector('.ext-match');
     const duplicate = duplicates.has(sel.value);
     const imported = extImportFields.has(sel.value);
@@ -14539,6 +14573,7 @@ function extColFor(key) {
   return i < 0 ? -1 : i;
 }
 
+let extPathDialogKind = '';
 function extPathMessage(text, tone = '') {
   const el = $('ext-paths-result');
   el.textContent = text;
@@ -14547,33 +14582,52 @@ function extPathMessage(text, tone = '') {
 
 function updateExtTools() {
   const hasRows = !!_extParsedRows.length && !extIsPdf();
-  const pathKinds = EXT_PATH_KINDS.filter((k) => extColFor(k) >= 0);
-  $('ext-paths').classList.toggle('hidden', !hasRows || !pathKinds.length);
-  $('ext-paths').querySelectorAll('tr[data-path-kind]').forEach((tr) => {
-    tr.classList.toggle('hidden', !pathKinds.includes(tr.dataset.pathKind));
-  });
   const hasCust = hasRows && extColFor('custodian') >= 0;
   renderExtCustodianTools(hasCust);
   if (!hasRows && $('ext-cust-dialog').open) $('ext-cust-dialog').close();
+  if ((!hasRows || extColFor(extPathDialogKind) < 0) && $('ext-path-dialog').open) $('ext-path-dialog').close();
+}
+
+function snapshotExtPaths() {
+  if (extPathOriginals) return;
+  extPathOriginals = {};
+  EXT_PATH_KINDS.forEach((k) => {
+    const c = extColFor(k);
+    if (c >= 0) extPathOriginals[c] = _extParsedRows.map((r) => r[c]);
+  });
+}
+
+// A path with a doubled separator, such as TEXT\\001\\file.txt. A leading \\\\server share name is not counted.
+const EXT_DOUBLE_SEP = /[\\/]{2,}/;
+const extHasDoubleSep = (v) => EXT_DOUBLE_SEP.test(String(v || '').trim().replace(/^[\\/]{2}(?=[^\\/])/, ''));
+function fixExtDoubleBackslashes() {
+  snapshotExtPaths();
+  let changed = 0;
+  [extPathDialogKind].forEach((k) => {
+    const c = extColFor(k);
+    if (c < 0) return;
+    _extParsedRows.forEach((row) => {
+      const old = row[c];
+      if (old == null || !extHasDoubleSep(old)) return;
+      const t = String(old);
+      const lead = /^[\\/]{2}(?=[^\\/])/.test(t.trim()) ? t.trim().slice(0, 2) : '';
+      const v = lead + t.trim().slice(lead.length).replace(/\\{2,}/g, '\\').replace(/\/{2,}/g, '/');
+      if (v !== old) { row[c] = v; changed++; }
+    });
+  });
+  updateExtCustMarker();
+  extPathMessage(changed ? `Fixed doubled backslashes in ${changed.toLocaleString()} path value(s). Run Verify paths to check them.` : 'No doubled backslashes found.', changed ? 'ok' : 'warn');
 }
 
 function applyExtPathEdits() {
   let changed = 0;
-  if (!extPathOriginals) {
-    extPathOriginals = {};
-    EXT_PATH_KINDS.forEach((k) => {
-      const c = extColFor(k);
-      if (c >= 0) extPathOriginals[c] = _extParsedRows.map((r) => r[c]);
-    });
-  }
-  $('ext-paths').querySelectorAll('tr[data-path-kind]').forEach((tr) => {
-    const c = extColFor(tr.dataset.pathKind);
-    if (c < 0) return;
-    const find = tr.querySelector('.ext-p-find').value;
-    const repl = tr.querySelector('.ext-p-repl').value;
-    const pre = tr.querySelector('.ext-p-pre').value;
-    const suf = tr.querySelector('.ext-p-suf').value;
-    if (!find && !pre && !suf) return;
+  snapshotExtPaths();
+  const c = extColFor(extPathDialogKind);
+  const find = $('ext-p-find').value;
+  const repl = $('ext-p-repl').value;
+  const pre = $('ext-p-pre').value;
+  const suf = $('ext-p-suf').value;
+  if (c >= 0 && (find || pre || suf)) {
     _extParsedRows.forEach((row) => {
       const old = row[c];
       if (old == null || String(old).trim() === '') return;
@@ -14582,16 +14636,20 @@ function applyExtPathEdits() {
       v = pre + v + suf;
       if (v !== old) { row[c] = v; changed++; }
     });
-  });
+  }
   // Edits are applied once to the current values, so clear the boxes to avoid applying them twice.
-  $('ext-paths').querySelectorAll('input[type=text]').forEach((el) => { el.value = ''; });
+  ['find', 'repl', 'pre', 'suf'].forEach((k) => { $('ext-p-' + k).value = ''; });
+  updateExtCustMarker();
   extPathMessage(changed ? `Updated ${changed.toLocaleString()} path value(s). Run Verify paths to check them.` : 'No path values changed.', changed ? 'ok' : 'warn');
 }
 
 function restoreExtPaths() {
-  if (!extPathOriginals) return extPathMessage('Paths are already the original values.', 'ok');
-  Object.entries(extPathOriginals).forEach(([c, vals]) => { _extParsedRows.forEach((row, i) => { row[c] = vals[i]; }); });
-  extPathOriginals = null;
+  const c = extColFor(extPathDialogKind);
+  const vals = extPathOriginals?.[c];
+  if (!vals) return extPathMessage('Paths are already the original values.', 'ok');
+  _extParsedRows.forEach((row, i) => { row[c] = vals[i]; });
+  delete extPathOriginals[c];
+  updateExtCustMarker();
   extPathMessage('Restored the original paths from the file.', 'ok');
 }
 
@@ -14609,37 +14667,85 @@ async function verifyExtPaths() {
       optPaths = new Set(text.split(/\r\n?|\n/).filter((l) => l.trim()).map((l) => norm(l.split(',')[2])));
     } catch { problems.push('Could not read the OPT file to cross-check image paths.'); }
   }
-  EXT_PATH_KINDS.forEach((kind) => {
+  [extPathDialogKind].forEach((kind) => {
     const c = extColFor(kind);
     if (c < 0) return;
     const label = EXT_PATH_LABEL[kind];
     const seen = new Set();
-    let blank = 0, illegal = 0, wrongType = 0, dupes = 0, missingInOpt = 0, absolute = 0;
+    let blank = 0, illegal = 0, wrongType = 0, dupes = 0, missingInOpt = 0, absolute = 0, missingFile = 0, doubled = 0;
+    const missingExamples = [];
     _extParsedRows.forEach((row) => {
       const v = String(row[c] || '').trim();
       if (!v) { blank++; return; }
       if (/[<>"|?*\x00-\x1f]/.test(v)) illegal++;
+      if (extHasDoubleSep(v)) doubled++;
       if (/^([a-z]:[\\/]|\\\\|\/)/i.test(v)) absolute++;
       const ext = (v.split(/[\\/]/).pop().split('.').pop() || '').toLowerCase();
       if (EXT_PATH_EXT[kind] && !EXT_PATH_EXT[kind].includes(ext)) wrongType++;
       if (seen.has(norm(v))) dupes++; else seen.add(norm(v));
       if (kind === 'image_path' && optPaths && !optPaths.has(norm(v))) missingInOpt++;
+      if (extFolderIndex && !extFileExists(v)) { missingFile++; if (missingExamples.length < 3) missingExamples.push(v); }
     });
     const filled = _extParsedRows.length - blank;
     summary.push(`${label}: ${filled.toLocaleString()} of ${_extParsedRows.length.toLocaleString()} filled`);
     if (blank) problems.push(`${label}: ${blank.toLocaleString()} blank path(s).`);
+    if (doubled) problems.push(`${label}: ${doubled.toLocaleString()} path(s) have doubled slashes (like TEXT\\\\001\\\\file.txt). Use "Fix double backslashes".`);
     if (illegal) problems.push(`${label}: ${illegal.toLocaleString()} path(s) with characters Windows does not allow.`);
     if (wrongType) problems.push(`${label}: ${wrongType.toLocaleString()} path(s) are not ${EXT_PATH_EXT[kind].join('/')} files.`);
     if (dupes && kind !== 'image_path') problems.push(`${label}: ${dupes.toLocaleString()} path(s) are used more than once.`);
+    if (missingFile) problems.push(`${label}: ${missingFile.toLocaleString()} file(s) not found in the chosen folder (for example ${missingExamples.join(', ')}).`);
     if (missingInOpt) problems.push(`Image: ${missingInOpt.toLocaleString()} path(s) are not listed in the OPT file.`);
     if (absolute) problems.push(`${label}: ${absolute.toLocaleString()} path(s) start from a drive or root. Check they point inside the production.`);
   });
-  const sample = EXT_PATH_KINDS.map((k) => ({ k, c: extColFor(k) })).filter((x) => x.c >= 0 && _extParsedRows[0]?.[x.c])
+  const sample = [extPathDialogKind].map((k) => ({ k, c: extColFor(k) })).filter((x) => x.c >= 0 && _extParsedRows[0]?.[x.c])
     .map((x) => `${EXT_PATH_LABEL[x.k]} row 1: ${_extParsedRows[0][x.c]}`);
-  extPathMessage([problems.length ? 'Check these paths. ' + problems.join(' ') : 'Paths look good.', summary.join(' · '), sample.join(' · ')].filter(Boolean).join('  '), problems.length ? 'warn' : 'ok');
+  // "Looks good" is only claimed when the files were actually found. Without the folder, only the format was checked.
+  const notChecked = ' The files were NOT checked. Choose the production folder above and verify again to confirm they exist.';
+  const head = problems.length ? 'Check these paths. ' + problems.join(' ') + (extFolderIndex ? '' : notChecked)
+    : extFolderIndex ? 'All paths look good and every file was found in the chosen folder.'
+    : 'Path format looks fine, but the files were NOT checked. Choose the production folder above and verify again to confirm they exist.';
+  extPathMessage([head, summary.join(' · '), sample.join(' · ')].filter(Boolean).join('  '), problems.length || !extFolderIndex ? 'warn' : 'ok');
 }
 
+// The production folder is only read for file names (nothing is uploaded) so Verify can confirm each path exists.
+let extFolderIndex = null;
+const extNormPath = (v) => String(v || '').trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\.?\/+/, '').toLowerCase();
+$('ext-paths-folder').addEventListener('change', (e) => {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) { extFolderIndex = null; $('ext-paths-folder-state').textContent = 'Nothing chosen. Files stay on your computer; only their names are read.'; return; }
+  extFolderIndex = new Set();
+  files.forEach((f) => {
+    const rel = extNormPath(f.webkitRelativePath || f.name);
+    extFolderIndex.add(rel);
+    extFolderIndex.add(rel.split('/').slice(1).join('/')); // also without the chosen folder's own name
+  });
+  $('ext-paths-folder-state').textContent = `${files.length.toLocaleString()} file${files.length === 1 ? '' : 's'} found in the chosen folder.`;
+});
+function extFileExists(v) {
+  const p = extNormPath(v);
+  if (extFolderIndex.has(p)) return true;
+  // A path that starts at a drive or share (C:\old\...) is matched on its tail inside the folder.
+  const parts = p.replace(/^[a-z]:/, '').split('/').filter(Boolean);
+  for (let i = 1; i < parts.length; i++) if (extFolderIndex.has(parts.slice(i).join('/'))) return true;
+  return false;
+}
+$('ext-mapping-table-wrap').addEventListener('click', (e) => {
+  const gear = e.target.closest('.ext-path-gear');
+  if (!gear || !gear.dataset.kind) return;
+  extPathDialogKind = gear.dataset.kind;
+  $('ext-path-title').textContent = EXT_PATH_LABEL[extPathDialogKind] + ' path options';
+  extPathMessage('');
+  $('ext-path-dialog').showModal();
+});
+// Same press-and-release rule as the custodian box: only a click that starts and ends on the backdrop closes it.
+let extPathDownOnBackdrop = false;
+$('ext-path-dialog').addEventListener('mousedown', (e) => { extPathDownOnBackdrop = e.target === $('ext-path-dialog'); });
+$('ext-path-dialog').addEventListener('click', (e) => {
+  if (e.target === $('ext-path-dialog') && extPathDownOnBackdrop) $('ext-path-dialog').close();
+  extPathDownOnBackdrop = false;
+});
 $('ext-paths-apply').addEventListener('click', applyExtPathEdits);
+$('ext-paths-fix').addEventListener('click', fixExtDoubleBackslashes);
 $('ext-paths-undo').addEventListener('click', restoreExtPaths);
 $('ext-paths-verify').addEventListener('click', verifyExtPaths);
 
@@ -14783,8 +14889,14 @@ function updateExtCustMarker() {
   const text = extCustChangeText();
   extPanel.querySelectorAll('#ext-mapping-table-wrap tbody tr').forEach((tr) => {
     const sel = tr.querySelector('.ext-map-sel');
-    const hit = !!text && sel?.value === 'custodian';
+    const pc = sel && EXT_PATH_KINDS.includes(sel.value) ? extColFor(sel.value) : -1;
+    const pathHit = pc >= 0 && !!extPathOriginals?.[pc] && _extParsedRows.some((r, i) => r[pc] !== extPathOriginals[pc][i]);
+    const hit = (!!text && sel?.value === 'custodian') || pathHit;
     tr.classList.toggle('ext-row-changed', hit);
+    // Keep the sample column in step with edited paths.
+    const idx = sel ? Number(sel.dataset.colIdx) : -1;
+    const sampleTd = tr.children[1];
+    if (idx >= 0 && sampleTd && _extParsedRows[0]) { const v = String(_extParsedRows[0][idx] || '—'); sampleTd.textContent = v; sampleTd.title = v; }
     const status = tr.querySelector('.ext-match');
     if (hit) { status.textContent = 'Updated'; status.className = 'ext-match changed'; }
   });
@@ -14845,7 +14957,7 @@ function renderExtMappingStudio(mappings = _extParsedHeaders.map(autoMapExtHeade
       <tbody>${_extParsedHeaders.map((header, i) => {
         const name = directoryText(header || 'Column ' + (i + 1));
         const value = directoryText(sample[i] || '—');
-        return `<tr><td title="${name}"><span class="ext-src-name">${name}</span><button type="button" class="ext-cust-opts hidden" aria-label="Custodian options for ${name}" title="Custodian options">&#9881; Options</button></td><td title="${value}">${value}</td>
+        return `<tr><td title="${name}"><span class="ext-src-name">${name}</span><button type="button" class="ext-cust-opts hidden" aria-label="Custodian options for ${name}" title="Custodian options">&#9881; Options</button><button type="button" class="ext-path-gear hidden" aria-label="Path options for ${name}" title="Path options">&#9881;</button></td><td title="${value}">${value}</td>
           <td><div class="ext-sel-wrap"><select class="ext-map-sel" data-col-idx="${i}" aria-label="Map ${name}">${options}</select><button type="button" class="ext-clear-map" aria-label="Clear mapping for ${name}" title="Clear (Skip / Ignore)">&times;</button></div></td>
           <td><span class="ext-match"></span></td></tr>`;
       }).join('')}</tbody></table>`;

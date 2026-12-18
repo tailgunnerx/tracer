@@ -127,20 +127,71 @@ async function check(browser, width) {
   await el('dat-file').setInputFiles(file('Paths.csv', 'BegBates,Custodian,NativePath,TextPath,ImagePath\nS001,jordan park,C:\\old\\a.xlsx,TEXT/a.pdf,IMAGES/001.tif'));
   await expectCount('records', 1);
   assert.equal(await page.locator('#ext-load-archive, #ext-zip-file').count(), 0);
-  await page.locator('#ext-paths summary').click();
-  const nativeRow = page.locator('#ext-paths tr[data-path-kind="native_path"]');
-  await nativeRow.locator('.ext-p-find').fill('C:\\old');
-  await nativeRow.locator('.ext-p-repl').fill('NATIVES');
-  await nativeRow.locator('.ext-p-suf').fill('.bak');
+  // Each path column has its own gear that opens a panel for just that path.
+  const gearFor = (row) => page.locator('#ext-mapping-table-wrap tbody tr').nth(row).locator('.ext-path-gear');
+  const rowChanged = (row) => page.locator('#ext-mapping-table-wrap tbody tr').nth(row).evaluate(tr => tr.classList.contains('ext-row-changed'));
+  assert.equal(await page.locator('#ext-mapping-table-wrap .ext-path-gear:visible').count(), 3);
+  assert.ok(!(await gearFor(0).isVisible()));
+  await gearFor(2).click();
+  assert.match(await el('path-title').innerText(), /Native path options/);
+  await el('p-find').fill('C:\\old');
+  await el('p-repl').fill('NATIVES');
+  await el('p-suf').fill('.bak');
   await el('paths-apply').click();
   assert.match(await el('paths-result').innerText(), /Updated 1 path/);
   await el('paths-verify').click();
-  const verified = await el('paths-result').innerText();
-  assert.match(verified, /Text: 1 path\(s\) are not txt/);
-  assert.match(verified, /NATIVES\\a\.xlsx\.bak/);
+  assert.match(await el('paths-result').innerText(), /NATIVES\\a\.xlsx\.bak/);
+  await page.keyboard.press('Escape');
+  // An edited path highlights its own row only.
+  assert.ok(await rowChanged(2));
+  assert.ok(!(await rowChanged(3)));
+  assert.match(await page.locator('#ext-mapping-table-wrap tbody tr').nth(2).locator('.ext-match').innerText(), /Updated/);
+  await gearFor(2).click();
   await el('paths-undo').click();
+  await page.keyboard.press('Escape');
+  assert.ok(!(await rowChanged(2)));
+  // The Text panel checks the text column, not the native one.
+  await gearFor(3).click();
+  assert.match(await el('path-title').innerText(), /Text path options/);
   await el('paths-verify').click();
-  assert.match(await el('paths-result').innerText(), /C:\\old\\a\.xlsx/);
+  assert.match(await el('paths-result').innerText(), /Text: 1 path\(s\) are not txt/);
+  assert.doesNotMatch(await el('paths-result').innerText(), /Native:/);
+  await page.keyboard.press('Escape');
+  // Doubled backslashes in the load file are flagged and can be fixed in one click.
+  await el('dat-file').setInputFiles(file('Dbl.csv', 'BegBates,Custodian,NativePath,TextPath,ImagePath\nS001,jordan park,NATIVES\\\\a.xlsx,TEXT\\\\001\\\\EX000010.txt,IMAGES/001.tif'));
+  await expectCount('records', 1);
+  await gearFor(3).click();
+  await el('paths-verify').click();
+  assert.match(await el('paths-result').innerText(), /Text: 1 path\(s\) have doubled slashes/);
+  await el('paths-fix').click();
+  assert.match(await el('paths-result').innerText(), /Fixed doubled backslashes in 1 path/);
+  await el('paths-verify').click();
+  assert.doesNotMatch(await el('paths-result').innerText(), /doubled slashes/);
+  assert.equal(await page.evaluate(() => _extParsedRows[0][3]), 'TEXT\\001\\EX000010.txt');
+  assert.equal(await page.evaluate(() => _extParsedRows[0][2]), 'NATIVES\\\\a.xlsx');
+  await el('paths-undo').click();
+  assert.equal(await page.evaluate(() => _extParsedRows[0][3]), 'TEXT\\\\001\\\\EX000010.txt');
+  await page.keyboard.press('Escape');
+  await el('dat-file').setInputFiles(file('Paths.csv', 'BegBates,Custodian,NativePath,TextPath,ImagePath\nS001,jordan park,C:\\old\\a.xlsx,TEXT/a.pdf,IMAGES/001.tif'));
+  await expectCount('records', 1);
+  // Without the production folder, Verify must not claim the files are fine.
+  await gearFor(2).click();
+  await el('paths-verify').click();
+  assert.match(await el('paths-result').innerText(), /files were NOT checked/);
+  assert.doesNotMatch(await el('paths-result').innerText(), /^All paths look good/);
+  const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'extload-'));
+  fs.mkdirSync(path.join(folder, 'TEXT')); fs.mkdirSync(path.join(folder, 'IMAGES'));
+  fs.writeFileSync(path.join(folder, 'TEXT', 'a.pdf'), 'x'); fs.writeFileSync(path.join(folder, 'IMAGES', '001.tif'), 'x');
+  await el('paths-folder').setInputFiles(folder);
+  await page.waitForFunction(() => extFolderIndex && extFolderIndex.size > 0);
+  await el('paths-verify').click();
+  assert.match(await el('paths-result').innerText(), /Native: 1 file\(s\) not found/);
+  await page.keyboard.press('Escape');
+  await gearFor(4).click();
+  await el('paths-verify').click();
+  assert.doesNotMatch(await el('paths-result').innerText(), /not found/);
+  fs.rmSync(folder, { recursive: true, force: true });
+  await page.keyboard.press('Escape');
   assert.ok(!(await el('cust-dialog').isVisible()));
   const optsBtn = page.locator('#ext-mapping-table-wrap .ext-cust-opts').nth(1);
   assert.ok(await optsBtn.isVisible());
@@ -227,6 +278,17 @@ async function check(browser, width) {
   assert.ok(await page.evaluate(() => extExistingCustodians().includes('Casey Doe')));
   await page.waitForFunction(() => true);
   assert.deepEqual(saved, [{ value: ['Casey Doe'] }]);
+  // Production DAT: Date Sent uses MM/DD/YYYY with slashes, Time Sent is HH:MM:SS.
+  const sent = await page.evaluate(() => [
+    '2001-05-14T10:30:45', '2001-05-14 09:05', '2001-05-14', '5/4/2001 1:07 PM', 'not a date', '',
+  ].map((v) => splitSentDateTime(v)));
+  assert.deepEqual(sent, [
+    { date: '05/14/2001', time: '10:30:45' }, { date: '05/14/2001', time: '09:05:00' }, { date: '05/14/2001', time: '' },
+    { date: '05/04/2001', time: '13:07:00' }, { date: 'not a date', time: '' }, { date: '', time: '' },
+  ]);
+  assert.equal(await page.evaluate(() => getProdRowFieldValue({ d: { sent_date: '2001-05-14T10:30:45' }, bates: 'X1', stamp: '' }, 'date_sent', false)), '05/14/2001');
+  assert.equal(await page.evaluate(() => getProdRowFieldValue({ d: { sent_date: '2001-05-14T10:30:45' }, bates: 'X1', stamp: '' }, 'time_sent', false)), '10:30:45');
+  assert.deepEqual(await page.evaluate(() => _psFieldState.filter((f) => f.key === 'date_sent' || f.key === 'time_sent').map((f) => [f.header, f.enabled])), [['DATE_SENT', true], ['TIME_SENT', true]]);
   assert.deepEqual(errors, []);
   await page.close();
   console.log('PASS External Load at ' + width + 'px');

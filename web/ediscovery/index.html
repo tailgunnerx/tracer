@@ -880,24 +880,34 @@
             </div>
             <div id="ext-mapping-table-wrap" tabindex="0" role="region" aria-label="Review column mappings"></div>
             <div id="ext-cust-note" class="ext-cust-note hidden" role="status"><span id="ext-cust-note-text"></span> <button type="button" id="ext-cust-note-review" class="ext-linkbtn">Review</button></div>
-            <details id="ext-paths" class="ext-tools hidden">
-              <summary>Edit and verify file paths</summary>
-              <p class="ext-hint">Applies to the mapped Native, Text and Image path columns. Find and replace runs first, then the prefix and suffix are added.</p>
-              <table class="ext-path-grid">
-                <thead><tr><th>Path</th><th>Find</th><th>Replace with</th><th>Add to start</th><th>Add to end</th></tr></thead>
-                <tbody>
-                  <tr data-path-kind="native_path"><td>Native</td><td><input class="ext-p-find" type="text" aria-label="Native find" /></td><td><input class="ext-p-repl" type="text" aria-label="Native replace with" /></td><td><input class="ext-p-pre" type="text" aria-label="Native add to start" /></td><td><input class="ext-p-suf" type="text" aria-label="Native add to end" /></td></tr>
-                  <tr data-path-kind="text_path"><td>Text</td><td><input class="ext-p-find" type="text" aria-label="Text find" /></td><td><input class="ext-p-repl" type="text" aria-label="Text replace with" /></td><td><input class="ext-p-pre" type="text" aria-label="Text add to start" /></td><td><input class="ext-p-suf" type="text" aria-label="Text add to end" /></td></tr>
-                  <tr data-path-kind="image_path"><td>Image</td><td><input class="ext-p-find" type="text" aria-label="Image find" /></td><td><input class="ext-p-repl" type="text" aria-label="Image replace with" /></td><td><input class="ext-p-pre" type="text" aria-label="Image add to start" /></td><td><input class="ext-p-suf" type="text" aria-label="Image add to end" /></td></tr>
-                </tbody>
-              </table>
-              <div class="ext-tool-actions">
-                <button type="button" id="ext-paths-apply" class="btn-secondary">Apply path edits</button>
-                <button type="button" id="ext-paths-undo" class="btn-secondary">Restore original paths</button>
-                <button type="button" id="ext-paths-verify" class="btn-secondary">Verify paths</button>
-              </div>
-              <div id="ext-paths-result" role="status" class="hidden"></div>
-            </details>
+            <dialog id="ext-path-dialog" class="ext-dialog" aria-labelledby="ext-path-title">
+              <form method="dialog">
+                <div class="ext-line"><h3 id="ext-path-title">Path options</h3><button type="submit" class="ext-dialog-x" aria-label="Close">&times;</button></div>
+                <p class="ext-hint">Changes apply to every record in this column. Find and replace runs first, then the start and end text are added.</p>
+                <div class="ext-path-fields">
+                  <label>Find<input id="ext-p-find" type="text" autocomplete="off" /></label>
+                  <label>Replace with<input id="ext-p-repl" type="text" autocomplete="off" /></label>
+                  <label>Add to start<input id="ext-p-pre" type="text" autocomplete="off" /></label>
+                  <label>Add to end<input id="ext-p-suf" type="text" autocomplete="off" /></label>
+                </div>
+                <div class="ext-tool-actions">
+                  <button type="button" id="ext-paths-apply" class="btn-secondary">Apply path edits</button>
+                  <button type="button" id="ext-paths-fix" class="btn-secondary" title="Change doubled backslashes like TEXT\\001\\file.txt to single ones">Fix double backslashes</button>
+                  <button type="button" id="ext-paths-undo" class="btn-secondary">Restore original paths</button>
+                </div>
+                <div class="ext-folder">
+                  <label>Production folder (so Verify can check the files exist)
+                    <input id="ext-paths-folder" type="file" webkitdirectory multiple aria-label="Production folder" />
+                  </label>
+                  <span id="ext-paths-folder-state" class="ext-hint">Nothing chosen. Files stay on your computer; only their names are read.</span>
+                </div>
+                <div class="ext-tool-actions">
+                  <button type="button" id="ext-paths-verify" class="btn-secondary">Verify paths</button>
+                </div>
+                <div id="ext-paths-result" role="status" class="hidden"></div>
+                <div class="ext-tool-actions"><button type="submit" class="btn-primary">Done</button></div>
+              </form>
+            </dialog>
             <dialog id="ext-cust-dialog" class="ext-dialog" aria-labelledby="ext-cust-title">
               <form method="dialog">
                 <div class="ext-line"><h3 id="ext-cust-title">Update custodian</h3><button type="submit" class="ext-dialog-x" aria-label="Close">&times;</button></div>
