@@ -4099,7 +4099,10 @@ kbd {
 .center-toolbar #open-cols-modal,
 .center-toolbar #open-tar-queue-btn,
 .center-toolbar #open-plugins-modal,
-.center-toolbar #btn-grid-actions-menu {
+.center-toolbar #btn-grid-actions-menu,
+#tab-ingest .page-header button,
+#ingest-workspace-tabs .ing-ws-tab,
+#ingest-workspace-tabs #open-csv-overlay-studio-btn {
   border-radius: 3px;
   min-height: 30px;
   box-sizing: border-box;
