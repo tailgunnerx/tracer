@@ -9,6 +9,13 @@ function syncSession() {
   document.body.classList.toggle('signed-out', !signedIn);
   $('drop-auth-gate').classList.toggle('hidden', signedIn);
   $('drop-user-bar').classList.toggle('hidden', !signedIn);
+  // A login saved before the badge existed has no user record, so read the name from the token itself.
+  if (signedIn && !staffUser) {
+    try {
+      const c = JSON.parse(atob(staffToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      staffUser = { display_name: c.display_name, email: c.email, role: c.role };
+    } catch { /* the badge falls back to "Signed in" */ }
+  }
   $('drop-user-name').textContent = staffUser?.display_name || staffUser?.email || 'Signed in';
   $('drop-user-role').textContent = staffUser?.role || '';
 }
@@ -393,6 +400,7 @@ async function loadDrops() {
     $('staff-matter-picker').classList.remove('hidden');
     $('staff-explorer-workspace').classList.add('hidden');
   }
+  if (typeof simExplorerSync === 'function') simExplorerSync();
 }
 
 // Live FTP folder path updates
