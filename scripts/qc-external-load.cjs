@@ -142,7 +142,10 @@ async function check(browser, width) {
   await el('paths-verify').click();
   assert.match(await el('paths-result').innerText(), /C:\\old\\a\.xlsx/);
   assert.ok(!(await el('cust-dialog').isVisible()));
-  await el('cust-open').click();
+  const optsBtn = page.locator('#ext-mapping-table-wrap .ext-cust-opts').nth(1);
+  assert.ok(await optsBtn.isVisible());
+  assert.equal(await page.locator('#ext-mapping-table-wrap .ext-cust-opts:visible').count(), 1);
+  await optsBtn.click();
   assert.ok(await el('cust-dialog').isVisible());
   await el('cust-override').check();
   await el('cust-all').fill('Jordan Park');
@@ -151,9 +154,42 @@ async function check(browser, width) {
   assert.equal(await page.locator('.ext-cust-rename').count(), 1);
   await page.locator('.ext-cust-rename').fill('Jordan R. Park');
   assert.equal(await page.evaluate(() => extCustodianFor('jordan park', 'x')), 'Jordan R. Park');
+  // Adding a custodian in the dialog saves it for the matter right away, and it can be removed again.
+  await page.evaluate(() => { msCache().code = 'HBR-26'; msCache().values = {}; });
+  await page.route('**/api/matters/*/settings/ingest_custodians', route => route.fulfill({ json: {} }));
+  await el('cust-add').fill('Riley Stone');
+  await el('cust-add-btn').click();
+  await page.waitForFunction(() => extSavedCustodians().includes('Riley Stone'));
+  await page.waitForFunction(() => /Riley Stone/.test(document.getElementById('ext-cust-chips').innerText));
+  // The dropdown lists every saved custodian even though the box already holds a name.
+  await page.locator('.ext-cust-rename').locator('xpath=following-sibling::button').click();
+  assert.ok(await el('combo-menu').isVisible());
+  assert.match(await el('combo-menu').innerText(), /Riley Stone/);
+  await page.locator('.ext-combo-opt', { hasText: 'Riley Stone' }).click();
+  assert.equal(await page.locator('.ext-cust-rename').inputValue(), 'Riley Stone');
+  assert.ok(!(await el('combo-menu').isVisible()));
+  await page.locator('.ext-chip-x[data-name="Riley Stone"]').click();
+  await page.waitForFunction(() => !extSavedCustodians().includes('Riley Stone'));
+  await page.locator('.ext-cust-rename').fill('Jordan R. Park');
+  await page.keyboard.press('Escape');
+  assert.ok(!(await el('combo-menu').isVisible()));
+  assert.ok(await el('cust-dialog').isVisible());
   await page.keyboard.press('Escape');
   assert.ok(!(await el('cust-dialog').isVisible()));
-  assert.match(await el('cust-state').innerText(), /changed/);
+  assert.match(await optsBtn.getAttribute('title'), /changed/);
+  // The Custodian row is marked and a note explains the change.
+  assert.ok(await page.locator('#ext-mapping-table-wrap tr.ext-row-changed').count() === 1);
+  assert.match(await el('cust-note-text').innerText(), /Custodian updated: 1 name changed/);
+  assert.match(await page.locator('#ext-mapping-table-wrap tr.ext-row-changed .ext-match').innerText(), /Updated/);
+  // Pressing inside the box and releasing on the backdrop must not close it.
+  await optsBtn.click();
+  const box = await el('cust-dialog').boundingBox();
+  await page.mouse.move(box.x + 60, box.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 20, box.y - 20);
+  await page.mouse.up();
+  assert.ok(await el('cust-dialog').isVisible());
+  await page.keyboard.press('Escape');
   const custSel = page.locator('#ext-mapping-table-wrap .ext-map-sel').nth(1);
   assert.equal(await custSel.inputValue(), 'custodian');
   const clearBtn = page.locator('.ext-clear-map').nth(1);

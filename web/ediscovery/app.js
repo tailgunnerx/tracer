@@ -14501,6 +14501,7 @@ function updateExtSummary() {
   const duplicates = new Set(mapped.filter((key, idx) => mapped.indexOf(key) !== idx));
   extPanel.querySelectorAll('.ext-map-sel').forEach(sel => {
     sel.closest('.ext-sel-wrap')?.classList.toggle('has-value', !!sel.value);
+    sel.closest('tr').querySelector('.ext-cust-opts')?.classList.toggle('hidden', sel.value !== 'custodian' || extIsPdf());
     const status = sel.closest('tr').querySelector('.ext-match');
     const duplicate = duplicates.has(sel.value);
     const imported = extImportFields.has(sel.value);
@@ -14508,6 +14509,7 @@ function updateExtSummary() {
     status.className = 'ext-match' + (duplicate ? ' warn' : imported ? ' mapped' : '');
   });
   updateExtTools();
+  updateExtCustMarker();
   $('ext-stat-records').textContent = _extParsedRows.length.toLocaleString();
   $('ext-stat-mapped').textContent = new Set(mapped.filter(key => extImportFields.has(key))).size;
   $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
@@ -14551,7 +14553,6 @@ function updateExtTools() {
     tr.classList.toggle('hidden', !pathKinds.includes(tr.dataset.pathKind));
   });
   const hasCust = hasRows && extColFor('custodian') >= 0;
-  $('ext-cust').classList.toggle('hidden', !hasRows);
   renderExtCustodianTools(hasCust);
   if (!hasRows && $('ext-cust-dialog').open) $('ext-cust-dialog').close();
 }
@@ -14671,10 +14672,37 @@ function extRememberCustodians(names) {
 
 function extCustodianKey(v) { return String(v || '').trim().toLowerCase().replace(/[^a-z0-9]/g, ''); }
 
+// Saved custodians are permanent options for the matter until removed here.
+function renderExtCustChips() {
+  const saved = extSavedCustodians();
+  $('ext-cust-chips').innerHTML = saved.length
+    ? saved.map((n) => `<span class="ext-chip">${directoryText(n)}<button type="button" class="ext-chip-x" data-name="${directoryText(n)}" aria-label="Remove ${directoryText(n)}">&times;</button></span>`).join('')
+    : '<span class="ext-hint">None added yet.</span>';
+}
+async function addExtCustodian() {
+  const input = $('ext-cust-add');
+  const name = input.value.trim();
+  if (!name) return;
+  const ok = await extRememberCustodians([name]);
+  if (!ok) { tracerInAppAlert('Could not save the custodian. Open the matter and try again.'); return; }
+  input.value = '';
+  renderExtCustodianTools(extColFor('custodian') >= 0);
+  input.focus();
+}
+$('ext-cust-add-btn').addEventListener('click', addExtCustodian);
+$('ext-cust-add').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addExtCustodian(); } });
+$('ext-cust-chips').addEventListener('click', async (e) => {
+  const btn = e.target.closest('.ext-chip-x');
+  if (!btn || !state.activeMatterCode) return;
+  const keep = extSavedCustodians().filter((n) => n !== btn.dataset.name);
+  await putMatterSetting(state.activeMatterCode, 'ingest_custodians', keep, { immediate: true });
+  renderExtCustodianTools(extColFor('custodian') >= 0);
+});
+
 function renderExtCustodianTools(hasCol) {
+  renderExtCustChips();
   const box = $('ext-cust-map');
   const existing = extExistingCustodians();
-  $('ext-cust-existing').innerHTML = existing.map((n) => `<option value="${directoryText(n)}"></option>`).join('');
   if (!hasCol) {
     box.innerHTML = '<p class="ext-hint">Map a column to Custodian to rename the names in the file. You can still set every record to one custodian above.</p>';
     return;
@@ -14689,17 +14717,106 @@ function renderExtCustodianTools(hasCol) {
   extCustRenames = {};
   values.forEach((v) => { extCustRenames[v] = prev[v] ?? (byKey.get(extCustodianKey(v)) || v); });
   box.innerHTML = `<table><thead><tr><th>In the file</th><th>Records</th><th>Use this custodian</th></tr></thead><tbody>${values.map((v) =>
-    `<tr><td>${directoryText(v || '(blank)')}</td><td>${counts.get(v).toLocaleString()}</td><td><input type="text" class="ext-cust-rename" data-from="${directoryText(v)}" list="ext-cust-existing" value="${directoryText(extCustRenames[v])}" autocomplete="off" /></td></tr>`).join('')}</tbody></table>${counts.size > 200 ? '<p class="ext-hint">Showing the first 200 names. Use "Set every record to" for the rest.</p>' : ''}`;
+    `<tr><td>${directoryText(v || '(blank)')}</td><td>${counts.get(v).toLocaleString()}</td><td><span class="ext-combo"><input type="text" class="ext-cust-rename" data-from="${directoryText(v)}" value="${directoryText(extCustRenames[v])}" autocomplete="off" /><button type="button" class="ext-combo-btn" aria-label="Show custodians" tabindex="-1">&#9662;</button></span></td></tr>`).join('')}</tbody></table>${counts.size > 200 ? '<p class="ext-hint">Showing the first 200 names. Use "Set every record to" for the rest.</p>' : ''}`;
 }
+// Dropdown for custodian boxes. The browser's own list hides everything once a name is typed, so this one
+// always offers every custodian already in the matter plus the ones saved here (typing narrows the list).
+const extComboMenu = () => $('ext-combo-menu');
+let extComboInput = null;
+function closeExtCombo() { extComboMenu().classList.add('hidden'); extComboInput = null; }
+function openExtCombo(input, showAll) {
+  const names = extExistingCustodians();
+  const q = showAll ? '' : input.value.trim().toLowerCase();
+  const shown = names.filter((n) => !q || n.toLowerCase().includes(q));
+  const menu = extComboMenu();
+  if (!shown.length) {
+    menu.innerHTML = '<div class="ext-combo-empty">No saved custodians yet. Type a name, or add one above.</div>';
+  } else {
+    menu.innerHTML = shown.map((n) => `<button type="button" role="option" class="ext-combo-opt" data-name="${directoryText(n)}">${directoryText(n)}</button>`).join('');
+  }
+  const r = input.getBoundingClientRect();
+  menu.style.left = r.left + 'px';
+  menu.style.top = r.bottom + 2 + 'px';
+  menu.style.width = r.width + 'px';
+  menu.classList.remove('hidden');
+  extComboInput = input;
+}
+$('ext-cust-dialog').addEventListener('click', (e) => {
+  const btn = e.target.closest('.ext-combo-btn');
+  const opt = e.target.closest('.ext-combo-opt');
+  if (opt && extComboInput) {
+    extComboInput.value = opt.dataset.name;
+    extComboInput.dispatchEvent(new Event('input', { bubbles: true }));
+    closeExtCombo();
+    return;
+  }
+  if (btn) {
+    const input = btn.parentElement.querySelector('input');
+    if (extComboInput === input) closeExtCombo(); else openExtCombo(input, true);
+    return;
+  }
+  if (!e.target.closest('#ext-combo-menu')) closeExtCombo();
+});
+$('ext-cust-dialog').addEventListener('focusin', (e) => {
+  if (e.target.matches('.ext-combo input')) openExtCombo(e.target, true);
+});
+$('ext-cust-dialog').addEventListener('input', (e) => {
+  if (e.target.matches('.ext-combo input')) openExtCombo(e.target, false);
+});
+$('ext-cust-dialog').addEventListener('keydown', (e) => { if (e.key === 'Escape' && extComboInput) { e.stopPropagation(); e.preventDefault(); closeExtCombo(); } });
+$('ext-cust-dialog').addEventListener('close', closeExtCombo);
+
+// Describes how custodians will change on import, or '' when the file's own values are used.
+function extCustChangeText() {
+  if (!$('ext-cust-override').checked) return '';
+  const all = $('ext-cust-all').value.trim();
+  if (all) return `Custodian updated: all ${_extParsedRows.length.toLocaleString()} records will be set to ${all}.`;
+  const c = extColFor('custodian');
+  if (c < 0) return '';
+  const changed = Object.entries(extCustRenames).filter(([from, to]) => from && to.trim() && to.trim() !== from);
+  if (!changed.length) return '';
+  const records = _extParsedRows.filter((r) => changed.some(([from]) => String(r[c] || '').trim() === from)).length;
+  return `Custodian updated: ${changed.length} name${changed.length === 1 ? '' : 's'} changed, ${records.toLocaleString()} record${records === 1 ? '' : 's'}.`;
+}
+// Amber marker on the Custodian row and a note under the field mapping. Does not rebuild the dialog, so typing is safe.
+function updateExtCustMarker() {
+  const text = extCustChangeText();
+  extPanel.querySelectorAll('#ext-mapping-table-wrap tbody tr').forEach((tr) => {
+    const sel = tr.querySelector('.ext-map-sel');
+    const hit = !!text && sel?.value === 'custodian';
+    tr.classList.toggle('ext-row-changed', hit);
+    const status = tr.querySelector('.ext-match');
+    if (hit) { status.textContent = 'Updated'; status.className = 'ext-match changed'; }
+  });
+  $('ext-cust-note').classList.toggle('hidden', !text || extColFor('custodian') < 0 && !$('ext-cust-all').value.trim());
+  $('ext-cust-note-text').textContent = text;
+}
+$('ext-cust-note-review').addEventListener('click', () => $('ext-cust-dialog').showModal());
+$('ext-cust-dialog').addEventListener('input', () => { updateExtCustState(); updateExtCustMarker(); });
+$('ext-cust-dialog').addEventListener('change', () => { updateExtCustState(); updateExtCustMarker(); });
+
 function updateExtCustState() {
   const on = $('ext-cust-override').checked;
   const all = $('ext-cust-all').value.trim();
   const changed = Object.entries(extCustRenames).filter(([from, to]) => from && to.trim() && to.trim() !== from).length;
-  $('ext-cust-state').textContent = !on ? '' : all ? `All records set to ${all}.` : changed ? `${changed} custodian name(s) will be changed.` : 'On, nothing to change yet.';
+  const text = !on ? '' : all ? `All records set to ${all}.` : changed ? `${changed} custodian name(s) will be changed.` : 'On, nothing to change yet.';
+  extPanel.querySelectorAll('.ext-cust-opts').forEach((b) => {
+    b.title = text ? 'Custodian options: ' + text : 'Custodian options';
+    b.classList.toggle('active', on);
+  });
 }
-$('ext-cust-open').addEventListener('click', () => $('ext-cust-dialog').showModal());
+$('ext-mapping-table-wrap').addEventListener('click', (e) => {
+  if (e.target.closest('.ext-cust-opts')) $('ext-cust-dialog').showModal();
+});
 $('ext-cust-dialog').addEventListener('close', updateExtCustState);
-$('ext-cust-dialog').addEventListener('click', (e) => { if (e.target === $('ext-cust-dialog')) $('ext-cust-dialog').close(); });
+// Close on a backdrop click only when the press and the release both land there, so dragging a text
+// selection out of the box and letting go outside does not close it.
+let extDialogDownOnBackdrop = false;
+$('ext-cust-dialog').addEventListener('mousedown', (e) => { extDialogDownOnBackdrop = e.target === $('ext-cust-dialog'); });
+$('ext-cust-dialog').addEventListener('click', (e) => {
+  if (e.target === $('ext-cust-dialog') && extDialogDownOnBackdrop) $('ext-cust-dialog').close();
+  extDialogDownOnBackdrop = false;
+});
 $('ext-cust-map').addEventListener('input', (e) => {
   const el = e.target.closest('.ext-cust-rename');
   if (el) extCustRenames[el.dataset.from] = el.value;
@@ -14728,7 +14845,7 @@ function renderExtMappingStudio(mappings = _extParsedHeaders.map(autoMapExtHeade
       <tbody>${_extParsedHeaders.map((header, i) => {
         const name = directoryText(header || 'Column ' + (i + 1));
         const value = directoryText(sample[i] || '—');
-        return `<tr><td title="${name}">${name}</td><td title="${value}">${value}</td>
+        return `<tr><td title="${name}"><span class="ext-src-name">${name}</span><button type="button" class="ext-cust-opts hidden" aria-label="Custodian options for ${name}" title="Custodian options">&#9881; Options</button></td><td title="${value}">${value}</td>
           <td><div class="ext-sel-wrap"><select class="ext-map-sel" data-col-idx="${i}" aria-label="Map ${name}">${options}</select><button type="button" class="ext-clear-map" aria-label="Clear mapping for ${name}" title="Clear (Skip / Ignore)">&times;</button></div></td>
           <td><span class="ext-match"></span></td></tr>`;
       }).join('')}</tbody></table>`;

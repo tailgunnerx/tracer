@@ -879,6 +879,7 @@
               </button>
             </div>
             <div id="ext-mapping-table-wrap" tabindex="0" role="region" aria-label="Review column mappings"></div>
+            <div id="ext-cust-note" class="ext-cust-note hidden" role="status"><span id="ext-cust-note-text"></span> <button type="button" id="ext-cust-note-review" class="ext-linkbtn">Review</button></div>
             <details id="ext-paths" class="ext-tools hidden">
               <summary>Edit and verify file paths</summary>
               <p class="ext-hint">Applies to the mapped Native, Text and Image path columns. Find and replace runs first, then the prefix and suffix are added.</p>
@@ -897,22 +898,22 @@
               </div>
               <div id="ext-paths-result" role="status" class="hidden"></div>
             </details>
-            <div id="ext-cust" class="ext-tools hidden">
-              <button type="button" id="ext-cust-open" class="btn-secondary">Update custodian…</button>
-              <span id="ext-cust-state" class="ext-hint"></span>
-            </div>
             <dialog id="ext-cust-dialog" class="ext-dialog" aria-labelledby="ext-cust-title">
               <form method="dialog">
                 <div class="ext-line"><h3 id="ext-cust-title">Update custodian</h3><button type="submit" class="ext-dialog-x" aria-label="Close">&times;</button></div>
                 <p class="ext-hint">Fix spelling or formatting so incoming custodians match the ones already in this matter. It works even when the file already has a custodian.</p>
+                <div class="ext-cust-saved">
+                  <label>Add a custodian to this matter<span class="ext-cust-add-row"><input id="ext-cust-add" type="text" placeholder="Full name, as it should appear" autocomplete="off" /><button type="button" id="ext-cust-add-btn" class="btn-secondary">Add</button></span></label>
+                  <div id="ext-cust-chips" class="ext-chips" aria-label="Custodians saved for this matter"></div>
+                </div>
                 <label class="ext-check"><input id="ext-cust-override" type="checkbox" /> Replace the custodian from the file</label>
                 <div class="ext-cust-all">
-                  <label>Set every record to<input id="ext-cust-all" type="text" list="ext-cust-existing" placeholder="Leave empty to fix names one by one" autocomplete="off" /></label>
-                  <datalist id="ext-cust-existing"></datalist>
+                  <label>Set every record to<span class="ext-combo"><input id="ext-cust-all" type="text" placeholder="Leave empty to fix names one by one" autocomplete="off" /><button type="button" class="ext-combo-btn" aria-label="Show custodians" tabindex="-1">&#9662;</button></span></label>
                 </div>
                 <div id="ext-cust-map" class="ext-cust-map"></div>
                 <div class="ext-tool-actions"><button type="submit" class="btn-primary">Done</button></div>
               </form>
+              <div id="ext-combo-menu" class="ext-combo-menu hidden" role="listbox"></div>
             </dialog>
             <details id="ext-merge" class="hidden">
               <summary>Combine date and time columns</summary>
