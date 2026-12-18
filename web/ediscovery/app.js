@@ -14478,12 +14478,14 @@ function updateExtSummary() {
   const mapped = extMappings().filter(Boolean);
   const duplicates = new Set(mapped.filter((key, idx) => mapped.indexOf(key) !== idx));
   extPanel.querySelectorAll('.ext-map-sel').forEach(sel => {
+    sel.closest('.ext-sel-wrap')?.classList.toggle('has-value', !!sel.value);
     const status = sel.closest('tr').querySelector('.ext-match');
     const duplicate = duplicates.has(sel.value);
     const imported = extImportFields.has(sel.value);
     status.textContent = duplicate ? 'Duplicate' : imported ? 'Mapped' : sel.value ? 'Preview only' : 'Skipped';
     status.className = 'ext-match' + (duplicate ? ' warn' : imported ? ' mapped' : '');
   });
+  updateExtTools();
   $('ext-stat-records').textContent = _extParsedRows.length.toLocaleString();
   $('ext-stat-mapped').textContent = new Set(mapped.filter(key => extImportFields.has(key))).size;
   $('ext-stat-opt').textContent = _extOptPages.toLocaleString();
@@ -14502,6 +14504,164 @@ function updateExtSummary() {
   return warningCount;
 }
 
+// ----- Path edit/verify and custodian update (External Load) -----
+let extPathOriginals = null;
+const EXT_PATH_KINDS = ['native_path', 'text_path', 'image_path'];
+const EXT_PATH_LABEL = { native_path: 'Native', text_path: 'Text', image_path: 'Image' };
+const EXT_PATH_EXT = { text_path: ['txt', 'text'], image_path: ['tif', 'tiff', 'jpg', 'jpeg', 'png', 'pdf'] };
+
+function extColFor(key) {
+  const i = extMappings().indexOf(key);
+  return i < 0 ? -1 : i;
+}
+
+function extPathMessage(text, tone = '') {
+  const el = $('ext-paths-result');
+  el.textContent = text;
+  el.className = text ? tone : 'hidden';
+}
+
+function updateExtTools() {
+  const hasRows = !!_extParsedRows.length && !extIsPdf();
+  const pathKinds = EXT_PATH_KINDS.filter((k) => extColFor(k) >= 0);
+  $('ext-paths').classList.toggle('hidden', !hasRows || !pathKinds.length);
+  $('ext-paths').querySelectorAll('tr[data-path-kind]').forEach((tr) => {
+    tr.classList.toggle('hidden', !pathKinds.includes(tr.dataset.pathKind));
+  });
+  const hasCust = hasRows && extColFor('custodian') >= 0;
+  $('ext-cust').classList.toggle('hidden', !hasRows);
+  renderExtCustodianTools(hasCust);
+}
+
+function applyExtPathEdits() {
+  let changed = 0;
+  if (!extPathOriginals) {
+    extPathOriginals = {};
+    EXT_PATH_KINDS.forEach((k) => {
+      const c = extColFor(k);
+      if (c >= 0) extPathOriginals[c] = _extParsedRows.map((r) => r[c]);
+    });
+  }
+  $('ext-paths').querySelectorAll('tr[data-path-kind]').forEach((tr) => {
+    const c = extColFor(tr.dataset.pathKind);
+    if (c < 0) return;
+    const find = tr.querySelector('.ext-p-find').value;
+    const repl = tr.querySelector('.ext-p-repl').value;
+    const pre = tr.querySelector('.ext-p-pre').value;
+    const suf = tr.querySelector('.ext-p-suf').value;
+    if (!find && !pre && !suf) return;
+    _extParsedRows.forEach((row) => {
+      const old = row[c];
+      if (old == null || String(old).trim() === '') return;
+      let v = String(old);
+      if (find) v = v.split(find).join(repl);
+      v = pre + v + suf;
+      if (v !== old) { row[c] = v; changed++; }
+    });
+  });
+  // Edits are applied once to the current values, so clear the boxes to avoid applying them twice.
+  $('ext-paths').querySelectorAll('input[type=text]').forEach((el) => { el.value = ''; });
+  extPathMessage(changed ? `Updated ${changed.toLocaleString()} path value(s). Run Verify paths to check them.` : 'No path values changed.', changed ? 'ok' : 'warn');
+}
+
+function restoreExtPaths() {
+  if (!extPathOriginals) return extPathMessage('Paths are already the original values.', 'ok');
+  Object.entries(extPathOriginals).forEach(([c, vals]) => { _extParsedRows.forEach((row, i) => { row[c] = vals[i]; }); });
+  extPathOriginals = null;
+  extPathMessage('Restored the original paths from the file.', 'ok');
+}
+
+// Browsers cannot see the production folder, so this checks the paths themselves:
+// blank values, illegal characters, expected file types, repeats, and (when an OPT is loaded) image paths found in it.
+async function verifyExtPaths() {
+  const problems = [];
+  const summary = [];
+  const norm = (v) => String(v || '').trim().replace(/\\/g, '/').toLowerCase();
+  let optPaths = null;
+  const optFile = $('ext-opt-file').files[0];
+  if (optFile) {
+    try {
+      const text = new TextDecoder($('ext-encoding-select').value).decode(await optFile.arrayBuffer());
+      optPaths = new Set(text.split(/\r\n?|\n/).filter((l) => l.trim()).map((l) => norm(l.split(',')[2])));
+    } catch { problems.push('Could not read the OPT file to cross-check image paths.'); }
+  }
+  EXT_PATH_KINDS.forEach((kind) => {
+    const c = extColFor(kind);
+    if (c < 0) return;
+    const label = EXT_PATH_LABEL[kind];
+    const seen = new Set();
+    let blank = 0, illegal = 0, wrongType = 0, dupes = 0, missingInOpt = 0, absolute = 0;
+    _extParsedRows.forEach((row) => {
+      const v = String(row[c] || '').trim();
+      if (!v) { blank++; return; }
+      if (/[<>"|?*\x00-\x1f]/.test(v)) illegal++;
+      if (/^([a-z]:[\\/]|\\\\|\/)/i.test(v)) absolute++;
+      const ext = (v.split(/[\\/]/).pop().split('.').pop() || '').toLowerCase();
+      if (EXT_PATH_EXT[kind] && !EXT_PATH_EXT[kind].includes(ext)) wrongType++;
+      if (seen.has(norm(v))) dupes++; else seen.add(norm(v));
+      if (kind === 'image_path' && optPaths && !optPaths.has(norm(v))) missingInOpt++;
+    });
+    const filled = _extParsedRows.length - blank;
+    summary.push(`${label}: ${filled.toLocaleString()} of ${_extParsedRows.length.toLocaleString()} filled`);
+    if (blank) problems.push(`${label}: ${blank.toLocaleString()} blank path(s).`);
+    if (illegal) problems.push(`${label}: ${illegal.toLocaleString()} path(s) with characters Windows does not allow.`);
+    if (wrongType) problems.push(`${label}: ${wrongType.toLocaleString()} path(s) are not ${EXT_PATH_EXT[kind].join('/')} files.`);
+    if (dupes && kind !== 'image_path') problems.push(`${label}: ${dupes.toLocaleString()} path(s) are used more than once.`);
+    if (missingInOpt) problems.push(`Image: ${missingInOpt.toLocaleString()} path(s) are not listed in the OPT file.`);
+    if (absolute) problems.push(`${label}: ${absolute.toLocaleString()} path(s) start from a drive or root. Check they point inside the production.`);
+  });
+  const sample = EXT_PATH_KINDS.map((k) => ({ k, c: extColFor(k) })).filter((x) => x.c >= 0 && _extParsedRows[0]?.[x.c])
+    .map((x) => `${EXT_PATH_LABEL[x.k]} row 1: ${_extParsedRows[0][x.c]}`);
+  extPathMessage([problems.length ? 'Check these paths. ' + problems.join(' ') : 'Paths look good.', summary.join(' · '), sample.join(' · ')].filter(Boolean).join('  '), problems.length ? 'warn' : 'ok');
+}
+
+$('ext-paths-apply').addEventListener('click', applyExtPathEdits);
+$('ext-paths-undo').addEventListener('click', restoreExtPaths);
+$('ext-paths-verify').addEventListener('click', verifyExtPaths);
+
+// Custodian update. A typed "set every record" value wins; otherwise each distinct name can be renamed.
+let extCustRenames = {};
+function extExistingCustodians() {
+  const f = state.filters?.custodians;
+  const names = Array.isArray(f) ? f.map((x) => x.name || x.value || x) : Object.keys(f || {});
+  return names.map((n) => String(n || '').trim()).filter(Boolean);
+}
+function extCustodianKey(v) { return String(v || '').trim().toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+function renderExtCustodianTools(hasCol) {
+  const box = $('ext-cust-map');
+  const existing = extExistingCustodians();
+  $('ext-cust-existing').innerHTML = existing.map((n) => `<option value="${directoryText(n)}"></option>`).join('');
+  if (!hasCol) {
+    box.innerHTML = '<p class="ext-hint">Map a column to Custodian to rename the names in the file. You can still set every record to one custodian above.</p>';
+    return;
+  }
+  const c = extColFor('custodian');
+  const counts = new Map();
+  _extParsedRows.forEach((r) => { const v = String(r[c] || '').trim(); counts.set(v, (counts.get(v) || 0) + 1); });
+  const values = Array.from(counts.keys()).slice(0, 200);
+  // Offer the closest existing custodian (ignoring case, spacing and punctuation) as the starting suggestion.
+  const byKey = new Map(existing.map((n) => [extCustodianKey(n), n]));
+  const prev = extCustRenames;
+  extCustRenames = {};
+  values.forEach((v) => { extCustRenames[v] = prev[v] ?? (byKey.get(extCustodianKey(v)) || v); });
+  box.innerHTML = `<table><thead><tr><th>In the file</th><th>Records</th><th>Use this custodian</th></tr></thead><tbody>${values.map((v) =>
+    `<tr><td>${directoryText(v || '(blank)')}</td><td>${counts.get(v).toLocaleString()}</td><td><input type="text" class="ext-cust-rename" data-from="${directoryText(v)}" list="ext-cust-existing" value="${directoryText(extCustRenames[v])}" autocomplete="off" /></td></tr>`).join('')}</tbody></table>${counts.size > 200 ? '<p class="ext-hint">Showing the first 200 names. Use "Set every record to" for the rest.</p>' : ''}`;
+}
+$('ext-cust-map').addEventListener('input', (e) => {
+  const el = e.target.closest('.ext-cust-rename');
+  if (el) extCustRenames[el.dataset.from] = el.value;
+});
+
+// Returns the custodian to import for a record, or the fallback when nothing is set.
+function extCustodianFor(raw, fallback) {
+  const forced = $('ext-cust-override').checked ? $('ext-cust-all').value.trim() : '';
+  if (forced) return forced;
+  const v = String(raw || '').trim();
+  if ($('ext-cust-override').checked && v && extCustRenames[v] && extCustRenames[v].trim()) return extCustRenames[v].trim();
+  return v || fallback;
+}
+
 function renderExtMappingStudio(mappings = _extParsedHeaders.map(autoMapExtHeader)) {
   const wrap = $('ext-mapping-table-wrap');
   const sample = _extParsedRows[0] || [];
@@ -14517,7 +14677,7 @@ function renderExtMappingStudio(mappings = _extParsedHeaders.map(autoMapExtHeade
         const name = directoryText(header || 'Column ' + (i + 1));
         const value = directoryText(sample[i] || '—');
         return `<tr><td title="${name}">${name}</td><td title="${value}">${value}</td>
-          <td><select class="ext-map-sel" data-col-idx="${i}" aria-label="Map ${name}">${options}</select></td>
+          <td><div class="ext-sel-wrap"><select class="ext-map-sel" data-col-idx="${i}" aria-label="Map ${name}">${options}</select><button type="button" class="ext-clear-map" aria-label="Clear mapping for ${name}" title="Clear (Skip / Ignore)">&times;</button></div></td>
           <td><span class="ext-match"></span></td></tr>`;
       }).join('')}</tbody></table>`;
     wrap.querySelectorAll('select').forEach((el, i) => { el.value = mappings[i]; });
@@ -14530,7 +14690,22 @@ function renderExtMappingStudio(mappings = _extParsedHeaders.map(autoMapExtHeade
 }
 
 $('ext-mapping-table-wrap').addEventListener('change', updateExtSummary);
+// The X clears a mapping back to "Skip / Ignore". CSS only shows it on hover or keyboard focus while a field is mapped.
+$('ext-mapping-table-wrap').addEventListener('click', (e) => {
+  const btn = e.target.closest('.ext-clear-map');
+  if (!btn) return;
+  const sel = btn.parentElement.querySelector('.ext-map-sel');
+  sel.value = '';
+  updateExtSummary();
+  sel.focus();
+});
 $('ext-vol-name').addEventListener('input', updateExtSummary);
+$('ext-ticket').addEventListener('blur', (e) => { e.target.value = normalizeJobId(e.target.value); });
+// Start from the job already typed on the ingest form, but let people change it here.
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#open-ext-load-tab-btn')) return;
+  if (!$('ext-ticket').value.trim()) $('ext-ticket').value = normalizeJobId($('ing-ticket')?.value || '');
+});
 
 async function readExtSource() {
   const id = ++extReadId;
@@ -14539,6 +14714,7 @@ async function readExtSource() {
   const dat = !pdf && $('ext-dat-file').files[0];
   _extParsedHeaders = [];
   _extParsedRows = [];
+  extPathOriginals = null;
   extBrokenRows = 0;
   extPdfWarnings = [];
   extReading = !!(dat || files.length);
@@ -14618,8 +14794,7 @@ extPanel.querySelectorAll('.ext-source').forEach(source => {
     remove.classList.toggle('hidden', !files.length);
     zone.querySelector('b').textContent = files.length ? 'Replace' : 'Browse';
     if (source.dataset.source === 'opt') readExtIndex();
-    else if (source.dataset.source !== 'zip') readExtSource();
-    else $('ext-reset').disabled = !extPanel.querySelector('.chosen');
+    else readExtSource();
   };
   input.addEventListener('change', refresh);
   remove.addEventListener('click', () => { input.value = ''; refresh(); input.focus(); });
@@ -14705,6 +14880,12 @@ $('ext-run-import-btn').addEventListener('click', async () => {
     extSourceMatter = matter;
     return extMessage('Select the source files again for this matter.', 'warn');
   }
+  const jobId = normalizeJobId($('ext-ticket').value);
+  $('ext-ticket').value = jobId;
+  if (!jobId) {
+    $('ext-ticket').focus();
+    return extMessage('Enter the Tracer Desk job number this import is billed to.', 'warn');
+  }
   extBusy = true;
   btn.disabled = true;
   btn.textContent = 'Importing…';
@@ -14719,7 +14900,10 @@ $('ext-run-import-btn').addEventListener('click', async () => {
       const getVal = (k, fallback = '') => (colMap[k] != null ? String(row[colMap[k]] || fallback).trim() : fallback);
       const beg = getVal('beg_bates', `${volName}_${String(idx + 1).padStart(6, '0')}`);
       const end = getVal('end_bates', beg);
-      const cust = getVal('custodian', volName);
+      const cust = extCustodianFor(getVal('custodian', ''), volName);
+      const nativeP = getVal('native_path');
+      const textP = getVal('text_path');
+      const imageP = getVal('image_path');
       const fname = getVal('filename', `${beg}.txt`);
       const subj = getVal('subject', fname);
       const auth = getVal('author', cust);
@@ -14739,6 +14923,9 @@ $('ext-run-import-btn').addEventListener('click', async () => {
         `Custodian: ${cust}`,
         sent ? `DateTimeSent: ${sent}` : '',
         `Original File: ${fname}`,
+        nativeP ? `Native Path: ${nativeP}` : '',
+        textP ? `Text Path: ${textP}` : '',
+        imageP ? `Image Path: ${imageP}` : '',
       ].filter((l) => l !== '');
       return { filename: `${beg}_${fname.replace(/[^a-zA-Z0-9._-]/g, '_')}.eml`, content_utf8: bodyLines.join('\n') };
     });
@@ -14749,7 +14936,7 @@ $('ext-run-import-btn').addEventListener('click', async () => {
         ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
       },
       body: JSON.stringify({
-        ticket_id: (state.batches?.[0]?.ticket_id) || $('ing-ticket')?.value?.trim() || '',
+        ticket_id: jobId,
         matter_code: state.activeMatterCode,
         custodian: volName,
         control_prefix: volName,
@@ -14794,7 +14981,7 @@ $('ext-run-import-btn').addEventListener('click', async () => {
       extMessage(`Batch ${batchId} published. Refresh Ingest Jobs to see the latest data.`, 'warn');
     }
   } catch (err) {
-    extMessage('Import failed. ' + err.message, 'err');
+    extMessage('Import failed. ' + err.message + (/inactive/i.test(err.message) ? ' Reactivate that job in Tracer Desk, or enter a different job number.' : ''), 'err');
   } finally {
     extPanel.querySelectorAll('.ext-workspace, .ext-head, .ext-footer label').forEach(el => { el.inert = false; });
     extBusy = false;
