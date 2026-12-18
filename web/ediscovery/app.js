@@ -14531,6 +14531,7 @@ function updateExtTools() {
   const hasCust = hasRows && extColFor('custodian') >= 0;
   $('ext-cust').classList.toggle('hidden', !hasRows);
   renderExtCustodianTools(hasCust);
+  if (!hasRows && $('ext-cust-dialog').open) $('ext-cust-dialog').close();
 }
 
 function applyExtPathEdits() {
@@ -14624,7 +14625,22 @@ let extCustRenames = {};
 function extExistingCustodians() {
   const f = state.filters?.custodians;
   const names = Array.isArray(f) ? f.map((x) => x.name || x.value || x) : Object.keys(f || {});
-  return names.map((n) => String(n || '').trim()).filter(Boolean);
+  const all = names.concat(extSavedCustodians());
+  const seen = new Set();
+  return all.map((n) => String(n || '').trim()).filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()));
+}
+// Custodians typed in the override box are remembered per matter so later loads can pick them from the list.
+const extCustKey = () => 'tracer_ext_custodians:' + (state.activeMatterCode || '');
+function extSavedCustodians() {
+  try { return JSON.parse(localStorage.getItem(extCustKey()) || '[]'); } catch { return []; }
+}
+function extRememberCustodians(names) {
+  try {
+    const have = extSavedCustodians();
+    const lower = new Set(have.map((n) => n.toLowerCase()));
+    names.map((n) => String(n || '').trim()).filter((n) => n && !lower.has(n.toLowerCase()) && lower.add(n.toLowerCase())).forEach((n) => have.push(n));
+    localStorage.setItem(extCustKey(), JSON.stringify(have.slice(-500)));
+  } catch { /* storage full or blocked: the override still worked for this load */ }
 }
 function extCustodianKey(v) { return String(v || '').trim().toLowerCase().replace(/[^a-z0-9]/g, ''); }
 
@@ -14648,6 +14664,15 @@ function renderExtCustodianTools(hasCol) {
   box.innerHTML = `<table><thead><tr><th>In the file</th><th>Records</th><th>Use this custodian</th></tr></thead><tbody>${values.map((v) =>
     `<tr><td>${directoryText(v || '(blank)')}</td><td>${counts.get(v).toLocaleString()}</td><td><input type="text" class="ext-cust-rename" data-from="${directoryText(v)}" list="ext-cust-existing" value="${directoryText(extCustRenames[v])}" autocomplete="off" /></td></tr>`).join('')}</tbody></table>${counts.size > 200 ? '<p class="ext-hint">Showing the first 200 names. Use "Set every record to" for the rest.</p>' : ''}`;
 }
+function updateExtCustState() {
+  const on = $('ext-cust-override').checked;
+  const all = $('ext-cust-all').value.trim();
+  const changed = Object.entries(extCustRenames).filter(([from, to]) => from && to.trim() && to.trim() !== from).length;
+  $('ext-cust-state').textContent = !on ? '' : all ? `All records set to ${all}.` : changed ? `${changed} custodian name(s) will be changed.` : 'On, nothing to change yet.';
+}
+$('ext-cust-open').addEventListener('click', () => $('ext-cust-dialog').showModal());
+$('ext-cust-dialog').addEventListener('close', updateExtCustState);
+$('ext-cust-dialog').addEventListener('click', (e) => { if (e.target === $('ext-cust-dialog')) $('ext-cust-dialog').close(); });
 $('ext-cust-map').addEventListener('input', (e) => {
   const el = e.target.closest('.ext-cust-rename');
   if (el) extCustRenames[el.dataset.from] = el.value;
@@ -14964,6 +14989,10 @@ $('ext-run-import-btn').addEventListener('click', async () => {
     } catch (err) {
       extMessage(`Batch ${batchId} was imported. Publication could not be confirmed (${err.message}). Check Ingest Jobs before retrying.`, 'warn');
       return;
+    }
+    if ($('ext-cust-override').checked) {
+      const all = $('ext-cust-all').value.trim();
+      extRememberCustodians(all ? [all] : Object.entries(extCustRenames).filter(([from, to]) => from && to.trim() && to.trim() !== from).map(([, to]) => to));
     }
     if ($('ext-register-prod-chk')?.checked) {
       try {

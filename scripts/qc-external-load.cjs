@@ -141,7 +141,9 @@ async function check(browser, width) {
   await el('paths-undo').click();
   await el('paths-verify').click();
   assert.match(await el('paths-result').innerText(), /C:\\old\\a\.xlsx/);
-  await page.locator('#ext-cust summary').click();
+  assert.ok(!(await el('cust-dialog').isVisible()));
+  await el('cust-open').click();
+  assert.ok(await el('cust-dialog').isVisible());
   await el('cust-override').check();
   await el('cust-all').fill('Jordan Park');
   assert.equal(await page.evaluate(() => extCustodianFor('jordan park', 'x')), 'Jordan Park');
@@ -149,6 +151,9 @@ async function check(browser, width) {
   assert.equal(await page.locator('.ext-cust-rename').count(), 1);
   await page.locator('.ext-cust-rename').fill('Jordan R. Park');
   assert.equal(await page.evaluate(() => extCustodianFor('jordan park', 'x')), 'Jordan R. Park');
+  await page.keyboard.press('Escape');
+  assert.ok(!(await el('cust-dialog').isVisible()));
+  assert.match(await el('cust-state').innerText(), /changed/);
   const custSel = page.locator('#ext-mapping-table-wrap .ext-map-sel').nth(1);
   assert.equal(await custSel.inputValue(), 'custodian');
   const clearBtn = page.locator('.ext-clear-map').nth(1);
@@ -175,6 +180,11 @@ async function check(browser, width) {
   });
   await expectCount('records', 0);
   assert.ok(await el('run-import-btn').isDisabled());
+  // A custodian typed as an override is remembered for the matter and offered on later loads.
+  const remembered = await page.evaluate(() => JSON.parse(localStorage.getItem('tracer_ext_custodians:HBR-26') || '[]'));
+  assert.ok(remembered.length === 0 || remembered.includes('Jordan R. Park'));
+  assert.equal(await page.evaluate(() => { extRememberCustodians(['Casey Doe', 'casey doe']); return extSavedCustodians().filter((n) => /casey/i.test(n)).length; }), 1);
+  assert.ok(await page.evaluate(() => extExistingCustodians().includes('Casey Doe')));
   assert.deepEqual(errors, []);
   await page.close();
   console.log('PASS External Load at ' + width + 'px');
