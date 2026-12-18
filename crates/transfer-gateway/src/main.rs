@@ -1,3 +1,5 @@
+mod explorer;
+
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -166,6 +168,7 @@ pub fn init_drop_db<P: AsRef<Path>>(data_dir: P) -> Result<Connection> {
         );
         "#,
     )?;
+    explorer::init_tables(&conn)?;
 
     let migrations = [
         "ALTER TABLE data_drops ADD COLUMN hsm_key_ref TEXT NOT NULL DEFAULT ''",
@@ -205,6 +208,15 @@ pub fn build_drop_router(state: DropState, web_root: Option<PathBuf>) -> Router 
         .route("/api/drops", get(list_drops).post(upload_drop))
         .route("/api/drops/:drop_id", get(get_drop))
         .route("/api/drops/:drop_id/convert-ticket", post(convert_to_ticket))
+        .route("/api/explorer/status", get(explorer::status))
+        .route("/api/explorer/list", get(explorer::list))
+        .route("/api/explorer/mkdir", post(explorer::mkdir))
+        .route("/api/explorer/move", post(explorer::move_node))
+        .route("/api/explorer/reset", post(explorer::reset))
+        .route("/api/explorer/zip", get(explorer::zip_contents))
+        .route("/api/explorer/extract", post(explorer::extract))
+        .route("/api/explorer/preview", get(explorer::preview))
+        .route("/api/explorer/image", get(explorer::image))
         .layer(axum::extract::DefaultBodyLimit::max(256 * 1024 * 1024))
         .layer(cors_from_env())
         .with_state(state);

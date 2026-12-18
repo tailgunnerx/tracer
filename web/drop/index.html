@@ -244,6 +244,39 @@
       </div>
 
       <div id="staff-queue-content" class="hidden">
+        <!-- Optional simulated explorer (administrators and IT only) -->
+        <div id="sx-bar" class="hidden" style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+          <button type="button" id="sx-toggle" class="btn-secondary">Open simulated explorer</button>
+        </div>
+        <section id="sx" class="card hidden" style="padding:0;overflow:hidden;" tabindex="-1">
+          <div class="sx-head">
+            <div><strong>Simulated explorer</strong> <span class="sx-tag">simulation</span>
+              <span class="muted" style="font-size:12px;">Moves, folders and extracted zips only change this view. The stored files are never touched.</span></div>
+            <button type="button" id="sx-reset" class="btn-secondary" style="padding:4px 10px;font-size:12px;">Reset</button>
+          </div>
+          <div class="sx-toolbar">
+            <button type="button" id="sx-back" class="btn-secondary" title="Back">←</button>
+            <button type="button" id="sx-fwd" class="btn-secondary" title="Forward">→</button>
+            <button type="button" id="sx-up" class="btn-secondary" title="Up one level">↑</button>
+            <div id="sx-crumbs" class="sx-address"></div>
+            <button type="button" id="sx-newfolder" class="btn-secondary">New folder</button>
+            <button type="button" id="sx-extract" class="btn-secondary" disabled>Extract here</button>
+            <button type="button" id="sx-moveto" class="btn-secondary" disabled>Move to…</button>
+            <button type="button" id="sx-refresh" class="btn-secondary" title="Refresh">↻</button>
+          </div>
+          <div id="sx-msg" class="muted" style="font-size:12.5px;padding:6px 14px;min-height:20px;"></div>
+          <div class="sx-body">
+            <div id="sx-tree" class="sx-tree"></div>
+            <div class="sx-listpane">
+              <table class="ftp-table sx-listtable">
+                <thead><tr><th>Name</th><th style="width:130px;">Date modified</th><th style="width:100px;">Type</th><th style="width:80px;text-align:right;">Size</th></tr></thead>
+                <tbody id="sx-list"></tbody>
+              </table>
+            </div>
+            <div id="sx-preview" class="sx-previewpane"></div>
+          </div>
+        </section>
+
         <!-- Step 1: Mandatory Matter Picker Gate (Searchable List — No input/output data shown until Matter is selected) -->
         <div id="staff-matter-picker" class="card" style="margin-bottom:16px;padding:0;overflow:hidden;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 18px;border-bottom:1px solid var(--border);">
@@ -330,5 +363,6 @@
   </main>
 
   <script src="/app.js?v=20261205-qc2"></script>
+  <script src="/explorer.js?v=20261218"></script>
 </body>
 </html>
