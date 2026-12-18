@@ -70,6 +70,25 @@
   & tr:last-child td { border-bottom: 0; }
   & tr:hover td { background: #f8faff; }
   & .ext-map-sel { margin: 0; min-height: 31px; padding: 4px 6px; }
+  & .ext-sel-wrap { position: relative; display: block; }
+  & .ext-sel-wrap .ext-map-sel { width: 100%; padding-right: 44px; }
+  & .ext-clear-map { display: none; position: absolute; right: 26px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #64748b; font-size: 16px; line-height: 1; cursor: pointer; }
+  & .ext-clear-map:hover, & .ext-clear-map:focus-visible { background: #e2e8f0; color: #0f172a; }
+  & .ext-sel-wrap.has-value:hover .ext-clear-map, & .ext-sel-wrap.has-value:focus-within .ext-clear-map { display: block; }
+  & .ext-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 20px 50px rgba(15,23,42,.3); overflow: auto; }
+  & .ext-dialog::backdrop { background: rgba(15,23,42,.45); }
+  & .ext-dialog-x { border: 0; background: transparent; font-size: 22px; line-height: 1; cursor: pointer; color: #475569; }
+  & .ext-tools { margin-top: 10px; }
+  & .ext-tools > div.ext-tool-actions, & .ext-tools > div.ext-cust-all { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; grid-template-columns: none; }
+  & .ext-tools .ext-hint { margin: 8px 0 0; color: var(--sub); font-size: 12.5px; }
+  & .ext-tools .ext-check { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  & .ext-cust-all label { flex: 1 1 280px; }
+  & .ext-path-grid, & .ext-cust-map table { width: 100%; margin-top: 8px; }
+  & .ext-path-grid input, & .ext-cust-map input { width: 100%; margin: 0; }
+  & .ext-cust-map { max-height: 220px; overflow: auto; }
+  & #ext-paths-result { margin-top: 10px; background: #eff6ff; color: #194288; padding: 10px 14px; border-radius: 6px; overflow-wrap: anywhere; }
+  & #ext-paths-result.ok { background: var(--emerald-soft); color: #105b45; }
+  & #ext-paths-result.warn { background: #fffae8; color: #844108; }
   & .ext-match { font-weight: 600; font-size: 12px; color: var(--sub); }
   & .ext-match.mapped { color: var(--emerald); }
   & .ext-match.warn { color: #964605; }

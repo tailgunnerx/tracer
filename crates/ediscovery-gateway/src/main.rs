@@ -3024,6 +3024,12 @@ mod tests {
         let body = serde_json::json!({ "value": [{ "group": "Issue Codes", "label": "Fraud" }] });
         let (status, _) = send_json(&app, "PUT", &format!("{mine_settings}/tags"), &reviewer, body).await;
         assert_eq!(status, StatusCode::OK);
+        // Custodian names chosen during External Load are kept for the matter so later loads can reuse them.
+        let body = serde_json::json!({ "value": ["Jordan R. Park"] });
+        let (status, _) = send_json(&app, "PUT", &format!("{mine_settings}/ingest_custodians"), &reviewer, body).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, stored) = get(&app, &mine_settings, &reviewer).await;
+        assert_eq!(stored["ingest_custodians"]["value"][0], "Jordan R. Park");
         let body = serde_json::json!({ "value": { "eca": true } });
         let (status, _) = send_json(&app, "PUT", &format!("{mine_settings}/modules"), &reviewer, body.clone()).await;
         assert_eq!(status, StatusCode::FORBIDDEN);

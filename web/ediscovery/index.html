@@ -803,6 +803,7 @@
               <button type="button" id="ext-reset">Clear files</button>
             </div>
             <label>Volume name<input id="ext-vol-name" type="text" value="OPPOSING_VOL001" required /></label>
+            <label>Tracer Desk job number<input id="ext-ticket" type="text" inputmode="numeric" placeholder="Active Desk job, e.g. 1058" required /></label>
             <div id="ext-edrm-cards">
               <div class="ext-pair">
                 <label>Delimiter
@@ -849,16 +850,6 @@
                 </label>
                 <div class="ext-line"><small>Counts image references for verification.</small><button type="button" class="ext-remove hidden" aria-label="Remove Image index">Remove</button></div>
               </div>
-              <div class="ext-source" data-source="zip">
-                <div class="ext-line"><strong>Volume archive</strong><span>Optional</span></div>
-                <label class="ext-drop" for="ext-zip-file">
-                  <svg aria-hidden="true"><use href="#ext-upload"/></svg>
-                  <span id="ext-zip-status">Drop ZIP</span>
-                  <b>Browse</b>
-                  <input id="ext-zip-file" type="file" accept=".zip" aria-label="Volume archive" />
-                </label>
-                <div class="ext-line"><small>Local reference only. ZIP contents stay unopened.</small><button type="button" class="ext-remove hidden" aria-label="Remove Volume archive">Remove</button></div>
-              </div>
             </div>
             <div id="ext-pdf-load-card" class="hidden">
               <div class="ext-source" data-source="pdf">
@@ -888,6 +879,41 @@
               </button>
             </div>
             <div id="ext-mapping-table-wrap" tabindex="0" role="region" aria-label="Review column mappings"></div>
+            <details id="ext-paths" class="ext-tools hidden">
+              <summary>Edit and verify file paths</summary>
+              <p class="ext-hint">Applies to the mapped Native, Text and Image path columns. Find and replace runs first, then the prefix and suffix are added.</p>
+              <table class="ext-path-grid">
+                <thead><tr><th>Path</th><th>Find</th><th>Replace with</th><th>Add to start</th><th>Add to end</th></tr></thead>
+                <tbody>
+                  <tr data-path-kind="native_path"><td>Native</td><td><input class="ext-p-find" type="text" aria-label="Native find" /></td><td><input class="ext-p-repl" type="text" aria-label="Native replace with" /></td><td><input class="ext-p-pre" type="text" aria-label="Native add to start" /></td><td><input class="ext-p-suf" type="text" aria-label="Native add to end" /></td></tr>
+                  <tr data-path-kind="text_path"><td>Text</td><td><input class="ext-p-find" type="text" aria-label="Text find" /></td><td><input class="ext-p-repl" type="text" aria-label="Text replace with" /></td><td><input class="ext-p-pre" type="text" aria-label="Text add to start" /></td><td><input class="ext-p-suf" type="text" aria-label="Text add to end" /></td></tr>
+                  <tr data-path-kind="image_path"><td>Image</td><td><input class="ext-p-find" type="text" aria-label="Image find" /></td><td><input class="ext-p-repl" type="text" aria-label="Image replace with" /></td><td><input class="ext-p-pre" type="text" aria-label="Image add to start" /></td><td><input class="ext-p-suf" type="text" aria-label="Image add to end" /></td></tr>
+                </tbody>
+              </table>
+              <div class="ext-tool-actions">
+                <button type="button" id="ext-paths-apply" class="btn-secondary">Apply path edits</button>
+                <button type="button" id="ext-paths-undo" class="btn-secondary">Restore original paths</button>
+                <button type="button" id="ext-paths-verify" class="btn-secondary">Verify paths</button>
+              </div>
+              <div id="ext-paths-result" role="status" class="hidden"></div>
+            </details>
+            <div id="ext-cust" class="ext-tools hidden">
+              <button type="button" id="ext-cust-open" class="btn-secondary">Update custodian…</button>
+              <span id="ext-cust-state" class="ext-hint"></span>
+            </div>
+            <dialog id="ext-cust-dialog" class="ext-dialog" aria-labelledby="ext-cust-title">
+              <form method="dialog">
+                <div class="ext-line"><h3 id="ext-cust-title">Update custodian</h3><button type="submit" class="ext-dialog-x" aria-label="Close">&times;</button></div>
+                <p class="ext-hint">Fix spelling or formatting so incoming custodians match the ones already in this matter. It works even when the file already has a custodian.</p>
+                <label class="ext-check"><input id="ext-cust-override" type="checkbox" /> Replace the custodian from the file</label>
+                <div class="ext-cust-all">
+                  <label>Set every record to<input id="ext-cust-all" type="text" list="ext-cust-existing" placeholder="Leave empty to fix names one by one" autocomplete="off" /></label>
+                  <datalist id="ext-cust-existing"></datalist>
+                </div>
+                <div id="ext-cust-map" class="ext-cust-map"></div>
+                <div class="ext-tool-actions"><button type="submit" class="btn-primary">Done</button></div>
+              </form>
+            </dialog>
             <details id="ext-merge" class="hidden">
               <summary>Combine date and time columns</summary>
               <div>

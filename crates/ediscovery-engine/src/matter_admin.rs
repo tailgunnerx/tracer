@@ -29,7 +29,7 @@ pub enum SettingWriter {
 /// The settings a matter stores, and who may write each one.
 pub fn setting_writer(key: &str) -> Option<SettingWriter> {
     Some(match key {
-        "tags" | "saved_searches" => SettingWriter::Coder,
+        "tags" | "saved_searches" | "ingest_custodians" => SettingWriter::Coder,
         "modules" | "highlights" | "object_security" | "exclusions" | "review_workflow"
         | "tag_folders" | "tag_rules" | "rq_folders" | "rq_folder_map" | "rq_hidden" => {
             SettingWriter::MatterAdmin

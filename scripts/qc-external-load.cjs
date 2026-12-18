@@ -110,6 +110,7 @@ async function check(browser, width) {
   assert.match(payload.files[0].content_utf8, /X-BegBates: HBR000001/);
   assert.match(payload.files[0].content_utf8, /X-EndBates: HBR000002/);
   assert.equal(payload.control_prefix, 'HARBOR_VOL001');
+  assert.equal(payload.ticket_id, '123');
   await page.locator('input[name="ext-load-mode"][value="pdf"]').evaluate(radio => radio.click());
   assert.ok(await el('run-import-btn').isDisabled());
   await expectCount('records', 0);
@@ -122,6 +123,49 @@ async function check(browser, width) {
   await expectCount('records', 1);
   assert.match(await el('mapping-table-wrap').innerText(), /Price, final/);
   await fits();
+  // Path edits, path verification, custodian update, and the clear (X) button.
+  await el('dat-file').setInputFiles(file('Paths.csv', 'BegBates,Custodian,NativePath,TextPath,ImagePath\nS001,jordan park,C:\\old\\a.xlsx,TEXT/a.pdf,IMAGES/001.tif'));
+  await expectCount('records', 1);
+  assert.equal(await page.locator('#ext-load-archive, #ext-zip-file').count(), 0);
+  await page.locator('#ext-paths summary').click();
+  const nativeRow = page.locator('#ext-paths tr[data-path-kind="native_path"]');
+  await nativeRow.locator('.ext-p-find').fill('C:\\old');
+  await nativeRow.locator('.ext-p-repl').fill('NATIVES');
+  await nativeRow.locator('.ext-p-suf').fill('.bak');
+  await el('paths-apply').click();
+  assert.match(await el('paths-result').innerText(), /Updated 1 path/);
+  await el('paths-verify').click();
+  const verified = await el('paths-result').innerText();
+  assert.match(verified, /Text: 1 path\(s\) are not txt/);
+  assert.match(verified, /NATIVES\\a\.xlsx\.bak/);
+  await el('paths-undo').click();
+  await el('paths-verify').click();
+  assert.match(await el('paths-result').innerText(), /C:\\old\\a\.xlsx/);
+  assert.ok(!(await el('cust-dialog').isVisible()));
+  await el('cust-open').click();
+  assert.ok(await el('cust-dialog').isVisible());
+  await el('cust-override').check();
+  await el('cust-all').fill('Jordan Park');
+  assert.equal(await page.evaluate(() => extCustodianFor('jordan park', 'x')), 'Jordan Park');
+  await el('cust-all').fill('');
+  assert.equal(await page.locator('.ext-cust-rename').count(), 1);
+  await page.locator('.ext-cust-rename').fill('Jordan R. Park');
+  assert.equal(await page.evaluate(() => extCustodianFor('jordan park', 'x')), 'Jordan R. Park');
+  await page.keyboard.press('Escape');
+  assert.ok(!(await el('cust-dialog').isVisible()));
+  assert.match(await el('cust-state').innerText(), /changed/);
+  const custSel = page.locator('#ext-mapping-table-wrap .ext-map-sel').nth(1);
+  assert.equal(await custSel.inputValue(), 'custodian');
+  const clearBtn = page.locator('.ext-clear-map').nth(1);
+  assert.ok(!(await clearBtn.isVisible()));
+  await custSel.hover();
+  assert.ok(await clearBtn.isVisible());
+  await clearBtn.click();
+  assert.equal(await custSel.inputValue(), '');
+  await el('ticket').fill('');
+  await el('run-import-btn').click();
+  assert.match(await el('load-status-msg').innerText(), /job number/i);
+  await el('ticket').fill('Job 1058');
   for (outcome of ['failure', 'missing']) {
     posts.length = 0;
     await el('run-import-btn').click();
@@ -136,6 +180,17 @@ async function check(browser, width) {
   });
   await expectCount('records', 0);
   assert.ok(await el('run-import-btn').isDisabled());
+  // A custodian typed as an override is saved on the server (matter setting) and offered on later loads.
+  await page.evaluate(() => { msCache().code = 'HBR-27'; msCache().values = {}; });
+  const saved = [];
+  await page.route('**/api/matters/*/settings/ingest_custodians', route => {
+    saved.push(route.request().postDataJSON());
+    return route.fulfill({ json: {} });
+  });
+  assert.equal(await page.evaluate(async () => { await extRememberCustodians(['Casey Doe', 'casey doe']); return extSavedCustodians().filter((n) => /casey/i.test(n)).length; }), 1);
+  assert.ok(await page.evaluate(() => extExistingCustodians().includes('Casey Doe')));
+  await page.waitForFunction(() => true);
+  assert.deepEqual(saved, [{ value: ['Casey Doe'] }]);
   assert.deepEqual(errors, []);
   await page.close();
   console.log('PASS External Load at ' + width + 'px');
