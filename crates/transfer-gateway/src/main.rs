@@ -290,7 +290,7 @@ fn extract_staff_claims(headers: &HeaderMap, state: &DropState) -> Result<Claims
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Internal staff authentication required to view Incoming Drops Queue."))?;
+        .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "Sign in with a Tracer Desk account to use tracer Drop."))?;
     let claims = verify_jwt(&state.jwt_secret, auth)
         .map_err(|_| json_error(StatusCode::UNAUTHORIZED, "Invalid or expired staff JWT"))?;
     if demo_session_ended(&claims, &state.demo_active) {
@@ -405,8 +405,11 @@ async fn upload_drop(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
-    // Uploads need no account (outside counsel use this form), so cap them per client
-    // to stop one sender filling the staging disk.
+    // Uploading needs the same sign-in as Tracer Desk: a valid token for an account with Desk access.
+    if let Err(resp) = extract_staff_claims(&headers, &state) {
+        return resp;
+    }
+    // Even signed-in senders are capped per client so one sender cannot fill the staging disk.
     let ip = request_ip(peer, &headers);
     if !UPLOAD_LIMITER.try_acquire(&ip) {
         return json_error(
@@ -913,5 +916,61 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    fn test_state(dir: std::path::PathBuf) -> DropState {
+        let conn = init_drop_db(&dir).unwrap();
+        DropState {
+            db: Arc::new(Mutex::new(conn)),
+            staging_root: dir,
+            desk_internal_url: "http://127.0.0.1:4001".into(),
+            jwt_secret: "secret".into(),
+            internal_service_key: "svc".into(),
+            http: reqwest::Client::new(),
+            demo_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
+    }
+
+    fn upload_request(token: Option<&str>) -> Request<Body> {
+        let boundary = "XBOUNDARYX";
+        let body = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"matter_code\"\r\n\r\n1007\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/api/drops")
+            .header("content-type", format!("multipart/form-data; boundary={boundary}"));
+        if let Some(t) = token {
+            req = req.header("authorization", format!("Bearer {t}"));
+        }
+        req.body(Body::from(body)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn uploads_need_a_desk_login() {
+        let dir = std::env::temp_dir().join(format!("tracer-drop-upload-{}", uuid::Uuid::new_v4()));
+        let app = build_drop_router(test_state(dir.clone()), None);
+
+        // No token, or a bad one: rejected before anything is read or written.
+        let resp = app.clone().oneshot(upload_request(None)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        let resp = app.clone().oneshot(upload_request(Some("not-a-token"))).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+        // A token without Desk access is refused.
+        let no_desk = sign_jwt("secret", "x@example.com", "X", "Guest", vec![], GatewayKind::Desk, 1).unwrap();
+        let resp = app.clone().oneshot(upload_request(Some(&no_desk))).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        // A Desk account gets past the login check (this request is then rejected only for missing fields).
+        let staff = sign_jwt(
+            "secret", "sam@example.com", "Sam", "Administrator",
+            vec![shared_models::Scope::AdminAll], GatewayKind::Desk, 1,
+        )
+        .unwrap();
+        let resp = app.oneshot(upload_request(Some(&staff))).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        assert!(!dir.join("DROP-2026-0001").exists());
     }
 }
