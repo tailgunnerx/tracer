@@ -63,6 +63,11 @@ async function check(browser, width) {
     assert.ok(overflow <= 1, width + 'px viewport overflows by ' + overflow + 'px');
   };
   await page.locator('#open-ext-load-tab-btn').click();
+  // Volume name and job number start empty, with no example text, even when the Ingest form has a job number.
+  assert.equal(await el('vol-name').inputValue(), '');
+  assert.equal(await el('ticket').inputValue(), '');
+  assert.equal(await el('vol-name').getAttribute('placeholder'), null);
+  assert.equal(await el('ticket').getAttribute('placeholder'), null);
   assert.ok(await el('run-import-btn').isDisabled());
   await fits();
   await el('vol-name').fill('HARBOR_VOL001');
@@ -101,6 +106,7 @@ async function check(browser, width) {
   assert.match(await el('mapping-table-wrap').innerText(), /2026-07-16 11:42/);
   await el('scan-verify-btn').click();
   assert.ok(await el('load-status-msg').isVisible());
+  await el('ticket').fill('123');
   await el('run-import-btn').click();
   await page.waitForFunction(() => !document.getElementById('ext-run-import-btn').disabled);
   assert.deepEqual(posts.map(p => p[0]), ['/api/ingest/json', '/api/batches/B1/publish']);

@@ -14985,11 +14985,6 @@ $('ext-mapping-table-wrap').addEventListener('click', (e) => {
 });
 $('ext-vol-name').addEventListener('input', updateExtSummary);
 $('ext-ticket').addEventListener('blur', (e) => { e.target.value = normalizeJobId(e.target.value); });
-// Start from the job already typed on the ingest form, but let people change it here.
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('#open-ext-load-tab-btn')) return;
-  if (!$('ext-ticket').value.trim()) $('ext-ticket').value = normalizeJobId($('ing-ticket')?.value || '');
-});
 
 async function readExtSource() {
   const id = ++extReadId;
