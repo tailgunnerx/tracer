@@ -14629,19 +14629,24 @@ function extExistingCustodians() {
   const seen = new Set();
   return all.map((n) => String(n || '').trim()).filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()));
 }
-// Custodians typed in the override box are remembered per matter so later loads can pick them from the list.
-const extCustKey = () => 'tracer_ext_custodians:' + (state.activeMatterCode || '');
+// Custodians typed in the override box are saved on the server with the matter (setting "ingest_custodians"),
+// so everyone on the matter can pick them on later loads.
 function extSavedCustodians() {
-  try { return JSON.parse(localStorage.getItem(extCustKey()) || '[]'); } catch { return []; }
+  const cache = msCache();
+  if (!state.activeMatterCode || cache.code !== String(state.activeMatterCode)) return [];
+  const list = matterSettingGet('ingest_custodians', []);
+  return Array.isArray(list) ? list.filter((n) => typeof n === 'string') : [];
 }
 function extRememberCustodians(names) {
-  try {
-    const have = extSavedCustodians();
-    const lower = new Set(have.map((n) => n.toLowerCase()));
-    names.map((n) => String(n || '').trim()).filter((n) => n && !lower.has(n.toLowerCase()) && lower.add(n.toLowerCase())).forEach((n) => have.push(n));
-    localStorage.setItem(extCustKey(), JSON.stringify(have.slice(-500)));
-  } catch { /* storage full or blocked: the override still worked for this load */ }
+  const code = state.activeMatterCode;
+  if (!code || msCache().code !== String(code)) return Promise.resolve(false);
+  const have = extSavedCustodians();
+  const lower = new Set(have.map((n) => n.toLowerCase()));
+  const added = names.map((n) => String(n || '').trim()).filter((n) => n && !lower.has(n.toLowerCase()) && lower.add(n.toLowerCase()));
+  if (!added.length) return Promise.resolve(true);
+  return putMatterSetting(code, 'ingest_custodians', have.concat(added).slice(-500));
 }
+
 function extCustodianKey(v) { return String(v || '').trim().toLowerCase().replace(/[^a-z0-9]/g, ''); }
 
 function renderExtCustodianTools(hasCol) {

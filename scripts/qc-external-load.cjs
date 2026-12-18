@@ -180,11 +180,17 @@ async function check(browser, width) {
   });
   await expectCount('records', 0);
   assert.ok(await el('run-import-btn').isDisabled());
-  // A custodian typed as an override is remembered for the matter and offered on later loads.
-  const remembered = await page.evaluate(() => JSON.parse(localStorage.getItem('tracer_ext_custodians:HBR-26') || '[]'));
-  assert.ok(remembered.length === 0 || remembered.includes('Jordan R. Park'));
-  assert.equal(await page.evaluate(() => { extRememberCustodians(['Casey Doe', 'casey doe']); return extSavedCustodians().filter((n) => /casey/i.test(n)).length; }), 1);
+  // A custodian typed as an override is saved on the server (matter setting) and offered on later loads.
+  await page.evaluate(() => { msCache().code = 'HBR-27'; msCache().values = {}; });
+  const saved = [];
+  await page.route('**/api/matters/*/settings/ingest_custodians', route => {
+    saved.push(route.request().postDataJSON());
+    return route.fulfill({ json: {} });
+  });
+  assert.equal(await page.evaluate(async () => { await extRememberCustodians(['Casey Doe', 'casey doe']); return extSavedCustodians().filter((n) => /casey/i.test(n)).length; }), 1);
   assert.ok(await page.evaluate(() => extExistingCustodians().includes('Casey Doe')));
+  await page.waitForFunction(() => true);
+  assert.deepEqual(saved, [{ value: ['Casey Doe'] }]);
   assert.deepEqual(errors, []);
   await page.close();
   console.log('PASS External Load at ' + width + 'px');
