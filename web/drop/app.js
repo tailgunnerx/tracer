@@ -1,5 +1,39 @@
 const $ = (id) => document.getElementById(id);
 let staffToken = localStorage.getItem('tracer_drop_staff_token');
+let staffUser = null;
+try { staffUser = JSON.parse(localStorage.getItem('tracer_drop_staff_user') || 'null'); } catch { staffUser = null; }
+
+// The whole site is locked until a Tracer Desk account signs in; the badge shows who is signed in.
+function syncSession() {
+  const signedIn = Boolean(staffToken);
+  document.body.classList.toggle('signed-out', !signedIn);
+  $('drop-auth-gate').classList.toggle('hidden', signedIn);
+  $('drop-user-bar').classList.toggle('hidden', !signedIn);
+  $('drop-user-name').textContent = staffUser?.display_name || staffUser?.email || 'Signed in';
+  $('drop-user-role').textContent = staffUser?.role || '';
+}
+function clearSession() {
+  staffToken = null;
+  staffUser = null;
+  selectedMatterCode = '';
+  localStorage.removeItem('tracer_drop_staff_token');
+  localStorage.removeItem('tracer_drop_staff_user');
+  syncSession();
+}
+async function signIn(email, password) {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  staffToken = data.token;
+  staffUser = data.user || null;
+  localStorage.setItem('tracer_drop_staff_token', staffToken);
+  localStorage.setItem('tracer_drop_staff_user', JSON.stringify(staffUser));
+  syncSession();
+}
 let lastReceipt = null;
 let allDrops = [];
 let selectedMatterCode = '';
@@ -340,8 +374,7 @@ async function loadDrops() {
     headers: { Authorization: `Bearer ${staffToken}` },
   });
   if (res.status === 401) {
-    staffToken = null;
-    localStorage.removeItem('tracer_drop_staff_token');
+    clearSession();
     $('staff-login-gate').classList.remove('hidden');
     $('staff-queue-content').classList.add('hidden');
     return;
@@ -405,15 +438,7 @@ document.querySelectorAll('.mode-tab').forEach((btn) => {
 $('staff-login-btn').addEventListener('click', async () => {
   $('staff-login-err').textContent = '';
   try {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: $('staff-email').value.trim(), password: $('staff-pass').value }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    staffToken = data.token;
-    localStorage.setItem('tracer_drop_staff_token', staffToken);
+    await signIn($('staff-email').value.trim(), $('staff-pass').value);
     $('staff-pass').value = '';
     await loadDrops();
   } catch (err) {
@@ -421,12 +446,23 @@ $('staff-login-btn').addEventListener('click', async () => {
   }
 });
 
+$('gate-login-btn').addEventListener('click', async () => {
+  $('gate-err').textContent = '';
+  try {
+    await signIn($('gate-email').value.trim(), $('gate-pass').value);
+    $('gate-pass').value = '';
+    loadDrops().catch(() => {});
+  } catch (err) {
+    $('gate-err').textContent = err.message;
+  }
+});
+$('gate-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('gate-login-btn').click(); });
+
 function doStaffLogout() {
-  staffToken = null;
-  selectedMatterCode = '';
-  localStorage.removeItem('tracer_drop_staff_token');
+  clearSession();
   loadDrops();
 }
+$('drop-logout-btn').addEventListener('click', doStaffLogout);
 $('staff-logout-btn').addEventListener('click', doStaffLogout);
 $('staff-logout-btn-picker')?.addEventListener('click', doStaffLogout);
 $('refresh-matters-btn')?.addEventListener('click', loadDrops);
@@ -481,8 +517,9 @@ $('drop-form').addEventListener('submit', async (e) => {
   }
 
   try {
-    const res = await fetch('/api/drops', { method: 'POST', body: fd });
+    const res = await fetch('/api/drops', { method: 'POST', headers: { Authorization: `Bearer ${staffToken}` }, body: fd });
     const data = await res.json();
+    if (res.status === 401 || res.status === 403) clearSession();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     lastReceipt = data;
     const filesHtml = (data.files || [])
@@ -532,6 +569,13 @@ $('drop-form').addEventListener('submit', async (e) => {
 });
 
 updateLiveFtpPreview();
+syncSession();
+// A saved token that has expired is dropped right away so the sign-in screen shows instead of a broken page.
+if (staffToken) {
+  fetch('/api/drops', { headers: { Authorization: `Bearer ${staffToken}` } })
+    .then((r) => { if (r.status === 401 || r.status === 403) clearSession(); })
+    .catch(() => {});
+}
 
 // Demo accounts: listed only while Desk reports demo mode.
 (async function renderDropDemoAccounts() {
@@ -543,20 +587,26 @@ updateLiveFtpPreview();
   }
   const accounts = status.state === 'demo' ? (status.demo_accounts || []).filter((a) => a.desk_access) : [];
   if (!accounts.length) return;
-  $('drop-demo-label').textContent = `Demo accounts (password: ${status.demo_password}):`;
-  const list = $('drop-demo-list');
-  for (const a of accounts) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn-secondary';
-    btn.style.fontSize = '12px';
-    btn.textContent = a.display_name;
-    btn.title = a.email;
-    btn.addEventListener('click', () => {
-      $('staff-email').value = a.email;
-      $('staff-pass').value = status.demo_password;
-    });
-    list.append(btn);
+  // The same demo list shows on the staff sign-in card and on the whole-site sign-in screen.
+  for (const [labelId, listId, boxId, emailId, passId] of [
+    ['drop-demo-label', 'drop-demo-list', 'drop-demo', 'staff-email', 'staff-pass'],
+    ['gate-demo-label', 'gate-demo-list', 'gate-demo', 'gate-email', 'gate-pass'],
+  ]) {
+    $(labelId).textContent = `Demo accounts (password: ${status.demo_password}):`;
+    const list = $(listId);
+    for (const a of accounts) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-secondary';
+      btn.style.fontSize = '12px';
+      btn.textContent = a.display_name;
+      btn.title = a.email;
+      btn.addEventListener('click', () => {
+        $(emailId).value = a.email;
+        $(passId).value = status.demo_password;
+      });
+      list.append(btn);
+    }
+    $(boxId).classList.remove('hidden');
   }
-  $('drop-demo').classList.remove('hidden');
 })();

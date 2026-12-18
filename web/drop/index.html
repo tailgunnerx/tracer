@@ -17,6 +17,11 @@
       <button type="button" class="mode-tab active" data-tab="upload">Client FTP Upload</button>
       <button type="button" class="mode-tab" data-tab="queue">Staff FTP Explorer <span id="drop-count-badge" class="tab-pill">Locked</span></button>
     </nav>
+    <div id="drop-user-bar" class="home-user-bar hidden">
+      <span id="drop-user-name" class="user-name"></span>
+      <span id="drop-user-role" class="user-role"></span>
+      <button type="button" id="drop-logout-btn" class="btn-ghost-sm">Sign out</button>
+    </div>
   </header>
 
   <!-- Clean Connection Status Strip -->
@@ -28,6 +33,21 @@
   </div>
 
   <main class="container">
+    <!-- Whole-site sign-in: nothing else is shown until a Tracer Desk account signs in. -->
+    <section id="drop-auth-gate" class="card hidden" style="max-width:440px;margin:48px auto;">
+      <h1 style="margin:0 0 6px;font-size:20px;">Sign in to tracer Drop</h1>
+      <p class="muted" style="margin-bottom:14px;">Use your Tracer Desk account. Uploading, browsing and downloading all need a signed-in account with Desk access.</p>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <label><span>Work email</span><input id="gate-email" type="text" placeholder="you@yourfirm.com" autocomplete="username" /></label>
+        <label><span>Password</span><input id="gate-pass" type="password" autocomplete="current-password" /></label>
+        <div id="gate-err" class="muted" style="color:#b91c1c;"></div>
+        <button type="button" id="gate-login-btn" class="btn-primary">Sign in</button>
+        <div id="gate-demo" class="hidden" style="border-top:1px solid var(--border);padding-top:10px;">
+          <div id="gate-demo-label" class="muted" style="font-size:12px;margin-bottom:6px;"></div>
+          <div id="gate-demo-list" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        </div>
+      </div>
+    </section>
     <!-- Guided Welcome & Role-Direction Landing Screen (shown first; forms hidden until a path is chosen) -->
     <section id="drop-landing-screen" class="drop-hero-landing" style="margin-top:24px;padding:32px 28px;">
       <div class="drop-hero-top">
