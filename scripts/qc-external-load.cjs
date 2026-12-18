@@ -283,11 +283,12 @@ async function check(browser, width) {
     '2001-05-14T10:30:45', '2001-05-14 09:05', '2001-05-14', '5/4/2001 1:07 PM', 'not a date', '',
   ].map((v) => splitSentDateTime(v)));
   assert.deepEqual(sent, [
-    { date: '05/14/2001', time: '10:30:45' }, { date: '05/14/2001', time: '09:05:00' }, { date: '05/14/2001', time: '' },
-    { date: '05/04/2001', time: '13:07:00' }, { date: 'not a date', time: '' }, { date: '', time: '' },
+    { date: '05/14/2001', time: '10:30:45 AM' }, { date: '05/14/2001', time: '09:05:00 AM' }, { date: '05/14/2001', time: '' },
+    { date: '05/04/2001', time: '01:07:00 PM' }, { date: 'not a date', time: '' }, { date: '', time: '' },
   ]);
   assert.equal(await page.evaluate(() => getProdRowFieldValue({ d: { sent_date: '2001-05-14T10:30:45' }, bates: 'X1', stamp: '' }, 'date_sent', false)), '05/14/2001');
-  assert.equal(await page.evaluate(() => getProdRowFieldValue({ d: { sent_date: '2001-05-14T10:30:45' }, bates: 'X1', stamp: '' }, 'time_sent', false)), '10:30:45');
+  assert.equal(await page.evaluate(() => getProdRowFieldValue({ d: { sent_date: '2001-05-14T10:30:45' }, bates: 'X1', stamp: '' }, 'time_sent', false)), '10:30:45 AM');
+  assert.deepEqual(await page.evaluate(() => ['2001-05-14T00:15:00', '2001-05-14T12:00:00', '2001-05-14T23:59:59'].map((v) => splitSentDateTime(v).time)), ['12:15:00 AM', '12:00:00 PM', '11:59:59 PM']);
   assert.deepEqual(await page.evaluate(() => _psFieldState.filter((f) => f.key === 'date_sent' || f.key === 'time_sent').map((f) => [f.header, f.enabled])), [['DATE_SENT', true], ['TIME_SENT', true]]);
   assert.deepEqual(errors, []);
   await page.close();

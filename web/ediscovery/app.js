@@ -11757,14 +11757,17 @@ function isDocRedacted(d) {
   );
 }
 
-// Splits a sent date into MM/DD/YYYY (North American, with slashes) and a 24-hour HH:MM:SS time.
+// Splits a sent date into MM/DD/YYYY (North American, with slashes) and a 12-hour hh:mm:ss AM/PM time.
 // The clock time is read as written, with no time-zone shift. A value that cannot be read keeps its
 // original text in the date column and leaves the time empty.
 function splitSentDateTime(raw) {
   const v = String(raw || '').trim();
   if (!v) return { date: '', time: '' };
   const two = (n) => String(n).padStart(2, '0');
-  const time = (h, m, s) => `${two(h)}:${two(m)}:${two(s || 0)}`;
+  const time = (h, m, s) => {
+    const hour = Number(h);
+    return `${two(hour % 12 === 0 ? 12 : hour % 12)}:${two(m)}:${two(s || 0)} ${hour < 12 ? 'AM' : 'PM'}`;
+  };
   let m = v.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if (m) return { date: `${m[2]}/${m[3]}/${m[1]}`, time: m[4] != null ? time(m[4], m[5], m[6]) : '' };
   m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?)?/);
